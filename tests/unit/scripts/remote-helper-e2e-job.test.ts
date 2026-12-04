@@ -866,6 +866,8 @@ const macNames = () => mac.steps.map((s) => String(s.name ?? s.uses))
 const macAt = (start: string) => macNames().findIndex((n) => n.startsWith(start))
 const macLegs = (): Entry[] => mac.strategy?.matrix?.include ?? []
 const KEYCHAIN = 'tests/live/remote-keychain.live.ts'
+/** The folder check, on a Mac host only (plan decision D13, fact F11; step L5.8). */
+const MAC_FOLDER = 'tests/live/remote-mac-folder.live.ts'
 const ARM64 = "${{ matrix.leg == 'macos-arm64' }}"
 const ARM64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-arm64' }}"
 const ARM64_ALWAYS = "${{ always() && matrix.leg == 'macos-arm64' }}"
@@ -1036,7 +1038,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(String(k6.run)).toContain('tee "$OUT/keychain-k6.txt"')
   })
 
-  it('deletes the throwaway keychain and puts the search list back whatever happened, on the macos-arm64 entry, then uploads the readings', () => {
+  it('deletes the throwaway keychain and puts the search list back whatever happened, on the macos-arm64 entry, and the upload comes last', () => {
     const clean = macStep('Delete the throwaway keychain and put the search list back')
     expect(clean.if).toBe(ARM64_ALWAYS)
     expect(evalIf(clean.if, { matrix: macLegs()[0] })).toBe(true)
@@ -1050,20 +1052,20 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(run.split('\n')[0]).toBe('set +e -uo pipefail')
     // After every step that reads the keychain, before the upload.
     for (const n of ['Take the keychain readings', 'Fail the keychain readings', 'Read K6']) expect(macAt('Delete the throwaway keychain'), n).toBeGreaterThan(macAt(n))
-    const upload = macStep('Upload the readings')
-    expect(macAt('Upload the readings')).toBe(macNames().length - 1)
-    expect(macAt('Upload the readings')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
+    const upload = macStep('Upload the two programs, the manifest and the readings')
+    expect(macAt('Upload the two programs')).toBe(macNames().length - 1)
+    expect(macAt('Upload the two programs')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
     expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
     expect(upload.if).toBe('always()')
     expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
-    // The readings only: never the keychain's folder and its values.
-    expect(String(upload.with?.path)).toBe('${{ runner.temp }}/remote-helper-e2e')
+    // As the Linux job uploads them (plan step L5.8): the two programs, the manifest and the readings, never the keychain's folder and its values.
+    expect(upload.with).toEqual(step('Upload the two programs, the manifest and the readings').with)
+    expect(String(upload.with?.path)).not.toContain('aicc-keychain')
   })
 
-  it('runs no check a Mac host is not given here (each named in the job\'s comment), and none of the second part yet', () => {
+  it('runs no check a Mac host is not given here (each named in the job\'s comment), and not yet the restart check (plan step L5.9)', () => {
     const all = JSON.stringify(mac.steps)
-    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli', 'remote-helper-device', 'remote-restart']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
-    expect(all).not.toMatch(/cargo build/)
+    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli', 'remote-restart']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
   })
 
   it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
@@ -1085,6 +1087,131 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(live).not.toMatch(/add-generic-password[^\n]*-w/)
     expect(live).toContain("if (target.host !== '127.0.0.1')")
     expect(live).not.toMatch(/claude code/i)
+    expect(live).not.toMatch(/codex/i)
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.7, step L5.8; aicc_planning#490, #519): the
+// macOS job's second part, on every entry: the helper and the fake CLI built
+// for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
+// as `claude` on the login PATH, the device check and the folder check.
+const SECOND_PART = [
+  'Install the pinned Rust toolchain and the entry\'s target',
+  'Build the helper and the fake CLI for the entry\'s target, signed ad hoc',
+  'Write the helper\'s manifest as for the installer',
+  'Install tmux from Homebrew',
+  'Give the account\'s login PATH a claude (the fake CLI)',
+  'Run the remote helper device check',
+  'Fail a run in which no test ran, or one did not pass',
+  'Run the folder check on the machine (an extended attribute on ~/.aicc, and an access list it hides)',
+  'Fail the folder check when no test ran, or one did not pass',
+]
+
+describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section 5.7, step L5.8)', () => {
+  it('runs on every entry whenever the job was not cancelled, in its order, after the keychain\'s clean-up and before the upload', () => {
+    const at = SECOND_PART.map((n) => macNames().indexOf(n))
+    expect(at.every((i) => i >= 0), JSON.stringify(macNames())).toBe(true)
+    expect(at).toEqual(SECOND_PART.map((_, k) => macAt('Delete the throwaway keychain') + 1 + k))
+    expect(macAt('Upload the two programs')).toBe(at[at.length - 1] + 1)
+    for (const n of SECOND_PART) {
+      const s = macStep(n)
+      expect(s.if, n).toBe('${{ !cancelled() }}')
+      for (const e of [...macLegs(), OTHER]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${n}`).toBe(true)
+    }
+  })
+
+  it('builds the helper and the fake CLI for the entry\'s target with the lock file, each signed ad hoc as the Helper job\'s macOS build signs its helper, and keeps the signature\'s reading', () => {
+    const toolchain = macStep('Install the pinned Rust toolchain and the entry\'s target')
+    expect(toolchain['working-directory']).toBe('helper')
+    expect(toolchain.env).toEqual({ TARGET: '${{ matrix.target }}' })
+    const build = macStep('Build the helper and the fake CLI for the entry\'s target, signed ad hoc')
+    expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ TARGET: '${{ matrix.target }}', HELPER_DIR: '${{ matrix.helper_dir }}', OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    const lines = String(build.run).trim().split('\n').map((l) => l.trim())
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli')
+    for (const file of ['"target/$HELPER_DIR/aicc-helper"', 'target/remote-helper-e2e/aicc-fake-cli']) {
+      expect(lines, file).toContain(`codesign --force --sign - ${file}`)
+      expect(lines, file).toContain(`codesign --verify --strict ${file}`)
+    }
+    expect(lines).toContain('codesign -dv "target/$HELPER_DIR/aicc-helper" 2>&1 | tee "$OUT/helper-codesign.txt"')
+    // For each entry (and the Intel one to come), the build and the signing are the Helper job's macOS build of that target, into the same dev folder.
+    const darwin = ci.jobs['helper-darwin'].steps.map((s) => String(s.run ?? ''))
+    for (const e of [...macLegs(), OTHER]) {
+      const own = [`cargo build --locked --release --target ${e.target} --bin aicc-helper`, `cp target/${e.target}/release/aicc-helper target/${e.helper_dir}/`, `codesign --force --sign - target/${e.helper_dir}/aicc-helper`]
+      expect(forLeg(String(build.run), e), e.leg).toContain(`${own[0]} --bin aicc-fake-cli`)
+      for (const l of own.slice(1)) expect(forLeg(String(build.run), e), e.leg).toContain(l)
+      expect(forLeg(String(toolchain.run), e), e.leg).toContain(`rustup target add ${e.target}`)
+      expect(darwin.some((r) => own.every((l) => r.includes(l))), `the Helper job's macOS build does not build ${e.target} into target/${e.helper_dir}`).toBe(true)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(hostHelperRowById(e.row)?.dev)
+    }
+  })
+
+  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts the fake CLI on the login PATH as `claude`, checked over the job\'s sshd', () => {
+    expect(macStep('Write the helper\'s manifest as for the installer').run).toBe(step('Write the helper\'s manifest as for the installer').run)
+    const tmux = macStep('Install tmux from Homebrew')
+    expect(tmux.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
+    expect(String(tmux.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
+    const claude = macStep('Give the account\'s login PATH a claude (the fake CLI)')
+    expect(claude.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const lines = String(claude.run).trim().split('\n').map((l) => l.trim())
+    expect(lines).toContain('cp helper/target/remote-helper-e2e/aicc-fake-cli "$HOME/aicc-e2e-bin/claude"')
+    expect(lines).toContain('[ "$exec_sees" = "unset none" ] || { echo "::error::the exec sees what only a login shell should"; exit 1; }')
+    expect(lines).toContain('[ "$il_sees" = "from-rc $HOME/aicc-e2e-bin/claude" ] || { echo "::error::zsh -il does not see the rc file\'s marker and claude"; exit 1; }')
+    // The folder is the one the first part's ~/.zprofile puts on a login shell's PATH.
+    expect(String(macStep('Give the account zsh as its login shell').run)).toContain('export PATH="$HOME/aicc-e2e-bin:%s:$PATH"')
+  })
+
+  it('runs the device check as the Linux job runs it, with the entry\'s helper and fake CLI and the account\'s rc files expected, then its own verdict', () => {
+    const device = macStep('Run the remote helper device check')
+    expect(device.run).toBe(step('Run the remote helper device check').run)
+    expect(device.env).toEqual(step('Run the remote helper device check').env)
+    expect(device.env?.REMOTE_HELPER_EXPECT_RC).toBe('1')
+    const verdict = mac.steps[macAt('Run the remote helper device check') + 1]
+    expect(verdict.name).toBe('Fail a run in which no test ran, or one did not pass')
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest.json' })
+    // The rc file the entry names is the one whose line the first part's zsh step writes.
+    expect(String(macStep('Give the account zsh as its login shell').run)).toContain(`echo 'echo "rc file: hello from ${String(mac.env?.REMOTE_HELPER_RC_FILE)}"'`)
+    // The device check on a Mac: its other build signed ad hoc, and tmux found as an interactive login shell there finds it.
+    const live = read(LIVE)
+    expect(live).toContain("if (LEG.os === 'Darwin') {")
+    expect(live).toContain("const signed = spawnSync('codesign', ['--force', '--sign', '-', file], { encoding: 'utf8', timeout: 120_000 })")
+    expect(live).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
+    expect(live).not.toMatch(/sshRun\(['`]tmux /)
+  })
+
+  it('runs the folder check after the device check: its own live file, retries off, the entry\'s helper and its manifest, its own report that must show a pass; never on the Linux job', () => {
+    const folder = macStep('Run the folder check on the machine')
+    const cmd = String(folder.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${MAC_FOLDER} `), cmd).toBe(true)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-folder.json"')
+    expect(folder.env).toEqual({ REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json', REMOTE_HELPER_BIN: BIN, REMOTE_HELPER_MANIFEST: DEV_MANIFEST, REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    const verdict = mac.steps[macAt('Run the folder check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the folder check when no test ran, or one did not pass')
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-folder.json' })
+    expect(macAt('Run the folder check')).toBeGreaterThan(macAt('Fail a run in which no test ran, or one did not pass'))
+    expect(JSON.stringify(job.steps)).not.toContain(MAC_FOLDER)
+  })
+
+  it('the folder check\'s live file: a Mac row only, the attribute and the access list put on ~/.aicc and taken off whatever happened, the refusal the script\'s own word, F11 from what `ls -lde` printed, and the assistants never named in it', () => {
+    const live = read(MAC_FOLDER)
+    expect(live).toContain(HOST_READ)
+    expect(live).toContain('let helper: BundledHostHelper')
+    expect(live).toContain("if (LEG.os !== 'Darwin') throw new Error(")
+    expect(live).toContain('const never = checkTarget(target.host, {')
+    expect(live).toContain("const ENTRY = 'everyone deny delete'")
+    expect(live).toContain("const NOT_PRIVATE = refusalText('aicc-folder-not-private')")
+    expect(live).toContain('sshRun(`xattr -w ${MARK} e2e "$HOME/.aicc" && xattr "$HOME/.aicc"`)')
+    expect(live).toContain('sshRun(`chmod +a "${ENTRY}" "$HOME/.aicc"`)')
+    expect(live).toContain('ls -lde "$HOME/.aicc"')
+    // `ls -l` shows `@` with the attribute, with the access list beside it too (hidden), and after it is off; the Check refused as not private.
+    expect(live.match(/expect\(seen\.mode\)\.toBe\('drwx------@'\)/g)).toHaveLength(3)
+    expect(live).toContain('expect(c.message).toContain(NOT_PRIVATE)')
+    expect(live).toContain("expect(rec?.check.detail ?? '').toContain(NOT_PRIVATE)")
+    // Both taken off whatever happened.
+    expect(live).toContain('chmod -N "$HOME/.aicc"; xattr -d ${MARK} "$HOME/.aicc" 2>/dev/null')
+    expect(live).toContain("`F11: ${f11.without === 1 && f11.with > 1 ? 'true' : 'false'} (ls -lde printed")
+    expect(live).not.toMatch(/claude/i)
     expect(live).not.toMatch(/codex/i)
   })
 })
@@ -1130,9 +1257,9 @@ function vitestProblems(steps: Step[]): string[] {
 describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries off and its own verdict step after it', () => {
   it('holds for each step of the Linux job and the macOS job, found by what it runs, not by its name', () => {
     const count = (steps: Step[]) => steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).length
-    // The eight Linux checks and the keychain readings: the sweep must not match nothing.
+    // The eight Linux checks; on a Mac the keychain readings, the device check and the folder check: the sweep must not match nothing.
     expect(count(job.steps)).toBeGreaterThanOrEqual(8)
-    expect(count(mac.steps)).toBeGreaterThanOrEqual(1)
+    expect(count(mac.steps)).toBeGreaterThanOrEqual(3)
     expect(vitestProblems(job.steps)).toEqual([])
     expect(vitestProblems(mac.steps)).toEqual([])
   })

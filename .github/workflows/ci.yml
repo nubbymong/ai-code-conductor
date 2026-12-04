@@ -2916,9 +2916,19 @@ jobs:
   # check (its stand-in is Linux only), the password check (the app's askpass
   # is not built for macOS, #491), the sudo check (it needs Docker), the
   # logind check (not a macOS thing) and the no-CLI check (both vendors ship
-  # macOS builds). The second part (the helper built for the entry's target
-  # and signed ad hoc, the fake CLI, the manifest, tmux, and the device,
-  # folder and restart checks) comes with plan steps L5.7 to L5.9.
+  # macOS builds). The second part (plan step L5.8), on every entry: the
+  # pinned toolchain, the helper and the fake CLI built for the entry's target
+  # and signed ad hoc (the helper as the Helper job's macOS build makes it,
+  # its signature read with codesign -dv and kept, the last reading of K5), the
+  # manifest as for the installer, tmux from Homebrew, and a `claude` (the fake
+  # CLI) on the login PATH, as the Linux job's rc step puts it; then the
+  # device check (tests/live/remote-helper-device.live.ts,
+  # #519's list: add and check, a session, a dropped connection back, kept
+  # through a quit, a post-connect command, the partner terminal, remove, and
+  # nothing left) and the folder check (tests/live/remote-mac-folder.live.ts,
+  # plan decision D13: an extended attribute on ~/.aicc, and an access list it
+  # could hide; fact F11). Each runs whenever the job was not cancelled, also
+  # after a red keychain reading, and each has its own verdict step.
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -3215,12 +3225,142 @@ jobs:
           echo "the account's search list now:"
           security list-keychains -d user
 
-      - name: Upload the readings
+      # The job's second part (plan step L5.8), on every entry.
+      - name: Install the pinned Rust toolchain and the entry's target
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+          rustc --version
+
+      # As the Helper job's macOS build of the entry's row (helper-darwin):
+      # the helper for the entry's target into its dev folder, signed ad hoc,
+      # where a dev run of the app reads it (src/main/remote-helper/manifest.ts);
+      # the fake CLI beside a copy of it, signed the same way. codesign -dv of
+      # the helper is kept with the readings (plan section 5.9, K5).
+      - name: Build the helper and the fake CLI for the entry's target, signed ad hoc
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
+          HELPER_DIR: ${{ matrix.helper_dir }}
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli
+          mkdir -p "target/$HELPER_DIR" target/remote-helper-e2e "$OUT"
+          cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"
+          codesign --force --sign - "target/$HELPER_DIR/aicc-helper"
+          cp "target/$HELPER_DIR/aicc-helper" "target/$TARGET/release/aicc-fake-cli" target/remote-helper-e2e/
+          codesign --force --sign - target/remote-helper-e2e/aicc-fake-cli
+          codesign --verify --strict "target/$HELPER_DIR/aicc-helper"
+          codesign --verify --strict target/remote-helper-e2e/aicc-fake-cli
+          codesign -dv "target/$HELPER_DIR/aicc-helper" 2>&1 | tee "$OUT/helper-codesign.txt"
+          lipo -archs "target/$HELPER_DIR/aicc-helper" | tee -a "$OUT/helper-codesign.txt"
+
+      # The manifest the Windows installer carries, written by the packaging's
+      # own script, which refuses a helper that is not its row's kind of file
+      # (for a Mac row: a thin Mach-O file of the row's CPU that carries a
+      # signature), as on the Linux job.
+      - name: Write the helper's manifest as for the installer
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/write-helper-manifest.mjs --only-present
+          cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
+
+      # The device check's post-connect command attaches to a tmux session (D20).
+      - name: Install tmux from Homebrew
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          set -euo pipefail
+          brew install tmux
+          tmux -V
+
+      # What the Linux job's rc step gives the account, on a Mac: the fake CLI
+      # as `claude` in the folder the first part's ~/.zprofile puts on a login
+      # shell's PATH (P6's fallback, ADR-030). An exec over the job's sshd sees
+      # neither the rc file's marker nor `claude`, an interactive login shell
+      # there sees both, or the step fails.
+      - name: Give the account's login PATH a claude (the fake CLI)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          set -euo pipefail
+          cp helper/target/remote-helper-e2e/aicc-fake-cli "$HOME/aicc-e2e-bin/claude"
+          me=$(whoami)
+          s() { ssh -o BatchMode=yes -p "$PORT" "$me@127.0.0.1" "$@"; }
+          exec_sees=$(s 'echo "${AICC_RC_MARK:-unset} $(command -v claude || echo none)"' | tail -n 1)
+          il_cmd='exec zsh -ilc '"'"'echo "${AICC_RC_MARK:-unset} $(command -v claude || echo none)"'"'"
+          il_sees=$(s "$il_cmd" </dev/null 2>/dev/null | tail -n 1)
+          echo "an exec sees: $exec_sees"
+          echo "an interactive login shell sees: $il_sees"
+          [ "$exec_sees" = "unset none" ] || { echo "::error::the exec sees what only a login shell should"; exit 1; }
+          [ "$il_sees" = "from-rc $HOME/aicc-e2e-bin/claude" ] || { echo "::error::zsh -il does not see the rc file's marker and claude"; exit 1; }
+
+      # #519's list on a Mac host, as the Linux job runs it (its header says
+      # what each part covers), with the entry's helper and fake CLI.
+      - name: Run the remote helper device check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_HELPER_FAKE_CLI: helper/target/remote-helper-e2e/aicc-fake-cli
+          REMOTE_HELPER_EXPECT_RC: '1'
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-helper-device.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest.json"
+
+      - name: Fail a run in which no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan decision D13 on a real Mac file system, and fact F11: an extended
+      # attribute on ~/.aicc (the Check passes), an access list entry it hides
+      # from `ls -l` (the next Check is refused as not private), the entry off
+      # (it passes again). After the device check (never beside it: both use
+      # the account's ~/.aicc).
+      - name: Run the folder check on the machine (an extended attribute on ~/.aicc, and an access list it hides)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-mac-folder.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-folder.json"
+
+      - name: Fail the folder check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      - name: Upload the two programs, the manifest and the readings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: remote-helper-e2e-${{ matrix.leg }}
-          path: ${{ runner.temp }}/remote-helper-e2e
+          path: |
+            helper/target/remote-helper-e2e
+            ${{ runner.temp }}/remote-helper-e2e
           if-no-files-found: warn
           retention-days: 14
 

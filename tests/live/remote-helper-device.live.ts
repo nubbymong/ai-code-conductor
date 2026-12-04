@@ -1,7 +1,10 @@
 /**
  * Remote step 1's device check (plan 2.1.3-beta.17, section A2, rule 35;
  * aicc_planning#411): the app's own remote-helper code, under Node, against a
- * real Linux host over real ssh, with key sign-in only.
+ * real Linux host over real ssh, with key sign-in only. From 2.1.3-beta.29
+ * (plan section 5.7, step L5.8) also a real Mac host: the
+ * remote-helper-e2e-macos job runs it there, with the Mac row's helper and
+ * fake CLI, each signed ad hoc, and zsh as the account's login shell.
  *
  * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml (a
  * localhost sshd on GitHub's Linux runner: no host and no secret), and, for a
@@ -13,10 +16,11 @@
  *
  * What it takes, from the environment (no secret anywhere):
  *   REMOTE_HELPER_HOSTS     a JSON file: { "host": ..., "user": ..., "port": ... }
- *   REMOTE_HELPER_BIN       the static Linux helper (the job's build, or its artifact)
+ *   REMOTE_HELPER_BIN       the leg's helper: the static Linux one, or a Mac one signed
+ *                           ad hoc (the job's build, or its artifact)
  *   REMOTE_HELPER_MANIFEST  its manifest, written by scripts/write-helper-manifest.mjs
  *                           as for the installer (the job's, or its artifact's)
- *   REMOTE_HELPER_FAKE_CLI  aicc-fake-cli for Linux; it is copied to a temporary
+ *   REMOTE_HELPER_FAKE_CLI  aicc-fake-cli for the leg's system; it is copied to a temporary
  *                           folder on the host for the session steps and removed after
  *   REMOTE_HELPER_EXPECT_RC '1' where the account's rc files were set up by the job:
  *                           a line printed by ~/.bashrc, and AICC_RC_MARK and a
@@ -272,6 +276,13 @@ async function otherBuild(): Promise<{ manifest: string; file: string }> {
   note('other-build', { version: bumped, status: built.status, error: built.error?.message ?? null, stderr: String(built.stderr ?? '').slice(-4000) })
   if (built.status !== 0) throw new Error(`the other build failed (${built.error?.message ?? `exit ${built.status}`}): ${String(built.stderr ?? '').slice(-600)}`)
   const file = path.join(otherDir, 'target', rustTarget, 'release', 'aicc-helper')
+  // A Mac row's file must carry a code signature (the app's Mach-O check), so
+  // it is signed ad hoc, as the job signs its own build (plan section 5.6).
+  if (LEG.os === 'Darwin') {
+    const signed = spawnSync('codesign', ['--force', '--sign', '-', file], { encoding: 'utf8', timeout: 120_000 })
+    note('other-build-signed', { status: signed.status, error: signed.error?.message ?? null, stderr: String(signed.stderr ?? '').slice(-600) })
+    if (signed.status !== 0) throw new Error(`the other build was not signed (${signed.error?.message ?? `exit ${signed.status}`}): ${String(signed.stderr ?? '').slice(-600)}`)
+  }
   const { hostHelperManifest } = await import('../../scripts/write-helper-manifest.mjs')
   const { HOST_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
   const packaged = HOST_HELPERS.find((h: { id: string }) => h.id === LEG.row.id)
@@ -501,7 +512,7 @@ afterAll(() => {
   }
 })
 
-describe('remote helper on a real Linux host', () => {
+describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', () => {
   it('adds the machine: the question first, then probe, upload, hash equal to the manifest, version and self-test', async () => {
     const configs = [{ id: 'e2e', label: 'e2e host', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user } }]
     const q = await machines.prepare(configs, 'e2e')
@@ -831,9 +842,15 @@ describe('remote helper on a real Linux host', () => {
 
   it('a Terminal only tab whose post-connect command attaches to a tmux session started elsewhere (D20): attached, typed into, detached back to a shell with the command\'s variable gone; the command never on a command line; closing it leaves the tmux session running (planning #485)', async () => {
     // The tmux session the app did not start, on a server of the test's own.
-    const tmux = sshRun('command -v tmux || echo none').out.trim().split('\n').pop()
-    if (!tmux || tmux === 'none') throw new Error('tmux is not on the host: the attach step (D20) needs it (the CI job installs it)')
-    const made = sshRun('tmux -L aicc-e2e-attach new-session -d -s e2e-attach -x 100 -y 30 \'echo "T3:in-$((1+1))-tmux"; exec sh\' && echo made')
+    // tmux is found as an interactive login shell there finds it, where the
+    // post-connect command runs: a plain exec's PATH on a Mac does not name
+    // Homebrew's folder (2.1.3-beta.29, plan step L5.8). The test's own
+    // commands name it by that path.
+    const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null').out.trim().split('\n').pop()?.trim()
+    note('plain-3-tmux', found ?? '')
+    if (!found || !found.startsWith('/')) throw new Error('tmux is not on the login PATH there: the attach step (D20) needs it (the CI job installs it)')
+    const tmux = `'${found}'`
+    const made = sshRun(`${tmux} -L aicc-e2e-attach new-session -d -s e2e-attach -x 100 -y 30 'echo "T3:in-$((1+1))-tmux"; exec sh' && echo made`)
     // Review fix round: the test's tmux server goes in this outer finally, so
     // an assertion that fails anywhere below never leaves it on the runner.
     try {
@@ -869,7 +886,7 @@ describe('remote helper on a real Linux host', () => {
         await until('the detach', () => /\[detached/.test(out))
         pty.write(`echo "T4:\${AICC_POST_CONNECT-unset}:${INTERACTIVE}:$(pwd)"\r`)
         await until('the shell after the command', () => out.includes(`T4:unset:i:${machine.home}`))
-        expect(sshRun('tmux -L aicc-e2e-attach has-session -t e2e-attach && echo alive').out.trim()).toBe('alive')
+        expect(sshRun(`${tmux} -L aicc-e2e-attach has-session -t e2e-attach && echo alive`).out.trim()).toBe('alive')
       } finally {
         pty.kill()
         await pty.ended
@@ -878,9 +895,9 @@ describe('remote helper on a real Linux host', () => {
       }
       await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
       // Closing the tab ended its terminal and left the tmux session it attached to running, as the usual path does.
-      expect(sshRun('tmux -L aicc-e2e-attach has-session -t e2e-attach && echo alive').out.trim()).toBe('alive')
+      expect(sshRun(`${tmux} -L aicc-e2e-attach has-session -t e2e-attach && echo alive`).out.trim()).toBe('alive')
     } finally {
-      sshRun('tmux -L aicc-e2e-attach kill-server 2>/dev/null; true')
+      sshRun(`${tmux} -L aicc-e2e-attach kill-server 2>/dev/null; true`)
     }
   })
 
