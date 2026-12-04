@@ -43,12 +43,14 @@ export const ACCOUNT_GUTTER = 'pl-[34px]'
  *  its own heading in the header row (RESETS_HEADING).
  *
  *  The Resets column says a day and a time at 12 px, as the figure beside
- *  it is: its longest phrase, a used-up window's "back at tomorrow 12:00 pm",
- *  is 158.8 px in the page's Inter (measured from its advance widths, the
- *  figures tabular); "reset 30 Dec 12:00 pm" is 132.6, "Tomorrow 12:00 pm"
- *  117.7. Its 36 px over the old 128 px track came from the bar's floor (132
- *  to 96), so the Usage floor (402 px) and WIDE_FROM_PX stay. One template
- *  for every line, so bars, figures and reset times align down the page. */
+ *  it is: its longest phrase, a used-up window's "back tomorrow 12:59 pm",
+ *  is 144.3 px in the page's Inter (its advance widths, the figures
+ *  tabular), and the longest in a 24-hour clock, "back tomorrow 10:59",
+ *  123.2; accounts-widths.test.ts measures every value it can show, in both
+ *  clocks and every month, against this track. Its 36 px over the old 128
+ *  px track came from the bar's floor (132 to 96), so the Usage floor (402
+ *  px) and WIDE_FROM_PX stay. One template for every line, so bars, figures
+ *  and reset times align down the page. */
 export const RESETS_PX = 164
 export const METER_COLS = 'grid-cols-[44px_minmax(96px,1fr)_68px_minmax(0,164px)]'
 /** The header row's Usage cell lays its words on the same tracks: "Usage"
