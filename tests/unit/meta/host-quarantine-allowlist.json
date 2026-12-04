@@ -80,6 +80,10 @@
     {
       "path": "tests/wp1/traceability.test.ts",
       "reason": "Runs read-only git (merge-base, rev-parse, diff) against this checkout; the cases that would fetch are given a fake git."
+    },
+    {
+      "path": "tests/unit/e2e-launch-evidence.test.ts",
+      "reason": "Names icacls.exe only inside a sample [jank] log line, an in-memory string the launch-evidence filter keeps and the test reads back. The suite touches no file, starts no process and changes no ACL: every value is made in memory."
     }
   ],
   "headerRequired": [
