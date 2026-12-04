@@ -154,13 +154,18 @@ const NOT_REVISION = noneOf(`${DIGITS}${UPPER}${LOWER}._/~^@{}-`)
 // ── the parts ────────────────────────────────────────────────────────────────
 
 /** The checks every script makes first (the module comment). `N`, `D` and `I`
- *  are set before it from the first three values. */
+ *  are set before it from the first three values. `pv`: a private folder of
+ *  the user's. 2.1.3-beta.29 (plan decision D13): macOS writes `@` after the
+ *  mode of a folder with extended attributes, and then no `+` for an access
+ *  list, so `@` is taken only when `ls -lde` on the path (kept in `pq`, as
+ *  `set --` replaces it) prints that one line, no access list; `+` is still
+ *  refused. Neither GNU nor BusyBox `ls` prints `@`. */
 const CHECKS = [
   'set -f',
   'u=$(id -u)',
   'r() { echo "AICC-RESULT $N $*"; }',
   'no() { r end refused "$1"; exit 0; }',
-  'pv() { set -- $(ls -ldn "$1" 2>/dev/null); [ "$3" = "$u" ] || return 1; case "$1" in drwx------|drwx------.) return 0;; esac; return 1; }',
+  'pv() { pq=$1; set -- $(ls -ldn "$1" 2>/dev/null); [ "$3" = "$u" ] || return 1; case "$1" in drwx------|drwx------.) return 0;; drwx------@) pn=$(ls -lde "$pq" 2>/dev/null | wc -l); pn=$((pn+0)); [ "$pn" -eq 1 ] && return 0;; esac; return 1; }',
   `case "$D" in *${NOT_HEX}*|"") no bad-device-id;; esac`,
   '[ ${#D} -eq 32 ] || no bad-device-id',
   'case "$HOME" in /*) ;; *) no home-not-absolute;; esac',
@@ -527,13 +532,18 @@ const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
  *  end its line or reach `echo` as an escape; and whether Raspberry Pi OS's
  *  own file is there (a word, nothing read from it). They only read, as the
  *  user, and nothing read is used again on the machine. A file that is not
- *  there reads as an empty line. */
+ *  there reads as an empty line. 2.1.3-beta.29 (plan section 5.4): a Mac has
+ *  no os-release, so on a Mac (`uname -s` says Darwin) the first 64 bytes of
+ *  `sw_vers -productVersion`'s answer are read too, as hex, and the app keeps
+ *  them only when they are a version (os-release.ts macosVersion). Like the
+ *  other reads, it sends nothing anywhere but its errors to /dev/null. */
 export const SYSTEM_READS: readonly string[] = [
   HEX,
   'f=/etc/os-release; [ -f "$f" ] || f=/usr/lib/os-release',
   'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
   'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
   '[ -f /etc/rpi-issue ] && r rpi-os yes',
+  '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
@@ -545,7 +555,7 @@ export const SYSTEM_READS: readonly string[] = [
  *  git version. `W` is `timeout 10` where the machine has it, so a
  *  `codex --version` that does not answer cannot hold the probe. Whether
  *  reviews run on a machine is not read there: it is this build's record of
- *  the probes PV1 and PV2 by architecture (codex-review-remote.ts
+ *  the probes PV1 and PV2 by row (codex-review-remote.ts
  *  REMOTE_REVIEW_PROVEN). */
 const REVIEW_PROBE_READS = [
   'W=; command -v timeout >/dev/null 2>&1 && W="timeout 10"',

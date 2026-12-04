@@ -27,7 +27,8 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ')
 const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const machines = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body)
 const EM_DASH = String.fromCharCode(0x2014)
-const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and macOS and Windows machines ('
+// 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
+const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and Windows machines ('
 
 describe('the Settings switch text (planning #488 review)', () => {
   const parts = REMOTE_SWITCH_TEXT.split('\n\n')
@@ -48,6 +49,13 @@ describe('the Settings switch text (planning #488 review)', () => {
     expect(parts[2]).toContain('A config whose Runtime settings the app does not accept (a container name or folder it refuses) keeps the usual SSH path for any tab, which refuses it and says why.')
     expect(parts[2]).not.toContain('A Terminal only tab with no container')
     expect(parts[2]).not.toContain('unless its config saves a sudo password for it')
+  })
+
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac and a 32-bit ARM Linux machine, so the switch
+  // text names the machines by system only.
+  it('a tab goes through the helper on a Linux or Mac machine', () => {
+    expect(parts[0]).toContain('with no container, to a Linux or Mac machine you added and checked on the Machines page,')
+    expect(REMOTE_SWITCH_TEXT).not.toContain('x86-64 or arm64')
   })
 
   it('the not-yet list names a Claude Code or Codex session in a container, not containers as a whole', () => {

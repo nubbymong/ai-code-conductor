@@ -16,7 +16,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remoteCwd, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
 import { composeFetchHostScreenshotPrompt } from '../../../src/renderer/utils/imageTransfer'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -95,6 +95,30 @@ describe('remote session: the launch', () => {
     await until('the resize', () => holder.size?.cols === 120 && holder.size.rows === 40)
     t.pty.kill()
     await t.pty.ended
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.4, step L4.6): LANG where the host's login gave none is chosen by its
+// system, as not every macOS has a C.UTF-8 locale: en_US.UTF-8 on a Mac, C.UTF-8 on Linux. A host's own
+// LANG is kept on either. The CLI's launch, a plain terminal's and the run mode's environment all take it.
+describe('remote session: LANG by system', () => {
+  const MAC: RemoteMachineRecord = { ...MACHINE, host: 'mac.lan', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', claudePath: '/opt/homebrew/bin/claude', path: '/opt/homebrew/bin:/usr/bin:/bin' }
+  const langs = (m: RemoteMachineRecord) => [
+    remoteLaunchSpec(m, { program: m.claudePath!, args: [], env: {} }, {}, '~', 100, 30).env.LANG,
+    remotePlainLaunchSpec(m, { partner: false }, {}, '~', 100, 30).env.LANG,
+    hostRunEnv(m).LANG,
+  ]
+
+  it('a Mac whose login gave no LANG gets en_US.UTF-8, and a Linux machine C.UTF-8', () => {
+    expect(hostLang({ os: 'Darwin', lang: null })).toBe('en_US.UTF-8')
+    expect(hostLang({ os: 'Linux', lang: null })).toBe('C.UTF-8')
+    expect(langs({ ...MAC, lang: null })).toEqual(['en_US.UTF-8', 'en_US.UTF-8', 'en_US.UTF-8'])
+    expect(langs({ ...MACHINE, lang: null })).toEqual(['C.UTF-8', 'C.UTF-8', 'C.UTF-8'])
+  })
+
+  it('a LANG the host gave is kept, on a Mac and on Linux', () => {
+    expect(langs({ ...MAC, lang: 'fr_FR.UTF-8' })).toEqual(['fr_FR.UTF-8', 'fr_FR.UTF-8', 'fr_FR.UTF-8'])
+    expect(langs({ ...MACHINE, lang: 'en_GB.UTF-8' })).toEqual(['en_GB.UTF-8', 'en_GB.UTF-8', 'en_GB.UTF-8'])
   })
 })
 

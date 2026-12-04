@@ -421,6 +421,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         )}
       >
         {switchOn && m.persistentNote && <p className={NOTE_CLASS} style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</p>}
+        {switchOn && m.noCliNote && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-machine-no-cli">{m.noCliNote}</p>}
         {keptWhy && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</p>}
       </MachineHead>
       {/* Planning #518 step 1: the accounts fold stays as it shipped, a stopgap until step 2. */}

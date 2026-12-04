@@ -95,3 +95,22 @@ describe('the record keeps what it read', () => {
     expect(again.views(() => SHA)[0].persistentNote).toContain('Press Check')
   })
 })
+
+// 2.1.3-beta.29 (plan decision D8, step L4.3): a Mac has no loginctl, so its
+// Check reads nothing of logind, which on Linux keeps SSH Persistent tabs on
+// the usual path. A holder on a Mac outlives the login that started it (probe
+// P3), so its record reads as not ending your processes, and its card has no
+// note.
+describe('a Mac, which has no logind', () => {
+  it('its Check reads nothing of logind, and its card has no note', async () => {
+    const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+    const mac = { os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', claude: '/opt/homebrew/bin/claude', 'logind-kill': '', 'logind-exclude': '', linger: '' }
+    const m = new RemoteMachines({ runner: new FakeSsh(host(mac)), store: memoryStore(), bundled: async () => ({ ok: true, helpers: [HELPER, MAC] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    const r = await m.add(q.token)
+    expect(r.ok, r.message).toBe(true)
+    expect(m.list()[0]).toMatchObject({ os: 'Darwin', arch: 'arm64', logind: { kill: '', exclude: '', linger: '' } })
+    expect(m.views(() => SHA)[0].persistentNote).toBeUndefined()
+  })
+})
