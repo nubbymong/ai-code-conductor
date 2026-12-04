@@ -26,7 +26,7 @@ const tabsToldRestored: Array<{ tabs: Array<{ id: string; cwd?: string }>; inSto
   pty: { tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => { tabsToldRestored.push({ tabs: structuredClone(tabs), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) } },
 }
 
-const { restoreSavedSessions, buildSessionState, buildSessionStateWithResumeTargets, hydrateDetachedFromSavedState } = await import('../../../src/renderer/session-persistence')
+const { restoreSavedSessions, buildSessionState, buildSessionStateWithResumeTargets, hydrateDetachedFromSavedState, markSavedForUpdate, restoreOfferAtStart } = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -145,6 +145,27 @@ describe('restoreSavedSessions -- the restore lands', () => {
     await restoreSavedSessions(state([saved({ id: 'b' })]), ref(), deps())
     expect(useAccountGateStore.getState().consumePredetermined('b')).toBe(false)
     expect(useAccountGateStore.getState().wasRestored('b')).toBe(true)
+  })
+
+  it("aicc_planning#515: the restore after an update with Save sessions skips the account choice even in 'ask'; the same restore without it still asks", async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, resumeAccountMode: 'ask' } })
+    await restoreSavedSessions(state([saved({ id: 'a', profileId: 'p2' }), saved({ id: 'b', provider: 'codex' }), saved({ id: 'c', shellOnly: true })]), ref(), { ...deps(), afterUpdate: true })
+    for (const id of ['a', 'b', 'c']) {
+      expect(useAccountGateStore.getState().wasRestored(id), id).toBe(true)
+      expect(useAccountGateStore.getState().consumePredetermined(id), id).toBe(true)
+    }
+    // A normal relaunch in 'ask': the gate opens per restored session, as before.
+    await restoreSavedSessions(state([saved({ id: 'd', profileId: 'p2' })]), ref(), { ...deps(), afterUpdate: false })
+    expect(useAccountGateStore.getState().consumePredetermined('d')).toBe(false)
+    await restoreSavedSessions(state([saved({ id: 'e', profileId: 'p2' })]), ref(), deps())
+    expect(useAccountGateStore.getState().consumePredetermined('e')).toBe(false)
+  })
+
+  it('aicc_planning#515: the restore writes the set back without the update mark', async () => {
+    const offer = restoreOfferAtStart(markSavedForUpdate(state([saved({ id: 'a' })]), '2.1.3-beta.27'), '2.1.3-beta.28').offer
+    await restoreSavedSessions(offer, ref(), { ...deps(), afterUpdate: true })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0]).not.toHaveProperty('savedForUpdate')
   })
 
   it('MUTANT 4: fires ONE reachability pass over the rehydrated left-running registry', async () => {

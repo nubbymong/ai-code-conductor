@@ -78,6 +78,13 @@ describe('shouldPredetermineRestoredAccount (#446)', () => {
   })
   it("does NOT predetermine under 'ask' (the gate opens per restored session)", () => {
     expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
+    expect(shouldPredetermineRestoredAccount('ask', {})).toBe(false)
+    expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: false })).toBe(false)
+  })
+  it("aicc_planning#515: the restore after an update with Save sessions predetermines whatever the setting, 'ask' included", () => {
+    for (const v of ['ask', 'auto-last', undefined, null, 'anything']) {
+      expect(shouldPredetermineRestoredAccount(v, { afterUpdate: true }), String(v)).toBe(true)
+    }
   })
 })
 
@@ -108,8 +115,8 @@ describe('Settings, Resuming sessions wording (O9)', () => {
     expect(section).toContain('>Ask each time, with that account already chosen</option>')
     expect(section).not.toContain('Auto-resume last')
   })
-  it('says which sessions it does not touch, and nothing about a Codex sign-in on this computer', () => {
-    expect(section).toContain("Only matters with two or more Claude accounts. Applies when the app restarts and reopens your sessions. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.")
+  it('says which sessions it does not touch, that an update with Save sessions asks nothing, and nothing about a Codex sign-in on this computer', () => {
+    expect(section).toContain("Only matters with two or more Claude accounts. Applies when the app reopens your sessions. After an update where you chose Save sessions, each session carries on as it was, with nothing asked. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.")
     expect(section).not.toMatch(/this computer/i)
     expect(section).not.toContain(String.fromCodePoint(0x2014))
   })
