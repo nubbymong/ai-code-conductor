@@ -522,6 +522,24 @@ export interface StatuslineData {
   modelId?: string
 }
 
+/**
+ * Where a session's auto-compact level lies, from its status line updates so
+ * far (planning #525): worked out in the renderer by
+ * components/terminal/autoCompactLevel.ts and kept on the session's record
+ * (sessionStore's `autoCompactBounds`). Here beside StatuslineData, the
+ * updates it comes from, so the store need not import a component module.
+ */
+export interface AutoCompactBounds {
+  /** The lowest level the updates allow, in tokens; 0 when only shares of 100 have come. */
+  low: number
+  /** The highest level the updates allow, in tokens. */
+  high: number
+  /** The window the updates were measured in: a new window starts again. */
+  window: number
+  /** The model the updates were for (its id, else its name): a new model starts again. */
+  model?: string
+}
+
 // ── Agent Templates ──
 
 // ── Cloud Agents ──

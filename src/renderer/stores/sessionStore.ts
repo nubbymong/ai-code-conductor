@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { ProviderId, CodexOptions, TerminalOptions, SshRuntime } from '../../shared/types'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../shared/usage-types'
-import type { AutoCompactBounds } from '../components/terminal/autoCompactLevel'
+import type { AutoCompactBounds } from '../../shared/types'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 

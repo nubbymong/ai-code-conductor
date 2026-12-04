@@ -40,19 +40,7 @@
  * window, as the other provider's are (often not a whole number, and when one
  * is, its range holds the window).
  */
-import type { StatuslineData } from '../../../shared/types'
-
-/** Where a session's auto-compact level lies, from its updates so far. */
-export interface AutoCompactBounds {
-  /** The lowest level the updates allow, in tokens; 0 when only shares of 100 have come. */
-  low: number
-  /** The highest level the updates allow, in tokens. */
-  high: number
-  /** The window the updates were measured in: a new window starts again. */
-  window: number
-  /** The model the updates were for (its id, else its name): a new model starts again. */
-  model?: string
-}
+import type { AutoCompactBounds, StatuslineData } from '../../../shared/types'
 
 /** The fields of a status line update the bounds are worked out from. */
 export type AutoCompactUpdate = Pick<StatuslineData, 'contextUsedPercent' | 'contextWindowSize' | 'inputTokens' | 'model' | 'modelId'>

@@ -16,9 +16,9 @@ import {
   updateRange,
   nextAutoCompactBounds,
   autoCompactLevel,
-  type AutoCompactBounds,
   type AutoCompactUpdate,
 } from '../../../src/renderer/components/terminal/autoCompactLevel'
+import type { AutoCompactBounds } from '../../../src/shared/types'
 
 /** The share Claude Code 2.1.336 sends for `tokens` against an auto-compact
  *  level (its qms: Math.round(o / r * 100), held to 0-100). Against the
