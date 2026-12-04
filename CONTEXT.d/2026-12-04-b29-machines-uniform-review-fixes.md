@@ -100,12 +100,14 @@ the used-up Sonnet cut), this round is the later.
 - Why. The day and time needed a 164 px track and read slowly. The owner, 4 Dec 2026: "WHy dont
   you simply have resets represented in a number of hours from now", and, of the sort it makes
   possible: "Yes then you have a good numeric people can ordeer by if they wish".
-- What the column says. The time from now, in whole units rounded down, so a reset is never
-  said to be sooner than it is: "in 42m", "in 2h 14m", "in 2h" on the hour, "in 3d 4h" from a
-  day; "in 1m" under a minute, never "in 0m". A used-up window: "back in 2h 14m" (still the one
+- What the column says. The time from now, in whole units rounded UP at the unit shown (Round 4
+  below corrected this from "rounded down", which said the opposite of its purpose), so a reset is
+  never said to be sooner than it is: "in 42m", "in 2h 14m", "in 2h" on the hour, "in 3d 4h" from
+  a day; "in 1m" under a minute, never "in 0m". A used-up window: "back in 2h 14m" (still the one
   red phrase). A window past its reset (0% used): "reset 12m ago", "reset 3h ago", "reset 2d
   ago", "reset just now" under a minute; at its reset time exactly it has reset. The heading
-  stays "Resets" and the cell does not repeat the word. The words are the same in every locale.
+  stays "Resets" and the cell does not repeat the word. The words call no locale formatting, so
+  they are the same in every locale.
 - Tooltip. The exact day and time is the cell's title, in resetDayTime's words: "Resets Tomorrow
   8:50 am", "Back Tomorrow 8:50 am", "Reset Today 1:05 pm". The line's toggle covers the cell,
   so the toggle takes that title while the pointer is over a reset, cut or not.
@@ -135,8 +137,8 @@ the used-up Sonnet cut), this round is the later.
   the open point that a wider bar floor was for the owner.
 - Header wait: the tracks before Resets are 293 px at the floor (were 228). "Usage" and a wait
   under ten minutes are 285.01 px and fit on one line; a wait of an hour or more is 302.23 px
-  (316.50 for a 30-day wait) and wraps to exactly two lines, as before. A wait of ten minutes to
-  an hour is 292.15 px, within kerning of the track: one line or two, never three.
+  (316.50 for a 30-day wait) and wraps to two lines. A wait of ten minutes to an hour is 292.15
+  px, within kerning of the track: one line or two, never three (Round 4 says what is pinned).
 - NIT (a), from the Round 2 recheck, for the pre-stable look. The caption puts the hot line's
   bar at the bottom of its 20 px row instead of the middle. The review put it as the gap between
   the 5h and Weekly bars growing from 20 to 24 px. From the classes: a plain line's 4 px bar sits
@@ -147,8 +149,9 @@ the used-up Sonnet cut), this round is the later.
 - NIT (b): the release sweep item for this work is now "the caption over the bar" and "Resets as
   time from now", and beta.29's changelog must say both. No changelog entry is in this branch;
   beta.28's released entry and its pin (beta28-release-copy.test.ts) are left as they are.
-- Surfaces. The Feature Guide (Accounts and the Codex line), the Account usage tip, the tour step
-  and the user guide's Codex usage section say the new reset words and the four sorts.
+- Surfaces. The Feature Guide (Accounts and the Codex line) says the new reset words and the four
+  sorts; the Account usage tip, the tour step and the user guide's Codex usage section name the
+  four sorts (they never described the reset wording).
   beta27-release-copy.test.ts now pins only the three sort labels beta.27 shipped. Still owed at
   the release sweep: README.md's Accounts paragraph (it lists Room, Weekly or Name) and the
   changelog.
@@ -159,3 +162,60 @@ Still open after Round 3:
   owed in the pre-stable round.
 - The medium-weight measure relies on the helper's HVAR reading; its own check is that tabular
   figures keep one width at 400, 500 and 900 and that text widens with weight.
+
+Round 4 (the Round 3 recheck: 1 MINOR, 3 NITs): the rounding, the header, two records, two docs.
+
+- MINOR, the rounding. Round 3 (681253bb) rounded the time still to wait DOWN and recorded that as
+  "so a reset is never said to be sooner than it is". The two halves contradict each other:
+  rounding a wait down makes it shorter, so 2h 14m 59s read "in 2h 14m" and 3d 4h 59m read "in 3d
+  4h", up to a minute and up to an hour early, and a used-up window's "back in 3d 4h" could show
+  up to an hour before the account was back. The test under that title pinned the early reading.
+  Reading kept: the stated purpose, never sooner, over the mechanism, rounding down. The
+  decision gives the purpose twice and the harmful direction is a used-up account's "back in";
+  keeping the floor would have meant striking the purpose from the decision and from three
+  records. The wait now rounds UP at the unit shown, the minute under a day and the hour from a
+  day: 2h 14m 1s is "in 2h 15m", 3d 4h 1m is "in 3d 5h", 59m 30s is "in 1h", 23h 59m 30s is "in
+  1d", 6d 23h 30m is "in 7d"; a time exactly on the unit says itself; under a minute is "in 1m"
+  with no special case. It can be later than the truth by less than the unit shown, never
+  sooner. "reset ... ago" stays rounded down, which is the safe direction for a time since. The
+  widest value is still "back in 23h 59m", so RESETS_PX (99) and METER_COLS do not move. Seed
+  values that carry 42 minutes now read one hour more (1d 19h, 3d 17h, 4d 21h), and the sort
+  test's fixture is half a minute short, not over, so the minutes it names are the ones shown.
+  A sweep from 1 ms to 8 days holds "never shown sooner, never a unit later, no unit of 0"; the
+  rounding test and the sweep are red against the old source (10 of 164 failed). Commit
+  681253bb's body still says "rounded down" and cannot be amended; 6077fe59 supersedes it, and the
+  PR body must not repeat it.
+- NIT, the header's two lines. Reading kept: "never more than two lines", and two lines from an
+  hour at the Usage floor, not "exactly two lines for every wait". A steady two-line header would
+  put the wait on a second line at every Usage width, including the wide ones where it sits
+  beside "Usage" on one line today, a layout change nobody approved; and the flip with the wait's
+  length is old (before Round 3 it happened at Usage widths of about 459 to 476 px, by the
+  recheck's figures). Measured, not pinned: at the floor a wait of 10:00 to 59:59 is 292.15 px
+  against 293 px of room (one line, within kerning); a wait of 1:00:00 or more is 302.23 px, 9.2
+  px more than the floor gives. So between Usage widths of 402 and about 411 px the header row is
+  43 px while a wait of an hour or more shows, and drops to 24 px when the countdown goes under
+  an hour: the ledger moves up 19 px once. The widths test holds one line under ten minutes, two
+  lines from an hour and never more than two between; its title no longer says "within a pixel
+  of one line" as if that were asserted, and layout.ts says the same. Whether a header that stays
+  at two lines was meant is the orchestrator's call; nothing here prevents it.
+- NIT, two records that said more than was proven. The Round 3 "Surfaces" bullet now says that the
+  Feature Guide has the new reset words and the tip, the tour step and the user guide name the
+  four sorts. "The words are the same in every locale" now says what it rests on: the Resets words
+  call no locale formatting, so they cannot differ, and the test checks en-US against en-GB (the
+  widths test header, its title and the Round 3 bullet).
+- NIT, two stale docs. The accountUsageSort setting's doc lists 'reset' (Resets soonest).
+  resetDayTime's third argument, which lower-cased the day after a word and no caller used, is
+  dropped with its one test line; the function, its other tests and the tooltip are as before.
+  The widths test's value sweep was written for the floor and ran to "in 100d", one day past
+  the 99 days its header names, and missed "in 1m": its probes are half a minute short now, and
+  the test holds both ends of the range (red against the old probes).
+
+Still open after Round 4:
+
+- The two pending items from Round 3 stand: the ADR-009 pass for HeldSession.tabId and accountId
+  over the preload bridge (pre-stable round), and README.md's Accounts paragraph (it lists Room,
+  Weekly or Name) with beta.29's changelog at the release sweep: it must say "the caption over the
+  bar", "Resets as time from now" (counting down, rounded up, the exact time on hover) and the
+  fourth sort.
+- A 10:00 to 59:59 wait at the Usage floor is one line or two by kerning; the two-line header
+  between 402 and about 411 px is measured, not seen.
