@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ProviderId, CodexOptions, TerminalOptions, SshRuntime } from '../../shared/types'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../shared/usage-types'
+import type { AutoCompactBounds } from '../components/terminal/autoCompactLevel'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 
@@ -88,6 +89,15 @@ export interface Session {
   linesRemoved?: number
   contextWindowSize?: number
   inputTokens?: number
+  /** Claude Code's auto-compact level for this run, in tokens, where it is
+   *  below the window (planning #525): the context share is of it, and the
+   *  strip shows "tokens / level (window)". Set with the share, the tokens
+   *  and the window as one reading (statusContextReading). */
+  autoCompactLevel?: number
+  /** Where the status line's updates so far put that level
+   *  (components/terminal/autoCompactLevel.ts). Cleared by a Restart; never
+   *  persisted. */
+  autoCompactBounds?: AutoCompactBounds
   outputTokens?: number
   totalDurationMs?: number
   rateLimitCurrent?: number

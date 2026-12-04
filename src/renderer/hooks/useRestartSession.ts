@@ -125,6 +125,11 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
     linesAdded: undefined,
     linesRemoved: undefined,
     inputTokens: undefined,
+    // planning #525: the auto-compact level is the run's own, worked out
+    // again from the new run's status line (an account switch comes through
+    // here, and the new run may compact at another level).
+    autoCompactLevel: undefined,
+    autoCompactBounds: undefined,
     outputTokens: undefined,
     totalDurationMs: undefined,
     rateLimitCurrent: undefined,

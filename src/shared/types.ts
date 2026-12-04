@@ -516,7 +516,9 @@ export interface StatuslineData {
   transcriptPath?: string
   /** Sentinel Trigger A: raw model id (data.model?.id) from the bridge script.
    *  `model` above is display-name-preferring; this field is id-first for
-   *  accurate registry matching. The renderer ignores it. */
+   *  accurate registry matching. The renderer reads it only to tell when a
+   *  session's model changes, which starts its auto-compact level again
+   *  (components/terminal/autoCompactLevel.ts, planning #525). */
   modelId?: string
 }
 

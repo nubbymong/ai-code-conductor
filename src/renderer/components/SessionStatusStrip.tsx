@@ -339,10 +339,14 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
     (session.usageBuckets == null || session.usageBuckets.length === 0) &&
     session.rateLimitCurrent == null
 
+  // The share used: the tokens over Claude Code's auto-compact level where the
+  // session has one below its window, else over the window (planning #525,
+  // statusContextReading), so the bar, the percentage and the colour all
+  // measure up to where Claude Code compacts.
   const pct = session.contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
-  // tokens over the window, planning #524), so the colour reads the shown
-  // figure: 69.6 shows as 70% in the 70% colour, as the card does.
+  // tokens over the level or the window, planning #524), so the colour reads
+  // the shown figure: 69.6 shows as 70% in the 70% colour, as the card does.
   const shownPct = Math.round(pct)
   // Context-meter thresholds: >85 danger, >=70 warning -- carried over from
   // the BottomBar middle zone verbatim.
@@ -504,8 +508,15 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
         )}
         {/* Account moved to the far-left of the strip (first child, above) — it
             is no longer part of the telemetry cluster. */}
+        {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
+            auto-compact level with the window in brackets, where the session
+            has a level below its window (planning #525); else "258k / 1.0m". */}
         {sl.showTokens && session.inputTokens != null && session.contextWindowSize && (
-          <span className="tabular-nums shrink-0">{formatTokens(session.inputTokens)} / {formatTokens(session.contextWindowSize)}</span>
+          <span className="tabular-nums shrink-0">
+            {session.autoCompactLevel != null
+              ? `${formatTokens(session.inputTokens)} / ${formatTokens(session.autoCompactLevel)} (${formatTokens(session.contextWindowSize)})`
+              : `${formatTokens(session.inputTokens)} / ${formatTokens(session.contextWindowSize)}`}
+          </span>
         )}
         {sl.showContextBar && session.contextPercent != null && (
           <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context">
