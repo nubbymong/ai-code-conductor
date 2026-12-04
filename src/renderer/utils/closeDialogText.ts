@@ -1,4 +1,5 @@
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
+import { persistentTab } from '../../shared/ssh-persistent'
 
 /**
  * aicc_planning#514: what the close and update dialogs say each choice does
@@ -32,23 +33,34 @@ export interface CloseDialogTab {
   remoteVia?: 'helper'
   remoteNotKept?: true
   remoteAnchored?: true
+  neverStarted?: boolean
+  sshRemoteReattachGone?: boolean
 }
 
 /**
  * An SSH tab whose session keeps running on its host when the app closes or
- * updates, by the app's own rule for SSH Persistent: its config's Connection
+ * updates, by the app's own rule for SSH Persistent, the one main's route
+ * goes by (shared/ssh-persistent.ts persistentTab): its config's Connection
  * (a config that never chose one is SSH Persistent: `detachable` absent or
- * true), and not a Terminal only tab (remote-helper/route.ts persistentTab).
- * What its start said wins over the config: kept by the session helper there
- * (remoteVia), not kept by that machine or ending with its connection
- * (remoteNotKept, remoteAnchored), or on the usual path without tmux
- * (sshTmuxPersistent false).
+ * true), and not a Terminal only tab. What its tab runs wins over the
+ * config:
+ * - kept by the session helper there (remoteVia), not kept by that machine
+ *   or ending with its connection (remoteNotKept, remoteAnchored), or on the
+ *   usual path without tmux (sshTmuxPersistent false);
+ * - a tab that started nothing (neverStarted: its provider off, its launch
+ *   refused) runs nothing on its host;
+ * - a restored tab whose remote session the restore's probe confirmed gone
+ *   (sshRemoteReattachGone) runs nothing there until it starts again. Once
+ *   it has, inside tmux (sshTmuxPersistent true), it is a new session there
+ *   (ssh-tmux.ts: the wrapper's fresh branch makes one when the old one is
+ *   gone), which a quit or an update leaves running as any other.
  */
 export function sshKeepsRunning(t: CloseDialogTab): boolean {
-  if (t.sessionType !== 'ssh' || !t.sshConfig || t.shellOnly || t.transient) return false
+  if (t.sessionType !== 'ssh' || !t.sshConfig || t.transient || t.neverStarted) return false
   if (t.remoteNotKept || t.remoteAnchored) return false
-  if (t.remoteVia === 'helper') return true
-  return t.sshConfig.detachable !== false && t.sshTmuxPersistent !== false
+  if (t.remoteVia === 'helper') return !t.shellOnly
+  if (t.sshRemoteReattachGone && t.sshTmuxPersistent !== true) return false
+  return persistentTab(t.sshConfig, t.shellOnly === true) && t.sshTmuxPersistent !== false
 }
 
 /** The update dialog's question to main: the open local tabs that are saved
