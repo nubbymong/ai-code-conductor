@@ -59,7 +59,7 @@ export function fullDate(ts: number): string {
 }
 
 /** Whole calendar days from `now` to `ts` (0: the same day). */
-function calendarDays(now: number, ts: number): number {
+export function calendarDays(now: number, ts: number): number {
   const a = new Date(now)
   const b = new Date(ts)
   const da = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())

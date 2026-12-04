@@ -42,7 +42,7 @@ import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
-import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, WIDE_FROM_PX, type LedgerLayout } from './layout'
+import { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, METER_COLS, RESETS_HEADING, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
 /** Lines' ages move on while the page stays open. */
@@ -421,12 +421,19 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               data-testid="accounts-columns"
             >
               <span className={ACCOUNT_GUTTER} data-testid="accounts-column-account">Account</span>
-              {/* "Usage" stands alone at the left, as the other headings do; the
-                  wait, named as the background check's, at the column's right
-                  end, over the reset times (#517 UX review). */}
-              <span className="flex items-center justify-between gap-3 min-w-0" data-testid="accounts-column-usage">
-                <span className="shrink-0">Usage</span>
-                {pausedUntil !== null && <RateLimitedLine as="span" lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
+              {/* The Usage column's heading lies on its meters' tracks
+                  (planning #518): "Usage" stands alone at the left, as the
+                  other headings do, with the wait, named as the background
+                  check's, at the right end of the label, bar and figure (#517
+                  UX review); then "Resets", over every line's reset time. The
+                  wait wraps there rather than being cut: at the column's
+                  floor its three tracks are 228 px, and its words up to 258. */}
+              <span className={`grid ${METER_COLS} gap-x-2.5 items-center min-w-0`} data-testid="accounts-column-usage">
+                <span className="col-span-3 flex items-center justify-between gap-3 min-w-0" data-testid="accounts-column-usage-title">
+                  <span className="shrink-0">Usage</span>
+                  {pausedUntil !== null && <RateLimitedLine as="span" wrap lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
+                </span>
+                <span className="min-w-0 truncate" data-testid="accounts-column-resets">{RESETS_HEADING}</span>
               </span>
               {layout === 'wide'
                 ? <><span data-testid="accounts-column-sign-in">Sign-in</span><span data-testid="accounts-column-web">Web session</span></>

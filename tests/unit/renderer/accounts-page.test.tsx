@@ -257,7 +257,7 @@ describe('the neatness pass, as the page is built', () => {
     expect(one('accounts-body')!.dataset.layout).toBe('wide')
     expect(all('accounts-columns')[0].children).toHaveLength(5)
     // The Usage heading's own word (the seed's rate limit follows it, #517).
-    expect(one('accounts-column-usage')!.firstElementChild!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.firstElementChild!.textContent).toBe('Usage')
     expect(['account', 'sign-in', 'web'].map((k) => one(`accounts-column-${k}`)!.textContent)).toEqual(['Account', 'Sign-in', 'Web session'])
     expect(container.textContent).not.toMatch(/Setup token|Lend/)
     act(() => root.unmount())
@@ -266,6 +266,31 @@ describe('the neatness pass, as the page is built', () => {
     expect(one('accounts-body')!.dataset.layout).toBe('narrow')
     expect(one('accounts-column-sign-in')!.textContent).toBe('Sign-ins')
     expect(one('accounts-column-web')).toBeNull()
+  })
+
+  // Planning #518 (the owner, on beta.27): the reset date and time get a
+  // column of their own. Its heading sits in the header row on the meters'
+  // own tracks, so it stands over every line's reset time, in both layouts.
+  it("a Resets heading in the header row, on the meters' tracks, over each line's reset times", async () => {
+    for (const wide of [true, false]) {
+      await draw(ownerSeed(), fakeActions(), { wide })
+      const usage = one('accounts-column-usage')!
+      expect(usage.className).toContain(METER_COLS)
+      expect(usage.className).toContain('gap-x-2.5')
+      expect([...usage.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['accounts-column-usage-title', 'accounts-column-resets'])
+      // "Usage" over the label, bar and figure; "Resets" in the fourth track, the one each line's reset is in.
+      expect(one('accounts-column-usage-title')!.className).toContain('col-span-3')
+      expect(one('accounts-column-resets')!.textContent).toBe('Resets')
+      for (const meters of all('accounts-meters')) {
+        expect(meters.className).toContain(METER_COLS)
+        expect(meters.className).toContain('gap-x-2.5')
+        const resets = all('accounts-reset', meters)
+        resets.forEach((r) => expect([...meters.children].indexOf(r) % 4).toBe(3))
+      }
+      expect(all('accounts-reset').length).toBeGreaterThan(0)
+      act(() => root.unmount())
+      root = createRoot(container)
+    }
   })
 
   it('the Account heading, the names and the group titles share one left edge: the 34 px gutter', async () => {
@@ -552,17 +577,22 @@ describe("the Account cell's lines", () => {
 // #517: the background check's rate limit is the host's, the same for every
 // account waiting on it: said once, in the Usage heading, never on a closed line.
 describe('the rate limit, once, in the Usage heading (#517)', () => {
-  it('the wait of an idle Claude Code line, named as the background check\'s, at the column\'s right end; no closed line says it', async () => {
+  it('the wait of an idle Claude Code line, named as the background check\'s, at the right end before Resets; no closed line says it', async () => {
     await draw(ownerSeed())
-    const heading = one('accounts-column-usage')!
+    const heading = one('accounts-column-usage-title')!
     // The word stands alone at the left; the note, with its subject, at the
     // right end (#517 UX review: "Usage Rate limited" read as the usage being
-    // limited).
+    // limited), which is now the end of the label, bar and figure, before
+    // the Resets heading (planning #518).
     expect(heading.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'min-w-0']))
     expect(heading.firstElementChild!.textContent).toBe('Usage')
     const note = one('accounts-rate-limited-page', heading)!
     expect(heading.lastElementChild).toBe(note)
     expect(note.textContent).toBe('Background check rate limited · retries in 9:32')
+    // Planning #518: it shares the column with the Resets heading, so at the
+    // column's floor its words wrap at the right end instead of being cut.
+    expect(note.className.split(' ')).toContain('text-right')
+    expect(note.className.split(' ')).not.toContain('truncate')
     // Phrasing content inside the heading's span: a span, not a paragraph.
     expect(note.tagName).toBe('SPAN')
     // The words are a status; the time, which changes every second, is not
@@ -576,6 +606,8 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     await click(one('accounts-row-toggle', rowOf(profileKey('h0bby'))))
     expect(all('accounts-rate-limited', rowOf(profileKey('h0bby')))).toHaveLength(1)
     expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.textContent).toBe('Rate limited · next check in 9:32')
+    // The open line's own note is cut as before (it has the whole read row).
+    expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.className.split(' ')).toContain('truncate')
   })
 
   // Spec 2.7 says "the shown profile lines that are not in use". The build
@@ -592,7 +624,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     // Teaching (parked) and Client C (to sign in again) carry a wait, and
     // nothing else does: the word alone.
     await draw(waits({ [pid('t3ach')]: NOW + 3 * 60_000, [pid('cl1entc')]: NOW + 2 * 60_000 }))
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     act(() => root.unmount())
     root = createRoot(container)
     // Two idle lines: the earlier wait.
@@ -603,7 +635,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     // Only Codex shown: no Claude Code line waits on the page.
     await draw({ ...waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000 }), provider: 'codex' as unknown })
     expect(all('accounts-row').map((r) => r.dataset.accountKey)).toEqual([registryKey(1)])
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     expect(one('accounts-rate-limited-page')).toBeNull()
   })
 
@@ -611,7 +643,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     const s = ownerSeed()
     const inUse = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...s.profiles.usage[pid('h0bby')], inSession: true } } } }
     await draw(inUse)
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     expect(one('accounts-rate-limited-page')).toBeNull()
   })
 })

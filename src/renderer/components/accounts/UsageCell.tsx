@@ -18,13 +18,13 @@
 // reading is); the open line adds only what the reason alone does not say
 // (which account a duplicate or wrong sign-in is on).
 import React from 'react'
-import { formatResetTime } from '../../utils/terminalFormatting'
 import { bucketPastReset, isModelBucket, relAgo } from '../../../shared/usage-labels'
 import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
 import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
 import { METER_COLS } from './layout'
+import { calendarDays, shortDate } from './ledger'
 import {
   MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
   UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, fillColour, inSessionLine, readingLine, signInWhy,
@@ -81,16 +81,46 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
+/** When a window resets, as the Resets column says it (planning #518): a
+ *  day and a time, always. "Today 8:50 am", "Tomorrow 8:50 am", else the
+ *  page's short date, "10 Dec 8:00 am"; the time in the locale's own 12- or
+ *  24-hour clock, as the old reset words had it. `after`: it follows a word
+ *  ("reset", "back at"), so its day is in lower case ("reset today 1:05
+ *  pm"). '' for a time that cannot be read. */
+export function resetDayTime(iso: string, now: number, after = false): string {
+  const at = new Date(iso).getTime()
+  if (!Number.isFinite(at)) return ''
+  try {
+    const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+    const days = calendarDays(now, at)
+    const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDate(at, now)
+    return `${after && (days === 0 || days === 1) ? day.toLowerCase() : day} ${time}`
+  } catch { return '' }
+}
+
+/** What a line says in the Resets column: when it resets ("Tomorrow 8:50
+ *  am"; the heading says "Resets", so the word does not), when it reset
+ *  ("reset today 1:05 pm": projected past its reset, so 0% used), or when a
+ *  used-up window is back ("back at tomorrow 2:00 am"). */
+export function resetText(bucket: UsageBucket, now: number, usedUp: boolean): string {
+  if (!bucket.resetsAt) return ''
+  const lead = bucketPastReset(bucket, now) ? 'reset' : usedUp ? 'back at' : ''
+  const when = resetDayTime(bucket.resetsAt, now, lead !== '')
+  if (!when) return ''
+  return lead ? `${lead} ${when}` : when
+}
+
 /** A share used, as a line words it: "36% used", or "~36% used" when the
  *  figure is an estimate (#517). */
 function usedText(used: number, approx: boolean): string {
   return `${approx ? '~' : ''}${used}% used`
 }
 
-/** One window: its label, a 4 px bar that fills with use, "N% used", and when
- *  it resets ("resets 4:10 pm"), reset ("reset 1:05 pm": projected past its
- *  reset, so 0% used) or comes back ("back at 6:40 pm": used up, the one
- *  coloured phrase, since a used-up window stops a session starting).
+/** One window: its label, a 4 px bar that fills with use, "N% used", and in
+ *  the Resets column when it resets ("Today 4:10 pm"), reset ("reset today
+ *  1:05 pm": projected past its reset, so 0% used) or comes back ("back at
+ *  today 6:40 pm": used up, the one coloured phrase, since a used-up window
+ *  stops a session starting), in the line's own 12 px and colour.
  *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
  *  window at 90% or more, named in place of the reset time ("Opus 92% used",
  *  in the warning colour), unless this window is the used-up one, whose
@@ -101,10 +131,8 @@ function usedText(used: number, approx: boolean): string {
  *  `data-cut` for the toggle's tooltip (usage-parts titleOfCutUnder). */
 function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
-  const projected = bucketPastReset(bucket, now)
   const used = usedNow(bucket, now)
-  const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
-  const resetText = bucket.resetsAt ? `${when} ${formatResetTime(bucket.resetsAt)}` : ''
+  const resets = resetText(bucket, now, usedUp)
   const hotFigure = hot && !usedUp ? usedText(usedNow(hot, now), approx) : null
   return (
     <>
@@ -142,12 +170,12 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
         )
         : (
           <span
-            className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
-            style={{ color: usedUp ? 'var(--status-danger)' : MUTED }}
-            data-cut={resetText}
+            className="text-[12px] leading-5 tabular-nums whitespace-nowrap truncate"
+            style={{ color: usedUp ? 'var(--status-danger)' : 'var(--text-secondary)' }}
+            data-cut={resets}
             data-testid="accounts-reset"
           >
-            {resetText}
+            {resets}
           </span>
         )}
     </>

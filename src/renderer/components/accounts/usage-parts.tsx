@@ -189,21 +189,25 @@ export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries 
  *  pause is the host's, the same for every account waiting on it; `as` span,
  *  RATE_LIMITED_PAGE_LEAD), and an open line on its own Usage read row; never
  *  on a closed line. `value`: the row's first words (no source line before
- *  it), drawn in the row's own 12 px, not as a quiet 11 px note.
+ *  it), drawn in the row's own 12 px, not as a quiet 11 px note. `wrap`:
+ *  the words wrap at the right end instead of being cut (planning #518: the
+ *  heading's note shares the Usage column with the Resets heading, and at
+ *  the column's 402 px floor it has less room than its words take).
  *
  *  The words are a status; the time is not announced: it changes every
  *  second for as long as the wait lasts (up to 4 hours), so it sits in a
  *  child that is not live. */
-export function RateLimitedLine({ until, now, testId = 'accounts-rate-limited', as: Tag = 'p', lead = RATE_LIMITED_LEAD, value = false }: {
+export function RateLimitedLine({ until, now, testId = 'accounts-rate-limited', as: Tag = 'p', lead = RATE_LIMITED_LEAD, value = false, wrap = false }: {
   until: number
   now: number
   testId?: string
   as?: 'p' | 'span'
   lead?: string
   value?: boolean
+  wrap?: boolean
 }) {
   return (
-    <Tag className={`block min-w-0 ${value ? 'text-[12px]' : 'text-[11px]'} leading-5 tabular-nums truncate`} style={value ? undefined : { color: MUTED }} role="status" data-testid={testId}>
+    <Tag className={`block min-w-0 ${value ? 'text-[12px]' : 'text-[11px]'} leading-5 tabular-nums ${wrap ? 'text-right' : 'truncate'}`} style={value ? undefined : { color: MUTED }} role="status" data-testid={testId}>
       {`${lead} `}<span aria-live="off" data-testid={`${testId}-countdown`}>{countdownText(until, now)}</span>
     </Tag>
   )

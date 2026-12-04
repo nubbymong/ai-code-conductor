@@ -3,8 +3,9 @@
 // The Accounts page's Usage cell (nubbymong/aicc_planning#499), carrying the
 // Account usage card's behaviour over (#507 what is used, #509 readings, #510
 // states, #511 per-model windows), with the neatness pass:
-//  - the bar is the column's subject: label 44, bar at least 132, "N% used"
-//    in 68 (room for an estimate's "~"), reset in 128 (item 4; #517);
+//  - label 44, bar at least 96, "N% used" in 68 (room for an estimate's
+//    "~"), then the Resets column, 164 (item 4; #517; planning #518: the
+//    reset is a column of its own, a day and a time in the line's 12 px);
 //  - closed, every line has one shape (nubbymong/aicc_planning#517): the
 //    account-wide windows and nothing under them; a per-model window at 90%
 //    or more is named on the last of them ("Opus 92% used"), an estimate's
@@ -18,11 +19,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, shownBuckets, hotModel, keptWindowAges, creditsCount, METER_COLS, MODEL_SHOWN_FROM, PARKED_SHORT_LINE, type UsageCellProps,
+  UsageCell, usageMoreRows, shownBuckets, hotModel, keptWindowAges, creditsCount, METER_COLS, MODEL_SHOWN_FROM, PARKED_SHORT_LINE, resetDayTime, resetText, type UsageCellProps,
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
-import { formatResetTime } from '../../../src/renderer/utils/terminalFormatting'
+import { RESETS_PX } from '../../../src/renderer/components/accounts/layout'
 import { HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -151,9 +152,11 @@ describe('the windows a line shows', () => {
     expect(bars.map((b) => b.getAttribute('aria-valuenow'))).toEqual(['16', '29'])
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['16% used', '29% used'])
     const s = ownerSeed().profiles.usage[pid('stud10')]
-    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(s.buckets.slice(0, 2).map((b) => `resets ${formatResetTime(b.resetsAt)}`))
+    // Planning #518: the Resets column says a day and a time, and not the word.
+    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(s.buckets.slice(0, 2).map((b) => resetDayTime(b.resetsAt!, NOW)))
     expect(one('accounts-meters')!.className).toContain(METER_COLS)
-    expect(METER_COLS).toBe('grid-cols-[44px_minmax(132px,1fr)_68px_minmax(0,128px)]')
+    expect(METER_COLS).toBe(`grid-cols-[44px_minmax(96px,1fr)_68px_minmax(0,${RESETS_PX}px)]`)
+    expect(RESETS_PX).toBe(164)
     // The words already on screen pop no tooltip (titleWhenCut).
     for (const e of [...all('accounts-window-label'), ...all('accounts-reset')]) expect(e.getAttribute('title')).toBeNull()
   })
@@ -171,11 +174,71 @@ describe('the windows a line shows', () => {
     // Family's bars are an estimate from an older reading: "~" (#517).
     expect(all('accounts-used')[0].textContent).toBe('~0% used')
     expect(all('accounts-reset')[0].textContent).toMatch(/^reset /)
-    expect(all('accounts-reset')[0].style.color).toBe('var(--text-muted)')
+    // Planning #518: the Resets column is the line's normal text colour, not quiet.
+    expect(all('accounts-reset')[0].style.color).toBe('var(--text-secondary)')
     draw(props(itemOf(ownerSeed(), 'Client A')))
     expect(all('accounts-reset')[0].textContent).toMatch(/^back at /)
     expect(all('accounts-reset')[0].style.color).toBe('var(--status-danger)')
-    expect(all('accounts-reset')[1].style.color).toBe('var(--text-muted)')
+    expect(all('accounts-reset')[1].style.color).toBe('var(--text-secondary)')
+  })
+})
+
+// Planning #518 (the owner, on beta.27: "one of the most important
+// information points doesnt even have its own column - the reset date, and
+// time"): the reset is a column of its own, under "Resets" (its heading is
+// accounts-page.test.tsx's), on every usage line, always a day and a time.
+describe('the Resets column', () => {
+  // The time as the locale words it (12- or 24-hour), as the column does.
+  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+  const date = (ms: number) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' })
+  const iso = (ms: number) => new Date(ms).toISOString()
+
+  it('always a day and a time: Today, Tomorrow, else the date; the locale\'s own clock', () => {
+    const today = on(DEC, 3, 20, 50)
+    const tomorrow = on(DEC, 4, 8, 50)
+    const later = on(DEC, 10, 8, 0)
+    expect(resetDayTime(iso(today), NOW)).toBe(`Today ${time(today)}`)
+    expect(resetDayTime(iso(tomorrow), NOW)).toBe(`Tomorrow ${time(tomorrow)}`)
+    expect(resetDayTime(iso(later), NOW)).toBe(`${date(later)} ${time(later)}`)
+    // Just past midnight is tomorrow, whatever the hours between.
+    expect(resetDayTime(iso(on(DEC, 4, 0, 5)), NOW)).toMatch(/^Tomorrow /)
+    // An earlier day (a reset that has passed) is its date.
+    expect(resetDayTime(iso(on(DEC, 2, 9, 0)), NOW)).toBe(`${date(on(DEC, 2, 9, 0))} ${time(on(DEC, 2, 9, 0))}`)
+    // After a word, the day reads on in lower case.
+    expect(resetDayTime(iso(today), NOW, true)).toBe(`today ${time(today)}`)
+    expect(resetDayTime('not a time', NOW)).toBe('')
+  })
+
+  it('the word "resets" goes; when it reset and when a used-up window is back keep their words', () => {
+    const b = { key: 'five_hour:', label: '5h', group: 'session' as const, percent: 40, severity: 'normal' as const }
+    const soon = on(DEC, 3, 16, 10)
+    expect(resetText({ ...b, resetsAt: iso(soon) }, NOW, false)).toBe(`Today ${time(soon)}`)
+    expect(resetText({ ...b, resetsAt: iso(soon) }, NOW, true)).toBe(`back at today ${time(soon)}`)
+    const passed = on(DEC, 3, 13, 5)
+    expect(resetText({ ...b, resetsAt: iso(passed) }, NOW, false)).toBe(`reset today ${time(passed)}`)
+    expect(resetText({ ...b, resetsAt: undefined }, NOW, false)).toBe('')
+  })
+
+  it('on every usage line, in its own track, lined up with the heading: 5h and weekly each on their own line, in the line\'s 12 px and normal colour', () => {
+    for (const name of ['Work', 'Studio', 'Family', 'Client A']) {
+      draw(props(itemOf(ownerSeed(), name)))
+      const meters = one('accounts-meters')!
+      const lines = all('accounts-window-label').length
+      expect(lines).toBe(2)
+      // Four tracks a line (label, bar, figure, reset): the reset is each line's fourth cell.
+      expect(meters.children).toHaveLength(4 * lines)
+      const resets = all('accounts-reset')
+      expect(resets).toHaveLength(lines)
+      resets.forEach((r, i) => expect(meters.children[4 * i + 3]).toBe(r))
+      for (const r of resets) {
+        expect(r.textContent).not.toMatch(/\bresets\b/)
+        // A day (Today, Tomorrow or a date such as "7 Dec"), then a time.
+        expect(r.textContent).toMatch(/^(reset |back at )?(Today|Tomorrow|today|tomorrow|\S+ \S+) \d{1,2}:\d{2}/)
+        expect(r.className).toContain('text-[12px]')
+        expect(r.className).not.toContain('text-[11px]')
+        expect(r.style.color).not.toBe('var(--text-muted)')
+      }
+    }
   })
 })
 

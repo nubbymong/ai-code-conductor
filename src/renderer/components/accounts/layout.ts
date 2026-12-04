@@ -17,7 +17,7 @@ export type LedgerLayout = 'wide' | 'narrow'
 export const WIDE_FROM_PX = 1150
 
 /** The ledger's columns. The Usage column never goes under the 402 px its
- *  meters need (label 44, bar 132 at least, 68, reset 128, three 10 px gaps),
+ *  meters need (label 44, bar 96 at least, 68, Resets 164, three 10 px gaps),
  *  so a reset time is never cut; the Account column gives way first (its
  *  name and email truncate). At 1150 px of page body Sign-in and Web session
  *  are about 190 each, which with the menu give the open part's sign-in
@@ -37,14 +37,24 @@ export const ACCOUNT_GUTTER = 'pl-[34px]'
 // The rule between lines (ROW_RULE) is the Machines page's too, and lives
 // in components/rows/layout.ts (planning #518).
 
-/** The meters' columns: label 44 px; the bar, the column's subject, takes
- *  the room left with a 132 px floor; "N% used" right-aligned in 68 px (room
- *  for an estimate's "~36% used"); when it resets in 128 px, the longest
- *  reset ("resets 30 Dec 12:00 pm", 11 px) whole (less only when the page is
- *  too narrow for it). The figure's 8 px came from the bar's floor, so the
- *  Usage floor (402 px) and WIDE_FROM_PX stay. One template for every line,
- *  so bars and figures align down the page. */
-export const METER_COLS = 'grid-cols-[44px_minmax(132px,1fr)_68px_minmax(0,128px)]'
+/** The meters' columns: label 44 px; the bar takes the room left with a
+ *  96 px floor; "N% used" right-aligned in 68 px (room for an estimate's
+ *  "~36% used"); then the Resets column (planning #518), RESETS_PX, under
+ *  its own heading in the header row (RESETS_HEADING).
+ *
+ *  The Resets column says a day and a time at 12 px, as the figure beside
+ *  it is: its longest phrase, a used-up window's "back at tomorrow 12:00 pm",
+ *  is 158.8 px in the page's Inter (measured from its advance widths, the
+ *  figures tabular); "reset 30 Dec 12:00 pm" is 132.6, "Tomorrow 12:00 pm"
+ *  117.7. Its 36 px over the old 128 px track came from the bar's floor (132
+ *  to 96), so the Usage floor (402 px) and WIDE_FROM_PX stay. One template
+ *  for every line, so bars, figures and reset times align down the page. */
+export const RESETS_PX = 164
+export const METER_COLS = 'grid-cols-[44px_minmax(96px,1fr)_68px_minmax(0,164px)]'
+/** The header row's Usage cell lays its words on the same tracks: "Usage"
+ *  (and the background check's wait) over the label, bar and figure, then
+ *  "Resets" over the reset times. */
+export const RESETS_HEADING = 'Resets'
 
 /** The open part's label track: one fixed width for every row. */
 export const FORM_LABEL_TRACK = 'grid-cols-[96px_minmax(0,1fr)]'
