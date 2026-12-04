@@ -66,7 +66,9 @@ export const RESETS_HEADING = 'Resets'
  *  words. While the background check's wait shows, its words wrap to a
  *  second line wherever the tracks before Resets are narrower than "Usage"
  *  and the wait (293 px at the Usage floor: a wait under ten minutes, about
- *  285, fits; one of an hour or more, about 302, wraps;
+ *  285, fits; one of an hour or more, about 302, wraps; ten minutes to an
+ *  hour, about 292, is within a pixel of the room and kerning decides, so
+ *  only "no more than two lines" is held there;
  *  accounts-widths.test.ts), and the row grows to 43 px with them (two 20
  *  px lines, 1 px above and below, the rule), its sticky background under
  *  both. A fixed height let the second line run over the rule and over the
