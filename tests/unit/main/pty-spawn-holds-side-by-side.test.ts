@@ -9,9 +9,11 @@
  * its own 5 s bound, and the other holds ran after it, one after another.
  * Here:
  *
- * - a launch waits for the scripts folders' check at most until the run's
- *   deadline, counted from the check's start (script-folders.ts
- *   SCRIPT_FOLDERS_LAUNCH_WAIT_MS), not a bound of its own from its ask;
+ * - a launch waits for the scripts folders' check at most its own bound,
+ *   counted from its ask (script-folders.ts SCRIPT_FOLDERS_LAUNCH_WAIT_MS),
+ *   as before #513: never a deadline counted from the check's start, under
+ *   which a tab asked late into a slow check would start without its status
+ *   line for the session's whole life;
  * - the holds it was held for run side by side, so it waits for the longest
  *   of them, not their sum;
  * - a sign-in tab is not held for the scripts folders, whose scripts it never
@@ -46,7 +48,14 @@ const pending = new Set<string>()
 /** Each spawn that ran: its session id and when (the fake performance clock). */
 const spawned: Array<{ sid: string; at: number }> = []
 let preparations = 0
-const spawnNow = (sid: string): void => { live.add(sid); spawned.push({ sid, at: performance.now() }) }
+/** What a test reads at each spawn (`probe`), kept in `seen`: what the
+ *  launch would find then, as pty-manager reads it at its spawn. */
+const atSpawn = { probe: null as (() => unknown) | null, seen: [] as unknown[] }
+const spawnNow = (sid: string): void => {
+  live.add(sid)
+  spawned.push({ sid, at: performance.now() })
+  if (atSpawn.probe) atSpawn.seen.push(atSpawn.probe())
+}
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty: (_w: unknown, s: string) => spawnNow(s),
   writePty: vi.fn(), resizePty: vi.fn(),
@@ -133,7 +142,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 }))
 
 // The scripts folders' check itself: not a stand-in.
-const { secureScriptFolders, scriptFoldersDeployed, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS } = await import('../../../src/main/script-folders')
+const { secureScriptFolders, scriptFoldersDeployed, checkDeployedScript, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS } = await import('../../../src/main/script-folders')
 const { SPAWN_FOLDERS_WAIT_MS } = await import('../../../src/main/spawn-folders-ahead')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
@@ -189,7 +198,7 @@ function foldersWork(ms: number | 'never'): void {
 const HOLDS: Record<string, (ms: number) => void> = {
   "the scripts folders' check": (ms) => {
     // The real check, begun now, whose call never answers: a launch asked for
-    // now is held to its deadline, which is this test's 5 s.
+    // now is held its whole bound from its ask, which is this test's 5 s.
     expect(ms).toBe(SCRIPT_FOLDERS_LAUNCH_WAIT_MS)
     aCheckThatNeverAnswers()
   },
@@ -201,6 +210,7 @@ const HOLDS: Record<string, (ms: number) => void> = {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
   live.clear(); pending.clear(); spawned.length = 0; preparations = 0
+  atSpawn.probe = null; atSpawn.seen = []
   logged.length = 0
   holds.folders.want = false; holds.folders.work = null; holds.folders.asked = []
   holds.steps.pending = false; holds.steps.settled = Promise.resolve()
@@ -218,35 +228,65 @@ afterAll(() => {
 })
 
 describe('the scripts folders\' check, when it does not come in its usual time (the Snap e2e\'s first tab)', () => {
-  // Mutation to prove this can fail: count the bound from the launch's ask
-  // (script-folders.ts awaitScriptFolders: setTimeout(finish, waitMs)). The
-  // launch then waits 5 s of its own and starts at 8 s, without the scripts
-  // all the same.
-  it('a tab asked for 3 s into the check starts 2 s later, at the run\'s deadline, not 5 s later', async () => {
+  // The evidence: the tab, asked about 3 s after the app's start while a
+  // check that did not answer within its bound ran, spawned 5.4 to 5.5 s
+  // after its ask: its 5 s for the check, then 0.4 to 0.5 s more (the other
+  // holds one after another, and the IPC; not split). Mutations to prove
+  // this can fail: await the holds one after another, as before #513 (the
+  // spawn then runs 5.4 s after the ask); bound the wait from the check's
+  // start, not from the ask (it then runs 2 s after the ask).
+  it('a check that never answers: the tab spawns 5 s from its ask, not 5 s plus the other holds', async () => {
     aCheckThatNeverAnswers()
     await after(3000)
+    HOLDS["the session folders' owner-only step"](1300)
+    HOLDS["the start's look for Claude Code"](400)
     const asked = performance.now()
     const started = outcome(spawn({}, S, CLAUDE_TAB))
-    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS - 3000 - 1)
-    expect(await asItStands(started), 'held for the check until its deadline').toBe('still held')
+    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS - 1)
+    expect(await asItStands(started), 'held for the check, its whole bound from the ask').toBe('still held')
     expect(preparations).toBe(1)
     await after(1)
-    expect(await asItStands(started), 'started at the run\'s deadline, 5 s after the check began').toBe('started')
-    expect(spawned).toEqual([{ sid: S, at: asked + 2000 }])
+    expect(await asItStands(started), 'started at the bound, the other holds run beside it').toBe('started')
+    expect(spawned).toEqual([{ sid: S, at: asked + SCRIPT_FOLDERS_LAUNCH_WAIT_MS }])
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
-      `[spawn] Session ${S}: held 2000 ms for the scripts folders' check (still pending when the wait ended)`,
+      `[spawn] Session ${S}: held 400 ms for the start's look for Claude Code (still pending when the wait ended)`,
+      `[spawn] Session ${S}: held 1300 ms for the session folders' owner-only step (no longer pending)`,
+      `[spawn] Session ${S}: held ${SCRIPT_FOLDERS_LAUNCH_WAIT_MS} ms for the scripts folders' check (still pending when the wait ended)`,
     ])
   })
 
-  // Mutation to prove this can fail: hold whenever the check still runs
-  // (drop scriptFoldersWaitLeft() > 0 from holdForScripts, and count the
-  // bound from the ask).
-  it('a tab asked for once the run\'s deadline has passed is not held for it at all', async () => {
-    aCheckThatNeverAnswers()
-    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS + 1000)
-    expect(await asItStands(outcome(spawn({}, S, CLAUDE_TAB)))).toBe('started')
-    expect(preparations, 'not even a prepared spawn').toBe(0)
-    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([])
+  // The case a deadline counted from the check's start would lose: the
+  // check ends 6 s after it began, the tab was asked 3 s in, so its own 5 s
+  // bound covers the end, and it starts with its scripts (the status line's
+  // and the resume list's, read at its spawn as pty-manager reads them).
+  // Mutation to prove this can fail: bound the wait from the check's start
+  // (the tab then starts 2 s after its ask, while the check still runs, with
+  // no script deployed to run).
+  it('a check that ends 6 s after it began, with the tab asked 3 s in: the tab waits for it and starts with its scripts', async () => {
+    let answer = (): void => {}
+    const res = resourcesFolder()
+    const began = performance.now()
+    const checked = secureScriptFolders(res, (dirs) => new Promise((resolve) => {
+      answer = () => resolve(dirs.map((d) => { nodeFs.mkdirSync(d, { recursive: true, mode: 0o700 }); return { dir: d, ok: true } }))
+    }))
+    const script = join(res, 'scripts', 'resume-picker.js')
+    atSpawn.probe = () => checkDeployedScript(script)
+    await after(3000)
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(3000)
+    expect(await asItStands(started), 'still held 3 s after its ask, within its bound').toBe('still held')
+    answer()
+    await checked
+    nodeFs.writeFileSync(script, '// the app\'s\n', { mode: 0o600 })
+    scriptFoldersDeployed()
+    expect(await asItStands(started)).toBe('started')
+    expect(spawned, 'started as the deploys ended, 6 s after the check began').toEqual([{ sid: S, at: began + 6000 }])
+    expect(asked).toBe(began + 3000)
+    expect(atSpawn.seen, 'the script may be run at its spawn').toEqual([{ ok: true }])
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 3000 ms for the scripts folders' check (no longer pending)`,
+    ])
   })
 
   // What the hold is for is kept: a check that comes in its usual time is
@@ -288,11 +328,15 @@ describe('the holds a first tab is held for run side by side: it waits for the l
   // One after another, a hold whose clock starts at its own call (a bound,
   // or work begun there) began only once the hold before it was over, and
   // the first tab paid both: in the evidence, the scripts folders' 5 s, then
-  // the session folders' work. Mutation to prove each can fail: await the
-  // holds one after another, as before #513 (the spawn then runs at 13 s).
+  // what the others took. Mutation to prove each can fail: await the holds
+  // one after another, in the order before #513. Where a hold whose clock
+  // starts at its own call (the scripts folders' bound, the look for Claude
+  // Code) comes second in that order, the spawn then runs at 13 s; otherwise
+  // it still runs at 8 s, and the lines then say a hold took only what was
+  // left of it, or say nothing of it, not its own time.
   const pairs: Array<[string, string]> = [
-    // The evidence's pair: the scripts folders' check (a launch held to its
-    // deadline) and the session folders made owner-only.
+    // The scripts folders' check (a launch held its whole bound) and the
+    // session folders made owner-only.
     ["the scripts folders' check", "the session folders' owner-only step"],
     ["the scripts folders' check", "the start's look for Claude Code"],
     ["the start's look for Claude Code", "the session folders' owner-only step"],
@@ -341,16 +385,17 @@ describe('what is said of the holds', () => {
     ])
   })
 
-  // Mutation to prove this can fail: say a hold only when it took
-  // SPAWN_HOLD_LOG_MS or longer (drop `pending ||`).
+  // A 500 ms hold whose wait ends with what it waited for still pending
+  // (the stand-in look for Claude Code, which never answers). Mutation to
+  // prove this can fail: say a hold only when it took SPAWN_HOLD_LOG_MS or
+  // longer (drop `pending ||`).
   it('a hold whose wait ended with what it waited for still pending is said however short it was', async () => {
-    aCheckThatNeverAnswers()
-    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS - 500)
+    HOLDS["the start's look for Claude Code"](500)
     const started = outcome(spawn({}, S, CLAUDE_TAB))
     await after(500)
     expect(await asItStands(started)).toBe('started')
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
-      `[spawn] Session ${S}: held 500 ms for the scripts folders' check (still pending when the wait ended)`,
+      `[spawn] Session ${S}: held 500 ms for the start's look for Claude Code (still pending when the wait ended)`,
     ])
   })
 })
