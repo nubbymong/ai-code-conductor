@@ -112,11 +112,14 @@ export function sortMachines<T extends ListedMachine>(list: readonly T[], by: Ma
   })
 }
 
-/** The count beside the filters: every card ("12 machines"), or how many of
- *  them the filters show ("Showing 3 of 12"). */
+/** The count beside the section's title: every card ("12"), or how many of
+ *  them the filters show ("3 of 12"). */
 export function listCountText(shown: number, total: number): string {
-  if (shown === total) return `${total} ${total === 1 ? 'machine' : 'machines'}`
-  return `Showing ${shown} of ${total}`
+  // Planning #518 (section 6): the count joins the section's title ("Other
+  // machines 3"); while a filter hides some, "3 of 12". A screen reader hears
+  // "machines" after it (RemoteMachinesSection).
+  if (shown === total) return `${total}`
+  return `${shown} of ${total}`
 }
 
 const DAY = 24 * 60 * 60_000

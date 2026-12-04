@@ -35,15 +35,20 @@ export function keptRows(sessions: readonly RemoteKeptSession[], entries: readon
 export interface KeptState {
   tone: RowTone
   text: string
-  more?: string
+  more: string
 }
 
+/** Planning #518 (the approved mockup "machines-uniform" v4, section 4):
+ *  the words say first whether a tab of this app shows the session ("In a
+ *  tab", "No tab"), then whatever else is true, after a comma. Which state it
+ *  is in is decided as before; the sentence is the hover text, and what a
+ *  screen reader hears after the words. */
 export function keptState(r: Pick<KeptRow, 'open' | 'session'>): KeptState {
   const s = r.session
   const said = r.open
-    ? (s.attached ? 'Open in a tab' : 'Open in a tab that is not attached to it')
+    ? (s.attached ? 'Open in a tab of this app' : 'Open in a tab that is not attached to it')
     : s.untilEnded ? 'Kept until you end it' : 'Ends two minutes after its tab went'
-  if (!s.running) return { tone: 'none', text: 'Program ended', more: `${said}. Its program has ended.` }
-  if (r.open) return s.attached ? { tone: 'ok', text: 'Open in a tab' } : { tone: 'warn', text: 'Open in a tab, not attached', more: `${said}. End it here.` }
-  return s.untilEnded ? { tone: 'info', text: 'Kept running', more: `${said}.` } : { tone: 'warn', text: 'Ends soon', more: `${said}.` }
+  if (!s.running) return { tone: 'none', text: `${r.open ? 'In a tab' : 'No tab'}, ended`, more: `${said}. Its program has ended.` }
+  if (r.open) return s.attached ? { tone: 'ok', text: 'In a tab', more: `${said}.` } : { tone: 'warn', text: 'In a tab, detached', more: `${said}. End it here.` }
+  return s.untilEnded ? { tone: 'info', text: 'No tab', more: `${said}.` } : { tone: 'warn', text: 'No tab, ends soon', more: `${said}.` }
 }

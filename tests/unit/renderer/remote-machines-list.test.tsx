@@ -81,6 +81,12 @@ const cards = () => [...container.querySelectorAll('[data-testid="remote-machine
 const names = () => cards().map((c) => (c.dataset.did ? MACHINES.find((m) => m.did === c.dataset.did)!.label : 'adding'))
 const card = (label: string) => container.querySelector(`[data-did="${MACHINES.find((m) => m.label === label)!.did}"]`) as HTMLElement
 const count = () => q('[data-testid="remote-list-count"]')?.textContent
+/** What it shows: its text without the words only a screen reader hears. */
+const shownText = (el: Element | null): string => {
+  const copy = el?.cloneNode(true) as Element | undefined
+  copy?.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return copy?.textContent ?? ''
+}
 const button = (label: string, el: ParentNode = container) => [...el.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined
 async function click(b: Element | null | undefined) {
   expect(b, 'the control is there').toBeTruthy()
@@ -92,6 +98,10 @@ async function type(text: string) {
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
   await act(async () => { set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true })) })
   await settle()
+}
+/** Planning #518: Sort is a segmented choice, each option its own button. */
+async function sortBy(value: string) {
+  await click(q(`[data-testid="remote-sort-${value}"]`))
 }
 async function choose(testId: string, value: string) {
   const select = q(`[data-testid="${testId}"]`) as HTMLSelectElement
@@ -137,7 +147,8 @@ describe('each card, as the mockup draws it', () => {
     expect(status('attic-server').textContent).toBe('Not reachable')
     expect(status('attic-server').dataset.tone).toBe('warn')
     expect(status('attic-server').title).toContain('could not be reached: it did not answer.')
-    expect(q('[data-testid="remote-machine-seen"]', card('attic-server'))?.textContent).toBe('· Last seen 3 days ago')
+    // Planning #518: a fact of its own on the card's facts line (its dot is drawn, not text).
+    expect(q('[data-testid="remote-machine-seen"]', card('attic-server'))?.textContent).toBe('Last seen 3 days ago')
     // A machine that answers says nothing of when it last did beside its address.
     expect(q('[data-testid="remote-machine-seen"]', card('build-box'))).toBeNull()
     // Not reachable is not "Not checked: ..." as well: the pill says it.
@@ -153,7 +164,10 @@ describe('each card, as the mockup draws it', () => {
     expect(address('build-box').textContent).toBe('dev@build.lan')
     expect(address('build-box').title).toBe('dev@build.lan:22')
     expect(address('attic-server').textContent).toContain('ops@198.51.100.24:2222')
-    expect(address('garage-pi').textContent).toBe('pi@192.0.2.33· Raspberry Pi 5')
+    // Planning #518: its board is the next fact on the line, after its address.
+    expect(address('garage-pi').textContent).toBe('pi@192.0.2.33')
+    expect(address('garage-pi').nextElementSibling).toBe(q('[data-testid="remote-machine-board"]', card('garage-pi')))
+    expect(q('[data-testid="remote-machine-board"]', card('garage-pi'))?.textContent).toBe('Raspberry Pi 5')
   })
 })
 
@@ -161,18 +175,24 @@ describe('the toolbar', () => {
   it('sorts by Last seen first: most recent first, never seen last', async () => {
     install(state())
     await mount()
-    expect((q('[data-testid="remote-sort"]') as HTMLSelectElement).value).toBe('seen')
+    // Planning #518: Sort is the Accounts page's segmented choice, its label shown.
+    expect(q('[data-testid="remote-sort"]')?.getAttribute('role')).toBe('group')
+    expect([...q('[data-testid="remote-sort"]')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Last seen', 'Name', 'Kind'])
+    expect(q('[data-testid="remote-sort-seen"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(names()).toEqual(['build-box', 'studio-mac', 'garage-pi', 'attic-server', 'legacy-box'])
+    // The count joins the title; a screen reader hears "machines" after it.
     expect(count()).toBe('5 machines')
+    expect(shownText(q('[data-testid="remote-list-count"]'))).toBe('5')
     expect(q('[data-testid="remote-filter-clear"]')).toBeNull()
   })
 
   it('Name and Kind sort it their ways', async () => {
     install(state())
     await mount()
-    await choose('remote-sort', 'name')
+    await sortBy('name')
     expect(names()).toEqual(['attic-server', 'build-box', 'garage-pi', 'legacy-box', 'studio-mac'])
-    await choose('remote-sort', 'kind')
+    expect(q('[data-testid="remote-sort-name"]')?.getAttribute('aria-pressed')).toBe('true')
+    await sortBy('kind')
     expect(names()).toEqual(['studio-mac', 'legacy-box', 'build-box', 'attic-server', 'garage-pi'])
   })
 
@@ -181,7 +201,8 @@ describe('the toolbar', () => {
     await mount()
     await type('pi')
     expect(names()).toEqual(['garage-pi'])
-    expect(count()).toBe('Showing 1 of 5')
+    expect(count()).toBe('1 of 5 machines')
+    expect(shownText(q('[data-testid="remote-list-count"]'))).toBe('1 of 5')
     await type('198.51.100.24')
     expect(names()).toEqual(['attic-server'])
     await click(q('[data-testid="remote-filter-clear"]'))
@@ -203,7 +224,7 @@ describe('the toolbar', () => {
     await choose('remote-filter-kind', 'windows')
     expect(names()).toEqual([])
     expect(q('[data-testid="remote-no-match"]')?.textContent).toBe('No machines match.')
-    expect(count()).toBe('Showing 0 of 5')
+    expect(count()).toBe('0 of 5 machines')
   })
 
   it('Status: Reachable, Not reachable, pressed as chosen', async () => {
@@ -256,7 +277,7 @@ describe('the machine being added', () => {
     expect(count()).toBe('6 machines')
     // Add waits while the question is open.
     expect(button('Add a machine')?.disabled).toBe(true)
-    await choose('remote-sort', 'name')
+    await sortBy('name')
     expect(names()[names().length - 1]).toBe('adding')
   })
 
