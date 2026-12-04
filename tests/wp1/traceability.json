@@ -318,7 +318,7 @@
       "status": "evidenced",
       "currentTests": [
         "tests/unit/main/account-profiles-set-active.test.ts",
-        "tests/unit/renderer/accounts-panel.test.tsx"
+        "tests/unit/renderer/accounts-row-actions.test.tsx"
       ]
     },
     {

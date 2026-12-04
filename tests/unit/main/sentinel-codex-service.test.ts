@@ -476,7 +476,7 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
   // Owner findings 2026-10-11: an account that must be confirmed at each
   // launch is never confirmed for an unattended analysis, so the panel names
   // the way forward (the real Settings labels), never the confirm text.
-  const NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account in Settings, Accounts with Add Codex account, then choose it as the Analysis account."
+  const NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it as the Analysis account."
   const CONFIRM_TEXT = 'This sign-in is unverified: confirm that this launch may use it.'
 
   it('no Codex account can run it unattended: the panel names the way forward, not the confirm text, and nothing runs', async () => {

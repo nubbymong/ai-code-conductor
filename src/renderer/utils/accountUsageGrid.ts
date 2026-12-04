@@ -3,7 +3,7 @@
 // card's state and the figures it is sorted by, which group it falls in, which
 // free account has the most room, the summary's counts, and the rule that the
 // order only changes once the readings have settled. Pure: no React, no IPC,
-// no store. The page (AccountUsagePanel.tsx) builds an entry per card with
+// no store. The Accounts page (accounts/ledger.ts) builds an entry per line with
 // `usageRowEntry` (a Claude Code profile's reading) or `accountViewEntry` (a
 // registry account's provider-neutral view) and draws what `arrangeCards`
 // gives back.

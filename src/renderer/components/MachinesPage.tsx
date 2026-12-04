@@ -27,7 +27,7 @@ import type { RowTone } from '../utils/machineList'
 // 2.1.3-beta.23 (aicc_planning#464, the approved mockup "machines-464"): This
 // computer is a card like the other machines', led by its system's mark,
 // with its OS and architecture, the helper's version and self-test, and this
-// computer's accounts with Manage (Settings, Accounts); the terminals the
+// computer's accounts with Manage (the Accounts page); the terminals the
 // helper holds are a card beside it.
 
 const headerIcon = (
@@ -512,8 +512,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                     })}
                   </ul>
                   <RowButton
-                    title="Add or remove accounts in Settings, Accounts"
-                    onClick={() => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))}
+                    title="Add or remove accounts on the Accounts page"
+                    onClick={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))}
                     data-testid="machines-accounts-manage"
                   >
                     Manage

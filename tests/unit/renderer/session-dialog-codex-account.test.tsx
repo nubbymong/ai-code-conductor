@@ -101,7 +101,7 @@ const ackBox = () => container.querySelector('[data-testid="codex-account-ack-ch
 const submit = () => act(() => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
 // O5 (owner decision 2026-10-11): the line every confirmation of a launch on
 // the sign-in already on this computer says, as its Accounts row does.
-const RETIRING = 'This sign-in is being retired: in Settings, Accounts, add a Codex account, make it the default, then make this one inactive and archive it.'
+const RETIRING = 'This sign-in is being retired: on the Accounts page, add a Codex account, make it the default, then make this one inactive and archive it.'
 
 describe('the Codex account picker', () => {
   it('preselects the default and lists the accounts a new session may use', () => {
@@ -128,10 +128,11 @@ describe('the Codex account picker', () => {
     expect(warn.textContent).toBe('Sign in to Codex first. Open Accounts.')
     expect(submitBtn().disabled).toBe(true)
     const opened = vi.fn()
-    window.addEventListener('app:openSettings', opened as EventListener)
+    window.addEventListener('app:openAccounts', opened as EventListener)
     act(() => { (warn.querySelector('button') as HTMLButtonElement).click() })
-    window.removeEventListener('app:openSettings', opened as EventListener)
-    expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ tab: 'accounts' })
+    window.removeEventListener('app:openAccounts', opened as EventListener)
+    // An account notice opens the Accounts page (lane 1.2, planning #499).
+    expect(opened).toHaveBeenCalledTimes(1)
   })
 
   it('no Codex account does not hold back saving an edit (an edit launches nothing)', () => {
@@ -646,9 +647,9 @@ describe('the per-launch confirm asked before a later launch', () => {
     expect(document.querySelector('[data-testid="launch-ack-retiring"]')).toBeNull()
   })
 
-  it('O5: on the sign-in already on this computer it says the sign-in is being retired; Open Accounts instead answers No (once armed) and opens Settings, Accounts', async () => {
+  it('O5: on the sign-in already on this computer it says the sign-in is being retired; Open Accounts instead answers No (once armed) and opens the Accounts page', async () => {
     const opened = vi.fn()
-    window.addEventListener('app:openSettings', opened)
+    window.addEventListener('app:openAccounts', opened)
     try {
       act(() => { root.render(React.createElement(LaunchAckConfirm)) })
       let answer!: Promise<boolean>
@@ -664,7 +665,6 @@ describe('the per-launch confirm asked before a later launch', () => {
       click('launch-ack-open-accounts')
       await expect(answer).resolves.toBe(false)
       expect(opened).toHaveBeenCalledTimes(1)
-      expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ tab: 'accounts' })
       // It still launches with a yes.
       let again!: Promise<boolean>
       act(() => { again = ask('s-2') })
@@ -677,13 +677,13 @@ describe('the per-launch confirm asked before a later launch', () => {
       expect(document.querySelector('[data-testid="launch-ack-retiring"]')).toBeNull()
       useLaunchAckStore.getState().withdraw('s-3')
     } finally {
-      window.removeEventListener('app:openSettings', opened)
+      window.removeEventListener('app:openAccounts', opened)
     }
   })
 
   it('O5: Open Accounts instead answers only the question on screen; every other queued launch, even on that sign-in, is still asked as before', async () => {
     const opened = vi.fn()
-    window.addEventListener('app:openSettings', opened)
+    window.addEventListener('app:openAccounts', opened)
     try {
       act(() => { root.render(React.createElement(LaunchAckConfirm)) })
       // A restart that restored several tabs on that sign-in queues one each.
@@ -721,7 +721,7 @@ describe('the per-launch confirm asked before a later launch', () => {
       expect(opened).toHaveBeenCalledTimes(2)
       expect(useLaunchAckStore.getState().queue).toEqual([])
     } finally {
-      window.removeEventListener('app:openSettings', opened)
+      window.removeEventListener('app:openAccounts', opened)
     }
   })
 })

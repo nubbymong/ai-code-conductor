@@ -1,0 +1,828 @@
+// @vitest-environment jsdom
+//
+// Lane 1.2 of nubbymong/aicc_planning#499: every ability a Settings,
+// Accounts row had, on the account's line on the Accounts page, BEFORE the
+// row went. One test per ability (the old test each replaces is named in
+// CONTEXT.d/2026-12-03-b27-accounts-page-lane-1-2.md):
+//  - a refusal for the tabs holding an account names each, with Go to, and
+//    how many more (accounts-identity-lifecycle's "lifecycle blockers");
+//  - why an account cannot run code reviews (the Claude section's refusal
+//    lines; the Codex Confirm each launch badge);
+//  - the isolation notice of a Claude Code account (AccountsPanel);
+//  - "Linked with" (accounts-identity-lifecycle's "one row for both");
+//  - a name or colour changed in two places (accounts-surface's conflict);
+//  - a Claude Code account whose setup did not finish (AccountsPanel);
+//  - the macOS note (AccountsPanel);
+//  - a claude.ai sign-in in flight: its words, Cancel, its notice
+//    (AccountWebSession); a chatgpt.com one (codex-web-account-row);
+//  - the SSO browser beside the flow (account-web-sign-in-mode);
+//  - Check sign-in's answer, Signing in now, how to fix this computer's own
+//    sign-in, that it is being retired with Add account, an old sign-in left
+//    behind, This is still my account (accounts-surface's Codex rows);
+//  - signing out of, or archiving, this computer's own sign-in asks first
+//    (accounts-surface's external acknowledgement);
+//  - the web layer: Sign in again while signed in, Sign out once expired
+//    (AccountWebSession, codex-web-account-row).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { AccountsPage, MAC_ONE_ACCOUNT_LINE, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
+import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
+import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, AUTH_BROWSER_NOTE, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
+import { shortDate } from '../../../src/renderer/components/accounts/ledger'
+import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
+import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import type { AccountView, KnownAuthState } from '../../../src/shared/providers'
+import { NOW, NOV, on, ownerSeed, troubleSeed, pid, rid, profileKey, registryKey, type Seed } from './fixtures/accounts-page-seeds'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const OK: ActionResult = { ok: true }
+function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActions {
+  return {
+    setSort: vi.fn(), setProvider: vi.fn(), addAccount: vi.fn(), signInAgain: vi.fn(),
+    setActive: vi.fn(async () => OK), rename: vi.fn(async () => null), recolour: vi.fn(async () => null),
+    makeReviewer: vi.fn(async () => OK), makeDefault: vi.fn(async () => OK), checkSignIn: vi.fn(async () => OK),
+    signOut: vi.fn(async () => OK), remove: vi.fn(async () => OK), setAuthMethod: vi.fn(async () => OK),
+    webSignIn: vi.fn(async () => OK), webSignOut: vi.fn(async () => OK), openArtifacts: vi.fn(async () => OK),
+    openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
+    reconcileSignIn: vi.fn(async () => OK), setAuthBrowser: vi.fn(async () => OK), detectBrowsers: vi.fn(async () => []),
+    webCancel: vi.fn(), goToSession: vi.fn(), resolveConflict: vi.fn(async () => OK),
+    ...over,
+  }
+}
+
+const managedLaunchReports = vi.fn(async (_id: string): Promise<unknown[]> => [])
+let container: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  resetAccountsPageMemory()
+  managedLaunchReports.mockReset()
+  managedLaunchReports.mockResolvedValue([])
+  ;(window as any).electronAPI = { accountProfiles: { managedLaunchReports } }
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+  delete (window as any).electronAPI
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+  vi.useRealTimers()
+})
+
+const flush = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+/** Draw the page afresh (a new mount, so the seed's open line is the one
+ *  open). */
+async function draw(s: Seed, actions: AccountsPageActions = fakeActions()) {
+  const { initialOpen, reloadProfiles: _r, ...data } = s
+  act(() => root.unmount())
+  resetAccountsPageMemory()
+  root = createRoot(container)
+  await act(async () => { root.render(<AccountsPage data={data} actions={actions} initialOpen={initialOpen} />) })
+  await flush()
+  return actions
+}
+const all = (id: string, r: ParentNode = container) => [...r.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+const one = (id: string, r: ParentNode = container) => r.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const inBody = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const pk = (slug: string) => ({ source: 'profile', providerId: 'claude', id: pid(slug) })
+const rk = (n: number) => ({ source: 'registry', providerId: 'codex', id: rid(n) })
+const rowOf = (key: string) => all('accounts-row').find((r) => r.dataset.accountKey === key)!
+const click = async (el: Element | null) => {
+  expect(el, 'nothing to click').toBeTruthy()
+  await act(async () => { (el as HTMLElement).click() })
+  await flush()
+}
+async function pickMenu(row: HTMLElement, key: string) {
+  await click(one('accounts-menu', row))
+  await click(inBody(`accounts-menu-${key}`))
+}
+async function choose(select: HTMLSelectElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+  await act(async () => {
+    setter.call(select, value)
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await flush()
+}
+
+/** Draw again on the same mount, as a re-read does: the open line, and
+ *  what it says, stay. */
+async function redraw(s: Seed, actions: AccountsPageActions) {
+  const { initialOpen, reloadProfiles: _r, ...data } = s
+  await act(async () => { root.render(<AccountsPage data={data} actions={actions} initialOpen={initialOpen} />) })
+  await flush()
+}
+
+/** A seed with one registry account changed, opened on it. */
+function withRegistry(base: Seed, n: number, over: Partial<AccountView>): Seed {
+  const accounts = base.accounts!.accounts.map((a) => (a.id === rid(n) ? { ...a, ...over } : a))
+  return { ...base, accounts: { ...base.accounts!, accounts }, initialOpen: registryKey(n) }
+}
+
+describe('a refusal names the tabs holding the account', () => {
+  it('Make inactive refused for open tabs: the account, each tab with Go to, and how many more', async () => {
+    const setActive = vi.fn(async (): Promise<ActionResult> => ({
+      ok: false,
+      message: 'in use',
+      sessions: [{ id: 's-1', title: 'landing-page' }, { id: 's-2', title: 'docs' }],
+      more: 2,
+    }))
+    const actions = await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') }, fakeActions({ setActive }))
+    const row = rowOf(profileKey('stud10'))
+    await click(one('accounts-make-inactive', row))
+    expect(setActive).toHaveBeenCalledWith(pk('stud10'), false)
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('Studio can’t be made inactive while these use it:')
+    expect(all('accounts-go-to-s-1', row).map((b) => b.textContent)).toEqual(['Go to landing-page'])
+    expect(one('accounts-row-message-more', row)!.textContent).toBe('and 2 more')
+    expect(one('accounts-row-message', row)!.getAttribute('role')).toBe('alert')
+    await click(one('accounts-go-to-s-2', row))
+    expect(actions.goToSession).toHaveBeenCalledWith('s-2')
+  })
+
+  it("an archive refused for tabs, with main's own words beside them when they say more", async () => {
+    const remove = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'Its sign-in tab is still open.', sessions: [{ id: 's-9', title: 'release-check' }], messageToo: true }))
+    await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false, lifecycle: 'inactive' }), fakeActions({ remove }))
+    const row = rowOf(registryKey(1))
+    await pickMenu(row, 'archive')
+    expect(remove).toHaveBeenCalledWith(rk(1))
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('Build can’t be archived while these use it:')
+    expect(one('accounts-go-to-s-9', row)!.textContent).toBe('Go to release-check')
+    expect(one('accounts-row-message-more', row)).toBeNull()
+    expect(one('accounts-row-message-detail', row)!.textContent).toBe(noBreakHyphens('Its sign-in tab is still open.'))
+  })
+
+  it('any other refusal is its own words, with no Go to', async () => {
+    const setActive = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'The account list is not available right now.' }))
+    await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') }, fakeActions({ setActive }))
+    const row = rowOf(profileKey('stud10'))
+    await click(one('accounts-make-inactive', row))
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('The account list is not available right now.')
+    expect(row.querySelector('[data-testid^="accounts-go-to-"]')).toBeNull()
+  })
+})
+
+describe('why an account cannot run code reviews', () => {
+  it('a Claude Code account the platform refuses: plainly on macOS, its own message elsewhere', async () => {
+    const refuse = (s: Seed): Seed => ({
+      ...s,
+      accounts: { ...s.accounts!, accounts: s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'platform', message: 'Reviews need a separate home.' } } : a)) },
+    })
+    await draw({ ...refuse(ownerSeed()), platform: 'darwin' })
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t run Claude reviews on macOS.')
+    await draw(refuse(ownerSeed()))
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Reviews need a separate home.')
+  })
+
+  it('a Claude Code account the app could not ask: says so; an account that can review has no Reviews row', async () => {
+    const s = ownerSeed()
+    const accounts = s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'unknown', message: 'x' } } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } })
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t check whether this account can run reviews right now.')
+    await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') })
+    expect(one('accounts-reviews-row', rowOf(profileKey('stud10')))).toBeNull()
+  })
+
+  it("this computer's own Codex sign-in: Confirm each launch on its line, and why it cannot review in its Reviews row", async () => {
+    await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only' }))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-roles', row)!.textContent).toContain('Confirm each launch')
+    expect(one('accounts-reviews', row)!.textContent).toBe(noBreakHyphens("Cannot run reviews: you confirm each launch on this computer's own sign-in, and a review has no one to confirm it."))
+  })
+
+  it('an unverified Codex sign-in says it the same way', async () => {
+    await draw(withRegistry(ownerSeed(), 1, { unverified: true, identityAssurance: 'realm-only' }))
+    expect(one('accounts-reviews', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Cannot run reviews: you confirm each launch on an unverified sign-in, and a review has no one to confirm it.'))
+  })
+})
+
+describe("a Claude Code account's isolation notice", () => {
+  it('asks for that account\'s own launch reports and shows a finding under its line', async () => {
+    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk')
+      ? [{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'cli-version-unverified', severity: 'warning', title: 'Claude Code version not checked', detail: 'The app could not read its version.' }] } }]
+      : []))
+    await draw(ownerSeed())
+    expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
+    const notice = one(`account-isolation-notice-${pid('w0rk')}`, rowOf(profileKey('w0rk')))
+    expect(notice).not.toBeNull()
+    expect(one('isolation-finding-cli-version-unverified', notice!)!.textContent).toContain('Claude Code version not checked.')
+    expect(one(`account-isolation-notice-${pid('stud10')}`)).toBeNull()
+  })
+})
+
+describe('Linked with', () => {
+  it('a Codex account and a Claude Code account on one identity each name the other', async () => {
+    const s = ownerSeed()
+    const workIdentity = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!.identityId
+    const linked = withRegistry(s, 1, { identityId: workIdentity })
+    await draw({ ...linked, initialOpen: profileKey('w0rk') })
+    expect(all('accounts-linked', rowOf(profileKey('w0rk'))).map((e) => e.textContent)).toEqual(['Codex: b***@example.com'])
+    await draw(linked)
+    expect(all('accounts-linked', rowOf(registryKey(1))).map((e) => e.textContent)).toEqual(['Claude Code: w***@example.com'])
+  })
+
+  it('an account linked with nothing has no Linked with row', async () => {
+    await draw(ownerSeed())
+    expect(one('accounts-linked-row', rowOf(profileKey('w0rk')))).toBeNull()
+  })
+})
+
+describe('a name or colour changed in two places', () => {
+  it('says what each place has, and keeps the one the user picks', async () => {
+    const s = ownerSeed()
+    const acct = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!
+    const conflict = { identityId: acct.identityId, field: 'friendlyName' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'Work', legacyValue: 'Day job', detectedAt: NOW }
+    const actions = await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } })
+    const banner = one(`identity-conflict-${acct.identityId}-friendlyName`)!
+    expect(banner.textContent).toContain('An account’s name was changed both here and in Claude Code. This app has “Work”; Claude Code has “Day job”.')
+    expect(banner.getAttribute('role')).toBe('status')
+    await click(one(`identity-conflict-${acct.identityId}-friendlyName-keep-legacy`))
+    expect(actions.resolveConflict).toHaveBeenCalledWith(conflict, 'legacy')
+  })
+
+  it("a refused choice shows main's words in the banner", async () => {
+    const s = ownerSeed()
+    const acct = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!
+    const conflict = { identityId: acct.identityId, field: 'colourKey' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'mauve', legacyValue: 'rose', detectedAt: NOW }
+    const resolveConflict = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'The account list changed; try again.' }))
+    await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } }, fakeActions({ resolveConflict }))
+    await click(one(`identity-conflict-${acct.identityId}-colourKey-keep-registry`))
+    expect(resolveConflict).toHaveBeenCalledWith(conflict, 'registry')
+    expect(one(`identity-conflict-${acct.identityId}-colourKey-error`)!.textContent).toBe('The account list changed; try again.')
+  })
+})
+
+describe('a Claude Code account whose setup did not finish', () => {
+  it('says Setup incomplete first on its line', async () => {
+    const s = ownerSeed()
+    const list = s.profiles.list.map((p) => (p.id === pid('stud10') ? { ...p, accountEmail: undefined } : p))
+    await draw({ ...s, profiles: { ...s.profiles, list } })
+    expect(one('accounts-roles', rowOf(profileKey('stud10')))!.textContent).toContain('Setup incomplete')
+    expect(one('accounts-roles', rowOf(profileKey('w0rk')))!.textContent).not.toContain('Setup incomplete')
+  })
+})
+
+describe('the macOS note', () => {
+  it('says once, in the foot, why there is one Claude Code account on macOS; nothing elsewhere', async () => {
+    await draw({ ...ownerSeed(), platform: 'darwin' })
+    expect(one('accounts-mac-note')!.textContent).toBe(MAC_ONE_ACCOUNT_LINE)
+    await draw(ownerSeed())
+    expect(one('accounts-mac-note')).toBeNull()
+  })
+})
+
+describe('a web sign-in in flight', () => {
+  it('claude.ai: what it is doing, Cancel for that account, and its notice', async () => {
+    const s = ownerSeed()
+    const actions = await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user', notice: 'No session is open, so the sign-in window is used.' } } })
+    const row = rowOf(profileKey('w0rk'))
+    expect(one('accounts-web-signing-in', row)!.textContent).toBe(webSignInPhaseText('awaiting-user'))
+    expect(one('accounts-web-notice', row)!.textContent).toBe('No session is open, so the sign-in window is used.')
+    expect(one('accounts-web-sign-in', row)).toBeNull()
+    await click(one('accounts-web-cancel', row))
+    expect(actions.webCancel).toHaveBeenCalledWith(pk('w0rk'))
+    expect(webSignInPhaseText('harvesting')).toBe('Signed in. Collecting the session…')
+    expect(webSignInPhaseText('launching')).toBe('Opening the sign-in window…')
+  })
+
+  it('chatgpt.com: the same, for the Codex account signing in', async () => {
+    const s = withRegistry(ownerSeed(), 1, {})
+    const actions = await draw({ ...s, registry: { ...s.registry, webSigningIn: rid(1) } })
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-web-signing-in', row)!.textContent).toBe(CODEX_WEB_SIGNING_IN)
+    await click(one('accounts-web-cancel', row))
+    expect(actions.webCancel).toHaveBeenCalledWith(rk(1))
+  })
+})
+
+describe('the web layer offers what the Settings row did', () => {
+  it('signed in: Open my artifacts, Sign out, and a quiet Sign in again', async () => {
+    const s = ownerSeed()
+    const web = { ...s.profiles.web, [pid('w0rk')]: { profileId: pid('w0rk'), accountEmail: 'w***@example.com', acquiredAt: NOW - 86_400_000, expiresAt: NOW + 30 * 86_400_000, origin: 'in-pane' as const } }
+    const actions = await draw({ ...s, profiles: { ...s.profiles, web } })
+    const row = rowOf(profileKey('w0rk'))
+    expect(one('accounts-open-artifacts', row)).not.toBeNull()
+    await click(one('accounts-web-sign-in-again', row))
+    expect(actions.webSignIn).toHaveBeenCalledWith(pk('w0rk'))
+    await click(one('accounts-web-sign-out', row))
+    expect(actions.webSignOut).toHaveBeenCalledWith(pk('w0rk'))
+  })
+
+  it('expired: Sign in and Sign out, no artifacts', async () => {
+    const s = ownerSeed()
+    const web = { ...s.profiles.web, [pid('w0rk')]: { profileId: pid('w0rk'), accountEmail: 'w***@example.com', acquiredAt: NOW - 40 * 86_400_000, expiresAt: NOW - 86_400_000, origin: 'in-pane' as const } }
+    await draw({ ...s, profiles: { ...s.profiles, web } })
+    const row = rowOf(profileKey('w0rk'))
+    expect(one('accounts-web-sign-in', row)!.textContent).toBe('Sign in to claude.ai')
+    expect(one('accounts-web-sign-out', row)).not.toBeNull()
+    expect(one('accounts-open-artifacts', row)).toBeNull()
+  })
+})
+
+describe('chatgpt.com on a Codex line, as its Settings row offered it', () => {
+  it('signed in: Sign out and a quiet Sign in again, for that account; no artifacts', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, {}))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-layer-web', row)!.textContent).toContain('chatgpt.com')
+    expect(one('accounts-open-artifacts', row)).toBeNull()
+    await click(one('accounts-web-sign-in-again', row))
+    expect(actions.webSignIn).toHaveBeenCalledWith(rk(1))
+    await click(one('accounts-web-sign-out', row))
+    expect(actions.webSignOut).toHaveBeenCalledWith(rk(1))
+  })
+
+  it('signed out: Sign in to chatgpt.com, and no Sign out', async () => {
+    const s = withRegistry(ownerSeed(), 1, {})
+    await draw({ ...s, registry: { ...s.registry, web: { [rid(1)]: { accountId: rid(1), status: 'none' } } } })
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-web-sign-in', row)!.textContent).toBe('Sign in to chatgpt.com')
+    expect(one('accounts-web-sign-out', row)).toBeNull()
+  })
+
+  it('records a newer app wrote: says why, offers Sign out, and hides Sign in', async () => {
+    await draw({ ...troubleSeed(), initialOpen: registryKey(1) })
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-layer-web', row)!.textContent).toContain('Saved by a newer version of the app.')
+    expect(one('accounts-web-sign-out', row)).not.toBeNull()
+    expect(one('accounts-web-sign-in', row)).toBeNull()
+  })
+})
+
+describe('the SSO browser, beside the flow', () => {
+  it('asks which browsers this computer has only for SSO, and offers the choice only when there are two', async () => {
+    const s = ownerSeed()
+    const detectBrowsers = vi.fn(async () => ['edge', 'chrome'] as const)
+    const actions = await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' } } }, fakeActions({ detectBrowsers }))
+    const row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    expect(detectBrowsers).toHaveBeenCalledWith(pid('w0rk'))
+    expect(one('accounts-auth-browser-note', row)!.textContent).toBe(AUTH_BROWSER_NOTE.edge)
+    await choose(one('accounts-auth-browser-select', row) as HTMLSelectElement, 'chrome')
+    expect(actions.setAuthBrowser).toHaveBeenCalledWith(pid('w0rk'), 'chrome')
+    expect(one('accounts-auth-picker', row)).toBeNull()
+  })
+
+  it('one browser, or a flow that is not SSO: no browser choice', async () => {
+    const s = ownerSeed()
+    const detectBrowsers = vi.fn(async () => ['edge'] as const)
+    await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' } } }, fakeActions({ detectBrowsers }))
+    let row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    expect(one('accounts-auth-browser-select', row)).toBeNull()
+    const none = vi.fn(async () => ['edge', 'chrome'] as const)
+    await draw(ownerSeed(), fakeActions({ detectBrowsers: none }))
+    row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    expect(none).not.toHaveBeenCalled()
+    expect(one('accounts-auth-browser-select', row)).toBeNull()
+  })
+
+  it('choosing SSO keeps the picker open and asks then', async () => {
+    const detectBrowsers = vi.fn(async () => ['edge', 'chrome'] as const)
+    const actions = await draw(ownerSeed(), fakeActions({ detectBrowsers }))
+    const row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    await choose(one('accounts-auth-method-select', row) as HTMLSelectElement, 'sso')
+    expect(actions.setAuthMethod).toHaveBeenCalledWith(pid('w0rk'), 'sso')
+    expect(detectBrowsers).toHaveBeenCalledTimes(1)
+    expect(one('accounts-auth-picker', row)).not.toBeNull()
+  })
+})
+
+describe("a Codex account's sign-in, as its Settings row said it", () => {
+  it("Check sign-in shows main's answer on the line", async () => {
+    const checkSignIn = vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: 'Checked just now: signed in.' }))
+    await draw(withRegistry(ownerSeed(), 1, {}), fakeActions({ checkSignIn }))
+    const row = rowOf(registryKey(1))
+    await click(one('accounts-check-sign-in', row))
+    expect(checkSignIn).toHaveBeenCalledWith(rk(1))
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('Checked just now: signed in.')
+    expect(one('accounts-row-message', row)!.getAttribute('role')).toBe('status')
+  })
+
+  it('a sign-in running on it says Signing in now', async () => {
+    await draw(withRegistry(ownerSeed(), 1, { signingIn: true }))
+    expect(one('accounts-signing-in', rowOf(registryKey(1)))!.textContent).toBe('Signing in now')
+  })
+
+  it("this computer's own sign-in, signed out: how to sign it in again, and that it is being retired, with Add account", async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only', lastKnownAuthState: 'signed-out' }))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-external-hint', row)!.textContent).toBe(noBreakHyphens('Run codex login in a terminal, then Check sign-in.'))
+    expect(one('accounts-external-retiring', row)!.textContent).toBe(noBreakHyphens('This sign-in is being retired: add a Codex account, make it the default, then make this one inactive and archive it.'))
+    await click(one('accounts-external-retiring-add', row))
+    expect(actions.addAccount).toHaveBeenCalledWith('codex')
+  })
+
+  it('an old sign-in left behind says why and what removes it', async () => {
+    await draw(withRegistry(ownerSeed(), 1, { oldSignInLeft: 'failed' }))
+    expect(one('accounts-old-sign-in', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Removing it did not finish. Check sign-in tries again.'))
+  })
+
+  it('a blocked account offers This is still my account in place of Check sign-in', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { operationalState: 'blocked' }))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-check-sign-in', row)).toBeNull()
+    await click(one('accounts-reconcile', row))
+    expect(actions.reconcileSignIn).toHaveBeenCalledWith(rk(1))
+  })
+})
+
+describe("this computer's own sign-in asks before it is signed out or archived", () => {
+  const external = { external: true, unverified: true, authMethod: 'external' as const, identityAssurance: 'realm-only' as const, isProviderDefault: false }
+
+  it('Sign out comes last, named for what it does, and runs only after the yes', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, external))
+    const row = rowOf(registryKey(1))
+    await click(one('accounts-menu', row))
+    const labels = [...document.body.querySelectorAll('[data-testid^="accounts-menu-"]')].map((e) => e.textContent)
+    expect(labels.at(-1)).toBe('Sign Codex out on this computer...')
+    await click(inBody('accounts-menu-sign-out'))
+    expect(inBody('external-ack-text')!.textContent).toBe('This sign-in is shared with other apps on this computer, including the Codex CLI itself. Signing out here signs them out too.')
+    await click(inBody('external-ack-cancel'))
+    expect(actions.signOut).not.toHaveBeenCalled()
+    await pickMenu(row, 'sign-out')
+    await click(inBody('external-ack-confirm'))
+    expect(actions.signOut).toHaveBeenCalledWith(rk(1), true)
+  })
+
+  it('Archive says plainly that it is final, then archives with the yes', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { ...external, lifecycle: 'inactive' }))
+    await pickMenu(rowOf(registryKey(1)), 'archive')
+    expect(inBody('external-ack-text')!.textContent).toContain('Archiving is final: this account cannot be restored')
+    await click(inBody('external-ack-confirm'))
+    expect(actions.remove).toHaveBeenCalledWith(rk(1), true)
+  })
+
+  it('a managed account signs out and archives without asking, and its sign-out is named for its provider', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false }))
+    await pickMenu(rowOf(registryKey(1)), 'sign-out')
+    expect(inBody('external-ack-dialog')).toBeNull()
+    expect(actions.signOut).toHaveBeenCalledWith(rk(1))
+    await click(one('accounts-menu', rowOf(registryKey(1))))
+    expect(inBody('accounts-menu-sign-out')!.textContent).toBe('Sign out of Codex')
+  })
+
+  it('a signed-out account offers no Sign out', async () => {
+    await draw(withRegistry(troubleSeed(), 1, {}))
+    await click(one('accounts-menu', rowOf(registryKey(1))))
+    expect(inBody('accounts-menu-sign-out')).toBeNull()
+  })
+})
+
+describe('the name, colour and links of a line’s account', () => {
+  it('Edit opens the identity editor on the line’s own account; the same click closes it', async () => {
+    await draw(withRegistry(ownerSeed(), 1, {}))
+    const row = rowOf(registryKey(1))
+    await click(one('accounts-edit-identity', row))
+    const editor = inBody(`accounts-identity-${registryKey(1)}`)
+    expect(editor).not.toBeNull()
+    expect(editor!.textContent).toContain('Name, colour and group show on every linked account.')
+    expect((inBody(`accounts-identity-${registryKey(1)}-name`) as HTMLInputElement).value).toBe('Build')
+    await click(one('accounts-edit-identity', row))
+    expect(inBody(`accounts-identity-${registryKey(1)}`)).toBeNull()
+  })
+
+  it('a Claude Code line edits its mirrored account, by the profile’s name', async () => {
+    await draw(ownerSeed())
+    await click(one('accounts-edit-identity', rowOf(profileKey('w0rk'))))
+    expect((inBody(`accounts-identity-${profileKey('w0rk')}-name`) as HTMLInputElement).value).toBe('Work')
+  })
+
+  it('Codex switched off while a line’s editor is open: the line goes, and its editor with it', async () => {
+    const s = withRegistry(ownerSeed(), 1, {})
+    const actions = await draw(s)
+    await click(one('accounts-edit-identity', rowOf(registryKey(1))))
+    expect(inBody(`accounts-identity-${registryKey(1)}`)).not.toBeNull()
+    const { initialOpen: _o, reloadProfiles: _r, ...data } = { ...s, registry: { ...s.registry, on: false } }
+    await act(async () => { root.render(<AccountsPage data={data} actions={actions} />) })
+    await flush()
+    expect(inBody(`accounts-identity-${registryKey(1)}`)).toBeNull()
+  })
+
+  // Round 2, F6: the profile rename belongs to a Claude Code line alone. A Codex
+  // line whose identity is not in the snapshot yet has no name field, so nothing
+  // typed there can reach accountProfiles.rename.
+  it('a Codex line with no identity yet has no name field, and is never renamed as a profile', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { identityId: 'ident-c0de-gone' }))
+    await click(one('accounts-edit-identity', rowOf(registryKey(1))))
+    expect(inBody(`accounts-identity-${registryKey(1)}`)).not.toBeNull()
+    expect(inBody(`accounts-identity-${registryKey(1)}-name`)).toBeNull()
+    expect(actions.rename).not.toHaveBeenCalled()
+  })
+})
+
+// AccountsPanel's legacy identity editor: while the account list is not
+// available, a Claude Code account's name and colour are the profile's own.
+describe('while the account list is not available, a Claude Code line edits its profile', () => {
+  const unavailable = (): Seed => {
+    const s = ownerSeed()
+    return { ...s, accounts: { ...s.accounts!, registry: { mode: 'recovery', reason: 'unreadable' }, accounts: [] }, registry: { on: false, usage: {}, web: {} }, initialOpen: profileKey('stud10') }
+  }
+  async function editName(row: HTMLElement, key: string, next: string) {
+    await click(one('accounts-edit-identity', row))
+    const input = inBody(`accounts-identity-${key}-name`) as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, next)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await flush()
+  }
+
+  it('renames the profile, and sets its colour by its email', async () => {
+    const actions = await draw(unavailable())
+    const row = rowOf(profileKey('stud10'))
+    await editName(row, profileKey('stud10'), 'Studio B')
+    expect(actions.rename).toHaveBeenCalledWith(pk('stud10'), 'Studio B')
+    await click(inBody(`accounts-identity-${profileKey('stud10')}-colour-rose`))
+    expect(actions.recolour).toHaveBeenCalledWith(pk('stud10'), 'rose')
+  })
+
+  it("a refused rename shows main's reason in the editor; one that throws says it did not work", async () => {
+    const actions = await draw(unavailable(), fakeActions({ rename: vi.fn(async () => 'That name is taken.') }))
+    await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
+    expect(inBody(`accounts-identity-${profileKey('stud10')}`)!.textContent).toContain('That name is taken.')
+    expect(actions.rename).toHaveBeenCalled()
+    await draw(unavailable(), fakeActions({ rename: vi.fn(async () => { throw new Error('gone') }) }))
+    await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
+    expect(inBody(`accounts-identity-${profileKey('stud10')}`)!.textContent).toContain('That did not work; try again.')
+  })
+
+  it('a profile whose setup did not finish (no email) is named, never coloured', async () => {
+    const s = unavailable()
+    const list = s.profiles.list.map((p) => (p.id === pid('stud10') ? { ...p, accountEmail: '' } : p))
+    await draw({ ...s, profiles: { ...s.profiles, list } })
+    await click(one('accounts-edit-identity', rowOf(profileKey('stud10'))))
+    expect(inBody(`accounts-identity-${profileKey('stud10')}-name`)).not.toBeNull()
+    expect(inBody(`accounts-identity-${profileKey('stud10')}-colour-rose`)).toBeNull()
+  })
+})
+
+// AccountsPanel's primary profile and its unnamed profile.
+describe('the primary Claude Code account, and one with no name', () => {
+  it('the primary says so, and offers neither Make inactive nor Remove; another account offers both', async () => {
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
+    const primary = rowOf(profileKey('w0rk'))
+    expect(primary.textContent).toContain('Primary account, always active.')
+    expect(one('accounts-make-inactive', primary)).toBeNull()
+    await click(one('accounts-menu', primary))
+    expect(inBody('accounts-menu-remove')).toBeNull()
+    await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') })
+    const other = rowOf(profileKey('stud10'))
+    expect(one('accounts-make-inactive', other)).not.toBeNull()
+    await click(one('accounts-menu', other))
+    expect(inBody('accounts-menu-remove')).not.toBeNull()
+  })
+
+  it('an account with no name of its own is named by its email, shown once', async () => {
+    const s = ownerSeed()
+    const list = s.profiles.list.map((p) => (p.id === pid('stud10') ? { ...p, name: '' } : p))
+    const accounts = s.accounts!.accounts.filter((a) => a.legacyId !== pid('stud10'))
+    await draw({ ...s, profiles: { ...s.profiles, list }, accounts: { ...s.accounts!, accounts } })
+    const row = rowOf(profileKey('stud10'))
+    const email = 's***@example.com'
+    expect(one('accounts-name', row)!.textContent).toBe(email)
+    expect(row.textContent!.split(email)).toHaveLength(2)
+  })
+})
+
+// F2: Check sign-in's answer, as the Settings row kept it (ManagedAccountsSection
+// before #499, and accounts-surface.test.tsx's two tests on it): it goes once
+// the account's record moves on from it, and never shows on a blocked line.
+describe("Check sign-in's answer goes once the account's record moves on", () => {
+  const answering = (state: KnownAuthState) => fakeActions({
+    checkSignIn: vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: `Checked just now: ${state}.`, checked: state })),
+  })
+  const note = () => one('accounts-row-message-text', rowOf(registryKey(1)))?.textContent ?? null
+  const check = () => click(one('accounts-check-sign-in', rowOf(registryKey(1))))
+
+  it('the answer lands before the record that holds it: it stays once the record catches up', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, {}), answering('signed-out'))
+    await check()
+    expect(note()).toBe(noBreakHyphens('Checked just now: signed-out.'))
+    await redraw(withRegistry(ownerSeed(), 1, { lastKnownAuthState: 'signed-out' }), actions)
+    expect(note()).toBe(noBreakHyphens('Checked just now: signed-out.'))
+  })
+
+  it('a sign-in that changes after it to anything but the answer: gone', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, {}), answering('signed-in'))
+    await check()
+    expect(note()).toBe(noBreakHyphens('Checked just now: signed-in.'))
+    await redraw(withRegistry(ownerSeed(), 1, { lastKnownAuthState: 'expired' }), actions)
+    expect(note()).toBeNull()
+  })
+
+  it('a block, or a lifecycle change: gone, and it does not come back with the record', async () => {
+    let actions = await draw(withRegistry(ownerSeed(), 1, {}), answering('signed-in'))
+    await check()
+    await redraw(withRegistry(ownerSeed(), 1, { operationalState: 'blocked' }), actions)
+    expect(note()).toBeNull()
+    await redraw(withRegistry(ownerSeed(), 1, {}), actions)
+    expect(note()).toBeNull()
+    actions = await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false }), answering('signed-in'))
+    await check()
+    expect(note()).toBe(noBreakHyphens('Checked just now: signed-in.'))
+    await redraw(withRegistry(ownerSeed(), 1, { isProviderDefault: false, lifecycle: 'inactive' }), actions)
+    expect(note()).toBeNull()
+    await redraw(withRegistry(ownerSeed(), 1, { isProviderDefault: false }), actions)
+    expect(note()).toBeNull()
+  })
+
+  it('never shows on a blocked line, even when the block lands before the answer', async () => {
+    let answer: (r: ActionResult) => void = () => {}
+    const checkSignIn = vi.fn(() => new Promise<ActionResult>((r) => { answer = r }))
+    const actions = await draw(withRegistry(ownerSeed(), 1, {}), fakeActions({ checkSignIn }))
+    await check()
+    await redraw(withRegistry(ownerSeed(), 1, { operationalState: 'blocked' }), actions)
+    await act(async () => { answer({ ok: true, note: 'Checked just now: signed in.', checked: 'signed-in' }) })
+    await flush()
+    expect(note()).toBeNull()
+    expect(one('accounts-reconcile', rowOf(registryKey(1)))).not.toBeNull()
+  })
+})
+
+// F1, F14: an open line's web row says who the session is signed in as, and
+// since when, as AccountWebSession and the Codex row did.
+describe('who a web session is signed in as', () => {
+  it('claude.ai, signed in: "Signed in as <email> since <date>", in the row\'s own colour, on a line above its buttons', async () => {
+    await draw(ownerSeed())
+    const email = one('accounts-web-email', rowOf(profileKey('w0rk')))!
+    expect(email.textContent).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
+    expect(email.getAttribute('title')).toBe(email.textContent)
+    expect(email.className).toContain('basis-full')
+    expect(email.style.color).toBe('')
+  })
+
+  it('chatgpt.com, signed in: the same, from its own record', async () => {
+    await draw(withRegistry(ownerSeed(), 1, {}))
+    expect(one('accounts-web-email', rowOf(registryKey(1)))!.textContent).toBe(`Signed in as b***@example.com since ${shortDate(on(NOV, 10, 9, 0), NOW)}`)
+  })
+
+  it('expired: who it was signed in as, quietly; never signed in: nothing', async () => {
+    await draw({ ...ownerSeed(), initialOpen: profileKey('pers0nal') })
+    const was = one('accounts-web-email', rowOf(profileKey('pers0nal')))!
+    expect(was.textContent).toBe('Was signed in as p***@example.com')
+    expect(was.style.color).not.toBe('')
+    await draw({ ...ownerSeed(), initialOpen: profileKey('res3arch') })
+    expect(one('accounts-web-email', rowOf(profileKey('res3arch')))).toBeNull()
+    const s = withRegistry(ownerSeed(), 1, {})
+    await draw({ ...s, registry: { ...s.registry, web: { [rid(1)]: { accountId: rid(1), status: 'none' } } } })
+    expect(one('accounts-web-email', rowOf(registryKey(1)))).toBeNull()
+  })
+})
+
+// F5, F15: the organisation Claude Code records, as the Settings row named it
+// ("Signed in as <email>. <organisation>.").
+describe("a Claude Code account's organisation", () => {
+  const withOrg = (org: string): Seed => {
+    const s = ownerSeed()
+    return { ...s, profiles: { ...s.profiles, auth: { ...s.profiles.auth, [pid('w0rk')]: { ...s.profiles.auth[pid('w0rk')], organizationName: org } } } }
+  }
+
+  it('a row of its own under the Claude Code row, when it says more than the email', async () => {
+    await draw(withOrg('Northwind Research'))
+    const row = rowOf(profileKey('w0rk'))
+    const org = one('accounts-organisation', row)!
+    expect(org.textContent).toBe('Northwind Research')
+    expect(org.getAttribute('title')).toBe('Northwind Research')
+    expect(one('accounts-form-label', one('accounts-organisation-row', row)!)!.textContent).toBe('Organisation')
+    const labels = all('accounts-form-label', row).map((l) => l.textContent)
+    expect(labels.indexOf('Organisation')).toBe(labels.indexOf('Claude Code') + 1)
+  })
+
+  it("not when it only repeats the email (a personal account's own), nor when none is recorded", async () => {
+    await draw(withOrg("w***@example.com's Organization"))
+    expect(one('accounts-organisation-row', rowOf(profileKey('w0rk')))).toBeNull()
+    await draw(ownerSeed())
+    expect(one('accounts-organisation-row', rowOf(profileKey('w0rk')))).toBeNull()
+  })
+})
+
+// F6: an account that chose the in-app pane before the choice was one for
+// every account (#439) is told so, while Settings has made no choice.
+describe("an account's own pane choice from before #439", () => {
+  const withMode = (target: 'window' | 'pane' | null): Seed => {
+    const s = ownerSeed()
+    return { ...s, profiles: { ...s.profiles, webSignInMode: { [pid('w0rk')]: 'internal-pane' }, signInOpenTarget: target } }
+  }
+
+  it('is said under its claude.ai row while Settings has none', async () => {
+    await draw(withMode(null))
+    expect(one('accounts-web-legacy-pane', rowOf(profileKey('w0rk')))!.textContent).toBe(noBreakHyphens(LEGACY_PANE_NOTE))
+  })
+
+  it("not once Settings sets one, and not for an account that never chose it", async () => {
+    await draw(withMode('window'))
+    expect(one('accounts-web-legacy-pane', rowOf(profileKey('w0rk')))).toBeNull()
+    await draw(withMode('pane'))
+    expect(one('accounts-web-legacy-pane', rowOf(profileKey('w0rk')))).toBeNull()
+    await draw({ ...withMode(null), initialOpen: profileKey('res3arch') })
+    expect(one('accounts-web-legacy-pane', rowOf(profileKey('res3arch')))).toBeNull()
+  })
+})
+
+// F7: main runs one claude.ai sign-in at a time.
+describe('while one claude.ai sign-in runs', () => {
+  it("another line's Sign in waits and says why; the running one keeps its words and Cancel", async () => {
+    const s = ownerSeed()
+    const actions = await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user' } }, initialOpen: profileKey('res3arch') })
+    const research = rowOf(profileKey('res3arch'))
+    const signIn = one('accounts-web-sign-in', research) as HTMLButtonElement
+    expect(signIn.disabled).toBe(true)
+    expect(signIn.getAttribute('title')).toBe(WEB_SIGN_IN_WAITS)
+    await click(signIn)
+    expect(actions.webSignIn).not.toHaveBeenCalled()
+    await click(one('accounts-row-toggle', rowOf(profileKey('w0rk'))))
+    const work = rowOf(profileKey('w0rk'))
+    expect(one('accounts-web-signing-in', work)!.textContent).toBe(webSignInPhaseText('awaiting-user'))
+    await click(one('accounts-web-cancel', work))
+    expect(actions.webCancel).toHaveBeenCalledWith(pk('w0rk'))
+  })
+
+  // Round 2, F4: the quiet Sign in again of a line with an active session waits too.
+  it("a line with an active claude.ai session has its quiet Sign in again wait, and say why", async () => {
+    const s = ownerSeed()
+    const actions = await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user' } }, initialOpen: profileKey('l4b') })
+    const again = one('accounts-web-sign-in-again', rowOf(profileKey('l4b'))) as HTMLButtonElement
+    expect(again).not.toBeNull()
+    expect(again.disabled).toBe(true)
+    expect(again.getAttribute('title')).toBe(WEB_SIGN_IN_WAITS)
+    await click(again)
+    expect(actions.webSignIn).not.toHaveBeenCalled()
+  })
+
+  it('a chatgpt.com line is not held back by it', async () => {
+    const s = withRegistry(ownerSeed(), 1, {})
+    await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user' } } })
+    const again = one('accounts-web-sign-in-again', rowOf(registryKey(1))) as HTMLButtonElement
+    expect(again.disabled).toBe(false)
+    expect(again.getAttribute('title')).toBeNull()
+  })
+})
+
+// F23: the sign-in flow's picker is the row while it is open.
+describe("the sign-in flow's picker", () => {
+  it('Sign in again waits while the picker is open; the SSO browser note takes a line of its own', async () => {
+    const s = ownerSeed()
+    const detectBrowsers = vi.fn(async () => ['edge', 'chrome'] as const)
+    await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' } } }, fakeActions({ detectBrowsers }))
+    const row = rowOf(profileKey('w0rk'))
+    expect(one('accounts-sign-in-again', row)).not.toBeNull()
+    await click(one('accounts-auth-method-change', row))
+    expect(one('accounts-auth-picker', row)).not.toBeNull()
+    expect(one('accounts-sign-in-again', row)).toBeNull()
+    expect(one('accounts-auth-browser-note', row)!.className).toContain('basis-full')
+  })
+})
+
+// F10: a Claude Code line whose mirrored account has no identity yet edits
+// its profile's own name and colour, as AccountsPanel did.
+describe('a Claude Code line whose account has no identity yet', () => {
+  it("edits the profile's own name", async () => {
+    const s = ownerSeed()
+    const accounts = s.accounts!.accounts.map((a) => (a.legacyId === pid('stud10') ? { ...a, identityId: 'ident-not-there' } : a))
+    const actions = await draw({ ...s, accounts: { ...s.accounts!, accounts }, initialOpen: profileKey('stud10') })
+    await click(one('accounts-edit-identity', rowOf(profileKey('stud10'))))
+    const input = inBody(`accounts-identity-${profileKey('stud10')}-name`) as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(input.value).toBe('Studio')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, 'Studio B')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await flush()
+    expect(actions.rename).toHaveBeenCalledWith(pk('stud10'), 'Studio B')
+  })
+})
+
+// F20, F22: the Running row names the tabs; the open part's sentences never
+// break inside a hyphenated word.
+describe('the open part says it plainly', () => {
+  it('Running: the tabs, by name', async () => {
+    await draw(ownerSeed())
+    expect(one('accounts-running', rowOf(profileKey('w0rk')))!.textContent).toBe('api-server, docs')
+  })
+
+  it("a refusal's words and its detail, and Other machines, keep \"sign-in\" whole", async () => {
+    const remove = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'Its sign-in did not clear.' }))
+    await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false, lifecycle: 'inactive' }), fakeActions({ remove }))
+    const row = rowOf(registryKey(1))
+    await pickMenu(row, 'archive')
+    expect(one('accounts-row-message-text', row)!.textContent).toBe(noBreakHyphens('Its sign-in did not clear.'))
+    expect(one('accounts-row-message-text', row)!.textContent).not.toContain('sign-in')
+    // Round 2, F5: Other machines holds its "sign-in" whole too.
+    const other = one('accounts-other-machines', row)!.textContent!
+    expect(other).toContain(noBreakHyphens('the sign-in stays'))
+    expect(other).not.toContain('the sign-in stays')
+  })
+})

@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 //
-// Plan P3: the account-usage page fills each card as its usage STREAMS in,
-// instead of one all-or-nothing "Loading…" gate. nubbymong/aicc_planning#445
-// (the approved mockup v1): every card is drawn at once from the account
-// list (and the last readings the page saw), its meters animate until its
-// fresh reading lands, and the cards are sorted and banded only once every
-// reading has settled. These mount the real panel with the streaming IPC
-// mocked and assert: cards render before any usage lands, each fills
-// independently as its result arrives, the sort applies once the readings
-// settle, and the sort and the provider filter are kept in the saved
-// settings. nubbymong/aicc_planning#509: there is no Refresh; the stream is
-// main's held figures (never a request to Anthropic), taken again quietly
-// every HELD_REREAD_MS, one re-read at a time. #507: every meter reads what
-// is USED; #510: the groups are In use, Not in use and Not usable now.
+// The Accounts page's data (nubbymong/aicc_planning#499), ported from
+// account-usage-panel-streaming.test.tsx: the loading half of the Account
+// usage page lives on as useAccountsPageData, behaviour unchanged, and these
+// mount the real route (AccountsRoute: the hook, the actions, the page) with
+// the streaming IPC mocked. Every line is drawn at once from the account list
+// (and the last readings the page saw), its meters animate until its fresh
+// reading lands, and the lines are placed in their groups only once every
+// reading has settled (#445). #509: there is no Refresh; the stream is main's
+// held figures (never a request to Anthropic), taken again quietly every
+// HELD_REREAD_MS while the page is on screen, one re-read at a time. #507:
+// every meter reads what is USED; #510: the groups are In use, Not in use and
+// Not usable now. Added for the page: each profile's claude.ai session and
+// sign-in flow are read once (accountWeb.webStatus, a local read).
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -23,8 +23,9 @@ import type { AccountsSnapshot, AccountView, ProviderAccountUsageView, ProviderU
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const { reauth } = vi.hoisted(() => ({ reauth: vi.fn() }))
+const { reauth, addProfile } = vi.hoisted(() => ({ reauth: vi.fn(), addProfile: vi.fn(async () => {}) }))
 vi.mock('../../../src/renderer/hooks/useReauthAccount', () => ({ useReauthAccount: () => reauth }))
+vi.mock('../../../src/renderer/hooks/useAddAccount', () => ({ useAddAccount: () => addProfile }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark', useThemeController: () => {} }))
 vi.mock('../../../src/renderer/components/PageFrame', () => ({
   default: ({ children, actions, context }: { children: React.ReactNode; actions?: React.ReactNode; context?: React.ReactNode }) =>
@@ -32,8 +33,8 @@ vi.mock('../../../src/renderer/components/PageFrame', () => ({
 }))
 
 const list = vi.fn<() => Promise<AccountProfile[]>>()
-const authInfo = vi.fn(async () => [] as unknown[])
-/** Every stream call's controller, in order — emit a result, finish, or reject.
+const authInfo = vi.fn(async (_opts?: { quiet?: boolean }) => [] as unknown[])
+/** Every stream call's controller, in order: emit a result, finish, or reject.
  *  Collected (not just the latest) so a superseded stream can be driven too. */
 interface StreamCtl { emit: (u: AccountUsage) => void; done: () => void; reject: (e: unknown) => void }
 const streams: StreamCtl[] = []
@@ -52,6 +53,13 @@ const usageStream = vi.fn((_providerId: string, onResult: (v: ProviderAccountUsa
 }))
 const usageOne = vi.fn(async (_accountId: string, _opts?: { read?: boolean }): Promise<unknown> => ({ ok: false, code: 'not-found' }))
 const usageStreamStop = vi.fn(async (_providerId: string) => ({ ok: true }))
+/** Each profile's claude.ai session and saved sign-in flow (a local read). */
+const webStatus = vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, web: null }))
+/** A claude.ai sign-in's live state, read while one runs (lane 1.2). */
+const signInState = vi.fn(async (): Promise<unknown> => ({ ok: true, state: { phase: 'idle' } }))
+/** Main's word that a session's browser pane signed an account in (#439). */
+let paneState: ((st: { profileId: string; authed: boolean }) => void) | null = null
+const onPaneState = vi.fn((cb: (st: { profileId: string; authed: boolean }) => void) => { paneState = cb; return () => { paneState = null } })
 /** The saved settings (the sort and filter are kept there, per viewer). */
 const configSave = vi.fn(async (_key: string, _data: unknown) => true)
 
@@ -60,22 +68,28 @@ Object.defineProperty(window, 'electronAPI', {
   value: {
     accountProfiles: { list, authInfo },
     accountUsage: { fetchAllStream, fetchOne, lastKnown },
+    accountWeb: { webStatus, signInState, onPaneState },
     providerAccounts: { usageStream, usageOne, usageStreamStop },
     config: { save: configSave },
   },
 })
 
-const { default: AccountUsagePanel, FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, forgetAccountUsagePage, RENEWAL_LINE } = await import('../../../src/renderer/components/AccountUsagePanel')
-const LAYOUT = await import('../../../src/renderer/components/account-usage-layout')
+const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
+const { FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, LOAD_ERROR_LINE, WEB_SIGN_IN_POLL_MS, forgetAccountsPageData, useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
+const { useCodexWebStore } = await import('../../../src/renderer/stores/codexWebStore')
+const { resetAccountsPageMemory, ACCOUNTS_RENEWAL_LINE } = await import('../../../src/renderer/components/accounts/AccountsPage')
+const { CLAUDE_OFF_USAGE_LINE } = await import('../../../src/renderer/components/accounts/usage-parts')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { noBreakHyphens } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 
-const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@x.com`, createdAt: 0, ...over })
-/** A reading: `percent` of the 5h window USED (the card shows it as used, #507). */
+const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@example.com`, createdAt: 0, ...over })
+/** A reading: `percent` of the 5h window USED (the line shows it as used, #507). */
 const usage = (profileId: string, percent: number, weekly?: number): AccountUsage => ({
-  profileId, email: `${profileId}@x.com`, name: profileId, isPrimary: false, active: true,
+  profileId, email: `${profileId}@example.com`, name: profileId, isPrimary: false, active: true,
   status: 'ok',
   buckets: [
     { key: 'session:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal' },
@@ -86,30 +100,37 @@ const usage = (profileId: string, percent: number, weekly?: number): AccountUsag
 
 let container: HTMLDivElement
 let root: Root
-const all = (testId: string) => container.querySelectorAll(`[data-testid="${testId}"]`)
-const one = (testId: string) => container.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null
-const skeletons = () => all('account-usage-skeleton')
-const loading = () => all('account-usage-loading')
-const cards = () => Array.from(container.querySelectorAll('[data-account-key]')) as HTMLElement[]
-/** The cards' keys in the order the page draws them. */
-const order = () => cards().map((c) => c.getAttribute('data-account-key'))
-const bandIds = () => Array.from(container.querySelectorAll('[data-testid^="account-usage-band-"]')).filter((b) => b.tagName === 'SECTION').map((b) => b.getAttribute('data-testid'))
+const all = (testId: string, r: ParentNode = container) => Array.from(r.querySelectorAll(`[data-testid="${testId}"]`)) as HTMLElement[]
+const one = (testId: string, r: ParentNode = container) => r.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null
+/** The two placeholder lines drawn while the account list itself resolves. */
+const skeletons = () => all('accounts-pending-row')
+const rows = () => all('accounts-row')
+/** The lines whose meters still animate (no reading yet, still streaming). */
+const loading = () => all('accounts-meters-pending').filter((m) => m.closest('[data-testid="accounts-row"]'))
+const rowOf = (key: string) => rows().find((r) => r.dataset.accountKey === key)!
+/** The lines' keys in the order the page draws them. */
+const order = () => rows().map((r) => r.dataset.accountKey)
+const bandIds = () => Array.from(container.querySelectorAll('section[data-testid^="accounts-band-"]')).map((b) => b.getAttribute('data-testid'))
+const bandKeys = (id: string) => Array.from(one(`accounts-band-${id}`)?.querySelectorAll('[data-testid="accounts-row"]') ?? []).map((r) => (r as HTMLElement).dataset.accountKey)
+const summary = () => one('accounts-summary')?.textContent ?? null
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 const click = async (el: Element | null) => { await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) }) }
 /** The page's quiet re-read of main's figures comes round (fake setInterval). */
 const reread = async () => { await act(async () => { vi.advanceTimersByTime(HELD_REREAD_MS) }); await flush() }
-/** Picks a card's menu item (the menu is portalled onto document.body). */
-async function pickMenu(card: Element, key: string) {
-  await click(card.querySelector('[data-testid="account-usage-menu"]'))
-  await click(document.body.querySelector(`[data-testid="account-usage-menu-${key}"]`))
+/** Picks a line's menu item (the menu is portalled onto document.body). */
+async function pickMenu(row: Element, key: string) {
+  await click(row.querySelector('[data-testid="accounts-menu"]'))
+  await click(document.body.querySelector(`[data-testid="accounts-menu-${key}"]`))
 }
 
 beforeEach(() => {
   list.mockReset(); authInfo.mockReset(); fetchAllStream.mockClear(); fetchOne.mockReset(); streams.length = 0
   usageStream.mockClear(); usageOne.mockClear(); usageStreamStop.mockClear(); providerStreams.length = 0
-  configSave.mockClear(); reauth.mockClear(); lastKnown.mockReset()
+  configSave.mockClear(); reauth.mockClear(); lastKnown.mockReset(); webStatus.mockClear(); signInState.mockClear(); onPaneState.mockClear(); paneState = null
   authInfo.mockResolvedValue([]); fetchOne.mockResolvedValue(null); lastKnown.mockResolvedValue([])
-  forgetAccountUsagePage()
+  forgetAccountsPageData()
+  resetAccountsPageMemory()
+  useAccountProfilesStore.setState({ profiles: [] } as never)
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
 })
 afterEach(() => {
@@ -119,30 +140,31 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function mount(props: { onClose?: () => void; onReauthNavigate?: () => void } = {}) {
-  await act(async () => { root.render(<AccountUsagePanel onClose={props.onClose ?? (() => {})} onReauthNavigate={props.onReauthNavigate ?? (() => {})} />) })
+interface Nav { onClose?: () => void; onNavigateToSessions?: () => void; onOpenTokenomics?: () => void }
+const route = (n: Nav = {}) => <AccountsRoute onClose={n.onClose ?? (() => {})} onNavigateToSessions={n.onNavigateToSessions ?? (() => {})} onOpenTokenomics={n.onOpenTokenomics ?? (() => {})} />
+async function mount(n: Nav = {}) {
+  await act(async () => { root.render(route(n)) })
   await flush()
 }
 
-describe('AccountUsagePanel — every card at once, meters animating until each reading lands', () => {
-  it('draws a card per account before any usage lands, then fills each in place as it streams in', async () => {
+describe('the Accounts page: every line at once, meters animating until each reading lands', () => {
+  it('draws a line per account before any usage lands, then fills each in place as it streams in', async () => {
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
 
-    // Before any result: every card, named, each with animating meters.
-    expect(cards()).toHaveLength(3)
+    // Before any result: every line, named, each with animating meters.
+    expect(rows()).toHaveLength(3)
     expect(loading()).toHaveLength(3)
-    expect(container.textContent).toContain('a@x.com')
-    expect(container.textContent).toContain('c@x.com')
+    expect(container.textContent).toContain('a@example.com')
+    expect(container.textContent).toContain('c@example.com')
     expect(one('pf-context')?.textContent).toBe('3 accounts')
 
-    // Stream the first account -> its meters fill, the other two keep animating.
+    // Stream the first account: its meters fill, the other two keep animating.
     latest().emit(usage('a', 41))
     await flush()
     expect(loading()).toHaveLength(2)
     expect(container.textContent).toContain('41% used')
 
-    // Stream the rest.
     latest().emit(usage('b', 12)); latest().emit(usage('c', 7))
     await flush()
     expect(loading()).toHaveLength(0)
@@ -151,46 +173,58 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().done()
   })
 
-  it('renders placeholder cards while the account list itself is still resolving', async () => {
+  it('draws placeholder lines while the account list itself is still resolving', async () => {
     let resolveList!: (p: AccountProfile[]) => void
     list.mockReturnValue(new Promise<AccountProfile[]>((r) => { resolveList = r }))
-    await act(async () => { root.render(<AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} />) })
-    // List not resolved yet: placeholders, no "No accounts found".
-    expect(skeletons().length).toBeGreaterThan(0)
-    expect(container.textContent).not.toMatch(/No accounts found/)
+    await act(async () => { root.render(route()) })
+    expect(skeletons()).toHaveLength(2)
+    expect(one('accounts-empty')).toBeNull()
     resolveList([profile('a')])
     await flush()
     expect(skeletons()).toHaveLength(0)
-    expect(cards()).toHaveLength(1) // now one per real account
+    expect(rows()).toHaveLength(1)
     expect(loading()).toHaveLength(1)
+    // A single account is open by itself, though the list came after the
+    // first drawing; once the user closes it, it stays closed.
+    expect(rows()[0].dataset.open).toBe('true')
+    await click(one('accounts-row-toggle'))
+    expect(rows()[0].dataset.open).toBeUndefined()
     latest().done()
   })
 
-  it('shows "No accounts found" only once the list resolves empty', async () => {
+  it('says "No accounts yet" only once the list resolves empty', async () => {
     list.mockResolvedValue([])
     await mount()
     latest().done(); await flush()
-    expect(container.textContent).toMatch(/No accounts found/)
+    expect(one('accounts-empty')?.textContent).toContain('No accounts yet')
     expect(skeletons()).toHaveLength(0)
   })
 
   it('a parked account is drawn as parked at once, never as loading', async () => {
     list.mockResolvedValue([profile('a'), profile('p', { active: false })])
     await mount()
-    expect(cards().map((c) => c.getAttribute('data-state'))).toEqual(['pending', 'parked'])
+    expect(rows().map((r) => r.dataset.state)).toEqual(['pending', 'parked'])
     expect(loading()).toHaveLength(1)
     latest().done()
   })
 
+  it('opening the page asks main for its figures, never for a read: authInfo is not quiet the first time, and each profile\'s web session is read once', async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await mount()
+    expect(authInfo.mock.calls).toEqual([[]])
+    expect(webStatus.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b'])
+    expect(fetchOne).not.toHaveBeenCalled()
+    latest().done()
+  })
+
   // #509: no Refresh. The page takes main's figures again by itself, quietly:
-  // the card keeps its figure, undimmed and unanimated, until the new one lands.
+  // the line keeps its figure, unanimated, until the new one lands.
   it('there is no Refresh; main\'s figures are taken again quietly every HELD_REREAD_MS', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 20)); latest().done(); await flush()
     expect(container.textContent).toContain('20% used')
-    expect(one('account-usage-refresh')).toBeNull()
     expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent)).not.toContain('Refresh')
 
     await act(async () => { vi.advanceTimersByTime(HELD_REREAD_MS - 1) })
@@ -198,27 +232,22 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     await reread()
     expect(fetchAllStream).toHaveBeenCalledTimes(2)
     expect(loading()).toHaveLength(0)
-    expect(one('account-usage-lead')?.textContent).not.toMatch(/Reading/)
     expect(container.textContent).toContain('20% used')
     latest().emit(usage('a', 55)); await flush()
     expect(container.textContent).toContain('55% used')
     latest().done()
   })
 
-  // Review MINOR (#509): page tabs stay mounted behind the tab in front, and
-  // the page re-read every 10 s there too, each time logging the duplicate
-  // warning in main again.
   it('re-reads only while on screen: none behind another tab, one as soon as it is shown again; each re-read asks quietly', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     const show = async (shown: boolean) => {
-      await act(async () => { root.render(<TabOnScreen shown={shown}><AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} /></TabOnScreen>) })
+      await act(async () => { root.render(<TabOnScreen shown={shown}>{route()}</TabOnScreen>) })
       await flush()
     }
     await show(true)
     latest().emit(usage('a', 20)); latest().done(); await flush()
     expect(fetchAllStream).toHaveBeenCalledTimes(1)
-    // The opening read is not quiet: its duplicate warning is logged once.
     expect(authInfo.mock.calls).toEqual([[]])
     await show(false)
     await reread(); await reread(); await reread()
@@ -237,10 +266,9 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
-    const first = latest() // the opening's stream, still running
+    const first = latest()
     await reread(); await reread()
     expect(streams.length).toBe(1)
-    // It is still the current one: its result fills the card.
     first.emit(usage('a', 7)); first.done(); await flush()
     expect(container.textContent).toContain('7% used')
     await reread()
@@ -248,73 +276,76 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     latest().done()
   })
 
-  it('a rejected account-list load shows an error, not "No accounts found" or an endless animation', async () => {
+  it('a rejected account list says so with Try again, never "No accounts yet" or an endless animation; Try again reads the list again', async () => {
     list.mockRejectedValue(new Error('profiles read failed'))
     await mount()
-    expect(container.textContent).toMatch(/Couldn.t load account usage/i)
-    expect(container.textContent).not.toMatch(/No accounts found/)
+    expect(one('accounts-load-error')?.textContent).toContain(`Could not load your accounts. ${LOAD_ERROR_LINE}`)
+    expect(one('accounts-empty')).toBeNull()
     expect(skeletons()).toHaveLength(0)
     expect(loading()).toHaveLength(0)
+    list.mockResolvedValue([profile('a')])
+    await click(one('accounts-load-error')!.querySelector('button'))
+    await flush()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(one('accounts-load-error')).toBeNull()
+    expect(rows()).toHaveLength(1)
+    latest().done()
   })
 
-  it('a stream that fails mid-way turns the unread cards terminal, and the next re-read fills them', async () => {
+  it('a stream that fails mid-way turns the unread lines terminal, and the next re-read fills them', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
-    latest().emit(usage('a', 33)) // a resolves
+    latest().emit(usage('a', 33))
     await flush()
-    expect(loading()).toHaveLength(1) // b still streaming
+    expect(loading()).toHaveLength(1)
 
-    // The stream itself fails before b arrives.
     latest().reject(new Error('stream died'))
     await flush()
-    expect(loading()).toHaveLength(0) // no endless animation
-    expect(container.textContent).toContain('33% used') // a kept its reading
-    expect(all('account-usage-unavailable')).toHaveLength(1) // b terminal
-    // #509: a Claude Code card has nothing to read again; the page does it.
-    const b = cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!
-    await click(b.querySelector('[data-testid="account-usage-menu"]'))
-    expect(document.body.querySelector('[data-testid="account-usage-menu-read-again"]')).toBeNull()
-    await click(b.querySelector('[data-testid="account-usage-menu"]'))
+    expect(loading()).toHaveLength(0)
+    expect(container.textContent).toContain('33% used')
+    expect(all('accounts-unavailable')).toHaveLength(1)
+    // #509: a Claude Code line has nothing to read again; the page does it.
+    await click(rowOf('claude:b').querySelector('[data-testid="accounts-menu"]'))
+    expect(document.body.querySelector('[data-testid="accounts-menu-read-again"]')).toBeNull()
+    await click(rowOf('claude:b').querySelector('[data-testid="accounts-menu"]'))
 
     await reread()
     latest().emit(usage('b', 44)); latest().done(); await flush()
     expect(fetchOne).not.toHaveBeenCalled()
     expect(container.textContent).toContain('44% used')
-    expect(all('account-usage-unavailable')).toHaveLength(0)
+    expect(all('accounts-unavailable')).toHaveLength(0)
   })
 
-  it('the card menu: "Sign in again now" opens the sign-in for that account and goes to the sessions', async () => {
-    list.mockResolvedValue([profile('a')])
-    const onClose = vi.fn()
-    const onReauthNavigate = vi.fn()
-    await mount({ onClose, onReauthNavigate })
-    latest().emit(usage('a', 20)); latest().done(); await flush()
-    await pickMenu(cards()[0], 'sign-in-now')
+  it('the line menu: "Sign in again now" opens the sign-in for that account and goes to the sessions', async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    const onNavigateToSessions = vi.fn()
+    await mount({ onNavigateToSessions })
+    latest().emit(usage('a', 20)); latest().emit(usage('b', 30)); latest().done(); await flush()
+    await pickMenu(rowOf('claude:a'), 'sign-in-now')
     expect(reauth).toHaveBeenCalledWith({ id: 'a', name: 'a' }, expect.any(Function))
-    expect(onReauthNavigate).toHaveBeenCalledTimes(1)
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onNavigateToSessions).toHaveBeenCalledTimes(1)
   })
 
   // nubbymong/aicc_planning#444 review P4-1: the sign-in tab is told why, so
   // its banner says which account to choose (not the duplicate's own).
-  it('a duplicate card\'s "Sign in as its own account" opens the sign-in with its reason, named by the other card', async () => {
+  it('a duplicate line\'s sign-in opens the sign-in with its reason, naming the other line', async () => {
     list.mockResolvedValue([profile('a'), profile('b', { name: 'Work' })])
     await mount()
-    const dup = { kind: 'duplicate' as const, account: 'shared@x.com', profileIds: ['b'] }
+    const dup = { kind: 'duplicate' as const, account: 'shared@example.com', profileIds: ['b'] }
     latest().emit({ ...usage('a', 0), status: 'needs-login', buckets: [], detail: 'duplicate account', signInProblem: dup })
     latest().emit(usage('b', 30)); latest().done(); await flush()
-    const a = cards().find((c) => c.getAttribute('data-account-key') === 'claude:a')!
-    expect(a.querySelector('[data-testid="account-usage-signin-reason"]')?.textContent).toBe('Signed in to the same account as Work')
-    await click(Array.from(a.querySelectorAll('button')).find((b) => b.textContent === 'Sign in as its own account')!)
+    const a = rowOf('claude:a')
+    expect(one('accounts-sign-in-cell', a)?.textContent).toContain('Same as Work')
+    await click(one('accounts-signin-action', a)!.querySelector('button'))
     expect(reauth).toHaveBeenCalledWith({ id: 'a', name: 'a' }, expect.any(Function), dup)
   })
 
-  it('after a sign-in again, that card takes main\'s figure for its account alone', async () => {
+  it('after a sign-in again, that line takes main\'s figure for its account alone', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     latest().emit(usage('a', 20)); latest().emit(usage('b', 30)); latest().done(); await flush()
-    await pickMenu(cards().find((c) => c.getAttribute('data-account-key') === 'claude:b')!, 'sign-in-now')
+    await pickMenu(rowOf('claude:b'), 'sign-in-now')
     const signedIn = reauth.mock.calls[0][1] as () => void
     fetchOne.mockResolvedValueOnce(usage('b', 5))
     await act(async () => { signedIn() })
@@ -324,45 +355,44 @@ describe('AccountUsagePanel — every card at once, meters animating until each 
     expect(container.textContent).toContain('5% used')
   })
 
-  it('opening the page again draws every card from the last readings at once, in their last places', async () => {
+  it('opening the page again draws every line from the last readings at once, in their last places', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     latest().emit(usage('a', 80)); latest().emit(usage('b', 10)); latest().done(); await flush()
     expect(order()).toEqual(['claude:b', 'claude:a'])
     act(() => root.unmount())
 
-    // Reopened: the list has not resolved yet, and nothing has streamed.
     let resolveList!: (p: AccountProfile[]) => void
     list.mockReturnValue(new Promise<AccountProfile[]>((r) => { resolveList = r }))
     root = createRoot(container)
-    await act(async () => { root.render(<AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} />) })
+    await act(async () => { root.render(route()) })
     expect(skeletons()).toHaveLength(0)
     expect(order()).toEqual(['claude:b', 'claude:a'])
     expect(container.textContent).toContain('10% used')
     expect(container.textContent).toContain('80% used')
-    // Their meters animate until the fresh readings land.
+    // The fresh readings come in behind them: a line keeps its last figure
+    // (and says how old it is) rather than animate over it.
     resolveList([profile('a'), profile('b')])
     await flush()
-    expect(loading()).toHaveLength(2)
+    expect(fetchAllStream).toHaveBeenCalledTimes(2)
+    expect(loading()).toHaveLength(0)
+    expect(container.textContent).toContain('80% used')
     latest().done()
   })
 })
 
-// Review F1: the first opening after a start draws every card from main's
-// last readings (usage-snapshots.json and the live cache), not fresh: the
-// meters still animate until each fresh reading lands.
-describe('the first opening draws each card from its last known reading (aicc_planning#445)', () => {
+describe('the first opening draws each line from its last known reading (aicc_planning#445)', () => {
   const old = (profileId: string, percent: number, ageMs: number): AccountUsage => ({ ...usage(profileId, percent), stale: true, fetchedAt: Date.now() - ageMs })
 
-  it('every card shows its last known figure at once, its meters animating until the fresh one lands', async () => {
+  it('a line with a last known figure shows it at once, with its age, until the fresh one lands; a line without one animates', async () => {
     lastKnown.mockResolvedValue([old('a', 30, 3 * 3_600_000)])
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(lastKnown).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('30% used')
-    // Not fresh: both cards still read, a's last reading dimmed, with its age.
-    expect(loading()).toHaveLength(2)
-    expect(cards()[0].querySelector('[data-testid="account-usage-card-foot"]')?.textContent).toBe('Updated 3 h ago')
+    expect(loading().map((m) => m.closest<HTMLElement>('[data-testid="accounts-row"]')!.dataset.accountKey)).toEqual(['claude:b'])
+    await click(one('accounts-row-toggle', rowOf('claude:a')))
+    expect(one('accounts-open', rowOf('claude:a'))?.textContent).toContain('Updated 3 h ago')
     latest().emit(usage('a', 10)); await flush()
     expect(container.textContent).toContain('10% used')
     expect(container.textContent).not.toContain('30% used')
@@ -383,67 +413,58 @@ describe('the first opening draws each card from its last known reading (aicc_pl
     latest().done()
   })
 
-  it('a card that must sign in again says when it was last read, from the last known figure', async () => {
+  // F9 (R11): a reading that is ok but carries no figures is not a reading
+  // to date the line by.
+  it('an ok reading with no figures leaves the line\'s last reading as it was', async () => {
+    lastKnown.mockResolvedValue([old('a', 30, 6 * 86_400_000)])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit({ ...usage('a', 0), buckets: [] }); await flush()
+    latest().emit({ ...usage('a', 0), status: 'needs-login', buckets: [], detail: 'session expired' }); latest().done(); await flush()
+    expect(rows()[0].dataset.state).toBe('sign-in')
+    expect(container.textContent).toContain('Last reading 6 days ago')
+  })
+
+  it('a line that must sign in again says when it was last read, from the last known figure', async () => {
     lastKnown.mockResolvedValue([old('a', 30, 6 * 86_400_000)])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit({ ...usage('a', 0), status: 'needs-login', buckets: [], detail: 'session expired' }); latest().done(); await flush()
-    expect(cards()[0].getAttribute('data-state')).toBe('sign-in')
+    expect(rows()[0].dataset.state).toBe('sign-in')
     expect(container.textContent).toContain('Last reading 6 days ago')
   })
 
-  it('a main process with no last readings (an older one) draws the cards as before', async () => {
+  it('a main process with no last readings (an older one) draws the lines as before', async () => {
     lastKnown.mockRejectedValue(new Error('no handler'))
     list.mockResolvedValue([profile('a')])
     await mount()
-    expect(cards()).toHaveLength(1)
+    expect(rows()).toHaveLength(1)
     expect(loading()).toHaveLength(1)
     latest().emit(usage('a', 10)); latest().done(); await flush()
     expect(container.textContent).toContain('10% used')
   })
 })
 
-// Review F4: the e2e layout spec measures a probe built from the layout
-// constants; these pin that the page itself draws with them.
-describe('the page draws with the layout constants the e2e spec measures (aicc_planning#445)', () => {
-  it("the body, each band's grid, each card and each name carry them", async () => {
-    list.mockResolvedValue([profile('a'), profile('b')])
-    await mount()
-    latest().emit(usage('a', 10)); latest().emit(usage('b', 80)); latest().done(); await flush()
-    expect(one('account-usage-body')?.className).toBe(LAYOUT.ACCOUNT_USAGE_BODY_CLASS)
-    const grids = Array.from(container.querySelectorAll('section[data-testid^="account-usage-band-"] > div'))
-    expect(grids.length).toBeGreaterThan(0)
-    for (const g of grids) expect(g.className).toBe(LAYOUT.ACCOUNT_USAGE_GRID_CLASS)
-    for (const c of cards()) expect(c.className.startsWith(`${LAYOUT.ACCOUNT_USAGE_CARD_CLASS} `)).toBe(true)
-    for (const n of Array.from(all('account-usage-name'))) expect(n.className).toBe(LAYOUT.ACCOUNT_USAGE_NAME_CLASS)
-  })
-})
-
-describe('settle, then sort (aicc_planning#445)', () => {
-  it('nothing reorders while the readings arrive; once they settle the cards sort and group', async () => {
+describe('settle, then place (aicc_planning#445, #510)', () => {
+  it('nothing moves while the readings arrive; once they settle the lines are placed in their groups', async () => {
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
-    // a has the least room, c the most; they land in the list's order.
     latest().emit(usage('a', 80)); latest().emit(usage('b', 50)); latest().emit(usage('c', 10))
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b', 'claude:c'])
     expect(bandIds()).toEqual([])
-    expect(one('account-usage-lead')?.textContent).toBe('Reading each account’s usage…')
+    expect(summary()).toBe('Reading each account’s usage…')
 
     latest().done(); await flush()
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
-    expect(bandIds()).toEqual(['account-usage-band-free'])
-    expect(one('account-usage-band-free')?.querySelector('[data-testid="account-usage-band-count"]')?.textContent).toBe('3')
-    // The account with the most room: outlined, and the summary names it.
-    expect(cards()[0].getAttribute('data-best')).toBe('true')
-    expect(cards().filter((c) => c.getAttribute('data-best'))).toHaveLength(1)
-    expect(one('account-usage-lead')?.textContent).toBe('Most room now: c@x.com, 10% of 5h used.')
-    expect(one('account-usage-counts')?.textContent).toBe('3 free')
+    expect(bandIds()).toEqual(['accounts-band-free'])
+    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3 · free to start on, most room first')
+    expect(summary()).toBe('Most room now: c, 10% of 5h used.')
   })
 
   // #509: a quiet re-read does not unsettle the page: no "Reading" line, and
-  // a card whose figure moved takes its place at once.
-  it('a re-read places a card whose figure moved at once, saying nothing of reading', async () => {
+  // a line whose figure moved takes its place at once.
+  it('a re-read places a line whose figure moved at once, saying nothing of reading', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
@@ -452,12 +473,12 @@ describe('settle, then sort (aicc_planning#445)', () => {
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
 
     await reread()
-    expect(one('account-usage-lead')?.textContent).toBe('Most room now: c@x.com, 10% of 5h used.')
+    expect(summary()).toBe('Most room now: c, 10% of 5h used.')
     latest().emit(usage('a', 0)); latest().emit(usage('b', 60)); latest().emit(usage('c', 100))
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b', 'claude:c'])
-    expect(bandIds()).toEqual(['account-usage-band-free', 'account-usage-band-not'])
-    expect(cards()[2].getAttribute('data-state')).toBe('out')
+    expect(bandIds()).toEqual(['accounts-band-free', 'accounts-band-not'])
+    expect(rowOf('claude:c').dataset.state).toBe('out')
     latest().done()
   })
 
@@ -474,36 +495,30 @@ describe('settle, then sort (aicc_planning#445)', () => {
     latest().emit({ ...usage('gone', 0), status: 'needs-login', buckets: [], detail: 'not signed in' })
     latest().emit({ ...usage('parked', 0), status: 'inactive', active: false, buckets: [] })
     latest().done(); await flush()
-    const band = (id: string) => Array.from(one(`account-usage-band-${id}`)?.querySelectorAll('[data-account-key]') ?? []).map((c) => c.getAttribute('data-account-key'))
-    expect(bandIds()).toEqual(['account-usage-band-in-use', 'account-usage-band-free', 'account-usage-band-not'])
-    expect(band('in-use')).toEqual(['claude:live', 'claude:liveOut'])
-    expect(band('free')).toEqual(['claude:ok', 'claude:low'])
-    expect(band('not')).toEqual(['claude:out', 'claude:gone', 'claude:parked'])
-    const note = (id: string) => one(`account-usage-band-${id}`)?.querySelector('[data-testid="account-usage-band-note"]')?.textContent
-    expect([note('in-use'), note('free'), note('not')]).toEqual(['a session is open on it now', 'free to start on, most room first', 'out until a reset, signed out or parked'])
-    expect(one('account-usage-counts')?.textContent).toMatch(/^2 in use2 free1 out until .+1 to sign in1 parked$/)
-    // The most room is a free account, never one in use.
-    expect(one('account-usage-lead')?.textContent).toBe('Most room now: ok@x.com, 10% of 5h used.')
+    expect(bandIds()).toEqual(['accounts-band-in-use', 'accounts-band-free', 'accounts-band-not'])
+    expect(bandKeys('in-use')).toEqual(['claude:live', 'claude:liveOut'])
+    expect(bandKeys('free')).toEqual(['claude:ok', 'claude:low'])
+    expect(bandKeys('not')).toEqual(['claude:out', 'claude:gone', 'claude:parked'])
+    expect(all('accounts-band-title').map((t) => t.textContent)).toEqual(['In use', 'Not in use', 'Not usable now'])
+    expect(summary()).toBe('Most room now: ok, 10% of 5h used.')
   })
 })
 
-// Review F8: one stream that never ends must not hold back every card's
-// place for ever: once nothing has arrived for SETTLE_CAP_MS, the cards are
-// sorted by what has arrived.
+// Review F8: one stream that never ends must not hold back every line's
+// place for ever.
 describe('a stream that never ends (aicc_planning#445, review F8)', () => {
-  it('sorts by what arrived once nothing more has come for the cap, and not before', async () => {
+  it('places by what arrived once nothing more has come for the cap, and not before', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     latest().emit(usage('a', 80)); latest().emit(usage('b', 10))
     await flush()
-    // The stream never finishes.
     await act(async () => { vi.advanceTimersByTime(SETTLE_CAP_MS - 1_000) })
     expect(order()).toEqual(['claude:a', 'claude:b'])
     expect(bandIds()).toEqual([])
     await act(async () => { vi.advanceTimersByTime(1_000) })
     expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(bandIds()).toEqual(['account-usage-band-free'])
+    expect(bandIds()).toEqual(['accounts-band-free'])
   })
 
   it('each new reading starts the wait again', async () => {
@@ -527,22 +542,22 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
     latest().emit(usage('a', 10, 90)); latest().emit(usage('b', 60, 20)); latest().done()
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b'])
-    expect(one('account-usage-sort-5h')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-sort-5h')?.getAttribute('aria-pressed')).toBe('true')
 
-    await click(one('account-usage-sort-weekly'))
+    await click(one('accounts-sort-weekly'))
     await flush()
     expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(one('account-usage-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
     expect(useSettingsStore.getState().settings.accountUsageSort).toBe('weekly')
     expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountUsageSort: 'weekly' }))
-    // The weekly meter is the bold one now.
-    expect(cards()[0].querySelector('[data-bold="true"]')?.textContent).toContain('Weekly')
+    // The weekly meter is the medium-weight one now.
+    expect(rows()[0].querySelector('[data-testid="accounts-window-label"].font-medium')?.textContent).toContain('Weekly')
 
-    await click(one('account-usage-sort-name'))
+    await click(one('accounts-sort-name'))
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b'])
-    expect(bandIds()).toEqual(['account-usage-band-free'])
-    expect(one('account-usage-band-free')?.querySelector('[data-testid="account-usage-band-note"]')?.textContent).toBe('free to start on, A to Z')
+    expect(bandIds()).toEqual(['accounts-band-free'])
+    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('2 · free to start on, A to Z')
     expect(configSave).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accountUsageSort: 'name' }))
   })
 
@@ -552,18 +567,16 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
     await mount()
     latest().emit(usage('a', 10, 90)); latest().emit(usage('b', 60, 20)); latest().done()
     await flush()
-    expect(one('account-usage-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
     expect(order()).toEqual(['claude:b', 'claude:a'])
     expect(configSave).not.toHaveBeenCalled()
   })
 })
 
 // Usage track MP3 review (D5): with Claude Code switched off the page reads
-// nothing of it: not the credential state (authInfo reads every account's
-// credential file), not the usage stream. It shows the one D5 line; turning
-// Claude Code back on loads the page as before.
-describe('AccountUsagePanel with Claude Code off (D5)', () => {
-  it('calls neither authInfo nor the usage stream, and shows only the D5 line', async () => {
+// nothing of it.
+describe('the Accounts page with Claude Code off (D5)', () => {
+  it('calls neither authInfo nor the usage stream nor the web session, and shows only the D5 line', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false }, isLoaded: true })
     list.mockResolvedValue([profile('a')])
@@ -571,12 +584,11 @@ describe('AccountUsagePanel with Claude Code off (D5)', () => {
     expect(authInfo).not.toHaveBeenCalled()
     expect(fetchAllStream).not.toHaveBeenCalled()
     expect(lastKnown).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('Claude Code is off. Turn it on in Settings, Accounts to see its accounts.')
+    expect(webStatus).not.toHaveBeenCalled()
+    expect(one('accounts-claude-off')?.textContent).toBe(CLAUDE_OFF_USAGE_LINE)
     expect(skeletons()).toHaveLength(0)
-    expect(cards()).toHaveLength(0)
-    expect(container.textContent).not.toContain('a@x.com')
-    expect(container.textContent).not.toMatch(/countdown/i)
-    // No re-read while off either.
+    expect(rows()).toHaveLength(0)
+    expect(container.textContent).not.toContain('a@example.com')
     await reread()
     expect(authInfo).not.toHaveBeenCalled()
     expect(fetchAllStream).not.toHaveBeenCalled()
@@ -590,18 +602,16 @@ describe('AccountUsagePanel with Claude Code off (D5)', () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false }, isLoaded: true })
     root = createRoot(container)
     await mount()
-    expect(cards()).toHaveLength(0)
-    expect(container.textContent).not.toContain('a@x.com')
+    expect(rows()).toHaveLength(0)
+    expect(container.textContent).not.toContain('a@example.com')
   })
 
-  // Usage track MP4: with Codex not on, nothing of Codex is asked for and
-  // there is no provider filter (row 14).
   it('with Codex not on, nothing of Codex is asked for and there is no provider filter', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(usageStream).not.toHaveBeenCalled()
-    expect(one('account-usage-provider')).toBeNull()
-    expect(one('account-usage-sort')).not.toBeNull()
+    expect(one('accounts-provider')).toBeNull()
+    expect(one('accounts-sort')).not.toBeNull()
     latest().done()
   })
 
@@ -619,8 +629,6 @@ describe('AccountUsagePanel with Claude Code off (D5)', () => {
   })
 })
 
-// Usage track MP4, as one grid (aicc_planning#445): both providers' cards
-// share the grid; the provider filter replaces the per-provider sections.
 const cxAccount = (id: string, over: Partial<AccountView> = {}): AccountView => ({
   id, providerId: 'codex', identityId: `identity-${id}`, lifecycle: 'active', isProviderDefault: false, isReviewerDefault: false,
   authMethod: 'browser', lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted',
@@ -629,7 +637,7 @@ const cxAccount = (id: string, over: Partial<AccountView> = {}): AccountView => 
 })
 const snapshotOf = (accounts: AccountView[]): AccountsSnapshot => ({
   revision: 1, registry: { mode: 'ready' } as AccountsSnapshot['registry'],
-  providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }] as AccountsSnapshot['providers'],
+  providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex', managedAccounts: true, enabled: true, preference: 'on', status: { enabled: true, labelExperimental: false }, logout: { enabled: true, labelExperimental: false } }] as AccountsSnapshot['providers'],
   identities: accounts.map((a) => ({ id: a.identityId, friendlyName: `Name ${a.id}`, colourKey: 'plum' })),
   groups: [], accounts, pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
 })
@@ -637,21 +645,45 @@ const cxView = (accountId: string, percent: number): ProviderAccountUsageView =>
   accountId, providerId: 'codex', status: 'ok', source: 'live', readingAt: Date.now(),
   buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal' }],
 })
-const foot = () => one('account-usage-foot')?.textContent ?? ''
+const foot = () => one('accounts-foot')?.textContent ?? ''
 const latestCx = (): ProviderStreamCtl => providerStreams[providerStreams.length - 1]
-const filterButtons = () => Array.from(one('account-usage-provider')?.querySelectorAll('button') ?? []).map((b) => b.textContent)
+const filterButtons = () => Array.from(one('accounts-provider')?.querySelectorAll('button') ?? []).map((b) => b.textContent)
 
-describe('AccountUsagePanel with both providers (usage track MP4, as one grid)', () => {
+describe('the Accounts page with both providers (usage track MP4, one ledger)', () => {
   const modes = (o: { claude: boolean; withCodex: boolean }, accounts: AccountView[], extra: Record<string, unknown> = {}) => {
-    // The switches as Settings saves them (an answer, either way).
     const saved = { ...choiceSettings(o.withCodex ? 'both' : 'claude'), claudeEnabled: o.claude }
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...saved, codexAnswered: true, ...extra }, isLoaded: true })
     useProviderAccountsStore.setState({ snapshot: snapshotOf(accounts), loaded: true })
   }
 
-  // Usage track MP8: a closed Codex account may be read afresh while the page
-  // streams; the page closing stops that stream in main, and the read with it.
-  it('the page closing stops its Codex stream in main (the fresh read under way with it), and only then', async () => {
+  // Usage track MP8: the page closing stops its Codex stream in main.
+  // F9 (R3): the lines are placed once both streams have settled: Claude
+  // Code's ending is not enough while the Codex stream still runs.
+  it('settle waits for the Codex stream: nothing is placed until it ends', async () => {
+    modes({ claude: true, withCodex: true }, [cxAccount('w')])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit(usage('a', 10)); latest().done(); await flush()
+    expect(bandIds()).toEqual([])
+    latestCx().emit(cxView('w', 20)); await flush()
+    expect(bandIds()).toEqual([])
+    latestCx().done({ ok: true, provider: 'on', accounts: 1 }); await flush()
+    expect(bandIds()).not.toEqual([])
+  })
+
+  it('...or until nothing has come from it for SETTLE_CAP_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    modes({ claude: true, withCodex: true }, [cxAccount('w')])
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit(usage('a', 10)); latest().done(); await flush()
+    await act(async () => { vi.advanceTimersByTime(SETTLE_CAP_MS - 1_000) })
+    expect(bandIds()).toEqual([])
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(bandIds()).toEqual(['accounts-band-free'])
+  })
+
+  it('the page closing stops its Codex stream in main, and only then', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
     expect(usageStream).toHaveBeenCalledTimes(1)
@@ -662,18 +694,19 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     root = createRoot(container)
   })
 
-  it('Claude-only: no filter, the foot says allowances only and how sign-ins renew', async () => {
+  it('Claude-only: no filter, the foot says allowances only and how readings work', async () => {
     modes({ claude: true, withCodex: false }, [cxAccount('x')])
     list.mockResolvedValue([profile('a')])
     await mount()
-    expect(one('account-usage-provider')).toBeNull()
+    expect(one('accounts-provider')).toBeNull()
     expect(usageStream).not.toHaveBeenCalled()
     expect(foot()).toContain('Allowances only. Token use and estimated cost are in Tokenomics.')
-    expect(foot()).toContain(RENEWAL_LINE)
+    await click(one('accounts-readings'))
+    expect(foot()).toContain(noBreakHyphens(ACCOUNTS_RENEWAL_LINE))
     latest().done()
   })
 
-  it('Codex-only: the D5 line, then the Codex cards; nothing of Claude Code is read', async () => {
+  it('Codex-only: the D5 line, then the Codex lines; nothing of Claude Code is read', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w'), cxAccount('r')])
     await mount()
     expect(list).not.toHaveBeenCalled()
@@ -682,10 +715,9 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     // #509: opening the page shows what main holds; it asks for no read.
     expect(usageStream).toHaveBeenCalledWith('codex', expect.any(Function))
     expect(usageStream.mock.calls.map((c) => c[2])).toEqual([undefined])
-    expect(container.textContent).toContain('Claude Code is off. Turn it on in Settings, Accounts to see its accounts.')
-    expect(one('account-usage-provider')).toBeNull()
+    expect(one('accounts-claude-off')?.textContent).toBe(CLAUDE_OFF_USAGE_LINE)
+    expect(one('accounts-provider')).toBeNull()
     expect(one('pf-context')?.textContent).toBe('2 accounts')
-    // Every card at once, animating until each view streams in.
     expect(order()).toEqual(['codex:w', 'codex:r'])
     expect(loading()).toHaveLength(2)
     latestCx().emit(cxView('w', 18))
@@ -698,77 +730,74 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await flush()
     expect(loading()).toHaveLength(0)
     expect(foot()).toContain('Allowances only.')
-    expect(foot()).not.toContain(RENEWAL_LINE)
-    // The D5 line comes first.
+    expect(one('accounts-readings')).toBeNull()
     const text = container.textContent ?? ''
-    expect(text.indexOf('Claude Code is off')).toBeLessThan(text.indexOf('Name w'))
+    expect(text.indexOf(CLAUDE_OFF_USAGE_LINE)).toBeLessThan(text.indexOf('Name w'))
   })
 
-  it('both: one grid, Claude Code\'s cards first in the list\'s order, and the filter offers each provider', async () => {
+  it('both: one ledger, Claude Code\'s lines first in the list\'s order, and the filter offers each provider', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(order()).toEqual(['claude:a', 'claude:b', 'codex:w'])
     expect(filterButtons()).toEqual(['All', 'Claude Code', 'Codex'])
-    expect(one('account-usage-provider-all')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-provider-all')?.getAttribute('aria-pressed')).toBe('true')
     latest().emit(usage('a', 30)); latest().emit(usage('b', 40)); latest().done()
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
-    expect(container.textContent).toContain('a@x.com')
+    expect(container.textContent).toContain('a@example.com')
     expect(container.textContent).toContain('18% used')
-    // Settled: Codex w has an open session (a live view), so it leads, In use;
-    // then the free accounts across providers, least used first.
+    // Settled: Codex w has an open session (a live view), so it leads, In use.
     expect(order()).toEqual(['codex:w', 'claude:a', 'claude:b'])
-    expect(bandIds()).toEqual(['account-usage-band-in-use', 'account-usage-band-free'])
-    expect(cards()[0].querySelector('[data-testid="provider-mark-codex"]')).not.toBeNull()
+    expect(bandIds()).toEqual(['accounts-band-in-use', 'accounts-band-free'])
+    // With both providers shown, each line's email line leads with its mark.
+    expect(one('accounts-subline', rowOf('codex:w'))?.querySelector('svg')).not.toBeNull()
   })
 
-  it('the filter shows one provider\'s cards, is saved, and is read back when the page opens', async () => {
+  it('the filter shows one provider\'s lines, is saved, and is read back when the page opens', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 30)); latest().done(); latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
-    await click(one('account-usage-provider-codex'))
+    await click(one('accounts-provider-codex'))
     await flush()
     expect(order()).toEqual(['codex:w'])
     expect(one('pf-context')?.textContent).toBe('1 account')
     expect(useSettingsStore.getState().settings.accountUsageProvider).toBe('codex')
     expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountUsageProvider: 'codex' }))
 
-    // Opened again: still Codex only.
     act(() => root.unmount())
     root = createRoot(container)
     await mount()
-    expect(one('account-usage-provider-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-provider-codex')?.getAttribute('aria-pressed')).toBe('true')
     expect(order()).toEqual(['codex:w'])
 
-    await click(one('account-usage-provider-all'))
+    await click(one('accounts-provider-all'))
     await flush()
     expect(order()).toEqual(['codex:w', 'claude:a'])
   })
 
-  it('a saved filter for a provider switched off shows every card and no filter, and is kept for when it is back', async () => {
+  it('a saved filter for a provider switched off shows every line and no filter, and is kept for when it is back', async () => {
     modes({ claude: true, withCodex: false }, [cxAccount('w')], { accountUsageProvider: 'codex' })
     list.mockResolvedValue([profile('a')])
     await mount()
-    expect(one('account-usage-provider')).toBeNull()
+    expect(one('accounts-provider')).toBeNull()
     expect(order()).toEqual(['claude:a'])
     expect(useSettingsStore.getState().settings.accountUsageProvider).toBe('codex')
     latest().done()
   })
 
-  // #509: the page never starts a Codex read; the background check in main
-  // reads idle accounts. A card has no "Read usage again".
-  it('a Codex stream that fails leaves its cards unavailable, with no "Read usage again" to start a read', async () => {
+  // #509: the page never starts a Codex read; a line has no "Read usage again".
+  it('a Codex stream that fails leaves its lines unavailable, with no "Read usage again" to start a read', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
     latestCx().reject(new Error('stream died'))
     await flush()
     expect(loading()).toHaveLength(0)
-    expect(all('account-usage-unavailable')).toHaveLength(1)
-    expect(cards()[0].querySelector('[data-testid="account-usage-menu"]')).toBeNull()
-    expect(document.body.querySelector('[data-testid="account-usage-menu-read-again"]')).toBeNull()
+    expect(all('accounts-unavailable')).toHaveLength(1)
+    await click(one('accounts-menu', rowOf('codex:w')))
+    expect(document.body.querySelector('[data-testid="accounts-menu-read-again"]')).toBeNull()
     expect(container.textContent).not.toContain('Read usage again')
     expect(usageOne).not.toHaveBeenCalled()
   })
@@ -791,13 +820,13 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(container.textContent).toContain('7% used')
   })
 
-  it('a Codex that main answers is off has no cards', async () => {
+  it('a Codex that main answers is off has no lines', async () => {
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
-    expect(cards()).toHaveLength(1)
+    expect(rows()).toHaveLength(1)
     latestCx().done({ ok: true, provider: 'off', accounts: 0 })
     await flush()
-    expect(cards()).toHaveLength(0)
+    expect(rows()).toHaveLength(0)
     expect(loading()).toHaveLength(0)
   })
 
@@ -805,7 +834,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     modes({ claude: false, withCodex: true }, [cxAccount('p', { lifecycle: 'inactive' })])
     await mount()
     expect(loading()).toHaveLength(0)
-    expect(container.textContent).toMatch(/Parked/)
+    expect(rows()[0].dataset.state).toBe('parked')
+    expect(one('accounts-parked')).not.toBeNull()
     latestCx().done()
   })
 
@@ -827,12 +857,10 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latest().done(); latestCx().done()
   })
 
-  // #509: the page has no Refresh for either provider.
   it('there is no Refresh with both providers either', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
-    expect(one('account-usage-refresh')).toBeNull()
     expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent)).not.toContain('Refresh')
     latest().done(); latestCx().done()
   })
@@ -844,7 +872,6 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
     usageOne.mockResolvedValueOnce({ ok: true, usage: cxView('n', 33) })
-    // A parked account added too reads nothing.
     await act(async () => { useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('w'), cxAccount('n'), cxAccount('q', { lifecycle: 'inactive' })]), loaded: true }) })
     await flush()
     expect(usageOne.mock.calls.map((c) => c[0])).toEqual(['n'])
@@ -870,19 +897,17 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await mount()
     latestCx().emit({ ...cxView('w', 10), status: 'not-signed-in', source: 'last-seen' }); latestCx().done()
     await flush()
-    expect(container.textContent).toContain('Sign in again')
+    expect(rows()[0].dataset.state).toBe('sign-in')
     usageOne.mockResolvedValueOnce({ ok: true, usage: cxView('w', 44) })
     await act(async () => { useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('w', { lastKnownAuthState: 'signed-in' })]), loaded: true }) })
     await flush()
-    // A registry change shows what is there; it asks for no read.
     expect(usageOne).toHaveBeenCalledWith('w')
     expect(usageOne.mock.calls.map((c) => c.length)).toEqual([1])
     expect(container.textContent).toContain('44% used')
-    expect(container.textContent).not.toContain('Sign in again')
+    expect(rows()[0].dataset.state).not.toBe('sign-in')
   })
 
-  // MP6 review N1: a focus reloads Codex alone; Claude Code's closed accounts
-  // call a rate-limited endpoint and keep their own cadence.
+  // MP6 review N1: a focus reloads Codex alone.
   it('coming back to the window reloads Codex quietly, at most once a minute, and never re-asks Claude Code', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
@@ -897,12 +922,10 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await flush()
     expect(usageStream).toHaveBeenCalledTimes(2)
-    // Neither the opening nor the focus reload asks for a read (#509).
     expect(usageStream.mock.calls.map((c) => c[2])).toEqual([undefined, undefined])
     expect(fetchAllStream).toHaveBeenCalledTimes(1)
     expect(list).toHaveBeenCalledTimes(1)
     expect(authInfo).toHaveBeenCalledTimes(1)
-    // Quiet: the figures stay, and do not animate, while the new stream runs.
     expect(container.textContent).toContain('20% used')
     expect(container.textContent).toContain('18% used')
     expect(loading()).toHaveLength(0)
@@ -911,8 +934,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().done()
   })
 
-  // MP6 review N2: the registry copy arriving after the stream started is
-  // not a change to read every account again for.
+  // MP6 review N2.
   it('a registry copy arriving while the stream runs reads nothing again', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...choiceSettings('codex'), codexAnswered: true }, isLoaded: true })
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
@@ -927,17 +949,16 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(container.textContent).toContain('6% used')
   })
 
-  // MP4 review F3: what a terminal card offers names its account.
-  it('a card\'s menu says whose it is', async () => {
+  // MP4 review F3: what a terminal line offers names its account.
+  it('a line\'s menu says whose it is', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().reject(new Error('stream died'))
     latestCx().reject(new Error('stream died'))
     await flush()
-    expect(Array.from(all('account-usage-unavailable')).map((u) => u.closest('[data-account-key]')?.querySelector('[data-testid="account-usage-name"]')?.textContent)).toEqual(['a@x.com', 'Name w'])
-    // A Codex card has no menu since #509 (it had only "Read usage again").
-    expect(Array.from(all('account-usage-menu')).map((m) => m.getAttribute('aria-label'))).toEqual(['More actions for a@x.com'])
+    expect(all('accounts-unavailable').map((u) => one('accounts-name', u.closest('[data-testid="accounts-row"]')!)?.textContent)).toEqual(['a', 'Name w'])
+    expect(all('accounts-menu').map((m) => m.getAttribute('aria-label'))).toEqual(['More actions for a', 'More actions for Name w'])
   })
 
   // MP4 review F4.
@@ -945,7 +966,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockRejectedValue(new Error('profiles read failed'))
     await mount()
-    expect(container.textContent).toMatch(/Couldn.t load account usage/)
+    expect(one('accounts-load-error')).not.toBeNull()
     expect(order()).toEqual(['codex:w'])
     latestCx().done()
   })
@@ -955,9 +976,8 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     const onOpenTokenomics = vi.fn()
-    await act(async () => { root.render(<AccountUsagePanel onClose={() => {}} onReauthNavigate={() => {}} onOpenTokenomics={onOpenTokenomics} />) })
-    await flush()
-    const link = Array.from(container.querySelectorAll('[data-testid="account-usage-foot"] button')).find((b) => b.textContent === 'Tokenomics') as HTMLElement
+    await mount({ onOpenTokenomics })
+    const link = Array.from(container.querySelectorAll('[data-testid="accounts-foot"] button')).find((b) => b.textContent === 'Tokenomics') as HTMLElement
     await click(link)
     expect(onOpenTokenomics).toHaveBeenCalledTimes(1)
     latest().done(); latestCx().done()
@@ -969,7 +989,7 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     latestCx().emit({ accountId: 'w', providerId: 'codex', status: 'error', buckets: [] })
     latestCx().done()
     await flush()
-    expect(all('account-usage-unavailable')).toHaveLength(1)
+    expect(all('accounts-unavailable')).toHaveLength(1)
   })
 
   // #509: a window whose reset passes while the page is open reads 0% used.
@@ -984,18 +1004,14 @@ describe('AccountUsagePanel with both providers (usage track MP4, as one grid)',
     expect(container.textContent).toContain('18% used')
     await act(async () => { vi.advanceTimersByTime(61_000) })
     expect(container.textContent).not.toContain('18% used')
-    expect(one('account-usage-used')?.textContent).toBe('0% used')
-    expect(one('account-usage-reset')?.textContent).toMatch(/^reset /)
-    expect(container.textContent).not.toMatch(/no reading since/)
+    expect(one('accounts-used')?.textContent).toBe('0% used')
+    expect(one('accounts-reset')?.textContent).toMatch(/^reset /)
   })
 })
 
-// [host] P4.11 (owner queue, PR 3 gate 6 observation 2, pre-existing): an open
-// page's "Updated <age>" ages while the page stays open, on Claude's cards and
-// Codex's alike. The age was read once per render, and the page re-rendered
-// only on new data or at the next reset, so it kept "Updated just now".
-describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)', () => {
-  it('[host] a Claude card: "Updated just now", then "Updated 2 min ago" two minutes on, with no new data', async () => {
+// P4.11: an open page's "Updated <age>" ages while the page stays open.
+describe('the Accounts page: the age line ages while the page stays open (P4.11)', () => {
+  it('[host] a Claude Code line: "Updated just now", then "Updated 2 min ago" two minutes on, with no new data', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
@@ -1006,12 +1022,10 @@ describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)
     await act(async () => { vi.advanceTimersByTime(2 * 60_000 + 1_000) })
     expect(container.textContent).toContain('Updated 2 min ago')
     expect(container.textContent).not.toContain('Updated just now')
-    // The opening's stream, and one quiet re-read of main's figures (still
-    // running here, so no other starts beside it).
     expect(fetchAllStream).toHaveBeenCalledTimes(2)
   })
 
-  // #509: an idle card waiting out a rate limit counts down every second.
+  // #509: an idle line waiting out a rate limit counts down every second.
   it('[host] a rate limit countdown ticks every second while it shows', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
@@ -1019,7 +1033,7 @@ describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)
     latest().emit({ ...usage('a', 41), rateLimitedUntil: Date.now() + 4 * 60_000 + 32_000 })
     latest().done()
     await flush()
-    const line = () => one('account-usage-rate-limited')?.textContent ?? ''
+    const line = () => one('accounts-rate-limited')?.textContent ?? ''
     expect(line()).toMatch(/next check in 4:32$/)
     await act(async () => { vi.advanceTimersByTime(1_000) })
     expect(line()).toMatch(/next check in 4:31$/)
@@ -1028,7 +1042,7 @@ describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)
     expect(container.textContent).toContain('41% used')
   })
 
-  it('[host] a Codex card: the same', async () => {
+  it('[host] a Codex line: the same', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...choiceSettings('codex'), codexAnswered: true }, isLoaded: true })
     useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('w')]), loaded: true })
@@ -1040,5 +1054,121 @@ describe('AccountUsagePanel: the age line ages while the page stays open (P4.11)
     await act(async () => { vi.advanceTimersByTime(2 * 60_000 + 1_000) })
     expect(container.textContent).toContain('Updated 2 min ago')
     expect(usageStream).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('what the page keeps while the app runs', () => {
+  it('forgetAccountsPageData starts the next opening from nothing', async () => {
+    list.mockResolvedValue([profile('a')])
+    await mount()
+    latest().emit(usage('a', 64)); latest().done(); await flush()
+    act(() => root.unmount())
+    forgetAccountsPageData()
+    list.mockReturnValue(new Promise<AccountProfile[]>(() => {}))
+    root = createRoot(container)
+    await act(async () => { root.render(route()) })
+    expect(container.textContent).not.toContain('64% used')
+    expect(skeletons()).toHaveLength(2)
+  })
+
+  it('a profile whose setup did not finish is read again on opening, and the list follows when it has signed in', async () => {
+    const refreshIdentity = vi.fn(async (_id: string) => ({ email: 'n@example.com' }))
+    const hydrate = vi.fn(async () => {})
+    ;(window.electronAPI.accountProfiles as Record<string, unknown>).refreshIdentity = refreshIdentity
+    useAccountProfilesStore.setState({ profiles: [profile('n', { accountEmail: undefined })], hydrate } as never)
+    list.mockResolvedValue([profile('n')])
+    await mount()
+    await flush()
+    expect(refreshIdentity).toHaveBeenCalledWith('n')
+    expect(hydrate).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    delete (window.electronAPI.accountProfiles as Record<string, unknown>).refreshIdentity
+  })
+})
+
+// Lane 1.2 of nubbymong/aicc_planning#499: what the Settings rows read that
+// the line now needs (the old settings/AccountWebSession.tsx and the Codex row's chatgpt.com line).
+describe('the web sign-in, as the Settings rows followed it', () => {
+  type Source = ReturnType<typeof useAccountsPageData>
+  let src: Source | null = null
+  function Probe() { src = useAccountsPageData(); return null }
+  async function probe() {
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+  }
+
+  it("an account's own pane choice from before #439 is read with its web session", async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    webStatus.mockImplementation(async (id: string) => ({ ok: true, web: null, ...(id === 'a' ? { webSignInMode: 'internal-pane' } : { webSignInMode: 'bogus' }) }))
+    await probe()
+    expect(src!.data.profiles.webSignInMode).toEqual({ a: 'internal-pane' })
+    webStatus.mockImplementation(async () => ({ ok: true, web: null }))
+  })
+
+  it('a claude.ai sign-in the line started: its phase and notice every WEB_SIGN_IN_POLL_MS, until it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    list.mockResolvedValue([profile('a')])
+    await probe()
+    expect(src!.data.profiles.webSignIn).toBeNull()
+    await act(async () => { src!.trackWebSignIn('a') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    expect(signInState).not.toHaveBeenCalled()
+    signInState.mockResolvedValueOnce({ ok: true, state: { phase: 'awaiting-user', notice: 'Checking your browser.' } })
+    await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS) })
+    await flush()
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'awaiting-user', notice: 'Checking your browser.' })
+    await act(async () => { src!.clearWebSignIn('a') })
+    expect(src!.data.profiles.webSignIn).toBeNull()
+    signInState.mockClear()
+    await act(async () => { vi.advanceTimersByTime(WEB_SIGN_IN_POLL_MS * 3) })
+    expect(signInState).not.toHaveBeenCalled()
+  })
+
+  // F7: main runs one claude.ai sign-in at a time; a second one it refuses
+  // never takes the first one's place, and ending it stops following itself
+  // only.
+  it("a second profile's sign-in ending never stops following the first", async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await probe()
+    await act(async () => { src!.trackWebSignIn('a') })
+    await act(async () => { src!.trackWebSignIn('b') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    await act(async () => { src!.clearWebSignIn('b') })
+    expect(src!.data.profiles.webSignIn).toEqual({ profileId: 'a', phase: 'launching' })
+    await act(async () => { src!.clearWebSignIn('a') })
+    expect(src!.data.profiles.webSignIn).toBeNull()
+  })
+
+  // F6: Settings' own choice for every account, which an account's choice
+  // from before #439 gives way to.
+  it("Settings' choice of where a claude.ai sign-in opens is on the data, null while unset", async () => {
+    list.mockResolvedValue([profile('a')])
+    await probe()
+    expect(src!.data.profiles.signInOpenTarget).toBeNull()
+    await act(async () => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true }) })
+    expect(src!.data.profiles.signInOpenTarget).toBe('pane')
+  })
+
+  it('a pane that signed an account in reads that account again; a pane not signed in reads nothing', async () => {
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await probe()
+    expect(onPaneState).toHaveBeenCalledTimes(1)
+    webStatus.mockClear()
+    await act(async () => { paneState!({ profileId: 'b', authed: false }) })
+    expect(webStatus).not.toHaveBeenCalled()
+    await act(async () => { paneState!({ profileId: 'b', authed: true }) })
+    await flush()
+    expect(webStatus.mock.calls).toEqual([['b']])
+  })
+
+  it('a chatgpt.com sign-in running for a Codex account is named on the data', async () => {
+    list.mockResolvedValue([profile('a')])
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...choiceSettings('both'), codexAnswered: true }, isLoaded: true })
+    useProviderAccountsStore.setState({ snapshot: snapshotOf([cxAccount('acct-1')]), loaded: true })
+    await probe()
+    expect(src!.data.registry.webSigningIn ?? null).toBeNull()
+    await act(async () => { useCodexWebStore.setState({ signingIn: 'acct-1' }) })
+    expect(src!.data.registry.webSigningIn).toBe('acct-1')
+    await act(async () => { useCodexWebStore.setState({ signingIn: null }) })
   })
 })

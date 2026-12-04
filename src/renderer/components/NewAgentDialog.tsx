@@ -8,7 +8,7 @@ import { resolveAccountName } from '../../shared/account-chip-color'
 import { useLaunchGateSettings } from '../hooks/useLaunchConfig'
 import { codexPreference, usesClaude } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
-import { accountEmail, accountFieldState, defaultAccountId, noticeText, providerTooOldText, NO_ACCOUNT } from '../utils/launchAccount'
+import { accountEmail, accountFieldState, defaultAccountId, noticeText, openNotice, providerTooOldText, NO_ACCOUNT } from '../utils/launchAccount'
 import type { CloudAgentCodexOptions, ProviderId } from '../../shared/types'
 import {
   DialogOverlay,
@@ -159,9 +159,9 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
     if (e.key === 'Enter' && e.ctrlKey) handleDispatch()
   }
 
-  const openAccounts = () => {
-    window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
-  }
+  // The notice's link: the Accounts page for an account, Settings,
+  // Accounts for Codex itself.
+  const openAccounts = () => openNotice(codexNoAccount ? NO_ACCOUNT : codexAccount.notice ?? NO_ACCOUNT)
 
   const codexPermissions = provider === 'codex'
   const warnTone = codexPermissions ? 'var(--status-warning)' : 'var(--status-danger)'

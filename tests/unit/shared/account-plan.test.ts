@@ -60,27 +60,31 @@ describe('guard: no plan name decides the label', () => {
   it('the old name map and its helper are gone', () => {
     const auth = readFileSync(resolve(ROOT, 'src/shared/account-auth.ts'), 'utf8')
     expect(auth).not.toMatch(/SUBSCRIPTION_LABELS|MAX_TIER|subscriptionPlanLabel/)
-    const panel = readFileSync(resolve(ROOT, 'src/renderer/components/AccountUsagePanel.tsx'), 'utf8')
-    expect(panel).not.toMatch(/subscriptionPlanLabel|rateLimitTier/)
-    expect(panel).toMatch(/accountPlanLabel\(auth\?\.planDisplayName\)/)
+    // The Accounts page (nubbymong/aicc_planning#499) took the Account usage
+    // page's place: its ledger picks a Claude Code line's plan.
+    const ledger = readFileSync(resolve(ROOT, 'src/renderer/components/accounts/ledger.ts'), 'utf8')
+    expect(ledger).not.toMatch(/subscriptionPlanLabel|rateLimitTier/)
+    expect(ledger).toMatch(/accountPlanLabel\(auth\?\.planDisplayName\)/)
   })
 
-  // Review NIT (nubbymong/aicc_planning#507): the panel picks the Claude Code
-  // card's pill text too, so a fallback there (`?? 'Max'`) would decide the
-  // label again for an account that reports no plan name.
-  it('the panel takes the Claude Code card\'s plan from accountPlanLabel alone, with no fallback, and each plan pill draws its plan as it is', () => {
-    const lines = readFileSync(resolve(ROOT, 'src/renderer/components/AccountUsagePanel.tsx'), 'utf8')
+  // Review NIT (nubbymong/aicc_planning#507): the page picks the Claude Code
+  // line's pill text too, so a fallback there (`?? 'Max'`) would decide the
+  // label again for an account that reports no plan name. Since #499 the
+  // ledger picks it and the line draws it.
+  it('the ledger takes the Claude Code line\'s plan from accountPlanLabel alone, with no fallback, and the plan pill draws its plan as it is', () => {
+    const code = (file: string) => readFileSync(resolve(ROOT, file), 'utf8')
       .split(/\r?\n/)
       .filter((line) => !/^\s*(\/\/|\*|\/\*|import )/.test(line))
-    expect(lines.filter((line) => line.includes('accountPlanLabel(')).map((line) => line.trim()))
-      .toEqual(['const plan = quiet ? null : accountPlanLabel(auth?.planDisplayName)'])
-    const pills = lines.filter((line) => line.includes('tone="plan"'))
+    const ledger = code('src/renderer/components/accounts/ledger.ts')
+    expect(ledger.filter((line) => line.includes('accountPlanLabel(')).map((line) => line.trim()))
+      .toEqual(['plan: accountPlanLabel(auth?.planDisplayName),'])
+    const pills = code('src/renderer/components/accounts/LedgerRow.tsx').filter((line) => line.includes('<PlanPill'))
     expect(pills.length).toBeGreaterThan(0)
     for (const line of pills) {
-      expect(line).toMatch(/>\{plan\}<\/CardPill>/)
+      expect(line).toMatch(/>\{item\.plan\}<\/PlanPill>/)
       expect(line).not.toMatch(/\?\?|\|\|/)
     }
     // No line of code that names the plan holds a plan name.
-    for (const line of lines.filter((l) => /\bplan/i.test(l))) expect(line).not.toMatch(PLAN_WORDS)
+    for (const line of ledger.filter((l) => /\bplan/i.test(l))) expect(line).not.toMatch(PLAN_WORDS)
   })
 })

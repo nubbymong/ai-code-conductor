@@ -1,15 +1,16 @@
 // tests/unit/renderer/host-accounts-lines.test.ts
 //
 // 2.1.3-beta.20 section 5 (Accounts across machines, the approved mockup
-// frames 1 to 4, Claude Code rows only): what an account card, a row of a
-// machine's Accounts, the Switch Account list and Remove's question say of
-// one account's sign-in on one machine, per state of its last read.
+// frames 1 to 4, Claude Code rows only): what a row of a machine's Accounts,
+// the Switch Account list and Remove's question say of one account's sign-in
+// on one machine, per state of its last read. (Frame 1's account cards and
+// their count went with the Account usage page, nubbymong/aicc_planning#499.)
 //
 // PURE: utils/hostAccounts.ts only, no React, no IPC.
 import { describe, it, expect } from 'vitest'
 import {
-  cardMachineLine, machineAccountLine, switchMachineMark, sessionMachine, signInConfigFor, sshTarget,
-  removeListing, removeNotAnsweringText, machineOwnSignOutText, toSignInCount, joinNames, hostLaunchable, signInOnTitle,
+  machineAccountLine, switchMachineMark, sessionMachine, signInConfigFor, sshTarget,
+  removeListing, removeNotAnsweringText, machineOwnSignOutText, joinNames, hostLaunchable, signInOnTitle,
   elsewhereStayText, hostElsewhere, hostEarlierInstall, earlierInstallStayText, oldMarkerStayText, adoptConfirmText, adoptButtonTitle,
   hostAccountNamer, adoptTitleOn, adoptNextText, NAMELESS_ACCOUNT, sentenceStart, ownStaysText, adoptResultText,
   NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount, joinListings, signInHintText, DEFAULT_HOST_SIGN_IN_WORDS, type RemoveListing,
@@ -21,32 +22,9 @@ const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: '
 const DID = 'a'.repeat(32)
 const ROCKY = { did: DID, name: 'Rocky', target: 'dev@rocky.lan:22', label: 'Rocky' }
 
-describe('an account card\'s line for one machine (frame 1)', () => {
-  it('signed in in its own folder: "Signed in on <machine>", no button', () => {
-    expect(cardMachineLine({ state: 'signed-in-here', facts: facts('w@x.io') }, 'Rocky')).toEqual({ tone: 'ok', text: 'Signed in on Rocky', muted: false })
-  })
-  it('the machine\'s own sign-in: signed in, and says it is the machine\'s own', () => {
-    const l = cardMachineLine({ state: 'machine-own', facts: facts('w@x.io') }, 'Rocky')
-    expect(l.tone).toBe('ok')
-    expect(l.text).toBe('Signed in on Rocky')
-    expect(l.sub).toBe('Its own sign-in, found when Rocky was checked')
-    expect(l.title).toBe('Rocky was already signed in as this account, so the app uses that sign-in.')
-    expect(l.action).toBeUndefined()
-  })
-  it('not signed in: muted, with "Sign in on <machine>"', () => {
-    expect(cardMachineLine({ state: 'not-signed-in', facts: null }, 'Rocky')).toEqual({ tone: 'none', text: 'Not signed in', action: 'sign-in', muted: true })
+describe('Sign in on a machine (its hover text)', () => {
+  it('names the machine, the sign-in it runs, and where the sign-in is kept', () => {
     expect(signInOnTitle('Rocky')).toBe('Opens a session on Rocky and runs Claude Code\'s own sign-in there. The sign-in is kept on Rocky.')
-  })
-  it('signed in as another account: marked, never used, and signing in again there is offered', () => {
-    const l = cardMachineLine({ state: 'someone-else', facts: facts('other@x.io') }, 'Rocky')
-    expect(l).toEqual({ tone: 'warn', text: 'Signed in as another account', sub: 'As other@x.io, so it is not used', action: 'sign-in', muted: false })
-    expect(cardMachineLine({ state: 'someone-else', facts: facts(null) }, 'Rocky').sub).toBe('As an account it does not name, so it is not used')
-  })
-  it('not read since the app started (or no row): muted, no button, names Check', () => {
-    for (const a of [{ state: 'not-read' as const, facts: null }, undefined]) {
-      const l = cardMachineLine(a, 'Rocky')
-      expect(l).toEqual({ tone: 'none', text: 'Not read yet', sub: 'Press Check on Rocky\'s card on the Machines page', muted: true })
-    }
   })
 })
 
@@ -220,9 +198,7 @@ describe('the shared words for accounts (F3-1)', () => {
 // the app on another computer made (phase 3's `elsewhere`): main never reads,
 // signs in or signs out that folder, so no surface offers Sign in there.
 describe('an account whose folder there is the app on another computer\'s', () => {
-  it('the card, the Machines row and the Switch Account list say so, and offer no Sign in', () => {
-    const card = cardMachineLine({ state: 'not-signed-in', facts: null }, 'Rocky', { elsewhere: true })
-    expect(card).toEqual({ tone: 'none', text: 'Used by the app on another computer', sub: 'Its folder on Rocky is another computer\'s, which signs it in there', muted: true })
+  it('the Machines row and the Switch Account list say so, and offer no Sign in', () => {
     const here = machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', { elsewhere: true })
     expect(here).toEqual({ tone: 'none', text: 'Used by the app on another computer', sub: 'Its folder on Rocky was made by the app on another computer, which signs it in and out there.', muted: true })
     expect(here.action).toBeUndefined()
@@ -232,7 +208,6 @@ describe('an account whose folder there is the app on another computer\'s', () =
     })
   })
   it('the machine\'s own sign-in as that account still starts it, and says so', () => {
-    expect(cardMachineLine({ state: 'machine-own', facts: facts('p@x.io') }, 'Rocky', { elsewhere: true }).text).toBe('Signed in on Rocky')
     expect(machineAccountLine({ state: 'machine-own', facts: facts('p@x.io') }, 'Rocky', 'Personal', { elsewhere: true }).action).toBe('sign-out')
     expect(switchMachineMark({ state: 'machine-own' }, 'Rocky', { elsewhere: true })?.needsSignIn).toBe(false)
   })
@@ -258,11 +233,8 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     expect(hostEarlierInstall(read(true), 'p1')).toBe(false)
     expect(hostEarlierInstall(undefined, 'p2')).toBe(false)
   })
-  it('the card, the Machines row and the Switch Account list say so, with Adopt', () => {
+  it('the Machines row and the Switch Account list say so, with Adopt', () => {
     const o = { elsewhere: true, earlierInstall: true }
-    expect(cardMachineLine({ state: 'not-signed-in', facts: null }, 'Rocky', o)).toEqual({
-      tone: 'warn', text: 'May be this computer\'s own from an earlier install', sub: 'Its folder on Rocky carries another install\'s mark', action: 'adopt', muted: false,
-    })
     expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', o)).toEqual({
       tone: 'warn', text: 'May be this computer\'s own from an earlier install',
       sub: 'Its folder on Rocky carries another install\'s mark. If it is this computer\'s own, Adopt makes it so again; if it is the app\'s on another computer, leave it.',
@@ -273,7 +245,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
       title: 'Its folder on Rocky carries another install\'s mark, and may be this computer\'s own from an earlier install. Choosing it asks how this session goes on.',
     })
     // Not adoptable: the plain "another computer" words, with nothing offered.
-    expect(cardMachineLine({ state: 'not-signed-in', facts: null }, 'Rocky', { elsewhere: true, earlierInstall: false }).action).toBeUndefined()
+    expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', { elsewhere: true, earlierInstall: false }).action).toBeUndefined()
     expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', { elsewhere: true }).text).toBe('Used by the app on another computer')
   })
   it('Remove names them as main does, and the old-marker folders main leaves', () => {
@@ -401,26 +373,6 @@ describe('Adopt\'s result (F-4)', () => {
       .toBe('Nothing was adopted: not every folder there with another install\'s mark is for one of this computer\'s accounts.')
     expect(adoptResultText({ ok: true, message: '', adopted: [] }, nameOf)).toBe('Adopted.')
     expect(adoptResultText({ ok: false, message: '', adopted: [] }, nameOf)).toBe('Nothing was adopted.')
-  })
-})
-
-describe('the summary\'s "to sign in on a machine" count (frame 1)', () => {
-  it('counts each active account not signed in, once per machine', () => {
-    const PI = 'b'.repeat(32)
-    const byDid: Record<string, HostMachineAccounts> = {
-      [DID]: { did: DID, readAt: 1, ok: true, own: null, others: [], accounts: [
-        { profileId: 'p1', state: 'signed-in-here', facts: null, folder: true },
-        { profileId: 'p2', state: 'not-signed-in', facts: null, folder: false },
-        { profileId: 'p3', state: 'not-signed-in', facts: null, folder: false },
-      ] },
-      [PI]: { did: PI, readAt: 1, ok: true, own: null, others: [], accounts: [
-        { profileId: 'p1', state: 'not-signed-in', facts: null, folder: false },
-        { profileId: 'p2', state: 'not-read', facts: null, folder: false },
-      ] },
-    }
-    expect(toSignInCount([{ did: DID }, { did: PI }], byDid, new Set(['p1', 'p2']))).toBe(2)
-    expect(toSignInCount([{ did: DID }], byDid, new Set(['p1', 'p2', 'p3']))).toBe(2)
-    expect(toSignInCount([], byDid, new Set(['p1']))).toBe(0)
   })
 })
 

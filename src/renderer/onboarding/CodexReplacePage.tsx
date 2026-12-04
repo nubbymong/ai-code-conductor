@@ -27,7 +27,7 @@ export function codexReplaceCopy(folder: string | null, opts: { inactive?: boole
           'Then, when a session that used it starts, its confirmation lets you start it on the new account instead. A saved config that used this sign-in moves to it too.',
           "A restored tab's conversation does not move that way. To keep it, choose Launch in that confirmation, then use Switch account on the running session, which carries the conversation over.",
         ],
-    note: 'Nothing is signed out here: the Codex CLI keeps its own sign-in. Its row in Settings, Accounts says how to retire it.',
+    note: 'Nothing is signed out here: the Codex CLI keeps its own sign-in. Its line on the Accounts page says how to retire it.',
   }
 }
 

@@ -242,10 +242,10 @@ export function selectAccountsInAddedOrder(snapshot: AccountsSnapshot | null, pr
   return (snapshot?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle !== 'archived')
 }
 
-/** The providers whose own account list Settings, Accounts shows below
+/** The providers whose own accounts the Accounts page lists beside
  *  Claude's: each one whose accounts this app manages, once the account
- *  registry is ready. Claude's list is its profiles (AccountsPanel). The
- *  page and its filter counts both read this, so they list the same accounts. */
+ *  registry is ready. Claude's list is its profiles. The page's lines and its
+ *  Settings-side callers both read this, so they list the same accounts. */
 export function managedListProviders(snapshot: AccountsSnapshot | null): ProviderInstallationView[] {
   if (snapshot?.registry.mode !== 'ready') return []
   return snapshot.providers.filter((p) => p.managedAccounts && p.providerId !== 'claude')
@@ -510,7 +510,7 @@ export function canOfferArchive(account: AccountView): boolean {
 
 /** A failed sign-in-again as its dialog says it. */
 export function signInAgainFailureText(r: AccountsFailure): string {
-  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its row first.'
+  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its line on the Accounts page first.'
   return accountFailureText(r)
 }
 
@@ -667,7 +667,7 @@ export function signInCheckText(state: KnownAuthState): string {
  *  working (confirmed at each launch). Its row and every confirmation of a
  *  launch on it say this, once. Archive needs an inactive account, and the
  *  default cannot be made inactive while another account is active, hence
- *  the order. A confirmation says where (Settings, Accounts); the row is
+ *  the order. A confirmation says where (the Accounts page); the line is
  *  already there, so it does not. An inactive row is no default and needs
  *  only Archive; an active row that is no longer the default needs no new
  *  default, only Make inactive and Archive. */
@@ -677,7 +677,7 @@ export function externalSignInRetiring(
 ): string {
   if (row?.lifecycle === 'inactive') return `This sign-in is being retired: add a ${p.displayName} account if you have not yet, then archive this one.`
   if (row && !row.isProviderDefault) return `This sign-in is being retired: add a ${p.displayName} account if you have not yet, then make this one inactive and archive it.`
-  const where = row ? '' : 'in Settings, Accounts, '
+  const where = row ? '' : 'on the Accounts page, '
   return `This sign-in is being retired: ${where}add a ${p.displayName} account, make it the default, then make this one inactive and archive it.`
 }
 

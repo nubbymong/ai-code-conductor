@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d275e215d6acaae077b21d0ffeae196c4b5d7762e489d90537ae482a9134007a",
-  "manifestHead": "eb355a5700fdb94c4ce2f82215a5e1a43504a736",
+  "manifestPathDigest": "968553bf40dc14d49e73abdc00b181f83e2e32ade85da4b0cebd194941e80ed3",
+  "manifestHead": "348c5029272f3bc05df6988b4a62f7fd530c9965",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -179,18 +179,18 @@
     },
     {
       "path": "tests/unit/renderer/account-usage-panel-streaming.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.60 enable/disable: WP2 P3 usage track MP3 round-1 review fixes added the cases that with Claude Code off the page calls neither authInfo nor the usage stream and shows only the D5 line, and loads again once it is on; the existing cases are kept; tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5) added the Codex and provider-mode cases, with the provider-neutral usage stream mocked; the existing cases are kept; WP2 P3 usage track MP4 review fixes added the per-provider load, registry-change, focus, Retry-name, failed-list and heading cases; the existing cases are kept; WP2 P3 usage track MP6 review fixes made the focus case pin a Codex-only reload and added the mid-stream registry case; WP2 P3 usage track MP8 added the page-close case (the stream stop is mocked); the existing cases are kept"
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) ported this file to the Accounts page as tests/unit/renderer/accounts-page-data.test.tsx (the same cases against the page's data hook: Claude Code off and Codex not on ask for nothing, the per-provider loads, the focus reload, the page closing stopping its stream, the read ask, settle-then-sort, the saved sort and filter), with checks added for a single line opening by itself once the list arrives, the re-read only while the page is on screen, and an unfinished setup read again on opening; before that: WP1.60 enable/disable: WP2 P3 usage track MP3 round-1 review fixes added the cases that with Claude Code off the page calls neither authInfo nor the usage stream and shows only the D5 line, and loads again once it is on; the existing cases are kept; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5) added the Codex and provider-mode cases, with the provider-neutral usage stream mocked; the existing cases are kept; WP2 P3 usage track MP4 review fixes added the per-provider load, registry-change, focus, Retry-name, failed-list and heading cases; the existing cases are kept; WP2 P3 usage track MP6 review fixes made the focus case pin a Codex-only reload and added the mid-stream registry case; WP2 P3 usage track MP8 added the page-close case (the stream stop is mocked); the existing cases are kept"
     },
     {
       "path": "tests/unit/renderer/account-usage-panel.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.60 enable/disable: WP2 P3 usage track MP3 round-1 review fixes added the case that an account of a provider that is off shows no Refresh sign-in, no countdown and no warnings (D5); the existing cases are kept; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5) added the Claude card identity, D2 and age cases and the Codex card cases; the existing cases are kept; WP2 P3 usage track MP4 review fixes added the Errors-state and bar-name cases; the existing cases are kept"
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with the Account usage page; its cases moved to the Accounts page's tests: each line's meters, figures, credits and Sign in again to tests/unit/renderer/accounts-usage-cell.test.tsx, the groups, plan and sign-in words to tests/unit/renderer/accounts-ledger.test.ts, and the page's states, sort, filter and menus to tests/unit/renderer/accounts-page.test.tsx; before that: WP1.60 enable/disable: WP2 P3 usage track MP3 round-1 review fixes added the case that an account of a provider that is off shows no Refresh sign-in, no countdown and no warnings (D5); the existing cases are kept; account-usage-panel.test.tsx; WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5) added the Claude card identity, D2 and age cases and the Codex card cases; the existing cases are kept; WP2 P3 usage track MP4 review fixes added the Errors-state and bar-name cases; the existing cases are kept"
     },
     {
       "path": "tests/unit/renderer/accounts-panel.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.39/WP1.58: the Claude profile panel was not replaced: the one Accounts surface renders it as its Claude section, so its cases stay in tests/unit/renderer/accounts-panel.test.tsx with every base case kept (WP1 added the per-account isolation notice case), and the surface around it, the Claude reviewer line, badges and Make reviewer included, is covered by tests/unit/renderer/accounts-surface.test.tsx"
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with the Claude profile panel; its cases moved to the Accounts page's tests: the isolation notice, the primary profile, an unnamed profile, an unfinished setup, the Make active refusal and the legacy identity editor to tests/unit/renderer/accounts-line-parity.test.tsx; Add, Remove, the delete refusals and a throw anywhere to tests/unit/renderer/accounts-row-actions.test.tsx; the rows to the page's groups in tests/unit/renderer/accounts-page.test.tsx; the self-heal to tests/unit/renderer/accounts-page-data.test.tsx (WP1.39); before that: WP1.39/WP1.58: the Claude profile panel was not replaced: the one Accounts surface renders it as its Claude section, so its cases stay in accounts-panel.test.tsx with every base case kept (WP1 added the per-account isolation notice case), and the surface around it, the Claude reviewer line, badges and Make reviewer included, is covered by tests/unit/renderer/accounts-surface.test.tsx"
     },
     {
       "path": "tests/unit/renderer/ask-conductor-launch.test.ts",
@@ -326,6 +326,11 @@
       "path": "tests/unit/account-usage-consumer-guard.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.26 (nubbymong/aicc_planning#509) removed the app's own renewal of a Claude Code sign-in from the usage path (the token request and the write-back into the credentials file in src/main/usage/account-usage.ts), whose live-session guard only this test pinned; nothing is renewed for any account now, covered by tests/unit/account-usage-no-renewal.test.ts and tests/unit/main/usage-path-no-sign-in-write.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/account-web-sign-in-mode.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with Settings, Accounts' claude.ai rows; the global sign-in and artifacts pickers moved to tests/unit/renderer/accounts-surface.test.tsx (\"where claude.ai sign-in and the artifacts open\"), the per-account pre-#439 pane choice and its routing to tests/unit/renderer/accounts-row-actions.test.tsx, and the SSO browser gate to tests/unit/renderer/accounts-line-parity.test.tsx (WP1.39, WP1.68)"
     }
   ],
   "entries": [
@@ -4364,8 +4369,10 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; tests/unit/renderer/account-usage-panel.test.tsx; tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.25 (nubbymong/aicc_planning#507, #509, #510): the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel.test.tsx; tests/unit/renderer/account-usage-panel-streaming.test.tsx",
-      "note": ""
+      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx; 2.1.3-beta.25 (nubbymong/aicc_planning#507, #509, #510): the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27 (nubbymong/aicc_planning#499): the Account usage page is deleted and the Accounts page replaces it (src/renderer/components/accounts/); its loading half moved unchanged into useAccountsPageData (main's held figures only, the quiet re-read while on screen, the Codex stream stopped on close, nothing of a provider that is off asked for), its cards became the ledger's lines; account-usage-panel.test.tsx and account-usage-panel-streaming.test.tsx were deleted with it, the second ported as tests/unit/renderer/accounts-page-data.test.tsx (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-usage-cell.test.tsx, tests/unit/renderer/accounts-ledger.test.ts"
     },
     {
       "path": "src/renderer/components/AccountsPanel.tsx",
@@ -4374,8 +4381,10 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card offers \"Add an account\" when it lists none and no add while Claude Code is off (claudeCodeOn, from the Codex introduction's module, is the one test of Claude Code being on), and its notes use --text-muted (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx; WP2 final fixes (VM capture at 7a3245ba): an inactive account's email, \"setup incomplete\" and the primary and inactive chips use --text-muted, not --color-overlay0, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the account rename field draws the strong keyboard focus ring and its placeholder is --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; the colour swatches, Remove account and Add an account draw the strong focus ring in place of a faint one, a selected swatch shows its selection as a box-shadow so the ring is not overridden, and the swatches' focus ring sits outside that one so a focused selected swatch shows both, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts",
-      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code"
+      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card offers \"Add an account\" when it lists none and no add while Claude Code is off (claudeCodeOn, from the Codex introduction's module, is the one test of Claude Code being on), and its notes use --text-muted (WP1.39, WP1.60 enable/disable); accounts-panel-claude-card.test.tsx (renamed in 2.1.3-beta.27 to tests/unit/renderer/settings-accounts-reviewer-off.test.tsx); WP2 final fixes (VM capture at 7a3245ba): an inactive account's email, \"setup incomplete\" and the primary and inactive chips use --text-muted, not --color-overlay0, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the account rename field draws the strong keyboard focus ring and its placeholder is --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; the colour swatches, Remove account and Add an account draw the strong focus ring in place of a faint one, a selected swatch shows its selection as a box-shadow so the ring is not overridden, and the swatches' focus ring sits outside that one so a focused selected swatch shows both, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts",
+      "note": "matches P11 only through the claudeCodeOn import; no legacy Codex code",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27 (nubbymong/aicc_planning#499): the Claude profile panel is deleted with Settings, Accounts' account rows; each ability of its rows has a home on the account's line on the Accounts page, tested before the row went: Edit opens the identity editor (the legacy editor while the account list is not available), the primary profile has no Make inactive or Remove, an unnamed profile shows its email once, the per-account isolation notice, Make active and Make inactive with the tabs a refusal names, Remove, the sign-in flow and SSO browser, claude.ai Sign in, Open my artifacts and Sign out (WP1.39, WP1.58); tests/unit/renderer/accounts-line-parity.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/settings-accounts-reviewer-off.test.tsx"
     },
     {
       "path": "src/renderer/components/AgentCanvasPane.tsx",
@@ -4763,6 +4772,86 @@
       "note": ""
     },
     {
+      "path": "src/renderer/components/accounts/LedgerRow.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): one line of the Accounts page, a Claude Code profile's and a registry account's (Codex's) alike; the Sign-in and Web session cells take a registry account's words (codexSignInCell, codexWebCell) where a profile's take its dates, and no provider name is compared (WP1.39); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-ledger.test.ts",
+      "note": "imports the ledger's Codex cell helpers by name; no Codex code path"
+    },
+    {
+      "path": "src/renderer/components/accounts/SignInLayers.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): the open line's sign-in layers: the CLI's sign-in flow, and the web session, claude.ai for a profile and chatgpt.com for a registry account (codexWebState), each with its Sign in and Sign out (WP1.39, WP1.68); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx",
+      "note": "names the ledger's Codex web state helper; no Codex code path"
+    },
+    {
+      "path": "src/renderer/components/accounts/UsageCell.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): a line's Usage cell; a registry account's (Codex's) figures read as used, and its credits in Codex's own count (codexCreditsText, ADR-023) (WP1.39); tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/components/accounts/ledger.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): the page's lines built from its data: Claude Code's profiles in the order they were added, then the registry's accounts (Codex's); a registry account's sign-in in Settings' words and its chatgpt.com session (codexSignInCell, codexWebCell, codexWebState); nothing of a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-ledger.test.ts, tests/unit/renderer/accounts-page-data.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/components/accounts/model.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): the page's data model; its members are profiles (Claude Code's account profiles) and registry (the provider registry's accounts, Codex's), so the page compares no provider name, and the registry's chatgpt.com sessions are typed as CodexWebSessionView (WP1.39); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-ledger.test.ts",
+      "note": "types and comments only"
+    },
+    {
+      "path": "src/renderer/components/accounts/usage-parts.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): the usage parts the Account usage page's cards had (meters, reading lines, credits), split out for the Accounts page's lines; a Codex account's credits in Codex's own count (codexCreditsText, ADR-023) and the age of its figure (WP1.39); tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/components/accounts/useAccountsPageActions.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): each line action bound to the bridge or store the Account usage page and the Settings rows called: a profile's through accountProfiles and accountWeb, a registry account's (Codex's) through the provider registry's actions and the codexWeb store (chatgpt.com Sign in and Sign out), with the same words on a refusal (WP1.39, WP1.68); tests/unit/renderer/accounts-row-actions.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/components/accounts/useAccountsPageData.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): the Account usage page's loading half, moved with its behaviour: main's held figures only, the quiet re-read while on screen, Codex's accounts from the registry and their usage from the provider-neutral stream, stopped when the page closes, the focus reload of Codex alone, and nothing of Codex asked for until it is answered on, nor of Claude Code while it is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx",
+      "note": ""
+    },
+    {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
       "predicates": [
         "P11"
@@ -4997,7 +5086,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.4 (parity row 14): with Claude Code off the registry callout no longer says the Claude accounts still work (WP1.2); tests/unit/renderer/accounts-surface.test.tsx; beta.13 C6 (aicc_planning#381): the provider-name comparison that picks the managed sections moved into managedListProviders (providerAccountsStore.ts), which the page and its All / Active / Inactive counts both read (WP1.39); tests/unit/renderer/accounts-steady-order-filter.test.tsx",
+      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.4 (parity row 14): with Claude Code off the registry callout no longer says the Claude accounts still work (WP1.2); tests/unit/renderer/accounts-surface.test.tsx; beta.13 C6 (aicc_planning#381): the provider-name comparison that picks the managed sections moved into managedListProviders (providerAccountsStore.ts), which the page and its All / Active / Inactive counts both read (WP1.39); tests/unit/renderer/accounts-added-order.test.ts; 2.1.3-beta.27 (nubbymong/aicc_planning#499): Settings, Accounts keeps the Providers card, Code reviews (only providers that are on), archived accounts and unfinished setups, and where claude.ai sign-in and artifacts open; its account rows moved to the Accounts page (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-surface.test.tsx, tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": "imports the Claude Code on check from onboarding/hello-codex; no Codex code path"
     },
     {
@@ -5010,17 +5099,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6b add-account and sign-in-again dialogs for managed accounts (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6e: opened from onboarding's Codex setup page at the chosen method, above the page (WP1.2); tests/unit/renderer/onboarding-codex-setup.test.tsx; WP2 reconfirm (owner decision 2026-09-26): adding an account of a provider the user has not answered for records the yes first (on, answered), and never adopts this computer's sign-in (WP1.39, WP1.43); tests/unit/renderer/codex-reconfirm-page.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
       "note": "the API key goes only through the one-way secret channel; nothing keeps it"
-    },
-    {
-      "path": "src/renderer/components/settings/accounts/ManagedAccountsSection.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g: Check sign-in in each account menu, its answer on the row, not on a blocked account (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g round 1: a check's answer goes once the record moves on (sign-in state, block, lifecycle) and on Sign in again or This is still my account; a signed-out or expired row for this computer's own home says to run codex login, then Check sign-in (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g: a check's answer never shows on a blocked row, whichever lands first (WP1.10); tests/unit/renderer/accounts-surface.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Yes, I use Codex only records the answer; this computer's sign-in is offered with honest text and taken in only by its button, which reads Check again after an attempt that could not finish (WP1.39, WP1.43); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a Codex account's row shows its chatgpt.com session and offers Sign in to chatgpt.com and Sign out of chatgpt.com for that account, only for a registry account id of a Codex account that is not archived while the provider is on; the CLI Sign out never clears it (WP1.39, WP1.68); tests/unit/renderer/codex-web-account-row.test.tsx",
-      "note": "rows, menu and pending setups for managed (Codex) accounts"
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -5041,7 +5119,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx",
+      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": "shared badges, status text, row menu and reviewer line"
     },
     {
@@ -5138,7 +5216,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage rail entry counts the accounts of the providers that are on, Claude Code's profiles while it is on and the listed Codex accounts once Codex is answered on (usesCodex), 2+ in total (WP1.60 enable/disable); tests/unit/renderer/sidebar-nav-usage-rule.test.tsx",
-      "note": ""
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.27 (nubbymong/aicc_planning#499): the Account usage entry and its count of each provider's accounts (usesCodex) are gone; the Accounts entry, after Machines, is always shown, so the file no longer names Codex (WP1.60 enable/disable); tests/unit/renderer/sidebar-nav-usage-rule.test.tsx, tests/unit/renderer/machines-nav.test.tsx"
     },
     {
       "path": "src/renderer/components/sidebar/sessionsPanelState.ts",
@@ -5794,7 +5874,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b): the renderer's view of each Codex account's chatgpt.com session (status, the run in flight, its error), through the codexWeb bridge, for the session menu and the Settings row (WP1.68); tests/unit/renderer/codex-web-account-row.test.tsx",
+      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b): the renderer's view of each Codex account's chatgpt.com session (status, the run in flight, its error), through the codexWeb bridge, for the session menu and the Settings row (WP1.68); tests/unit/renderer/codex-web-store.test.ts; 2.1.3-beta.27 (nubbymong/aicc_planning#499): the store's sign-in follower is now driven from the Accounts page's chatgpt.com row (WP1.68); tests/unit/renderer/codex-web-store.test.ts, tests/unit/renderer/accounts-line-parity.test.tsx, tests/unit/renderer/accounts-row-actions.test.tsx",
       "note": "created by WP2 PR 4 (P4.6)"
     },
     {
@@ -5925,7 +6005,7 @@
       ],
       "category": "AUTH",
       "disposition": "replace",
-      "evidence": "type-level; provider API typing exercised by tests/wp1/provider-ipc.test.ts (WP1.57); WP2 commit 6g: the codex API typing removed (tests/wp1/legacy-codex-retired.test.ts, WP1.57); WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the typed refusal answers on the launch channels; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the renderer API type carries the provider-neutral usage stream calls the preload has (usage track MP4) and the cached-labels call (MP6) (WP1.39); tests/unit/renderer/account-usage-panel-streaming.test.tsx; tests/unit/renderer/settings-footer-bars.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): usageStreamStop (WP1.39); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): tokenomics.accounts (WP1.39); tests/unit/tokenomics/tokenomics2-handlers.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the read ask on providerAccounts.usageStream and usageOne (WP1.39); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.8 (row 40): type-only, the Codex effort union gains max and ultra (WP1.22); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.8 round 1 (row 69): type-only, the preset union gains plan (WP1.22); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.10: WatchdogPublicState gains unavailable, typing only (WP1.57); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.57): the spawn options' codexOptions gains extraArgs, typing only; tests/unit/renderer/session-dialog-codex-extra-args.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): pty.spawn's answer is typed with its own refusal type, typing only; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.16a main track round 2 (WP1.68): pty.kill's optional 'restart', typing only (Q5); tests/unit/renderer/spawn-end-notice.test.ts; WP2 PR 3 PR-level ADR-009 round 1 (WP1.68): clipboard.saveImage's answer may carry posixShell off Windows, typing only (A1); tests/unit/renderer/alt-v-image-route.test.tsx; WP2 PR 4 S0 and P4.5: the renderer mirror of the PR 4 bridges (WP1.22); tests/unit/pr4-scaffold-bridges.test.ts; WP2 PR 4 P4.6 second half (row 58; 2a439f3e): the codexWeb bridge's types and the pane's state push for both services, typing only (WP1.22); tests/unit/codex-web-handlers.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): the pty.submitImage and clipboard.saveImage types removed with their bridges, and Snap's capture answers only its token (SnapPathRouteAnswer gone) (WP1.22); tests/unit/main/path-route-deleted.test.ts",
+      "evidence": "type-level; provider API typing exercised by tests/wp1/provider-ipc.test.ts (WP1.57); WP2 commit 6g: the codex API typing removed (tests/wp1/legacy-codex-retired.test.ts, WP1.57); WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the typed refusal answers on the launch channels; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the renderer API type carries the provider-neutral usage stream calls the preload has (usage track MP4) and the cached-labels call (MP6) (WP1.39); tests/unit/renderer/accounts-page-data.test.tsx; tests/unit/renderer/settings-footer-bars.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): usageStreamStop (WP1.39); tests/unit/renderer/accounts-page-data.test.tsx; WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): tokenomics.accounts (WP1.39); tests/unit/tokenomics/tokenomics2-handlers.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the read ask on providerAccounts.usageStream and usageOne (WP1.39); tests/unit/renderer/accounts-page-data.test.tsx; WP2 PR 3 P3.8 (row 40): type-only, the Codex effort union gains max and ultra (WP1.22); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.8 round 1 (row 69): type-only, the preset union gains plan (WP1.22); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.10: WatchdogPublicState gains unavailable, typing only (WP1.57); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.57): the spawn options' codexOptions gains extraArgs, typing only; tests/unit/renderer/session-dialog-codex-extra-args.test.tsx; WP2 PR 3 P3.13 round 1 (WP1.60): pty.spawn's answer is typed with its own refusal type, typing only; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 PR 3 P3.16a main track round 2 (WP1.68): pty.kill's optional 'restart', typing only (Q5); tests/unit/renderer/spawn-end-notice.test.ts; WP2 PR 3 PR-level ADR-009 round 1 (WP1.68): clipboard.saveImage's answer may carry posixShell off Windows, typing only (A1); tests/unit/renderer/alt-v-image-route.test.tsx; WP2 PR 4 S0 and P4.5: the renderer mirror of the PR 4 bridges (WP1.22); tests/unit/pr4-scaffold-bridges.test.ts; WP2 PR 4 P4.6 second half (row 58; 2a439f3e): the codexWeb bridge's types and the pane's state push for both services, typing only (WP1.22); tests/unit/codex-web-handlers.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): the pty.submitImage and clipboard.saveImage types removed with their bridges, and Snap's capture answers only its token (SnapPathRouteAnswer gone) (WP1.22); tests/unit/main/path-route-deleted.test.ts; 2.1.3-beta.27 (nubbymong/aicc_planning#499): accountWeb.webStatus's answer gains the saved CLI sign-in flow and SSO browser, typing only; the usage stream citations follow account-usage-panel-streaming.test.tsx, ported as tests/unit/renderer/accounts-page-data.test.tsx (WP1.22); tests/unit/account-web-status-split.test.ts",
       "note": "codex API typing replaced by the provider-neutral API typing"
     },
     {
@@ -5946,7 +6026,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "new in 2.1.3-beta.20 (nubbymong/aicc_planning#445), first matched in 2.1.3-beta.25 (nubbymong/aicc_planning#510): the Account usage page groups its cards In use, Not in use and Not usable now; a registry account (Codex) is In use by its own signal, a live view from an open session (accountViewInUse), also when used up, and is never offered as the most room; its figures read as used (#507) and a window past its reset as 0% used (#509) (WP1.39); tests/unit/renderer/account-usage-grid.test.ts; tests/unit/renderer/account-usage-panel.test.tsx",
+      "evidence": "new in 2.1.3-beta.20 (nubbymong/aicc_planning#445), first matched in 2.1.3-beta.25 (nubbymong/aicc_planning#510): the Account usage page groups its cards In use, Not in use and Not usable now; a registry account (Codex) is In use by its own signal, a live view from an open session (accountViewInUse), also when used up, and is never offered as the most room; its figures read as used (#507) and a window past its reset as 0% used (#509) (WP1.39); tests/unit/renderer/account-usage-grid.test.ts; account-usage-panel.test.tsx (deleted in 2.1.3-beta.27 with the Account usage page); 2.1.3-beta.27 (nubbymong/aicc_planning#499): the Accounts page groups its lines In use, Not in use and Not usable now with it; a comment only names the page (WP1.39); tests/unit/renderer/accounts-ledger.test.ts, tests/unit/renderer/accounts-page.test.tsx",
       "note": ""
     },
     {
@@ -11766,24 +11846,27 @@
       "note": "created by aicc_planning#445"
     },
     {
-      "path": "tests/unit/renderer/account-usage-panel-streaming.test.tsx",
+      "path": "tests/unit/renderer/accounts-added-order.test.ts",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping: adapted in place for WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the preload mock gains the provider-neutral usage stream; new cases for the three provider modes, the D5 line, per-provider skeletons, Retry rows and the D2 timer; the existing cases are kept (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: cases for per-provider loads, registry changes, the focus reload, named Retry rows, the failed Claude Code list beside Codex, and real headings with the Tokenomics link (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP6 review fixes: the focus case now pins Codex alone, and a case for a registry copy arriving mid-stream (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): a case for the page closing stopping its Codex stream (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): cases for the read ask on open, focus, registry change and Retry (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx; WP2 PR 4 P4.11 (7ea29159): the age line ages on Claude's and Codex's cards (WP1.33); tests/unit/renderer/account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): adapted to one grid with a provider filter in place of the sections, every card drawn at once with its meters animating, and extended with settle-then-sort and the saved sort and filter (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-panel-streaming.test.tsx",
-      "note": ""
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, renamed from accounts-steady-order-filter.test.tsx: the account selectors keep the order accounts were added, a Codex registry account's among them, and managedListProviders lists only providers that are on; the All / Active / Inactive filter it also tested became the Accounts page's groups (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-added-order.test.ts, tests/unit/renderer/accounts-page.test.tsx",
+      "note": "test fixtures name the codex provider; no Codex code path"
     },
     {
-      "path": "tests/unit/renderer/account-usage-panel.test.tsx",
+      "path": "tests/unit/renderer/accounts-dialogs.test.tsx",
       "predicates": [
+        "P04",
+        "P05",
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping: adapted in place for WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): new cases for the Claude card's identity name and chip, D2 and ages, and the Codex card; the existing cases are kept (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel.test.tsx; WP2 P3 usage track MP4 review fixes: cases for the Errors-state Claude Code cards and the bars' names (WP1.60 enable/disable); tests/unit/renderer/account-usage-panel.test.tsx; 2.1.3-beta.20 (nubbymong/aicc_planning#445, the approved mockup v1): adapted to the grid's cards (what is left on every meter, the plan before Default, the signed-out card without bars, the menu) and extended with each card state (WP1.39); tests/unit/renderer/account-usage-panel.test.tsx",
-      "note": ""
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the Accounts page's Add account and Sign in again dialogs for a registry account (Codex's), the methods offered, linking to an existing identity, and a dialog closing only itself so Sign in again's hand-over keeps Add account open (WP1.39, WP1.68); tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": "imports the Codex descriptor for the dialog fixtures; no Codex code path"
     },
     {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
@@ -11798,6 +11881,26 @@
       "note": "fixture snapshots name Codex accounts"
     },
     {
+      "path": "tests/unit/renderer/accounts-ledger.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the ledger's rules for both providers' lines, the registry account's sign-in and chatgpt.com words among them (WP1.39); tests/unit/renderer/accounts-ledger.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/accounts-line-parity.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: every ability of a Settings, Accounts row has a home on the account's line, a Codex account's chatgpt.com layer, Confirm each launch and This is still my account among them (WP1.39, WP1.58, WP1.68); tests/unit/renderer/accounts-line-parity.test.tsx",
+      "note": "comments name the retired Codex row tests; no Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/accounts-p32-selectors.test.ts",
       "predicates": [
         "P05",
@@ -11809,14 +11912,33 @@
       "note": "fixture accounts name Codex"
     },
     {
-      "path": "tests/unit/renderer/accounts-panel-claude-card.test.tsx",
+      "path": "tests/unit/renderer/accounts-page-data.test.tsx",
       "predicates": [
-        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Claude card's add button wording, no add while Claude Code is off, readable notes, and no reviewer line for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-panel-claude-card.test.tsx",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, ported from account-usage-panel-streaming.test.tsx (deleted, mapped in claudeTestChanges): the page's data hook with Claude Code off, Codex not on, and both (WP1.33, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/accounts-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the page drawn from seeds, a registry account's (Codex's) menu and Add account among them (WP1.39); tests/unit/renderer/accounts-page.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: each line action reaches its bridge, the codexWeb store's chatgpt.com sign-in and sign-out among them (WP1.39, WP1.68); tests/unit/renderer/accounts-row-actions.test.tsx",
       "note": ""
     },
     {
@@ -11831,17 +11953,6 @@
       "note": "fixture snapshots name Codex accounts"
     },
     {
-      "path": "tests/unit/renderer/accounts-steady-order-filter.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "beta.13 C6 (aicc_planning#381): Settings, Accounts keeps each list in the order its accounts were added and filters every list by All / Active / Inactive (WP1.39); tests/unit/renderer/accounts-steady-order-filter.test.tsx",
-      "note": "fixture snapshots name Codex accounts; the provider fixture marks Codex as managed"
-    },
-    {
       "path": "tests/unit/renderer/accounts-surface.test.tsx",
       "predicates": [
         "P04",
@@ -11852,6 +11963,16 @@
       "disposition": "added",
       "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Not set up on the Providers card, Yes, I use Codex only records the answer, the adoption offer with honest text and Check again (WP1.39, WP1.43); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.4: one case added, the registry callout while Claude Code is off (WP1.2); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): no Beta label, and the pill still follows a beta descriptor (WP1.21); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 4 P4.11 review (bb034979): the beta descriptor case restores the composed registry in a finally (WP1.21); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 4 P4.7 fix passes 3 and 4 (2eb9f998, 256bb133): the in-use line follows the count each snapshot carries, on both rows, and reads no snapshot of its own (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
       "note": "fixture snapshots name Codex accounts"
+    },
+    {
+      "path": "tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test: the Usage cell and the credits words, Codex's count among them (WP1.39); tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -11997,6 +12118,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 user-facing surface sweep (nubbymong/aicc_planning#507, #508, #509, #487, #498) test: the beta.26 changelog entry names the Account usage page as the app does and drops the superseded lapsed-account sentence, and the Feature Guide reference, the Machines tour step, the user guide and the README say where the context meter, cost and limit bars come from and what the remote session helper now carries, with a Codex session on a machine whose logind gave no answer going through the helper not kept (WP1.68); tests/unit/renderer/beta26-release-copy.test.ts",
       "note": "created by the 2.1.3-beta.26 surface sweep"
+    },
+    {
+      "path": "tests/unit/renderer/beta27-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.27 user-facing surface sweep (nubbymong/aicc_planning#499) test: the beta.27 changelog entry names the Accounts page as the app does, says in its warnings where the Account usage page, a card's On machines lines, the Settings, Accounts rows and the links that opened them went, claims no more than the page does (a Codex account's sign-in is a state, never a date; Check sign-in and This is still my account are on a Codex line), and carries beta.26's warnings forward; the guided tour, PRIVACY.md, the README and the user guide name the Accounts page and no longer say Account usage page (WP1.68); tests/unit/renderer/beta27-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.27 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
@@ -12269,15 +12400,14 @@
       "note": "created by 2.1.3-beta.13 section B2; a headless terminal and fakes, nothing started"
     },
     {
-      "path": "tests/unit/renderer/codex-web-account-row.test.tsx",
+      "path": "tests/unit/renderer/codex-web-store.test.ts",
       "predicates": [
         "P01",
-        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.6 second half (row 58; ba13d06b) test: a Codex account's Settings row shows its chatgpt.com status and offers to sign that account in and out of chatgpt.com, the CLI sign-out never clears it, and an archived account, a provider that is off or a non-registry id get none (WP1.39, WP1.33); tests/unit/renderer/codex-web-account-row.test.tsx",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, from the retired codex-web-account-row.test.tsx: the chatgpt.com store a Codex account's line follows: one sign-in at a time, cancel, the restored follower, another account's run and an already-followed run (WP1.68); tests/unit/renderer/codex-web-store.test.ts",
       "note": ""
     },
     {
@@ -12466,6 +12596,16 @@
       "disposition": "added",
       "evidence": "test created by the 2.1.3-beta.17 aggregate's final step (the release smoke's Feature Guide finding), after the WP1 baseline: a card's summary in the Feature Guide and the Feature tour shows its bold and code marks as formatting; it names the Machines card's bold setting \"Claude Code and Codex sessions through the session helper\", no Codex code path (WP1.67); tests/unit/renderer/feature-guide-summary-rich.test.tsx; 2.1.3-beta.18 section 7.3 (aicc_planning#426): the guide sweep also runs with Codex alone and with Claude Code alone, over the cards and copy the page takes for that choice (stepsForAssistants), no Codex code path (WP1.67); tests/unit/renderer/feature-guide-summary-rich.test.tsx",
       "note": "matched since the 2.1.3-beta.17 final step (new file); P13: one expected bold name, and since 2.1.3-beta.18 section 7.3 the guide sweep's choice of assistants ('codex', Codex alone) with its comment and type"
+    },
+    {
+      "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test fixture: the page's seeds, with registry (Codex) accounts beside the profiles (WP1.39); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-usage-cell.test.tsx",
+      "note": "fixture only; example.com names"
     },
     {
       "path": "tests/unit/renderer/footer-hidden-buckets-migration.test.ts",
@@ -13419,6 +13559,16 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): test, renamed from accounts-panel-claude-card.test.tsx: Settings, Accounts' Code reviews names only the providers that are on, Claude Code or Codex (WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
       "note": ""
     },
     {

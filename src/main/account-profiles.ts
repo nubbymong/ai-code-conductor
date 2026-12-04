@@ -4427,7 +4427,7 @@ export const MAC_NOT_CHECKABLE = 'On a Mac, only your normal Claude sign-in can 
 
 /** What a macOS launch is told when it cannot tell which account is the
  *  normal sign-in because profiles.json could not be read. */
-export const MAC_PRIMARY_UNKNOWN_REFUSAL = 'This app could not tell which Claude account is your normal sign-in on this Mac, so it did not start. Check Settings, Accounts, then try again.'
+export const MAC_PRIMARY_UNKNOWN_REFUSAL = 'This app could not tell which Claude account is your normal sign-in on this Mac, so it did not start. Check the Accounts page, then try again.'
 
 /** Why a session in this profile home must not start on this platform, or
  *  null when it may. The launch counterpart of profileReviewRefusal, reading
@@ -4461,7 +4461,7 @@ export function profileLaunchRefusal(
 export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
   const w = inactiveAccountWords(profileId, list)
   if (w === null) return null
-  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${w.name} in Settings, Accounts.`
+  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${w.name} on the Accounts page.`
 }
 
 /** How a refusal names an account that is in the list and switched off:
@@ -4602,7 +4602,7 @@ export function withProfileHome(
   // Pointing HOME at the fake profile home — which mirrors only dot-entries, never
   // ~/Library (see mirrorRealHome) — leaves the spawned `claude` with no keychain to
   // resolve, surfacing the macOS "A keychain cannot be found to store ..." dialog (#117).
-  // Multi-account is disabled on macOS anyway (see AccountsPanel), so HOME-based identity
+  // Multi-account is disabled on macOS anyway (see the Accounts page), so HOME-based identity
   // isolation buys nothing there; leaving HOME at the real home restores keychain access
   // and resolves the single global account correctly. Linux keychains (Secret Service /
   // D-Bus) are not HOME-path-based, so keep the redirect there for multi-account isolation.

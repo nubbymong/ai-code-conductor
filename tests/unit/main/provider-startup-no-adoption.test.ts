@@ -101,7 +101,7 @@ describe('2.1.1-beta.3: the sign-in already on this computer is never taken in',
   it('the service the app builds refuses a new adoption and the check before one, saying to add a Codex account', async () => {
     disk.settings = { codexEnabled: true, codexAnswered: true }
     const service = initProviderAccounts()
-    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account in Settings, Accounts instead.'
+    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account on the Accounts page instead.'
     expect(await service.adoptExternalDefault({ providerId: 'codex' })).toEqual({ ok: false, code: 'unsupported', message: RETIRED })
     expect(await service.probeExternalDefault({ providerId: 'codex' })).toEqual({ ok: false, code: 'unsupported', message: RETIRED })
   })

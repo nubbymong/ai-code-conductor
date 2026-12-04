@@ -161,7 +161,7 @@ describe('New run on a Codex account', () => {
     const confirm = byTest('insights-codex-confirm')!
     expect(confirm.textContent).toContain('Run this report with the Codex sign-in already on this computer (me@example.com)')
     // O5 (owner decision 2026-10-11): that sign-in is being retired, and the confirmation says so.
-    expect(byTest('insights-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: in Settings, Accounts, add a Codex account, make it the default, then make this one inactive and archive it.')
+    expect(byTest('insights-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: on the Accounts page, add a Codex account, make it the default, then make this one inactive and archive it.')
     const runBtn = byTest('insights-codex-confirm-run') as HTMLButtonElement
     expect(runBtn.disabled).toBe(true)
     await act(async () => { byTest('insights-codex-confirm-cancel')!.click() })
@@ -375,18 +375,21 @@ describe('a Codex report (screens 1, 3, 5)', () => {
 })
 
 describe('a lapsed Codex sign-in (screen 7, D10)', () => {
-  it('is named in the banner with its own line; its button opens Settings, Accounts [host]', async () => {
+  it('is named in the banner with its own line; its button opens the Accounts page [host]', async () => {
     useProviderAccountsStore.setState({ snapshot: snapshot([account(ACCT, 'work', { isProviderDefault: true }), account(ACCT2, 'rev', { lastKnownAuthState: 'expired' })]), loaded: true })
     await render()
     expect(byTest('insights-auth-banner')!.textContent).toContain('One account needs to sign in again before Insights can analyse it.')
     expect(byTest('insights-auth-codex-line')!.textContent).toBe('A Codex report cannot run without a working sign-in.')
-    const opened: unknown[] = []
-    const onOpen = (e: Event) => opened.push((e as CustomEvent).detail)
+    // Its line on the Accounts page signs it in again (#499), not Settings.
+    const opened: string[] = []
+    const onOpen = (e: Event) => opened.push(e.type)
+    window.addEventListener('app:openAccounts', onOpen)
     window.addEventListener('app:openSettings', onOpen)
     await act(async () => { byTest('insights-reauth-codex')!.click() })
+    window.removeEventListener('app:openAccounts', onOpen)
     window.removeEventListener('app:openSettings', onOpen)
     expect(byTest('insights-reauth-codex')!.textContent).toBe('Sign in: Reviewer (Codex)')
-    expect(opened).toEqual([{ tab: 'accounts' }])
+    expect(opened).toEqual(['app:openAccounts'])
     // Re-check sign-ins asks Codex about the Codex account it names (Check sign-in).
     const recheck = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Re-check sign-ins')!
     await act(async () => { recheck.click() })

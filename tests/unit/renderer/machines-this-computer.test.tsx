@@ -119,14 +119,19 @@ describe('this computer\'s accounts on its card', () => {
     expect(rows.map((r) => r.querySelector('[data-testid="machines-account-state"]')?.textContent)).toEqual(['Signed in', 'Not signed in', 'Inactive'])
     for (const r of rows) expect(r.textContent).toContain('Claude Code')
     const opened = vi.fn()
-    window.addEventListener('app:openSettings', opened)
+    // Manage opens the Accounts page (#499), where accounts are added and removed.
+    const settings = vi.fn()
+    window.addEventListener('app:openAccounts', opened)
+    window.addEventListener('app:openSettings', settings)
     try {
       await act(async () => { q('[data-testid="machines-accounts-manage"]')!.click() })
     } finally {
-      window.removeEventListener('app:openSettings', opened)
+      window.removeEventListener('app:openAccounts', opened)
+      window.removeEventListener('app:openSettings', settings)
     }
     expect(opened).toHaveBeenCalledTimes(1)
-    expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ tab: 'accounts' })
+    expect(settings).not.toHaveBeenCalled()
+    expect(q('[data-testid="machines-accounts-manage"]')!.getAttribute('title')).toBe('Add or remove accounts on the Accounts page')
   })
 
   it('no account on this computer: no rows and no Manage', async () => {

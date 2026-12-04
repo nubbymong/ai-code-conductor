@@ -1847,7 +1847,7 @@ export const CODEX_NEEDS_OWN_CONFIRMATION = 'needs its own confirmation: run it 
  *  in Settings, Accounts reads "Needs attention", and nothing runs on it
  *  until it is confirmed there): it is named with this reason, never run, as
  *  a Claude Code account whose sign-in fails is named with its reason. */
-export const CODEX_NEEDS_ATTENTION = 'needs attention: signed in a different way than before; confirm it in Settings, Accounts'
+export const CODEX_NEEDS_ATTENTION = 'needs attention: signed in a different way than before; confirm it on the Accounts page'
 
 /**
  * P4.7 (mockup C1 A): the Codex accounts a roll-up names, from the accounts

@@ -130,8 +130,8 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
     expect(refusal).toContain('"Side project"')
     expect(refusal).toMatch(/is inactive/)
     expect(refusal).toMatch(/Switch Account/)
-    // The control the Accounts menu shows, by its own label (AccountsPanel: Make active).
-    expect(refusal).toMatch(/use Make active on "Side project" in Settings, Accounts/)
+    // The control an account's line shows on the Accounts page, by its own label (Make active).
+    expect(refusal).toMatch(/use Make active on "Side project" on the Accounts page/)
   })
 
   it('lets an active account, and one that never recorded the flag, start', () => {
@@ -155,11 +155,11 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
   // the account is called; the sentences below are then not what is said.
   it('calls an account with no name by its email, as its row in Settings, Accounts is, and reads as plain English with neither', () => {
     const list = (over: Partial<AccountProfile>) => () => [profile({ id: 'p2', name: '', accountEmail: 'side@example.test', active: false, ...over })]
-    const byEmail = 'The Claude account "side@example.test" is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on "side@example.test" in Settings, Accounts.'
+    const byEmail = 'The Claude account "side@example.test" is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on "side@example.test" on the Accounts page.'
     expect(inactiveAccountRefusal('p2', list({}))).toBe(byEmail)
     expect(inactiveAccountRefusal('p2', list({ name: '  ' }))).toBe(byEmail)
     // Not signed in yet: no name and no email.
-    const neither = 'This Claude account is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on this account in Settings, Accounts.'
+    const neither = 'This Claude account is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on this account on the Accounts page.'
     expect(inactiveAccountRefusal('p2', list({ accountEmail: '' }))).toBe(neither)
     expect(inactiveAccountRefusal('p2', list({ name: ' ', accountEmail: ' ' }))).toBe(neither)
     // A name, when there is one, comes before the email.

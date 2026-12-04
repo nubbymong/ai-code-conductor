@@ -26,7 +26,7 @@ import {
  *
  * One component, three places: the onboarding page after Codex setup
  * (HelloCodexStep), the one-time takeover outside onboarding, and a replay
- * from the Feature Guide or Settings, Accounts (HelloCodexTakeover, hosted by
+ * from the Feature Guide or Settings, Accounts' Providers card (HelloCodexTakeover, hosted by
  * HelloCodexHost in App). The first two write the seen stamp; a replay writes
  * it only when the page was still due (it was the showing).
  *

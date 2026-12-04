@@ -345,7 +345,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
           : <StatusText tone={status.tone} testId={`provider-status-${p.providerId}`}>{status.text}</StatusText>}
         {unset && (
           <MutedLine testId={`provider-not-set-up-${p.providerId}`}>
-            Turn {p.displayName} on to set it up, then add a {p.displayName} account below.
+            Turn {p.displayName} on to set it up, then add a {p.displayName} account on the Accounts page.
           </MutedLine>
         )}
         {offersCheckAgain(p) && (
