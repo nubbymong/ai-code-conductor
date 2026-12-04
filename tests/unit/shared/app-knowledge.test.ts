@@ -3405,7 +3405,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
     const a = body('accounts')
     expect(a).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it: Claude Code renews a sign-in that is still valid when you next open a session on the account')
-    expect(a).toContain('its line says Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
+    // #517: the closed line marks the figures "~"; the open line says why.
+    expect(a).toContain('its figures are marked ~, and its open line says Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
     expect(a).not.toContain('claude auth status')
     expect(a).not.toContain('renews it with no window')
     expect(a).not.toContain('A renewal that fails')
@@ -3431,7 +3432,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   it('known issues: the lapsed-sign-in estimate, and a helper tab\'s figures that carry no email, each with a workaround', () => {
     const lapsed = issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')
     expect(lapsed).toBeDefined()
-    expect(lapsed!).toContain('marked Last reading, how long ago, and estimate')
+    expect(lapsed!).toContain('its figures marked ~, and its open line says Last reading, how long ago, and estimate')
     expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again now in its line's menu")
     expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
     const helper = issue('Accounts page and the session helper (preview):')
@@ -3440,6 +3441,43 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s line until the tab starts again.')
     expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
+  })
+
+  // nubbymong/aicc_planning#517: lines open on their own, one shape, and what
+  // is the same for the whole page said once.
+  it('the Accounts page as #517 built it: lines open on their own, the rate limit once, the estimate marked', () => {
+    const a = body('accounts')
+    expect(a).toContain('Click a line to open it, and again to close it; several lines can be open at once, and Escape closes the line you are in.')
+    expect(a).not.toContain('one line is open at a time')
+    // #517 UX review: the heading names whose check waits; an open line's
+    // Usage read row keeps its own words.
+    expect(a).toContain("the page's Usage heading says Background check rate limited, with a countdown to when it retries, once for the whole page, while each idle line keeps its last reading; an open line says Rate limited, with the same countdown, on its Usage read row.")
+    expect(a).not.toContain('Usage heading says Rate limited')
+    expect(a).not.toContain('each idle line says Rate limited')
+    // The SSH tab's account is the one the home folder's .claude.json names
+    // on its machine: a known issue while the shim does not read
+    // CLAUDE_CONFIG_DIR.
+    const configDir = issue('Accounts page and SSH tabs:')
+    expect(configDir).toBeDefined()
+    expect(configDir!).toContain('matched to one of your accounts by the email in the .claude.json file in your home folder on that machine')
+    expect(configDir!).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
+    expect(configDir!).not.toContain(EM_DASH)
+    // How many tabs run on an account: the open line names them (OpenPart's
+    // Running row lists the tab titles, with no count).
+    expect(flat('docs', 'USER_GUIDE.md')).toContain("An account's open line names the tabs running on it, on its **Running** row.")
+    expect(flat('docs', 'USER_GUIDE.md')).not.toContain('says how many tabs run on it')
+    const tour = JSON.stringify(trainingSteps)
+    expect(tour).toContain('its open line names the tabs running on it, on its **Running** row')
+    expect(tour).not.toContain('says how many tabs run on it')
+    expect(a).toContain('A per-model weekly limit at 90% or more is named on the line in place of a reset time, for example Opus 92% used')
+    expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
+    expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
+    expect(body('settings-scope')).not.toContain("open the account's line.")
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    expect(usage).toContain("waits out any rate limit with a countdown in the page's **Usage** heading.")
+    expect(usage).not.toContain('countdown on the lines')
+    expect(usage).toContain('its figures are marked **~**, and its open line says **Last reading**, how long ago, and **estimate**.')
+    for (const text of [a, body('settings-scope'), usage]) expect(text).not.toContain(EM_DASH)
   })
 
   it('the tips say the same', () => {
@@ -3507,7 +3545,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
 
   it('every sentence about one account names the Accounts page', () => {
     for (const said of [
-      "You can see exactly what was left out for any account, and why a session was refused, on the Accounts page: open the account's line.",
+      'You can see exactly what was left out, and for which accounts, on the Accounts page: What account isolation changed, at the foot of the page,',
       'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, on the Codex row of each Codex account\'s open line there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its line's menu.",
@@ -3519,7 +3557,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       "or use Make active on the account's line on the Accounts page.",
       'Workaround: add that account on this computer (Add account, on the Accounts page), then Restart the tab.',
       'rename yours, or add a Codex account with Add account on the Accounts page and run the session on it.',
-      "The Accounts page says plainly, on the account's open line, when a session was refused and why",
+      "The Accounts page says plainly, under the account's line, when a session was refused and why",
       'add a Codex account with Add account on the Accounts page and choose Use an API key:',
       "add a Codex account with Add account on the Accounts page, choose Make default in its line's menu,",
     ]) expect(all, said).toContain(said)
@@ -3552,7 +3590,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       expect(guide, gone).not.toContain(gone)
     }
     for (const gone of ['A card says', 'otherwise the card shows']) expect(tipBody, gone).not.toContain(gone)
-    expect(all).toContain('its line on the Accounts page shows its last reading, marked Last reading')
+    expect(all).toContain('its line on the Accounts page shows its last reading with its figures marked ~')
     expect(all).toContain("choose Sign in again now in its line's menu;")
     expect(all).toContain("showing on the first account's line until the tab starts again")
     expect(all).toContain("its line shows the last reading from that account's latest session")
@@ -3597,6 +3635,9 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(page).toContain('**Not usable now**')
     expect(page).toContain('Click a line to **open** it, for its sign-ins')
     expect(page).toContain("**Add account**, in the page's header")
+    // #517: lines open on their own; the card's tip says so.
+    expect(page).toContain('Open two lines at once to compare their accounts, and Escape closes the line you are in.')
+    expect(page).not.toContain('one line is open at a time')
     // Its place in the Feature tour: after the Providers and Accounts card.
     const ids = trainingSteps.map((s) => s.id)
     expect(ids.indexOf('accounts')).toBe(ids.indexOf('provider-accounts') + 1)

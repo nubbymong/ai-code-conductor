@@ -28,7 +28,7 @@ import {
 } from '../../stores/providerAccountsStore'
 import { DIALOG_INPUT_STYLE } from '../ui/Dialog'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { FormRow, LineButton, MUTED, TextButton } from './usage-parts'
+import { FormRow, LineButton, MUTED, TextButton, titleWhenCut } from './usage-parts'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
 
@@ -195,7 +195,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
       </FormRow>
       {organisation && (
         <FormRow label="Organisation" testId="accounts-organisation-row">
-          <span className="min-w-0 truncate" title={organisation} data-testid="accounts-organisation">{organisation}</span>
+          <span className="min-w-0 truncate" onMouseEnter={titleWhenCut(organisation)} data-testid="accounts-organisation">{organisation}</span>
         </FormRow>
       )}
       {dateLine && <FormRow label=""><span style={{ color: TONE_COLOUR[dateLine.tone] }} data-testid="accounts-sign-in-date">{noBreakHyphens(dateLine.text)}</span></FormRow>}
@@ -281,7 +281,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
     <>
     <FormRow label={site} testId="accounts-layer-web">
       {/* In the row's own colour while signed in; an expired one, quieter. */}
-      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} title={signedInAs} data-testid="accounts-web-email">{signedInAs}</span>}
+      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} onMouseEnter={titleWhenCut(signedInAs)} data-testid="accounts-web-email">{signedInAs}</span>}
       {state === 'unavailable'
         ? (
           // A record store a newer version of the app wrote: no sign-in here,

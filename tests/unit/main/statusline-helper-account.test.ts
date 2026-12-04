@@ -165,12 +165,17 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     expect(reads).toEqual(['profile-work'])
     expect(last()).toMatchObject({ sessionId: 'tab-remote', accountEmail: 'me@example.com', usageBuckets: BUCKETS, rateLimitExtra: { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 } })
     expect(last().remoteUsageNotShown).toBeUndefined()
+    // nubbymong/aicc_planning#516: the bars joined to the tab are this
+    // computer's own reading, so they never reach the usage sink, which would
+    // file them back as the tab's live reading; the tab's own windows reach
+    // its account by recordHelperTabUsage. The sink no longer tells a helper
+    // frame by its missing transcript path (a plain SSH tab's report has none
+    // either), so the fan-out is told instead.
+    expect(usageSink).toEqual([])
     // A host frame carries the same, from this computer's reading.
     dispatchHelperStatus('tab-remote', { model: 'Opus', transcriptPath: '/home/dev/.claude/projects/x/y.jsonl' })
     expect(last()).toMatchObject({ model: 'Opus', usageBuckets: BUCKETS })
-    // The fan-out offers the tab's bars to the usage sink with no transcript path, so it files nothing (account-usage.ts recordLiveUsageForSession files a figure only for a transcript in the profile's folder).
-    expect(usageSink.length).toBeGreaterThan(0)
-    expect(usageSink.every((c) => c.id === 'tab-remote' && c.transcriptPath === undefined)).toBe(true)
+    expect(usageSink).toEqual([])
   })
 
   it('an account with no extra usage switched on shows no extra usage block', async () => {

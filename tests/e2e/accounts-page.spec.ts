@@ -1,8 +1,9 @@
 /**
  * The Accounts page's layout (nubbymong/aicc_planning#499, the neatness pass
- * of the approved design), measured on the real page in the built app with
- * its real stylesheet. It replaces account-usage-grid.spec.ts, which measured
- * the Account usage page's card grid.
+ * of the approved design; one shape for every closed line, #517), measured
+ * on the real page in the built app with its real stylesheet. It replaces
+ * account-usage-grid.spec.ts, which measured the Account usage page's card
+ * grid.
  *
  * jsdom lays nothing out: the unit tests pin that the page draws with the
  * layout constants (accounts-page.test.tsx), and this measures what they give.
@@ -13,9 +14,10 @@
  * itself is at least 1280 px wide, src/main/index.ts, so the body's own width
  * stands in for a narrower page), and at each width:
  *  - the layout is wide from WIDE_FROM_PX, folded below it;
- *  - the Account heading's text, every name, every email, every roles line
- *    and every group title share one left edge (the 34 px gutter);
- *  - every closed line is 64 or 84 px high;
+ *  - the Account heading's text, every name, every email and every group
+ *    title share one left edge (the 34 px gutter; an account's roles follow
+ *    its email on the same line, so they have no edge of their own);
+ *  - every closed line is 64 px high (LINE_HEIGHTS_PX);
  *  - each sign-in layer is one 28 px line (nothing wraps under its label;
  *    the seed has no claude.ai session, whose "Signed in as" line would make
  *    that layer two lines by design);
@@ -23,6 +25,13 @@
  *  - nothing in the body runs past its right edge.
  * One fault case first shows the edge measure sees a name off the gutter, so
  * a pass cannot come from a measure that never sees a difference.
+ *
+ * A closed line's toggle is stretched over the whole line and takes every
+ * pointer event on it, so the text under it shows no tooltip of its own
+ * (#517 UX review). The last test points at the long email, which is cut, and
+ * expects the toggle to carry it whole as its title (titleOfCutUnder). A
+ * plain `hover()` would refuse, because the toggle intercepts the pointer
+ * there: that interception is the point, so it is forced.
  *
  * It runs on CI in the Snap e2e job (ci.yml, the Windows runner) on a dispatch
  * with snap_e2e, after the Snap check; no pull request or push runs it.
@@ -70,9 +79,8 @@ interface Reading {
   /** The left edge of the Account heading's text, each name's and each group title's, px. */
   headingX: number
   nameXs: number[]
-  /** The left edge of each email's text, and of each roles line's. */
+  /** The left edge of each email's text. */
   emailXs: number[]
-  rolesXs: number[]
   bandXs: number[]
   /** Each closed line's height, px. */
   lineHeights: number[]
@@ -107,7 +115,6 @@ async function measure(width: number, namePad?: string): Promise<Reading> {
       headingX: textLeft(heading),
       nameXs: q('accounts-name').map(textLeft),
       emailXs: q('accounts-email').map(textLeft),
-      rolesXs: q('accounts-roles').map(textLeft),
       bandXs: q('accounts-band-title').map(textLeft),
       lineHeights: q('accounts-row').filter((r) => r.dataset.open !== 'true').map((r) => (r.querySelector('[data-testid="accounts-line"]') as HTMLElement).getBoundingClientRect().height),
       layerHeights: [...q('accounts-layer-cli'), ...q('accounts-layer-web')].map((l) => l.getBoundingClientRect().height),
@@ -129,16 +136,31 @@ test.describe('the Accounts page\'s layout (aicc_planning#499)', () => {
     expect(Math.abs(r.nameXs[0] - r.headingX)).toBeLessThanOrEqual(0.5)
   })
 
-  test(`at every width from 860 to 1600 px: one left edge, 64 or 84 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {
+  test('a cut email under the line\'s toggle shows whole as the toggle\'s tooltip', async () => {
+    const long = 'a-very-long-unbroken-address-for-a-shared-team-account@example.com'
+    await measure(1440)
+    const row = page.locator('[data-testid="accounts-row"]').filter({ has: page.locator('[data-testid="accounts-email"]', { hasText: long }) })
+    const email = row.locator('[data-testid="accounts-email"]')
+    const toggle = row.locator('[data-testid="accounts-row-toggle"]')
+    // It is cut at this width (the Account column gives way first).
+    expect(await email.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    expect(await toggle.getAttribute('title')).toBeNull()
+    await email.hover({ force: true })
+    await expect(toggle).toHaveAttribute('title', long)
+    // Over the name, which fits: no tooltip.
+    await row.locator('[data-testid="accounts-name"]').hover({ force: true })
+    await expect(toggle).not.toHaveAttribute('title', /./)
+  })
+
+  test(`at every width from 860 to 1600 px: one left edge, 64 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {
     for (const width of WIDTHS) {
       const r = await measure(width)
       const at = `at ${width} px`
       expect(r.layout, at).toBe(width >= WIDE_FROM_PX ? 'wide' : 'narrow')
       expect(r.nameXs.length, at).toBe(3)
-      // Every line has an email; the primary's roles are a line of their own.
+      // Every line has an email (the primary's roles follow it on line 2).
       expect(r.emailXs.length, at).toBe(3)
-      expect(r.rolesXs.length, at).toBeGreaterThan(0)
-      for (const x of [...r.nameXs, ...r.emailXs, ...r.rolesXs, ...r.bandXs]) expect(Math.abs(x - r.headingX), at).toBeLessThanOrEqual(0.5)
+      for (const x of [...r.nameXs, ...r.emailXs, ...r.bandXs]) expect(Math.abs(x - r.headingX), at).toBeLessThanOrEqual(0.5)
       expect(r.lineHeights.length, at).toBe(2)
       for (const h of r.lineHeights) expect(LINE_HEIGHTS_PX.some((want) => Math.abs(h - want) <= 0.5), `${at}: a ${h} px line`).toBe(true)
       expect(r.layerHeights.length, at).toBe(2)

@@ -17,10 +17,32 @@
 // the two POSTs fire -- and what each carries -- is what is under test, not a
 // restatement of it. Sibling to ssh-shim-runtime-harness.test.ts (which covers
 // the OSC-ladder branch); this one drives the tunnel POST branch.
-import { describe, it, expect } from 'vitest'
+//
+// nubbymong/aicc_planning#516: the last block feeds a body the shim really
+// POSTs through the /status ingest (ingestStatusPayload) and the fan-out to
+// the usage sink, so what the sink needs to file a remote tab's reading under
+// its account (a reading and the account email; no transcript path, which the
+// shim never sends) is tied to the shim's own payload, not a hand-written one.
+import { describe, it, expect, vi, afterAll } from 'vitest'
 import { EventEmitter } from 'events'
 import * as nodePath from 'path'
 import { generateRemoteSetupScript } from '../../../../src/main/providers/claude/ssh-shim'
+import { ingestStatusPayload } from '../../../../src/main/conductor-mcp-server'
+import { setStatuslineUsageSink, startStatuslineWatcher } from '../../../../src/main/statusline-watcher'
+
+// The watcher the contract block starts makes <resources>/status: a temp
+// folder of its own here, removed after. Everything else of the module is real.
+const h = vi.hoisted(() => ({
+  dir: (() => {
+    const os = require('node:os'); const fs = require('node:fs'); const path = require('node:path')
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-shim-usage-')) as string
+  })(),
+}))
+vi.mock('../../../../src/main/ipc/setup-handlers', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getResourcesDirectory: () => h.dir,
+}))
+afterAll(() => { try { require('node:fs').rmSync(h.dir, { recursive: true, force: true }) } catch { /* best effort */ } })
 
 const NONCE = 'acctnonce123abc'
 // argv[3] starting with 'http' is used directly as the tunnel URL (no file
@@ -76,7 +98,7 @@ interface RunResult {
  * drives deliver()'s failure path so the legacy-ladder fallback (or its absence,
  * for the immediate deliver) can be observed via `legacySentinels`.
  */
-function runShim(shimSource: string, opts: { warmCache?: boolean; httpStatus?: number } = {}): RunResult {
+function runShim(shimSource: string, opts: { warmCache?: boolean; httpStatus?: number; stdin?: Record<string, unknown> } = {}): RunResult {
   const httpStatus = opts.httpStatus ?? 200
   const posts: Array<Record<string, unknown>> = []
   const legacySentinels: string[] = []
@@ -158,7 +180,7 @@ function runShim(shimSource: string, opts: { warmCache?: boolean; httpStatus?: n
   // eslint-disable-next-line no-new-func -- deliberate: this IS the harness.
   const runner = new Function('require', 'process', shimSource)
   runner(fakeRequire, fakeProcess)
-  fakeStdin.emit('data', JSON.stringify({ context_window: {}, cost: {} }))
+  fakeStdin.emit('data', JSON.stringify(opts.stdin ?? { context_window: {}, cost: {} }))
   fakeStdin.emit('end')
 
   const resolveUsage = (usageJson: string) => {
@@ -242,5 +264,34 @@ describe('SSH statusline shim -- account delivered before the cold usage fetch (
     resolveUsage(USAGE_JSON)
     expect(posts).toHaveLength(2)
     expect(legacySentinels).toHaveLength(1)
+  })
+})
+
+describe('the shim\'s own POST body gives the usage sink what it needs to file the remote account (#516)', () => {
+  // Mutations to prove this can fail: drop `data.accountEmail` from the
+  // sink's call in session-signals/status.ts deliverStatus, or pass
+  // { usageIsThisComputers: true } from dispatchSSHStatuslineUpdate. Either
+  // way an SSH tab's reading can no longer be filed under its account.
+  it('a body the real shim POSTs, through the /status ingest: the sink gets the reading and the remote account, and no transcript path', () => {
+    // Claude Code's own weekly window at 13%, on its status line input.
+    const { posts } = runShim(extractShimSource(), {
+      stdin: { context_window: {}, cost: {}, rate_limits: { seven_day: { used_percentage: 13, resets_at: 1_765_357_200 } } },
+    })
+    expect(posts).toHaveLength(1)
+    const calls: Array<{ sessionId: string; buckets: unknown; transcriptPath?: string; accountEmail?: string }> = []
+    const stop = startStatuslineWatcher(() => ({ isDestroyed: () => false, webContents: { send: () => {} } }) as never)
+    try {
+      setStatuslineUsageSink((sessionId, buckets, _hasCredits, transcriptPath, accountEmail) => { calls.push({ sessionId, buckets, transcriptPath, accountEmail }) })
+      expect(ingestStatusPayload('ssh-1', JSON.stringify(posts[0])).status).toBe(204)
+    } finally {
+      stop()
+    }
+    expect(calls).toHaveLength(1)
+    expect(calls[0].sessionId).toBe('ssh-1')
+    expect((calls[0].buckets as Array<{ key: string; percent: number }>).map((b) => `${b.key}=${b.percent}`)).toEqual(['weekly_all:=13'])
+    expect(calls[0].accountEmail).toBe(REMOTE_EMAIL)
+    // The shape account-usage.ts recordLiveUsageForSession files by email:
+    // the shim sends no transcript path (account-usage-live-open.test.ts).
+    expect(calls[0].transcriptPath).toBeUndefined()
   })
 })
