@@ -219,7 +219,7 @@ fn finish(store_dir: Option<&str>, sid: Option<&str>) -> Option<(PathBuf, String
 /// mode (once 3.0 s) and 2.12 to 2.23 s in the hook mode; Linux and Windows
 /// measured at most 2.05 s. On macOS, runs whose work stopped waiting at
 /// the deadline by itself (a holder that never answers, no hello) measured
-/// about 2.01 s each. The late runs were timed by the tests' polling of the
+/// 2.01 to 2.04 s each. The late runs were timed by the tests' polling of the
 /// process (`try_wait` every 20 ms), the on-time ones by a blocking wait for
 /// it, so these numbers alone do not tell lateness in the helper from
 /// lateness in that polling on macOS.
@@ -955,14 +955,21 @@ mod stdin_by_tests {
     }
 
     /// Input over `MAX_STDIN` is read to its end, so its writer is not cut
-    /// off, and kept not at all.
+    /// off, and kept not at all. The writer sends 1 MiB past the cap, far
+    /// more than a pipe holds: a reader that stopped at the cap, or failed
+    /// part way, would leave it blocked in the write.
     #[test]
     fn input_over_the_cap_is_read_to_its_end_and_kept_not_at_all() {
         let (r, mut w) = pipe();
-        let writer = std::thread::spawn(move || w.write_all(&vec![b' '; MAX_STDIN + 1]));
+        let writer = std::thread::spawn(move || w.write_all(&vec![b' '; MAX_STDIN + 1024 * 1024]));
         let got = read_fd_by(r.as_raw_fd(), Instant::now() + Duration::from_secs(20));
-        // Closed before the writer is waited for: a reader that stopped
-        // early then fails the writer's write, rather than leave it waiting.
+        // The read end is closed before the writer is waited for. After a
+        // read to the end the writer is done already: its write_all returned
+        // Ok and its end closed, which is what ended the read. After a read
+        // that stopped sooner it is still blocked in the write, and closing
+        // the read end makes that write fail (the Rust runtime ignores
+        // SIGPIPE, so it is an error, BrokenPipe, not a signal), rather than
+        // leave the writer waiting.
         drop(r);
         let wrote = writer.join().expect("the writer");
         assert_eq!(got.map(|kept| kept.len()), None, "kept an input over the cap");
