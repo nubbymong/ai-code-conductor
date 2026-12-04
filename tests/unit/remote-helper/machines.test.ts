@@ -1023,6 +1023,65 @@ describe('remote machines: Check', () => {
     expect(r.ok).toBe(false)
     expect(m.list()[0].check.ok).toBe(false)
   })
+
+  // 2.1.3-beta.29 (plan step L4.10): the launcher's first checks (scripts.ts
+  // EXISTING, at the start of LAUNCH) refuse before it prints its hash line,
+  // in the script's own words. On the macOS legs' folder check, an access list
+  // on ~/.aicc was refused that way, and the Check said the helper file there
+  // had not passed its hash check (no answer). The same line refuses a Linux
+  // ~/.aicc that is not private, so both systems are checked here.
+  const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
+  /** A machine added from `host` with `helper` for its row, its Add checked, and the calls cleared. */
+  async function addedAndChecked(ssh: FakeSsh, helper: BundledHostHelper = HELPER) {
+    const m = machines(ssh, memoryStore(), () => helper)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    expect(m.list()[0].check.ok).toBe(true)
+    ssh.calls.length = 0
+    return { m, did: m.list()[0].did }
+  }
+
+  for (const [system, probe, helper] of [['Linux', undefined, HELPER], ['Mac', macProbe, MAC]] as const) {
+    it(`a ${system} machine whose launcher refuses ~/.aicc as not private: the Check names that reason, not a hash check`, async () => {
+      const host = (over: Parameters<typeof linuxHost>[0] = {}) => linuxHost({ ...(probe ? { probe } : {}), ...over })
+      const ssh = new FakeSsh(host())
+      const { m, did } = await addedAndChecked(ssh, helper)
+      ssh.host = host({ version: (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }) })
+      const r = await m.check(did)
+      expect(r).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: ~/.aicc there is not a private folder of yours' })
+      expect(ssh.scripts()).toEqual(['probe', 'version'])
+      expect(m.list()[0].check).toEqual({ at: expect.any(Number), ok: false, detail: '~/.aicc there is not a private folder of yours' })
+    })
+  }
+
+  it('a launcher that refuses at the self-test is named the same way', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const { m, did } = await addedAndChecked(ssh)
+    ssh.host = linuxHost({ selftest: (c) => ({ stdout: result(c.values[0], {}, 'refused device-folder-not-private') }) })
+    const r = await m.check(did)
+    expect(r).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: the helper\'s folder there is not a private folder of yours' })
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest'])
+  })
+
+  it('a hash line that is not ok still reads as a hash failure at either step, naming its state, even beside a refusal; an answer with neither reads as no answer', async () => {
+    const HASH_FAILED = 'the helper file there did not pass its hash check'
+    const cases: Array<[ExecCall['script'], (c: ExecCall) => FakeAnswer, string]> = [
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n` }), `${HASH_FAILED} (mismatch)`],
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} no-tool\n` }), `${HASH_FAILED} (no-tool)`],
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }), `${HASH_FAILED} (mismatch)`],
+      ['version', () => ({ stdout: 'Welcome!\n' }), `${HASH_FAILED} (no answer)`],
+      ['selftest', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} missing\n` }), `${HASH_FAILED} (missing)`],
+      ['selftest', () => ({ stdout: 'Welcome!\n' }), `${HASH_FAILED} (no answer)`],
+    ]
+    for (const [script, answer, detail] of cases) {
+      const ssh = new FakeSsh(linuxHost())
+      const { m, did } = await addedAndChecked(ssh)
+      ssh.host = linuxHost({ [script]: answer })
+      expect(await m.check(did), `${script}: ${detail}`).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${detail}` })
+    }
+  })
 })
 
 // aicc_planning#442: a Check removes the earlier builds' helper folders that
