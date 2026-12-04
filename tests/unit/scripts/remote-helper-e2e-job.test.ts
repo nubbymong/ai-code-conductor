@@ -36,8 +36,10 @@ type Input = { type?: string; default?: unknown; required?: boolean }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
-/** The seven live files the Linux legs run, each on its leg's row (plan section 5.8). */
-const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind'].map((n) => `tests/live/${n}.live.ts`)
+/** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+/** The no-CLI check (plan decision D7, section 5.7, step L5.5). */
+const NO_CLI = 'tests/live/remote-no-cli.live.ts'
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
 const pr = (action: string, label?: string): GhaContext => ({
@@ -83,9 +85,11 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
     expect(legs().length).toBeGreaterThan(0)
     for (const e of legs()) {
-      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'review_codex', 'row', 'runner', 'target'])
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'no_cli', 'review_codex', 'row', 'runner', 'target'])
       // How its review check runs (plan section 5.7): the stand-in, or real-ci.
       expect(['stand-in', 'real-ci'], e.leg).toContain(e.review_codex)
+      // What its row gives a machine with no CLI (plan decision D7): not checked, or checked.
+      expect(['not-checked', 'checked'], e.leg).toContain(e.no_cli)
       const row = hostHelperRowById(e.row)
       expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
       // The host's own `uname -m` answer the leg expects is one its row takes.
@@ -193,10 +197,12 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
       expect(forLeg(String(toolchain.run), e), e.leg).toContain(`rustup target add ${e.target}`)
       expect(helperSteps.some((r) => own.every((l) => r.includes(l))), `no Helper job builds ${e.target} into target/${e.helper_dir}`).toBe(true)
     }
-    const order = ['Install the pinned Rust toolchain and the musl target', 'Build the static helper and the fake CLI', 'Install dependencies', 'Write the helper\'s manifest as for the installer', 'Provision an ephemeral key-auth sshd', 'Give the account rc files as a real one has', 'Write the hosts file (no secret)', 'Run the remote helper device check', 'Fail a run in which no test ran, or one did not pass', 'Upload the two programs, the manifest and the readings']
-    const at = order.map((n) => names().indexOf(n))
+    // 2.1.3-beta.29 (plan section 5.7, step L5.5): the hosts file right after the sshd, so the no-CLI check can run before the rc step.
+    const order = ['Install the pinned Rust toolchain and the musl target', 'Build the static helper and the fake CLI', 'Install dependencies', 'Write the helper\'s manifest as for the installer', 'Provision an ephemeral key-auth sshd', 'Write the hosts file (no secret)', 'Run the no-CLI check on the machine', 'Fail the no-CLI check when no test ran, or one did not pass', 'Give the account rc files as a real one has', 'Run the remote helper device check', 'Fail a run in which no test ran, or one did not pass', 'Upload the two programs, the manifest and the readings']
+    const at = order.map((n) => names().findIndex((x) => x.startsWith(n)))
     expect(at.every((i) => i >= 0), JSON.stringify(names())).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(names()[names().indexOf('Provision an ephemeral key-auth sshd') + 1]).toBe('Write the hosts file (no secret)')
   })
 
   it('writes the manifest with the installer\'s own script (A1\'s), which refuses a helper that is not static, and keeps a copy beside the programs', () => {
@@ -309,6 +315,46 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const rust = read('helper/tests/fake_cli_argv.rs')
     expect(rust).toContain('const FAKE: &str = env!("CARGO_BIN_EXE_aicc-fake-cli");')
     expect(rust).toContain('run(args, "argv\\n")')
+  })
+
+  // 2.1.3-beta.29 (plan decision D7 and section 5.7, step L5.5): a machine
+  // with no assistant CLI on it, on every leg, before any CLI is on the login PATH.
+  it('runs the no-CLI check on every leg before the rc step: its own live file, retries off, what the entry\'s row gives such a machine, its own report that must show a pass', () => {
+    const run = step('Run the no-CLI check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${NO_CLI} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-no-cli.json"')
+    expect(run.if).toBeUndefined()
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: BIN,
+      REMOTE_HELPER_MANIFEST: DEV_MANIFEST,
+      REMOTE_NO_CLI_EXPECT: '${{ matrix.no_cli }}',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    const check = step('Fail the no-CLI check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-no-cli.json')
+    // Both Linux legs' rows have a vendor CLI build: not checked, today's rule, the control.
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_NO_CLI_EXPECT, { matrix: e })]))).toEqual({ 'linux-x64': 'not-checked', 'linux-arm64': 'not-checked' })
+    // Before any CLI is on the login PATH: before the rc step and before the device check.
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    expect(at('Run the no-CLI check on the machine')).toBeGreaterThan(at('Write the hosts file (no secret)'))
+    expect(at('Give the account rc files')).toBeGreaterThan(at('Fail the no-CLI check when no test ran'))
+    // The live file: check.ok false, the machine reached, and the refusal's sentence not quoted (not an exported constant yet, plan step L4.4).
+    const live = read(NO_CLI)
+    expect(live).toContain("need('REMOTE_NO_CLI_EXPECT')")
+    expect(live).toContain('expect(machine!.check.ok).toBe(false)')
+    expect(live).toContain("expect(machine!.check.unreachable, 'the machine was not reached').toBeUndefined()")
+    expect(live).not.toMatch(/Neither .* was found/)
+    // It names the assistants only through the imported provider ids (plan section 7.0).
+    expect(live).toContain("import { PROVIDER_IDS } from '../../src/shared/providers/ids'")
+    expect(live).not.toMatch(/claude code/i)
+    expect(live).not.toMatch(/codex/i)
   })
 
   // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a
