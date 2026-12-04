@@ -621,9 +621,11 @@ const CHECK_LAUNCH_WORDS: LaunchWords = {
  *  runAccountsRead) reads its script's result before the hash line, as that
  *  script also refuses after it, and the bridge's stream (ssh-exec.ts
  *  ExecStream) reads the launcher's lines as they come and carries the
- *  refusal's word on its error, which session.ts connectOnce says. The rest
- *  (Remove's list step, the Check's sweep, session.ts leftover) report no
- *  reason of their own. */
+ *  refusal's word on its error, which session.ts connectOnce says. The
+ *  Check's sweep names a refusal through its script's result
+ *  (sweepCutText). Remove's list step and session.ts leftover read the hash
+ *  line only to know whether the helper ran, and give no reason of their
+ *  own. */
 export function launchFailure(stdout: string, nonce: string, words: LaunchWords): string | null {
   const hash = readHashLine(stdout, nonce)
   if (hash?.state === 'ok') return null
