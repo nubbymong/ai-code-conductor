@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T01:15:17.584Z",
-  "head": "831e38356608ae1009abd855c5648a34850f392d",
-  "tree": "1c98c23becbb045d9f5e5d32c8afb26f9b15e753",
+  "generatedAt": "2026-12-04T02:16:27.283Z",
+  "head": "1bd632c18bf84fffb0546aad7a404cc8dc5f1593",
+  "tree": "788b571211a6e788418bd892dc0dd2fe0954ca0d",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -9459,7 +9459,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 45
+      "lineCount": 48
     },
     {
       "path": "tests/unit/renderer/session-persistence-resume.test.ts",
