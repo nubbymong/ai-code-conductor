@@ -20,7 +20,7 @@ import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSp
 import { composeFetchHostScreenshotPrompt } from '../../../src/renderer/utils/imageTransfer'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
-import { FakeSsh, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -311,6 +311,29 @@ describe('remote session: the end', () => {
     expect(t.out()).toContain('could not start through the session helper on rocky.lan')
     expect(t.out()).toContain('did not pass its hash check (mismatch)')
     expect(ssh.scripts()).toEqual(['hold'])
+  })
+
+  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // start of LAUNCH) refuse before it prints its hash line, in the script's
+  // own words. The start read only the hash line, so a ~/.aicc that is not
+  // private read as "did not answer". The hash line is still read first.
+  it('a launcher that refuses starts nothing: the tab names its reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
+    const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
+      ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'rocky.lan did not start the session helper: ~/.aicc there is not a private folder of yours; press Check on the Machines page'],
+      ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper file on rocky.lan did not pass its hash check (mismatch); press Check on the Machines page'],
+      ['neither', () => ({ stdout: 'Welcome!\n' }),
+        'rocky.lan did not answer the session helper (is it still added? press Check on the Machines page)'],
+    ]
+    for (const [i, [name, answer, why]] of cases.entries()) {
+      const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? answer(c) : { code: 1 }) })
+      const t = tab(ssh, `tab-launch-refused-${i}`)
+      await until('the end', () => t.exit() !== null)
+      expect(t.exit(), name).toBe(1)
+      expect(t.out(), name).toContain(`could not start through the session helper on rocky.lan: ${why}.`)
+      expect(ssh.scripts(), name).toEqual(['hold'])
+    }
   })
 })
 

@@ -623,6 +623,25 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     expect(m.ok).toBe(false)
   })
 
+  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // start of LAUNCH) refuse before it prints its hash line, in the script's
+  // own words. The list read only the hash line, so a ~/.aicc that is not
+  // private read as "did not answer". The hash line is still read first.
+  it('a machine whose launcher refuses is listed with its reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
+    plugIn(signals().deps)
+    const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
+      ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'pi.lan did not start the session helper: ~/.aicc there is not a private folder of yours'],
+      ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper file on pi.lan did not pass its hash check (mismatch); press Check'],
+      ['neither', () => ({ stdout: 'Welcome!\n' }), 'pi.lan did not answer the session helper'],
+    ]
+    for (const [name, answer, why] of cases) {
+      ssh.host = { answer: (c) => (c.script === 'list' ? answer(c) : { code: 1 }) }
+      expect(await listRemoteSessions(), name).toEqual([{ did: MACHINE.did, ok: false, why }])
+    }
+  })
+
   it('a left-running entry\'s liveness: verified with the app ids whose holder is listed; unverified when the list does not answer', async () => {
     plugIn(signals().deps)
     const kept = holderFor('live-kept')

@@ -175,6 +175,28 @@ describe('readHostForStart: every start reads the host files and the account sid
     }
   })
 
+  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // start of LAUNCH) refuse before it prints its hash line, in the script's
+  // own words. The field read took only the hash line, so a ~/.aicc that is
+  // not private was logged as "did not answer". The hash line is still read first.
+  it('a field read whose launcher refuses is not read, and its log line names the reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
+    const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
+      ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper did not start: ~/.aicc there is not a private folder of yours'],
+      ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper file did not pass its hash check (mismatch)'],
+      ['neither', () => ({ stdout: 'Welcome!\n' }), 'the session helper did not answer'],
+    ]
+    for (const [name, answer, why] of cases) {
+      fieldAnswer = answer
+      told = []
+      logs = []
+      const got = await readHostForStart(ctx(host()), planFor(), remoteSessionId('acct-tab'))
+      expect(got.account, name).toEqual({ notShown: 'not-read' })
+      expect(logs.filter((l) => l.includes('the account on rocky.lan was not read')), name).toEqual([`[remote-helper] ${remoteSessionId('acct-tab')}: the account on rocky.lan was not read (${why}), so the tab names none`])
+    }
+  })
+
   it('a host read that fails still fails the start, as before, and no account goes to the tab', async () => {
     const ssh = host((c) => ({ stdout: result(c.values[0], {}, 'refused home-open-to-others') }))
     await expect(readHostForStart(ctx(ssh), planFor(), remoteSessionId('acct-tab'))).rejects.toThrow(/were not read/)
