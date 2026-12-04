@@ -554,7 +554,7 @@ export const SYSTEM_READS: readonly string[] = [
  *  git version. `W` is `timeout 10` where the machine has it, so a
  *  `codex --version` that does not answer cannot hold the probe. Whether
  *  reviews run on a machine is not read there: it is this build's record of
- *  the probes PV1 and PV2 by architecture (codex-review-remote.ts
+ *  the probes PV1 and PV2 by row (codex-review-remote.ts
  *  REMOTE_REVIEW_PROVEN). */
 const REVIEW_PROBE_READS = [
   'W=; command -v timeout >/dev/null 2>&1 && W="timeout 10"',

@@ -262,10 +262,10 @@ export const ROUTE_WHY = {
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
-  windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
+  windowsHost: 'its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
-  noHelper: 'this build of the app carries no Linux session helper for its machine\'s architecture',
+  noHelper: 'this build of the app carries no session helper for its machine\'s system and architecture',
   oldHelper: 'its machine has a different session helper file from the one this build carries; press Check on the Machines page to install it',
 } as const
 
@@ -308,10 +308,10 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
-  windowsHost: 'point its config at a Linux machine, then Restart',
+  windowsHost: 'point its config at a Linux or Mac machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
-  noHelper: 'use a machine whose architecture this build carries a session helper for',
+  noHelper: 'use a machine whose system and architecture this build carries a session helper for',
   oldHelper: 'press Check on the Machines page, then Restart',
 }
 

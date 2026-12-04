@@ -66,6 +66,15 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
     })
   }
 
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac, and a machine's helper is its row's (its
+  // system and architecture), so the Windows-host and no-helper words say so.
+  it('the Windows-host and no-helper reasons and steps name Linux and Mac machines, and a machine by its system and architecture', () => {
+    expect(ROUTE_WHY.windowsHost).toBe('its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview')
+    expect(ROUTE_WHY.noHelper).toBe("this build of the app carries no session helper for its machine's system and architecture")
+    expect(HELPER_ONLY_STEP.windowsHost).toBe('point its config at a Linux or Mac machine, then Restart')
+    expect(HELPER_ONLY_STEP.noHelper).toBe('use a machine whose system and architecture this build carries a session helper for')
+  })
+
   it('every reason the route can give has a step, and none of the words name Claude Code or the usual path', () => {
     for (const reason of Object.keys(ROUTE_WHY) as Array<keyof typeof ROUTE_WHY>) {
       expect(HELPER_ONLY_STEP[reason], reason).toMatch(/\S/)

@@ -3136,7 +3136,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     for (const text of [tail, notYet]) {
       // Phase 4 merge review (finding 4): a Claude review asked for from a Codex
       // session there runs on the machine too (claude-review-remote.ts, the same proof).
-      expect(text).toContain('and macOS and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
+      expect(text).toContain('and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('macOS')
       expect(text).not.toContain('through the helper runs on the machine, on Linux x86-64 so far')
       expect(text).not.toContain('and Codex sessions')
       expect(text).not.toContain('a Codex review asked for from such a tab')
