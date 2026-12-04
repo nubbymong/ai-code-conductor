@@ -955,13 +955,14 @@ mod stdin_by_tests {
     }
 
     /// Input over `MAX_STDIN` is read to its end, so its writer is not cut
-    /// off, and kept not at all. The writer sends 1 MiB past the cap, far
-    /// more than a pipe holds: a reader that stopped at the cap, or failed
-    /// part way, would leave it blocked in the write.
+    /// off, and kept not at all. The writer sends a further `MAX_STDIN` past
+    /// the cap, more than a pipe holds even with 64 KiB pages (1 MiB): a
+    /// reader that stopped at the cap, or failed part way, would leave it
+    /// blocked in the write.
     #[test]
     fn input_over_the_cap_is_read_to_its_end_and_kept_not_at_all() {
         let (r, mut w) = pipe();
-        let writer = std::thread::spawn(move || w.write_all(&vec![b' '; MAX_STDIN + 1024 * 1024]));
+        let writer = std::thread::spawn(move || w.write_all(&vec![b' '; MAX_STDIN * 2]));
         let got = read_fd_by(r.as_raw_fd(), Instant::now() + Duration::from_secs(20));
         // The read end is closed before the writer is waited for. After a
         // read to the end the writer is done already: its write_all returned
