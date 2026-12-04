@@ -617,7 +617,11 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   })
 
   it('a session holds the fake CLI through the login shell: bytes in, output out, and what the rc file exported reaches it', async () => {
-    const up = sshRun('umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/aicc-e2e.XXXXXXXX") && cat > "$d/aicc-fake-cli" && chmod 700 "$d/aicc-fake-cli" && echo "$d"', fs.readFileSync(fakeCli))
+    // The folder by its physical path (2.1.3-beta.29, plan step L5.8): a Mac's
+    // TMPDIR is under /var, a link to /private/var, and a shell started in the
+    // folder reads it as the physical one, as Codex names its files by the
+    // resolved CODEX_HOME. On Linux the two are the same.
+    const up = sshRun('umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/aicc-e2e.XXXXXXXX") && cat > "$d/aicc-fake-cli" && chmod 700 "$d/aicc-fake-cli" && cd "$d" && pwd -P', fs.readFileSync(fakeCli))
     remoteFakeDir = up.out.trim().split('\n').pop() ?? ''
     expect(remoteFakeDir, up.err).toMatch(/aicc-e2e\./)
     const m: RemoteMachineRecord = { ...machine, claudePath: `${remoteFakeDir}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
@@ -1568,8 +1572,11 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
       // 2.1.3-beta.25 (aicc_planning#484): a Claude launch on a Linux host
       // asks for the clipboard stand-in, and its `files` exec wrote it here.
+      // On a Mac host it asks for none (session.ts clipStandInFolder: Linux
+      // hosts only; 2.1.3-beta.29, plan step L5.8).
       const standInLines = () => sessionLogs.filter((l) => l.includes('clipboard stand-in')).join('\n')
-      expect(first.clipStandInReady, standInLines()).toBe(true)
+      const standIn = LEG.os === 'Linux'
+      expect(first.clipStandInReady, standInLines()).toBe(standIn)
       first.write('before\r')
       await until('the echo', () => out.includes('echo: before'))
       // Let go, as Leave running and a quit do: no term.end.
@@ -1605,8 +1612,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // The attach wrote no files: its `standin` read, over this real sshd,
       // found the stand-in the launch above wrote, so the tab takes pictures
       // again (2.1.3-beta.25, aicc_planning#484).
-      expect(second.clipStandInReady, standInLines()).toBe(true)
-      expect(second.pasteStandIn, standInLines()).toBe(true)
+      expect(second.clipStandInReady, standInLines()).toBe(standIn)
+      expect(second.pasteStandIn, standInLines()).toBe(standIn)
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))

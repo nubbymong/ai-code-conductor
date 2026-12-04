@@ -1178,6 +1178,12 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toContain("const signed = spawnSync('codesign', ['--force', '--sign', '-', file], { encoding: 'utf8', timeout: 120_000 })")
     expect(live).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
     expect(live).not.toMatch(/sshRun\(['`]tmux /)
+    // The fake CLI's folder by its physical path (a Mac's TMPDIR is reached through a link), and the clipboard stand-in a Linux host's only (session.ts clipStandInFolder).
+    expect(live).toContain(`&& chmod 700 "$d/aicc-fake-cli" && cd "$d" && pwd -P', fs.readFileSync(fakeCli))`)
+    expect(live).toContain("const standIn = LEG.os === 'Linux'")
+    expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
+    expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
+    expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)
   })
 
   it('runs the folder check after the device check: its own live file, retries off, the entry\'s helper and its manifest, its own report that must show a pass; never on the Linux job', () => {
@@ -1206,6 +1212,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toContain('ls -lde "$HOME/.aicc"')
     // `ls -l` shows `@` with the attribute, with the access list beside it too (hidden), and after it is off; the Check refused as not private.
     expect(live.match(/expect\(seen\.mode\)\.toBe\('drwx------@'\)/g)).toHaveLength(3)
+    // The script a Check runs first there refuses with the private-folder word, read on its own before the Check.
+    expect(live).toContain("const said = await runScript(runner, target, 'version', [nonce, machine!.did, machines.installId(), machine!.helper.folder, machine!.helper.sha256])")
+    expect(live).toContain("expect(res?.refused, said.stdout.slice(0, 600)).toBe('aicc-folder-not-private')")
+    expect(live.indexOf("toBe('aicc-folder-not-private')")).toBeLessThan(live.indexOf('const c = await machines.check(machine!.did)\n    note(\'check-with-access-list\''))
     expect(live).toContain('expect(c.message).toContain(NOT_PRIVATE)')
     expect(live).toContain("expect(rec?.check.detail ?? '').toContain(NOT_PRIVATE)")
     // Both taken off whatever happened.

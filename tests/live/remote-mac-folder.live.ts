@@ -42,7 +42,8 @@
  *      the next Check passes.
  *   3. An access list entry added to ~/.aicc while the attribute is still
  *      there: `ls -l` still shows `@` and no `+`, `ls -lde` prints more than
- *      one line (F11, an access list), and the next Check is refused with the
+ *      one line (F11, an access list), the script a Check runs there refuses
+ *      with the private-folder word, and the next Check is refused with the
  *      private-folder reason (machines.ts refusalText, the script's own word).
  *   4. The access list taken off: `ls -lde` prints one line again, and the
  *      next Check passes.
@@ -60,7 +61,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, refusalText, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { nodeSshRunner, execArgv, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
+import { nodeSshRunner, execArgv, newNonce, readHashLine, readScriptResult, runScript, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
@@ -110,6 +111,7 @@ const OWN = 'AICC-E2E-OWN'
 
 let target: SshTarget
 let helper: BundledHostHelper
+const runner = nodeSshRunner(() => 'ssh')
 let machines: RemoteMachines
 let machine: RemoteMachineRecord | undefined
 const logs: string[] = []
@@ -149,7 +151,7 @@ beforeAll(async () => {
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   note('artifact-helper', { id: helper.id, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
-  machines = new RemoteMachines({ runner: nodeSshRunner(() => 'ssh'), store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 0, log: (l) => { logs.push(l) } })
+  machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 0, log: (l) => { logs.push(l) } })
   aiccBefore = sshRun('ls -A "$HOME/.aicc" 2>/dev/null | wc -l').out.trim() || '0'
   note('aicc-before', aiccBefore)
 }, 120_000)
@@ -219,14 +221,23 @@ describe('the private-folder check on a Mac file system: an extended attribute, 
     expect(seen.mode).toBe('drwx------@')
     f11.with = seen.lde.length
     expect(seen.lde.length, 'ls -lde printed one line for a folder with an access list (fact F11)').toBeGreaterThan(1)
+    // The script's own answer (D13's rule): the launcher's version script, the
+    // one a Check that uploads nothing runs first there, refuses with the
+    // private-folder word.
+    const nonce = newNonce()
+    const said = await runScript(runner, target, 'version', [nonce, machine!.did, machines.installId(), machine!.helper.folder, machine!.helper.sha256])
+    const res = readScriptResult(said.stdout, nonce)
+    note('script-with-access-list', { code: said.code, refused: res?.refused ?? null, hash: readHashLine(said.stdout, nonce) })
+    expect(res?.refused, said.stdout.slice(0, 600)).toBe('aicc-folder-not-private')
     const c = await machines.check(machine!.did)
     note('check-with-access-list', c)
     expect(c.ok, c.message).toBe(false)
-    expect(c.message).toContain(NOT_PRIVATE)
     const rec = machines.list().find((m) => m.did === machine!.did)
     note('record-after-refusal', rec)
     expect(rec?.check.ok).toBe(false)
     expect(rec?.check.unreachable).toBeUndefined()
+    // The Check's answer names that reason, as the user reads it.
+    expect(c.message).toContain(NOT_PRIVATE)
     expect(rec?.check.detail ?? '').toContain(NOT_PRIVATE)
   })
 
