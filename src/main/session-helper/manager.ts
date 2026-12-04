@@ -2089,14 +2089,7 @@ export class SessionHelperManager implements MachinesSource {
     // B1f: each connection that takes hook events lets go by a detach, which
     // the update waits for (endsForUpdate): its later events wait in its holder.
     const lets: Promise<void>[] = []
-    for (const [sid, w] of this.live) {
-      if (!w.throughHelper || w.isReleased) continue
-      const kind = heldIdKind(sid)
-      const keeps = kind === 'agent' ? this.keepable(w) : null
-      if (kind !== 'plain' && !keeps) continue
-      const record = w.heldRecord
-      const tab = parentOfPartnerPtyId(w.label) ?? w.label
-      if (!record || !saved(tab)) continue
+    for (const { sid, w, keeps, record } of this.updateKeeps(saved)) {
       // An agent session's record is written before it is let go of: one
       // that cannot be recorded is left to the kill, which ends it.
       const kept = keeps ? this.recordKept(sid, w.label, keeps.kind, w.launchShape, keeps.hooks) : undefined
@@ -2146,6 +2139,49 @@ export class SessionHelperManager implements MachinesSource {
     this.deps.log(`[session-helper] an app update: ${n - agents} held terminal(s) are let go of, for the new version to show again${agents > 0 ? `, and ${agents} agent session(s) are let go of with their CLIs running, recorded for the next start` : ''}; ${tail}`)
     this.changed()
     return n
+  }
+
+  /**
+   * The held sessions an app update lets go of (releaseForUpdate's rule, and
+   * the update dialog's count's: tabsKeptThroughUpdate): on Windows and not
+   * quitting, each terminal through a holder that release() would let go of
+   * now (HelperPty.releasable), a plain or partner terminal, or an agent
+   * session whose routes an update keeps (keepable), when its holder has a
+   * record and its tab (a partner's is its session's) is `saved`. Reads only.
+   */
+  private updateKeeps(saved: (tab: string) => boolean): Array<{ sid: string; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }> {
+    const out: Array<{ sid: string; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }> = []
+    if (this.os !== 'windows' || this.quitting) return out
+    for (const [sid, w] of this.live) {
+      if (!w.throughHelper || !w.releasable) continue
+      const kind = heldIdKind(sid)
+      const keeps = kind === 'agent' ? this.keepable(w) : null
+      if (kind !== 'plain' && !keeps) continue
+      const record = w.heldRecord
+      const tab = parentOfPartnerPtyId(w.label) ?? w.label
+      if (!record || !saved(tab)) continue
+      out.push({ sid, w, keeps, record })
+    }
+    return out
+  }
+
+  /**
+   * aicc_planning#514: the tabs, of `tabs`, whose own session (not a partner
+   * terminal beside it) an app update now would keep running for the next
+   * version to show again: the update dialog's count, by releaseForUpdate's
+   * rule (updateKeeps), each of `tabs` taken as saved, as Save sessions
+   * saves it before the install. An agent session counts only where its
+   * provider's take-over is wired (deps.takeOver), because the next start
+   * ends any other (keptAtStart). Lets go of nothing, writes nothing, and
+   * leaves the update path as it is.
+   */
+  tabsKeptThroughUpdate(tabs: ReadonlySet<string>): Set<string> {
+    const out = new Set<string>()
+    for (const { w, keeps } of this.updateKeeps((tab) => tabs.has(tab))) {
+      if (keeps && this.deps.takeOver?.[keeps.kind] !== true) continue
+      if (tabs.has(w.label)) out.add(w.label)
+    }
+    return out
   }
 
   /** Settles once every end the last releaseForUpdate sent was answered (or

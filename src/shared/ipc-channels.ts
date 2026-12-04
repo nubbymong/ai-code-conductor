@@ -152,6 +152,8 @@ export const IPC = {
   UPDATE_CHECK: 'update:check',
   UPDATE_GET_VERSION: 'update:getVersion',
   UPDATE_INSTALL_RESTART: 'update:installAndRestart',
+  // aicc_planning#514: the update dialog's counts (read-only, counts only).
+  UPDATE_SESSIONS_KEPT: 'update:sessionsKept',
   UPDATE_HAS_SOURCE_PATH: 'update:hasSourcePath',
   UPDATE_GET_SOURCE_PATH: 'update:getSourcePath',
   UPDATE_SET_SOURCE_PATH: 'update:setSourcePath',

@@ -6,7 +6,9 @@ import { checkForUpdatesOnDemand, markUpdateInstalled, getProjectRootPath, setSo
 import { checkGitHubRelease, downloadGitHubRelease, prepareLinuxAppImageUpdate, isPathOnNoexecMount, InstallerIntegrityError, stillMatchesDigest, createInstallerDir } from '../github-update'
 import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
-import { releaseHeldTerminalsForUpdate, reclaimReleasedTerminals } from '../session-helper/app-wiring'
+import { releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
+import { IPC } from '../../shared/ipc-channels'
+import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
 import { hardExitTeardown } from '../hard-exit'
 import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
@@ -54,6 +56,11 @@ async function checkInOrder(): Promise<Release | null> {
 /** Reentrancy latch for update:installAndRestart — see the handler. */
 let updateInProgress = false
 
+/** Whether an update lets go of the held sessions before its kill (plan
+ *  section B2): Windows only; macOS and Linux end them. The install path and
+ *  the update dialog's count (aicc_planning#514) both ask this. */
+const releasesHeldSessions = (): boolean => process.platform === 'win32'
+
 export function registerUpdateHandlers(): void {
   ipcMain.handle('update:check', async () => {
     // Store builds are updated by the Store. Report "no update" so the UI never
@@ -86,6 +93,23 @@ export function registerUpdateHandlers(): void {
   // release (aicc_planning#369). Display only: nothing compares it.
   ipcMain.handle('update:getVersion', async () => {
     return cachedRelease?.displayVersion || cachedRelease?.version || null
+  })
+
+  // aicc_planning#514: the update dialog's counts. How many of the open local
+  // tabs the renderer names (by kind) an update now would keep running, by
+  // the rule the install below lets go of held sessions by
+  // (releasesHeldSessions, then the session helper's own rule). Read-only:
+  // nothing is let go of, written or started. Counts only: no id or path goes
+  // back. The question is read through updateKeepTabsFrom, so a malformed
+  // one is a question about no tab.
+  ipcMain.handle(IPC.UPDATE_SESSIONS_KEPT, async (_event, tabs?: unknown): Promise<UpdateKeepCounts> => {
+    if (!releasesHeldSessions()) return { ...NOTHING_KEPT }
+    try {
+      return sessionsKeptThroughUpdate(updateKeepTabsFrom(tabs))
+    } catch (err) {
+      logError('[update] The sessions an update keeps could not be counted:', err)
+      return { ...NOTHING_KEPT }
+    }
   })
 
   ipcMain.handle('update:hasSourcePath', async () => {
@@ -371,7 +395,7 @@ export function registerUpdateHandlers(): void {
     // takes it over (2.1.3-beta.17, S16 step 5); one no restored tab takes
     // over is ended there. macOS and Linux end them.
     // A release that fails stops nothing: what it did not let go of ends.
-    const releasing = process.platform === 'win32'
+    const releasing = releasesHeldSessions()
     try {
       if (releasing) {
         try { await releaseHeldTerminalsForUpdate({ discarded }) } catch (e) { logError('[update] The held terminals could not be let go of:', e) }

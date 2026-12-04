@@ -51,6 +51,7 @@ export type { HookEvent, HookEventKind, HooksGatewayStatus } from '../../shared/
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
+import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
   AccountsSnapshot as ProviderAccountsSnapshot, AccountsResult as ProviderAccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView,
@@ -704,6 +705,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string | null>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
+    /** aicc_planning#514: how many of these open local tabs, by kind, an
+     *  update now would keep running (the update dialog's counts). Counts only. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>

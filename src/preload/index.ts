@@ -7,6 +7,7 @@ import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
+import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelStateSnapshot } from '../shared/sentinel-types'
@@ -648,6 +649,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
+    /** aicc_planning#514: how many of these open local tabs, by kind, an
+     *  update now would keep running (the update dialog's counts). Counts only. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>
@@ -1379,6 +1383,8 @@ const electronAPI: ElectronAPI = {
     check: () => ipcRenderer.invoke(IPC.UPDATE_CHECK),
     getVersion: () => ipcRenderer.invoke(IPC.UPDATE_GET_VERSION),
     installAndRestart: (choice) => ipcRenderer.invoke(IPC.UPDATE_INSTALL_RESTART, { discarded: choice?.discarded === true }),
+    // Only the two id lists go; main reads them through updateKeepTabsFrom.
+    sessionsKept: (tabs) => ipcRenderer.invoke(IPC.UPDATE_SESSIONS_KEPT, { agents: tabs?.agents, terminals: tabs?.terminals }),
     hasSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_HAS_SOURCE_PATH),
     getSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_GET_SOURCE_PATH),
     setSourcePath: (path: string) => ipcRenderer.invoke(IPC.UPDATE_SET_SOURCE_PATH, path),

@@ -3,7 +3,7 @@
  * plugged into the Machines page (setMachinesSource), switched by Settings,
  * told which tabs are saved, and ended at a normal quit. index.ts calls these
  * and nothing else of the helper; update-handlers.ts calls the two for an app
- * update on Windows.
+ * update on Windows, and the update dialog's count (sessionsKeptThroughUpdate).
  */
 import { app } from 'electron'
 import { readConfig, readConfigChecked } from '../config-manager'
@@ -16,6 +16,7 @@ import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-si
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
 import type { ProviderId } from '../../shared/providers/ids'
+import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
 import { bundledHelperPath, helperRootDir } from './install'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
@@ -245,6 +246,21 @@ export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): 
   let timer: NodeJS.Timeout | undefined
   await Promise.race([m.endsForUpdate(), new Promise<void>((r) => { timer = setTimeout(r, UPDATE_END_WAIT_MS) })]).finally(() => clearTimeout(timer))
   return n
+}
+
+/**
+ * aicc_planning#514: the update dialog's count. How many of the tabs the
+ * renderer names (its open local tabs, by kind) an app update now would keep
+ * running and show again in the new version, by the rule the update lets go
+ * of held sessions by (the manager's tabsKeptThroughUpdate). Counts only.
+ * None when the helper was never switched on this run. Lets go of nothing.
+ */
+export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCounts {
+  const m = getSessionHelper()
+  if (!m) return { ...NOTHING_KEPT }
+  const kept = m.tabsKeptThroughUpdate(new Set([...tabs.agents, ...tabs.terminals]))
+  const count = (ids: readonly string[]) => new Set(ids.filter((id) => kept.has(id))).size
+  return { agents: count(tabs.agents), terminals: count(tabs.terminals) }
 }
 
 /** What the user chose at an app update: `discarded` only for "Close sessions"

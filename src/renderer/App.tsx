@@ -1624,7 +1624,10 @@ export default function App() {
         {closeDialog && (
           <CloseDialog
             mode={closeDialog}
-            sessionCount={sessions.length}
+            // aicc_planning#514: the tabs as the store holds them now. The
+            // shell's own list skips changes that are not structural, such as
+            // an SSH tab's run state; the dialog reads them once, when it opens.
+            tabs={useSessionStore.getState().sessions}
             onSaveAndClose={handleSaveAndClose}
             onCloseWithoutSaving={handleCloseWithoutSaving}
             onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
