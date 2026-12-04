@@ -40,8 +40,8 @@ import { DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPE
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-type Step = { name?: string; id?: string; if?: unknown; uses?: string; run?: string; with?: Record<string, unknown>; shell?: string; env?: Record<string, string>; 'working-directory'?: string; 'continue-on-error'?: unknown }
-type Job = { name?: string; if?: unknown; needs?: string | string[]; steps: Step[]; permissions?: Record<string, string>; 'runs-on'?: string; env?: Record<string, string> }
+type Step = { name?: string; id?: string; if?: unknown; uses?: string; run?: string; with?: Record<string, unknown>; shell?: string; env?: Record<string, string>; 'working-directory'?: string; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
+type Job = { name?: string; if?: unknown; needs?: string | string[]; steps: Step[]; permissions?: Record<string, string>; 'runs-on'?: string; env?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { jobs: Record<string, Job> }
 const release = yaml.load(read('.github/workflows/release.yml')) as { jobs: Record<string, Job> }
 const pkg = JSON.parse(read('package.json')) as { build: { win: { extraResources: Array<{ from: string; to: string; filter?: string[] }> } } }
@@ -80,8 +80,12 @@ const indexOf = (job: Job, pred: (s: Step) => boolean, what: string): number => 
   if (i < 0) throw new Error(`no step for ${what}`)
   return i
 }
-/** A step as it does its work: everything but its condition. */
-const work = (s: Step) => ({ name: s.name, uses: s.uses, with: s.with, shell: s.shell, run: s.run, env: s.env, wd: s['working-directory'] })
+/**
+ * A step as it does its work: everything but its condition. A step that may
+ * fail without failing the job (`continue-on-error`), or that is cut off
+ * early (`timeout-minutes`), does its work differently, so both are part of it.
+ */
+const work = (s: Step) => ({ name: s.name, uses: s.uses, with: s.with, shell: s.shell, run: s.run, env: s.env, wd: s['working-directory'], continueOnError: s['continue-on-error'], timeoutMinutes: s['timeout-minutes'] })
 const needsOf = (job: Job) => ([] as string[]).concat(job.needs ?? [])
 
 /**
@@ -94,6 +98,11 @@ const needsOf = (job: Job) => ([] as string[]).concat(job.needs ?? [])
  */
 function expectTwin(twin: Job, helperJob: Job, names: readonly string[], upload: (name: string) => string, left: readonly string[] = []) {
   expect(twin['runs-on']).toBe(helperJob['runs-on'])
+  // A twin builds the files that ship, so a failed control must fail it: no job or step may carry on past
+  // an error, and its time limit is its Helper job's.
+  expect(twin['continue-on-error']).toBeUndefined()
+  expect(twin['timeout-minutes']).toBe(helperJob['timeout-minutes'])
+  for (const s of twin.steps) expect(s['continue-on-error'], s.name ?? s.uses).toBeUndefined()
   const toolchain = helperJob.steps.findIndex((s) => s.name === 'Install the pinned Rust toolchain')
   expect(helperJob.steps.slice(toolchain + 1).map((s) => s.name).filter((n) => !left.includes(n!))).toEqual(names)
   expect(twin.steps.map((s) => s.name ?? s.uses)).toEqual([helperJob.steps[0].uses, 'Install the pinned Rust toolchain', ...names])
