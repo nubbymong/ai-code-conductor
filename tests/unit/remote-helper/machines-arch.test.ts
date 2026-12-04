@@ -18,7 +18,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostRowId } from '../../../src/main/remote-helper/manifest'
+import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -90,7 +90,7 @@ async function addOn(m: RemoteMachines) {
 
 /** This build's SHA-256 for an architecture, as the handlers hand it to the
  *  cards and the routing (null: none for it). */
-const bundledFor = (helpers: BundledHostHelper[]) => (arch: string) => helpers.find((h) => h.id === hostHelperRow('Linux', arch)?.id)?.sha256 ?? null
+const bundledFor = (helpers: BundledHostHelper[]) => (host: HostPair) => helpers.find((h) => h.id === hostHelperRow(host.os, host.arch)?.id)?.sha256 ?? null
 
 describe('the fixed table', () => {
   it('has exactly two rows: x86_64 takes linux-x64/aicc-helper and aarch64 takes linux-arm64/aicc-helper', () => {
@@ -287,7 +287,7 @@ describe('the question names both files, and its token holds both hashes', () =>
 
 describe('Check, the cards and the routing use the entry of the machine\'s own architecture', () => {
   const tab = { host: 'arm.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
-  const route = (machine: RemoteMachineRecord, bundledSha256: (arch: string) => string | null) =>
+  const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
     routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
 
   it('an aarch64 machine holding the arm64 entry\'s hash routes through the helper and its card reads this build\'s helper; holding the x86-64 entry\'s it reads another helper', async () => {
@@ -295,7 +295,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const { m, store } = machines(ssh)
     expect((await addOn(m)).ok).toBe(true)
     const asked: string[] = []
-    const both = (arch: string) => { asked.push(arch); return bundledFor([X64, ARM])(arch) }
+    const both = (host: HostPair) => { asked.push(host.arch); return bundledFor([X64, ARM])(host) }
     const [rec] = m.list()
     // Its fake host's Check read nothing from logind (unread): the one-shot hold, as before planning #489 (its review, MAJOR).
     expect(route(rec, both)).toEqual({ via: 'helper', machine: rec, kind: 'away' })

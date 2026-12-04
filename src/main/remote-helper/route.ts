@@ -132,6 +132,7 @@
 import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
+import type { HostPair } from './manifest'
 import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
@@ -188,10 +189,12 @@ export interface RouteInput {
   shellOnly: boolean
   /** The machine added for this tab's host, port and user, if any. */
   machine: RemoteMachineRecord | undefined
-  /** The SHA-256 of this build's Linux helper for an architecture, from its
+  /** The SHA-256 of this build's helper for a host's row, from its
    *  manifest; null when it has none for it. Asked with the machine's own
-   *  architecture (2.1.3-beta.19: x86_64 and aarch64 each have their own). */
-  bundledSha256: (arch: string) => string | null
+   *  system and architecture (2.1.3-beta.19: each row has its own; from
+   *  2.1.3-beta.29, plan section 5.2, a row is both answers, never the
+   *  architecture alone). */
+  bundledSha256: (host: HostPair) => string | null
   /** An SSH Persistent tab's standing; absent reads as a new, unmarked tab
    *  whose config has nothing under tmux. */
   standing?: PersistentStanding
@@ -376,7 +379,7 @@ export function routeSshTab(i: RouteInput): Route {
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
-  const bundled = i.bundledSha256(i.machine.arch)
+  const bundled = i.bundledSha256(i.machine)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
   // The post-connect wrappers are sh text (session.ts POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER).

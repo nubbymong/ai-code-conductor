@@ -65,7 +65,7 @@ async function added(probe: Probe, opts: { helpers?: BundledHostHelper[]; sha?: 
   if (!q.ok) throw new Error(q.message)
   const r = await m.add(q.token)
   expect(r.ok, r.message).toBe(true)
-  return { m, ssh, store, clock, view: () => m.views((a) => (a === 'aarch64' ? ARM.sha256 : SHA))[0] }
+  return { m, ssh, store, clock, view: () => m.views((h) => (h.arch === 'aarch64' ? ARM.sha256 : SHA))[0] }
 }
 
 const ROCKY = { 'os-release': hex(OS_RELEASE.rocky), board: '' }

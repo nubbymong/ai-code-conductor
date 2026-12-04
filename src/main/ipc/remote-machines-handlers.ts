@@ -33,7 +33,7 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { RemoteMachines, bundledHelpersToday, fileStore } from '../remote-helper/machines'
-import { bundledHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256For, readBundledHostHelpers } from '../remote-helper/manifest'
+import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, readBundledHostHelpers, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
@@ -56,8 +56,9 @@ import { appWindowSender } from './trusted-sender'
  *
  * registerRemoteMachinesHandlers also plugs remote step 1 into the PTY
  * manager (setRemoteHelperDeps): the machine records, the ssh runner and the
- * installer's Linux helpers (one per machine architecture from 2.1.3-beta.19,
- * each machine compared with its own), and (2.1.3-beta.18, plan section 3.2) where a
+ * installer's helpers (one per machine architecture from 2.1.3-beta.19; from
+ * 2.1.3-beta.29, one per row of the host table, each machine compared with
+ * its own row), and (2.1.3-beta.18, plan section 3.2) where a
  * tab's status line, hook events and tool streams go: the status strip's
  * ingest, the session signals module, and the tool host, which serves a
  * tab's tool streams as its session with no credential. Windows only:
@@ -201,17 +202,18 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       if (win && !win.isDestroyed()) win.webContents.send(IPC.MACHINES_REMOTE_ACCOUNTS_CHANGED, m)
     })
     // The manifest, read once: the routing compares each machine's helper with
-    // the entry of that machine's own architecture (2.1.3-beta.19).
+    // the entry of that machine's own row (2.1.3-beta.19; from 2.1.3-beta.29,
+    // plan section 5.2, its system and architecture together).
     let manifest: { json: unknown } | undefined
-    const bundledSha256 = (arch: string): string | null => {
+    const bundledSha256 = (host: HostPair): string | null => {
       if (manifest === undefined) {
         try {
-          manifest = { json: JSON.parse(readFileSync(bundledHelperPaths(where).manifest, 'utf8')) }
+          manifest = { json: JSON.parse(readFileSync(bundledHostHelperPaths(where, HOST_HELPER_ROWS[0]).manifest, 'utf8')) }
         } catch {
           manifest = { json: null }
         }
       }
-      return manifestSha256For(manifest.json, arch)
+      return manifestSha256ForHost(manifest.json, host)
     }
     setRemoteHelperDeps({
       platform, settings: savedSettings, machines, runner, bundledSha256,
@@ -275,7 +277,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!m) return none
     return answer('remote state', REMOTE_STATE_TIMEOUT_MS, async (): Promise<RemoteMachinesState> => {
       const b = bundledHelpersToday(await readBundledHostHelpers(where))
-      const shaFor = (arch: string): string | null => (b.ok ? (b.helpers.find((h) => h.id === hostHelperRow('Linux', arch)?.id)?.sha256 ?? null) : null)
+      const shaFor = (host: HostPair): string | null => {
+        const row = hostHelperRow(host.os, host.arch)
+        return b.ok && row ? (b.helpers.find((h) => h.id === row.id)?.sha256 ?? null) : null
+      }
       return {
         available: true,
         switchOn,

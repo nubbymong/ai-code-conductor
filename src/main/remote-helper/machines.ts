@@ -33,9 +33,10 @@
  *      until a Check passes.
  *
  * Check runs the probe, version and self-test again (and installs this
- * build's helper for the machine's architecture first when the machine has
- * another). Every compare of a machine's helper with this build's uses the
- * manifest entry of that machine's architecture. A Check that passed its
+ * build's helper for the machine's row first when the machine has another).
+ * Every compare of a machine's helper with this build's uses the manifest
+ * entry of that machine's row: its system and architecture together, never
+ * the architecture alone (2.1.3-beta.29, plan section 5.2). A Check that passed its
  * self-test then removes the earlier builds' helper folders there that no
  * kept session uses, over its own connection, and its answer names how many
  * it removed (with their size) and kept (2.1.3-beta.24, aicc_planning#442);
@@ -68,7 +69,7 @@ import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
-import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from './manifest'
+import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostPair, type HostRowId } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
@@ -697,13 +698,13 @@ export class RemoteMachines {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
   }
 
-  /** The cards. `bundledSha256`: the SHA-256 of this build's Linux helper for
-   *  an architecture (null: none for it), asked with each machine's own. A
-   *  machine holding another reads not checked, and says Check updates it, as
-   *  the routing sends its tabs the usual way (route.ts). */
-  views(bundledSha256: (arch: string) => string | null): RemoteMachineView[] {
+  /** The cards. `bundledSha256`: the SHA-256 of this build's helper for a
+   *  host's row (null: none for it), asked with each machine's own system and
+   *  architecture. A machine holding another reads not checked, and says
+   *  Check updates it, as the routing sends its tabs the usual way (route.ts). */
+  views(bundledSha256: (host: HostPair) => string | null): RemoteMachineView[] {
     return this.list().map((m) => {
-      const want = bundledSha256(m.arch)
+      const want = bundledSha256(m)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
       // 2.1.3-beta.23 (aicc_planning#464): its mark, its system by name and
