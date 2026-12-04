@@ -31,6 +31,11 @@
  *                        (./never-hosts.ts; not needed on a GitHub-hosted runner
  *                        checking its own sshd)
  *   REMOTE_HELPER_OUT    a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *
  * In order:
  *   1. Add the machine (its Check installs the helper).
@@ -84,6 +89,7 @@ import { remoteLaunchOf } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../src/main/providers/claude/run-screen'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { legLinuxRow, legOf } from './host-tools'
 import { helperPasteRoute, type RoutePicture } from '../../src/main/paste/helper-route'
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
@@ -100,6 +106,9 @@ const need = (name: string): string => {
   if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
   return v
 }
+/** The leg this run is on: its row of the helper table and the host's
+ *  expected answers (tests/live/host-tools.ts). */
+const LEG = legOf()
 
 const req = createRequire(__filename)
 const { pngPixelHashes } = req('../../helper/probes/png-rgba.cjs') as { pngPixelHashes: (b: Buffer) => { rgbaSha256?: string; unread?: string } }
@@ -312,7 +321,8 @@ beforeAll(async () => {
   if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_PASTE_CLAUDE is the absolute path of Claude Code on the host')
   codex = need('REMOTE_PASTE_CODEX')
   if (!path.posix.isAbsolute(codex)) throw new Error('REMOTE_PASTE_CODEX is the absolute path of Codex on the host')
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   note('target', `${target.user}@${target.host}:${target.port}`)
@@ -402,7 +412,7 @@ describe('a picture into a Claude Code tab through the session helper, by the CL
     const added = await machines.add(prepared.token)
     expect(added.ok, added.message).toBe(true)
     ;[machine] = machines.list()
-    expect(machine.os).toBe('Linux')
+    expect(machine.os).toBe(LEG.os)
     note('record', { os: machine.os, arch: machine.arch, shell: machine.shell, shellIsSh: machine.shellIsSh, claudePath: machine.claudePath })
   }, 180_000)
 

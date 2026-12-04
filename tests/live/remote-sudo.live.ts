@@ -26,6 +26,11 @@
  *                           line, a reading or what a tab shows
  *   REMOTE_SUDO_CONTAINER   the running container's name
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *
  * In order: the control (sudo asks a password for docker and for nothing
  * else, and the container is up); Add and Check; a Terminal only tab whose
@@ -75,6 +80,7 @@ import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionI
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
 import { CONTAINER_LEFT } from '../../src/main/remote-helper/route'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { legLinuxRow, legOf } from './host-tools'
 import type { SSHOptions } from '../../src/main/ssh-options'
 
 const need = (name: string): string => {
@@ -82,6 +88,9 @@ const need = (name: string): string => {
   if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
   return v
 }
+/** The leg this run is on: its row of the helper table and the host's
+ *  expected answers (tests/live/host-tools.ts). */
+const LEG = legOf()
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -176,7 +185,8 @@ beforeAll(async () => {
   password = fs.readFileSync(need('REMOTE_SUDO_FILE'), 'utf8').replace(/\r?\n$/, '')
   if (password.length < 16) throw new Error('the password file holds no password of the run')
   box = need('REMOTE_SUDO_CONTAINER')
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)

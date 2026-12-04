@@ -29,6 +29,11 @@
  *   REMOTE_PASSPHRASE_FILE  a file holding that key's passphrase (0600), read
  *                           here as the password file is
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *
  * In order: the control (a key-only ssh to that port is refused, so what
  * follows signs in by password); Add, through the Add list's own rule (the
@@ -85,12 +90,16 @@ import { execArgv, newNonce, nodeSshRunner, runScript, sshEnv, sshFailure, type 
 import { RemoteHelperPty, remotePlainLaunchSpec } from '../../src/main/remote-helper/session'
 import { plainTerminalOf } from '../../src/main/remote-helper'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { legLinuxRow, legOf } from './host-tools'
 
 const need = (name: string): string => {
   const v = process.env[name]
   if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
   return v
 }
+/** The leg this run is on: its row of the helper table and the host's
+ *  expected answers (tests/live/host-tools.ts). */
+const LEG = legOf()
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -158,7 +167,8 @@ beforeAll(async () => {
   password = fs.readFileSync(need('REMOTE_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
   if (password.length < 16) throw new Error('the password file holds no password of the run')
   saved = password
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   // As the app wires it: one `ssh -G` per machine for its names and whether a jump host reaches it (none here).

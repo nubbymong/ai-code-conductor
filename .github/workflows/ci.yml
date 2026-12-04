@@ -84,7 +84,7 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper device check (remote-helper-e2e) on the Linux runner: a localhost sshd, the static helper and the fake CLI built here, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the readings and the two programs are uploaded'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job''s first part takes the keychain readings on its macos-arm64 entry; each leg uploads its readings'
         type: boolean
         required: false
         default: false
@@ -2195,7 +2195,8 @@ jobs:
   # ADR-032 R4) the paste check also runs a REAL Codex 0.157.1 tab through
   # the helper, installed here into a prefix of its own (as the paste-e2e job
   # installs it) and named to the check by path, never put on the login PATH
-  # (the review check's stand-in Codex stays there): its launch asks for the
+  # except between the swap and restore steps on a `real-ci` entry (the
+  # review check's stand-in Codex stays there): its launch asks for the
   # session's data-control socket, Codex reads the picture through it, and
   # the turn on /v1/responses carries the picture by its decoded RGBA. From
   # planning #498 it then runs tests/live/remote-restart.live.ts on the key
@@ -2210,21 +2211,83 @@ jobs:
   # pull request or a push. It is section evidence, like a test-machine line:
   # not one of the checks a PR waits for, not in release.yml and not read by
   # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
-  # the actions pinned by commit. What is uploaded as remote-helper-e2e is the
-  # two programs it built and the helper's manifest (a host line from a test
+  # the actions pinned by commit. What each leg uploads (remote-helper-e2e-<leg>)
+  # is the two programs it built and the helper's manifest (a host line from a test
   # PC runs the same file with them) and the readings. tests/unit/scripts/remote-helper-e2e-job.test.ts
   # evaluates its condition.
+  #
+  # From 2.1.3-beta.29 (plan section 5.7, aicc_planning#519) it is a matrix,
+  # one leg per Linux host system, each leg's entry naming its runner, the
+  # helper's Rust target, its dev folder under helper/target and its row of the
+  # helper table (src/main/remote-helper/manifest.ts HOST_HELPER_ROWS); its
+  # legs run side by side and none stops another (fail-fast off). Every step
+  # is the one leg's as before, with the target and the folder taken from the
+  # entry, and each leg uploads as remote-helper-e2e-<leg>. The entry's
+  # review_codex says how its review check runs: `stand-in` as above, or
+  # `real-ci`: the real Codex 0.157.1 the job installed, put on the login
+  # PATH by a step after the device check's verdict and taken off by one
+  # after the review check's verdict, whatever it was, so the paste check and
+  # every later check see the stand-in there as on linux-x64, meant to answer
+  # probe P11's model stand-in on this runner's loopback from a Codex home of
+  # the run's own signed in with a made-up key on standard input
+  # (tests/live/remote-review.live.ts, header). No entry runs it: on its
+  # first run (47323438162, linux-arm64) Codex 0.157.1 did not take its
+  # endpoint from OPENAI_BASE_URL (plan fact F12), so every entry runs the
+  # stand-in, the arm64 review proof stays closed, and the mode and its two
+  # steps stay for a later leg (helper/probes/README.md). Each leg
+  # first runs tests/live/remote-no-cli.live.ts, before the rc step puts any
+  # CLI on the login PATH: a machine with no assistant CLI on it, added and
+  # Checked; the entry's no_cli says what its row gives it (`not-checked`,
+  # today's rule, on both Linux legs: the control).
   remote-helper-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
-    name: Remote helper e2e
-    runs-on: ubuntu-latest
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
     # planning #498: 40 (was 30), for the restart check's real Claude Code starts.
     timeout-minutes: 40
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # sshd_prefix (plan section 5.7) is what goes in front of the sshd a
+        # step starts: empty on both legs. No step reads it yet: the Linux
+        # sshd steps start taking it with the linux-armv7 entry (step L5.10),
+        # whose value is `setarch linux32`.
+        include:
+          - leg: linux-x64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            helper_dir: helper-linux-musl
+            row: linux-x64
+            arch: x86_64
+            review_codex: stand-in
+            no_cli: not-checked
+            sshd_prefix: ''
+          # 2.1.3-beta.29 (plan section 5.7): arm64 Linux, built natively on
+          # its own runner. Its review check runs the stand-in Codex: real-ci
+          # did not hold there (plan fact F12, run 47323438162), so the arm64
+          # review proof stays closed.
+          - leg: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            helper_dir: helper-linux-musl-arm64
+            row: linux-arm64
+            arch: aarch64
+            review_codex: stand-in
+            no_cli: not-checked
+            sshd_prefix: ''
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
+      # The leg, for the live files (tests/live/host-tools.ts, plan section
+      # 5.8): its row, the host's own `uname -m` answer it expects, the
+      # helper's Rust target (the device check's other build) and the rc file
+      # the rc step below writes.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      REMOTE_HELPER_RC_FILE: '~/.bashrc'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -2238,33 +2301,43 @@ jobs:
       - name: Install the pinned Rust toolchain and the musl target
         shell: bash
         working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add x86_64-unknown-linux-musl
+          rustup target add "$TARGET"
           rustc --version
 
-      # As the Helper job's static build: musl, so it runs on any Linux x86-64.
-      # The helper goes where release.yml hands it to the Windows package
-      # (target/helper-linux-musl), which is also where a dev run of the app
-      # reads it (src/main/remote-helper/manifest.ts).
+      # As the Helper jobs' static build of the leg's row (the Helper job's
+      # for x86-64): musl, so it runs on any Linux of that architecture. The
+      # helper goes where release.yml hands it to the Windows package (the
+      # entry's dev folder, target/helper-linux-musl for x86-64), which is also
+      # where a dev run of the app reads it (src/main/remote-helper/manifest.ts).
+      # Every leg of this job is a Linux runner; the condition says so to the
+      # Windows import check's scan (check-pe-imports.test.ts), which reads a
+      # matrix's runner as unknown, and is true on each leg.
       - name: Build the static helper and the fake CLI
+        if: runner.os == 'Linux'
         shell: bash
         working-directory: helper
+        env:
+          TARGET: ${{ matrix.target }}
+          HELPER_DIR: ${{ matrix.helper_dir }}
         run: |
-          cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper --bin aicc-fake-cli
-          mkdir -p target/helper-linux-musl target/remote-helper-e2e
-          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/
-          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/x86_64-unknown-linux-musl/release/aicc-fake-cli target/remote-helper-e2e/
+          cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli
+          mkdir -p "target/$HELPER_DIR" target/remote-helper-e2e
+          cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"
+          cp "target/$TARGET/release/aicc-helper" "target/$TARGET/release/aicc-fake-cli" target/remote-helper-e2e/
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
       # The manifest the Windows installer carries, written by the script the
-      # packaging runs (A1's), which also refuses a helper that is not a static
-      # x86-64 program. The check reads the helper through it, as the app does.
-      # This job builds the x86-64 helper only (the arm64 one is built and run
-      # by its own job), so the manifest lists what it has (--only-present), as
-      # a dev run's does.
+      # packaging runs (A1's), which also refuses a helper that is not its
+      # row's kind of file. The check reads the helper through it, as the app
+      # does. Each leg builds its own row's helper only (the others are built
+      # and run by their own legs and jobs), so the manifest lists what it has
+      # (--only-present), as a dev run's does.
       - name: Write the helper's manifest as for the installer
         shell: bash
         run: |
@@ -2310,6 +2383,39 @@ jobs:
           # would take it the same way (accept-new), every later one only it.
           ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -p 2222 "$(whoami)@127.0.0.1" 'echo SSHD_UP' || { sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
 
+      - name: Write the hosts file (no secret)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          mkdir -p "$OUT"
+          printf '{ "host": "127.0.0.1", "user": "%s", "port": 2222 }\n' "$(whoami)" > "$OUT/hosts.json"
+
+      # 2.1.3-beta.29 (plan decision D7 and section 5.7, step L5.5): a machine
+      # with no assistant CLI on it, added and Checked before the rc step puts
+      # any CLI on the account's login PATH (so this step comes after the hosts
+      # file and before the rc step). The entry's no_cli says what its row
+      # gives such a machine: `not-checked` on every entry here, today's rule
+      # (its Check does not pass), the control for a row with a vendor CLI
+      # build. Like the device check it is a first check: when it is red, the
+      # steps after it that carry no condition do not run, and the job is red.
+      - name: Run the no-CLI check on the machine (before any CLI is on its login PATH)
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_NO_CLI_EXPECT: ${{ matrix.no_cli }}
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-no-cli.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-no-cli.json"
+
+      - name: Fail the no-CLI check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-no-cli.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # What a real account's rc files do: ~/.bashrc prints a line on every
       # start (the scripts and the bridge drop it), and only an interactive
       # login shell gets AICC_RC_MARK and a `claude` on PATH (P6's fallback,
@@ -2343,14 +2449,6 @@ jobs:
           codex_sees=$(bash -ilc 'command -v codex && codex --version' </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
           echo "an interactive login shell's codex: $codex_sees"
           [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::bash -il does not run the stand-in Codex"; exit 1; }
-
-      - name: Write the hosts file (no secret)
-        shell: bash
-        env:
-          OUT: ${{ runner.temp }}/remote-helper-e2e
-        run: |
-          mkdir -p "$OUT"
-          printf '{ "host": "127.0.0.1", "user": "%s", "port": 2222 }\n' "$(whoami)" > "$OUT/hosts.json"
 
       # 2.1.3-beta.21 (plan blocks 5.3 and 6.3): the real Claude Code the
       # review check and the paste check run on the host, installed once, from
@@ -2394,7 +2492,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_HELPER_FAKE_CLI: helper/target/remote-helper-e2e/aicc-fake-cli
           REMOTE_HELPER_EXPECT_RC: '1'
@@ -2408,6 +2506,31 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.29 (plan section 5.7): on a `real-ci` entry the review
+      # check runs the real Codex the job installed, so it goes on the login
+      # PATH where the rc step put the stand-in (a link, checked as the rc
+      # step checks the stand-in, here and over the key sshd), after the
+      # device check's verdict, never while that check runs. It runs whenever
+      # the review check runs (!cancelled(), also after a red device check),
+      # on that entry only.
+      - name: Put the installed Codex on the login PATH for the review check (a real-ci entry)
+        if: ${{ !cancelled() && matrix.review_codex == 'real-ci' }}
+        shell: bash
+        env:
+          CODEX_BIN: ${{ runner.temp }}/rh-codex/bin/codex
+        run: |
+          set -euo pipefail
+          [ -x "$CODEX_BIN" ] || { echo "::error::the installed Codex is not at $CODEX_BIN"; exit 1; }
+          rm -f -- "${HOME:?}/aicc-e2e-bin/codex"
+          ln -s "$CODEX_BIN" "$HOME/aicc-e2e-bin/codex"
+          [ "$(readlink "$HOME/aicc-e2e-bin/codex")" = "$CODEX_BIN" ] || { echo "::error::the login PATH's codex is not the installed Codex"; exit 1; }
+          codex_sees=$(bash -ilc 'command -v codex && codex --version' </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "an interactive login shell's codex: $codex_sees"
+          [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::bash -il does not run the installed Codex"; exit 1; }
+          ssh_sees=$(ssh -o BatchMode=yes -p 2222 "$(whoami)@127.0.0.1" "bash -ilc 'command -v codex && codex --version'" </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "a login shell over the key sshd: $ssh_sees"
+          [ "$ssh_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::a login shell over the key sshd does not run the installed Codex"; exit 1; }
+
       # 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and
       # a review on the machine, after the device check (never beside it: both
       # use the account's ~/.aicc), also when that check was red. The review is
@@ -2418,10 +2541,12 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_REVIEW_CLAUDE: ${{ steps.claudebin.outputs.bin }}
-          REMOTE_REVIEW_CODEX: stand-in
+          # stand-in, or real-ci (2.1.3-beta.29), whose step 6 asks through the fake CLI's tab.
+          REMOTE_REVIEW_CODEX: ${{ matrix.review_codex }}
+          REMOTE_HELPER_FAKE_CLI: ${{ matrix.review_codex == 'real-ci' && 'helper/target/remote-helper-e2e/aicc-fake-cli' || '' }}
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-review.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"
 
@@ -2431,6 +2556,22 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-review.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.29 (plan section 5.7): the stand-in Codex back on the login
+      # PATH after the review check's verdict, whatever it was, so the paste
+      # check and every later check see what they see on linux-x64.
+      - name: Put the stand-in Codex back on the login PATH after the review check (a real-ci entry)
+        if: ${{ !cancelled() && matrix.review_codex == 'real-ci' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f -- "${HOME:?}/aicc-e2e-bin/codex"
+          cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"
+          chmod 755 "$HOME/aicc-e2e-bin/codex"
+          if [ -L "$HOME/aicc-e2e-bin/codex" ] || ! cmp -s helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"; then echo "::error::the stand-in Codex is not back on the login PATH"; exit 1; fi
+          codex_sees=$(bash -ilc 'command -v codex && codex --version' </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "an interactive login shell's codex: $codex_sees"
+          [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::bash -il does not run the stand-in Codex"; exit 1; }
 
       # 2.1.3-beta.21 (plan block 5.3's CI line, ADR-032): a picture into a
       # Claude Code tab through the helper, by the CLI's own clipboard paste,
@@ -2442,7 +2583,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_PASTE_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_PASTE_CODEX: ${{ runner.temp }}/rh-codex/bin/codex
@@ -2481,7 +2622,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
@@ -2570,7 +2711,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_PASSWORD_PORT: '2223'
           REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
@@ -2636,7 +2777,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_SUDO_FILE: ${{ runner.temp }}/sudo-e2e/password
           REMOTE_SUDO_CONTAINER: aicc-e2e-box
@@ -2721,7 +2862,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
           REMOTE_LOGIND_PORT: '2224'
           REMOTE_LOGIND_CLAUDE: ${{ steps.claudebin.outputs.bin }}
@@ -2739,10 +2880,347 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: remote-helper-e2e
+          name: remote-helper-e2e-${{ matrix.leg }}
           path: |
             helper/target/remote-helper-e2e
             ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  # 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519):
+  # the Mac host legs, beside the Linux ones above, on the same dispatch-only
+  # condition, none of the required checks and needed by no job. One entry so
+  # far, macos-arm64 on GitHub's own Apple silicon runner (its row of the
+  # helper table, darwin-arm64), and this is the job's first part, which
+  # needs nothing of the helper's own Mac build: the account's login shell set
+  # to zsh with the rc files a Mac account with Homebrew and Node has, and an
+  # sshd on the loopback address with a throwaway host key and client key
+  # (plan decision D11), started with the entry's sshd_prefix in front. It is
+  # tried with UsePAM yes (as a Mac runs its own), then UsePAM no (as the
+  # Linux job runs it), then the system's own Remote Login, and the kind that
+  # answered is recorded each time (plan fact F5). On the macos-arm64 entry
+  # only, Claude Code 2.1.332 and Codex 0.157.1 go into prefixes of their own
+  # as on Linux (fact F7), and the keychain readings of plan section 5.9 are
+  # taken (fact F9, for decision D12): a throwaway keychain whose password is
+  # made in the step, masked, and given to `security` on standard input only;
+  # made-up values that are not shaped like any real key; real Claude Code
+  # running one print-mode turn per reading over the job's own sshd against
+  # P11's model stand-in, through a front that records which credential each
+  # request carried, with every other address sent to a dead loopback port
+  # (tests/live/remote-keychain.live.ts, header); and K6, what Codex's sign-in
+  # status says over ssh from a made-up sign-in file in a throwaway home of
+  # its own. A step that always runs deletes the keychain and puts the
+  # account's search list back. Not on this job, each for its reason: the
+  # review check (unproven on a Mac by design, plan decision D14), the paste
+  # check (its stand-in is Linux only), the password check (the app's askpass
+  # is not built for macOS, #491), the sudo check (it needs Docker), the
+  # logind check (not a macOS thing) and the no-CLI check (both vendors ship
+  # macOS builds). The second part (the helper built for the entry's target
+  # and signed ad hoc, the fake CLI, the manifest, tmux, and the device,
+  # folder and restart checks) comes with plan steps L5.7 to L5.9.
+  remote-helper-e2e-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: macos-arm64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            helper_dir: helper-darwin-arm64
+            row: darwin-arm64
+            arch: arm64
+            sshd_prefix: ''
+    env:
+      # The leg, for the live files (tests/live/host-tools.ts, plan section
+      # 5.8), as on the Linux job; its rc file is zsh's.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      REMOTE_HELPER_RC_FILE: '~/.zshrc'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # What a Mac account with Homebrew and Node has: zsh as its login shell,
+      # ~/.zprofile (read by a login shell) putting Homebrew, Node's own folder
+      # and the CLI folder on PATH (the stand-in Codex and Codex's npm wrapper
+      # both start with `#!/usr/bin/env node`), and ~/.zshrc (read by an
+      # interactive shell only) printing a line on every start and setting the
+      # marker. The sshd step reads what an exec and an interactive login
+      # shell there each see.
+      - name: Give the account zsh as its login shell, and the rc files a Mac account has
+        shell: bash
+        run: |
+          set -euo pipefail
+          me=$(whoami)
+          was=$(dscl . -read "/Users/$me" UserShell | awk '{print $2}')
+          echo "login shell was: $was"
+          [ "$was" = /bin/zsh ] || { sudo dscl . -create "/Users/$me" UserShell /bin/zsh; sudo dscacheutil -flushcache; }
+          now=$(dscl . -read "/Users/$me" UserShell | awk '{print $2}')
+          [ "$now" = /bin/zsh ] || { echo "::error::the login shell is $now, not zsh"; exit 1; }
+          mkdir -p "$HOME/aicc-e2e-bin"
+          node_dir=$(dirname "$(command -v node)")
+          {
+            echo 'if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; elif [ -x /usr/local/bin/brew ]; then eval "$(/usr/local/bin/brew shellenv)"; fi'
+            printf 'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\n' "$node_dir"
+          } >> "$HOME/.zprofile"
+          {
+            echo 'echo "rc file: hello from ~/.zshrc"'
+            echo 'export AICC_RC_MARK=from-rc'
+          } >> "$HOME/.zshrc"
+
+      # Plan decision D11 and fact F5: UsePAM yes first, then UsePAM no, each
+      # on 127.0.0.1:2222 with the run's own host key, then the system's own
+      # Remote Login (port 22, key sign-in only, its listen address set to the
+      # loopback). The kind that answered, the session's manager, and what an
+      # exec and an interactive login shell see there are printed and kept.
+      - name: Provision an ephemeral key-auth sshd
+        id: sshd
+        shell: bash
+        env:
+          SSHD_PREFIX: ${{ matrix.sshd_prefix }}
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          me=$(whoami)
+          mkdir -p ~/.ssh "$OUT" && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          D="$RUNNER_TEMP/sshd"; mkdir -p "$D"
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          answers() { [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p "$1" "$me@127.0.0.1" 'echo SSHD_UP' 2>>"$D/client.log" | tail -n 1)" = SSHD_UP ]; }
+          try_sshd() {
+            printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $D/hostkey" "PidFile $D/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding no" "UsePAM $1" "StrictModes no" "LogLevel VERBOSE" > "$D/sshd_config"
+            sudo $SSHD_PREFIX /usr/sbin/sshd -t -f "$D/sshd_config" || return 1
+            sudo $SSHD_PREFIX /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd-usepam-$1.log" || return 1
+            for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+            answers 2222 && return 0
+            sudo kill "$(cat "$D/sshd.pid" 2>/dev/null)" 2>/dev/null || true
+            sleep 1
+            return 1
+          }
+          remote_login() {
+            printf '%s\n' "ListenAddress 127.0.0.1" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" | sudo tee /etc/ssh/sshd_config.d/000-aicc-e2e.conf >/dev/null
+            sudo launchctl enable system/com.openssh.sshd || true
+            sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || sudo launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || true
+            for i in $(seq 1 20); do nc -z 127.0.0.1 22 && break; sleep 0.5; done
+            answers 22
+          }
+          if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222
+          elif try_sshd no; then kind='sshd, UsePAM no'; port=2222
+          elif remote_login; then kind='Remote Login (the system sshd)'; port=22
+          else
+            echo "::error::no sshd answered: UsePAM yes, UsePAM no and Remote Login all failed"
+            for f in "$D"/sshd-usepam-*.log "$D/client.log"; do echo "== $f"; sudo cat "$f" 2>/dev/null || true; done
+            exit 1
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "port=$port" >> "$GITHUB_OUTPUT"
+          s() { ssh -o BatchMode=yes -p "$port" "$me@127.0.0.1" "$@"; }
+          manager=$(s 'launchctl managername' 2>&1 | tail -n 1)
+          shell_there=$(s 'echo "${ZSH_VERSION:+zsh}"' | tail -n 1)
+          exec_sees=$(s 'echo "${AICC_RC_MARK:-unset}"' | tail -n 1)
+          il_cmd='exec zsh -ilc '"'"'echo "${AICC_RC_MARK:-unset} $(command -v node >/dev/null 2>&1 && echo node || echo no-node)"'"'"
+          il_sees=$(s "$il_cmd" </dev/null 2>/dev/null | tail -n 1)
+          {
+            echo "F5 session kind: $kind (port $port)"
+            echo "launchctl managername over ssh: $manager"
+            echo "the exec's shell: ${shell_there:-not zsh}"
+            echo "an exec sees: $exec_sees"
+            echo "an interactive login shell sees: $il_sees"
+          } | tee "$OUT/sshd-session.txt"
+          [ "$shell_there" = zsh ] || { echo "::error::the account's login shell over ssh is not zsh"; exit 1; }
+          [ "$exec_sees" = unset ] || { echo "::error::the exec sees what only an interactive shell should"; exit 1; }
+          [ "$il_sees" = "from-rc node" ] || { echo "::error::zsh -il does not see the rc file's marker and Node"; exit 1; }
+
+      - name: Write the hosts file (no secret)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          mkdir -p "$OUT"
+          printf '{ "host": "127.0.0.1", "user": "%s", "port": %s }\n' "$(whoami)" "$PORT" > "$OUT/hosts.json"
+
+      # Plan fact F7 on a Mac: the real Claude Code and Codex, each from npm
+      # with scripts off into a prefix of its own, as the Linux job installs
+      # them. On the macos-arm64 entry only: the keychain readings run them.
+      - name: Resolve this runner's Claude Code package
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code 2.1.332 into its own prefix
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CLAUDE_VERSION: '2.1.332'
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/rh-claude
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-claude-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        id: claudebin
+        shell: bash
+        env:
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/rh-claude
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      - name: Install Codex 0.157.1 into its own prefix
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CODEX_VERSION: '0.157.1'
+          PREFIX: ${{ runner.temp }}/rh-codex
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-codex-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+
+      # Plan section 5.9's set-up: the keychain's password and the made-up
+      # values are made here, random hex none shaped like a real key, and
+      # masked before anything prints. The password reaches `security` on
+      # standard input only (`security -i`), never on a command line; the
+      # values go to the live file by a private file in this folder, which the
+      # clean-up step deletes, and to the machine on standard input only. The
+      # keychain joins the account's search list for the run, and is left
+      # locked: each reading unlocks it, or not, in its own session.
+      - name: Make the keychain readings' throwaway keychain and made-up values (macos-arm64 entry)
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-keychain
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$K"
+          pw=$(openssl rand -hex 24); echo "::add-mask::$pw"
+          env_key=$(openssl rand -hex 24); echo "::add-mask::$env_key"
+          file_token=$(openssl rand -hex 24); echo "::add-mask::$file_token"
+          keychain_token=$(openssl rand -hex 24); echo "::add-mask::$keychain_token"
+          refresh=$(openssl rand -hex 24); echo "::add-mask::$refresh"
+          printf '{ "password": "%s", "envKey": "%s", "fileToken": "%s", "keychainToken": "%s", "refresh": "%s" }\n' "$pw" "$env_key" "$file_token" "$keychain_token" "$refresh" > "$K/values.json"
+          security list-keychains -d user > "$K/search-list.before"
+          printf 'create-keychain -p "%s" "%s"\n' "$pw" "$K/readings.keychain-db" | security -i >/dev/null 2>&1
+          [ -f "$K/readings.keychain-db" ] || { echo "::error::the throwaway keychain was not made"; exit 1; }
+          security set-keychain-settings "$K/readings.keychain-db"
+          list=()
+          while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"
+          security list-keychains -d user -s "$K/readings.keychain-db" ${list[@]+"${list[@]}"}
+          security lock-keychain "$K/readings.keychain-db"
+          echo "the account's search list for the run:"
+          security list-keychains -d user
+
+      # The keychain readings K0 to K5 (plan section 5.9), each one exec over
+      # this job's sshd; F9's line comes out of the decision lines fixed in
+      # the live file before any run, and is printed and kept.
+      - name: Take the keychain readings K0 to K5 over the job's own sshd (macos-arm64 entry)
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_KEYCHAIN_CLI: ${{ steps.claudebin.outputs.bin }}
+          # The start of the CLI's keychain item's name, as ADR-030's probe P13 read it from its binary.
+          REMOTE_KEYCHAIN_SERVICE: 'Claude Code-credentials'
+          REMOTE_KEYCHAIN_DIR: ${{ runner.temp }}/aicc-keychain
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-keychain.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-keychain.json"
+
+      - name: Fail the keychain readings when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-keychain.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # K6 (recorded only): Codex's own sign-in file, written by its login
+      # from a made-up key given on standard input, in a home of its own made
+      # for the run and removed after it, and what its sign-in status says
+      # over ssh. Every address but the loopback goes to a dead port.
+      - name: Read K6, what Codex's sign-in status says over ssh (macos-arm64 entry, recorded only)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CODEX_BIN: ${{ runner.temp }}/rh-codex/bin/codex
+          PORT: ${{ steps.sshd.outputs.port }}
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          [ -x "$CODEX_BIN" ] || { echo "::error::Codex 0.157.1 was not installed"; exit 1; }
+          me=$(whoami)
+          node_dir=$(dirname "$(command -v node)")
+          s() { ssh -o BatchMode=yes -p "$PORT" "$me@127.0.0.1" "$@"; }
+          H=$(s 'umask 077; mktemp -d "$HOME/aicc-k6.XXXXXXXX"' | tail -n 1)
+          case "$H" in "$HOME"/aicc-k6.*) ;; *) echo "::error::the throwaway home was not made"; exit 1;; esac
+          trap 'rm -rf -- "${H:?}"' EXIT
+          key=$(openssl rand -hex 24); echo "::add-mask::$key"
+          # The other CLI shows part of a key when it says it is signed in with one: the first 8 and the last 5 characters, three stars between. GitHub masks the whole key only, so what is kept has the whole key and that shape taken out.
+          scrub() { sed "s/$key/<made-up key>/g; s/[0-9a-f]\{8\}\*\*\*[0-9a-f]\{5\}/<made-up key>/g; s/^/  /"; }
+          guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'
+          run="PATH='$node_dir':\$PATH CODEX_HOME='$H' $guard '$CODEX_BIN'"
+          version=$(s "$run --version" 2>&1 | tail -n 1)
+          login=0; login_said=$(printf '%s\n' "$key" | s "$run login --with-api-key" 2>&1) || login=$?
+          status=0; said=$(s "$run login status" 2>&1) || status=$?
+          there=$(s "[ -f '$H/auth.json' ] && echo yes || echo no")
+          {
+            echo "codex --version over ssh: $version"
+            echo "login with a made-up key on standard input: exit $login"
+            printf '%s\n' "$login_said" | scrub
+            echo "its sign-in file there: $there"
+            echo "codex login status over ssh: exit $status"
+            printf '%s\n' "$said" | scrub
+          } | tee "$OUT/keychain-k6.txt"
+
+      # The runner starts bash with -e on, which `set -u` leaves on: `set +e`
+      # comes first, so one line that fails (a command with no guard, added
+      # later) cannot stop this clean-up before the keychain is deleted.
+      - name: Delete the throwaway keychain and put the search list back (macos-arm64 entry, always)
+        if: ${{ always() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-keychain
+        run: |
+          set +e -uo pipefail
+          if [ -f "$K/search-list.before" ]; then
+            list=()
+            while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"
+            security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"
+          fi
+          if [ -f "$K/service-name" ]; then
+            svc=$(head -n 1 "$K/service-name")
+            security delete-generic-password -s "$svc" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 && echo "a copy in the login keychain was deleted" || true
+          fi
+          if [ -f "$K/readings.keychain-db" ]; then
+            security delete-keychain "$K/readings.keychain-db" || echo "::warning::the throwaway keychain was not deleted"
+          fi
+          rm -rf -- "${K:?}"
+          echo "the account's search list now:"
+          security list-keychains -d user
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-${{ matrix.leg }}
+          path: ${{ runner.temp }}/remote-helper-e2e
           if-no-files-found: warn
           retention-days: 14
 

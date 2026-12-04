@@ -22,6 +22,11 @@
  *                           a line printed by ~/.bashrc, and AICC_RC_MARK and a
  *                           `claude` on PATH that only an interactive login shell sees
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE, REMOTE_HELPER_TARGET
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *   REMOTE_HELPER_OTHER_BIN, REMOTE_HELPER_OTHER_MANIFEST
  *                           another build of the helper (the same source at
  *                           another version) and its manifest, for the attach
@@ -128,6 +133,7 @@ import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/provi
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { hostTools, legLinuxRow, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
@@ -141,6 +147,10 @@ const need = (name: string): string => {
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
+/** The leg this run is on (its row, the host's expected answers, its rc
+ *  file) and the host's own commands for its system (tests/live/host-tools.ts). */
+const LEG = legOf()
+const TOOLS = hostTools(LEG)
 const note = (k: string, v: unknown) => { readings[k] = v }
 
 let target: SshTarget
@@ -160,6 +170,9 @@ function memoryStore(): MachineStore {
 /** The line the test's own execs print before their command: what an rc file
  *  prints comes before it, and only what comes after it is read. */
 const OWN = 'AICC-E2E-OWN'
+
+/** The fake CLI's answer to `argv`: its count, then each argument in hex. */
+const ARGV_LINE = /argv (\d+): ([0-9a-f,]*)\r?\n/
 
 /** One plain ssh exec for the test's own steps (not the app's): the same
  *  fixed options. `out` is the command's own output, after OWN. */
@@ -251,15 +264,19 @@ async function otherBuild(): Promise<{ manifest: string; file: string }> {
   expect([toml.split(pkg).length, lock.split(own).length]).toEqual([2, 2])
   fs.writeFileSync(path.join(otherDir, 'Cargo.toml'), toml.replace(pkg, `\nversion = "${bumped}"\n`))
   fs.writeFileSync(path.join(otherDir, 'Cargo.lock'), lock.replace(own, `name = "aicc-helper"\nversion = "${bumped}"\n`))
-  const built = spawnSync('cargo', ['build', '--locked', '--release', '--target', 'x86_64-unknown-linux-musl', '--bin', 'aicc-helper'], {
+  // The leg's own target and row: the same file kind as the helper the job built.
+  const rustTarget = legTarget()
+  const built = spawnSync('cargo', ['build', '--locked', '--release', '--target', rustTarget, '--bin', 'aicc-helper'], {
     cwd: otherDir, env: { ...process.env, CARGO_TARGET_DIR: path.join(otherDir, 'target') }, encoding: 'utf8', timeout: 600_000, maxBuffer: 16 * 1024 * 1024,
   })
   note('other-build', { version: bumped, status: built.status, error: built.error?.message ?? null, stderr: String(built.stderr ?? '').slice(-4000) })
   if (built.status !== 0) throw new Error(`the other build failed (${built.error?.message ?? `exit ${built.status}`}): ${String(built.stderr ?? '').slice(-600)}`)
-  const file = path.join(otherDir, 'target', 'x86_64-unknown-linux-musl', 'release', 'aicc-helper')
+  const file = path.join(otherDir, 'target', rustTarget, 'release', 'aicc-helper')
   const { helperManifest } = await import('../../scripts/write-helper-manifest.mjs')
   const { LINUX_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
-  const made = helperManifest({ [LINUX_HELPERS[0].source]: fs.readFileSync(file) }, fs.readFileSync(path.join(otherDir, 'Cargo.toml'), 'utf8'), { onlyPresent: true })
+  const packaged = LINUX_HELPERS.find((l: { path: string }) => l.path === legLinuxRow(LEG).path)
+  if (!packaged) throw new Error(`the packaging script lists no Linux helper for the ${LEG.row.id} leg`)
+  const made = helperManifest({ [packaged.source]: fs.readFileSync(file) }, fs.readFileSync(path.join(otherDir, 'Cargo.toml'), 'utf8'), { onlyPresent: true })
   if (made.problems.length > 0 || !made.text) throw new Error(`the other build's manifest was not written: ${made.problems.join('; ')}`)
   const manifest = path.join(otherDir, 'manifest.json')
   fs.writeFileSync(manifest, made.text)
@@ -445,7 +462,8 @@ beforeAll(async () => {
   // The helper and its manifest as A1's scripts make them for the installer
   // (scripts/write-helper-manifest.mjs), read by the app's own reader: the
   // file's hash against the manifest's, its version and folder from it.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   const cargoVersion = /^version = "([^"]+)"/m.exec(fs.readFileSync(path.join(__dirname, '../../helper/Cargo.toml'), 'utf8'))![1]
@@ -453,6 +471,7 @@ beforeAll(async () => {
   const { version, sha256, size } = helper
   note('helper', { version, sha256, size })
   note('target', `${target.user}@${target.host}:${target.port}`)
+  note('leg', { row: LEG.row.id, os: LEG.os, arch: LEG.arch, rcFile: LEG.rcFile })
   aiccBefore = sshRun('ls -A "$HOME/.aicc" 2>/dev/null | wc -l').out.trim() || '0'
   note('aicc-before', aiccBefore)
   runDirBefore = sshRun('test -e "/tmp/aicc-$(id -u)" && echo there || echo absent').out.trim()
@@ -494,7 +513,9 @@ describe('remote helper on a real Linux host', () => {
     expect(r.ok, r.message).toBe(true)
     ;[machine] = machines.list()
     note('record', machine)
-    expect(machine.os).toBe('Linux')
+    // The host's own two answers are the leg's.
+    expect(machine.os).toBe(LEG.os)
+    expect(machine.arch).toBe(LEG.arch)
     expect(machine.helper.sha256).toBe(helper.sha256)
     if (expectRc) {
       // P6's fallback: claude is on the PATH an interactive login shell sets, not the exec's.
@@ -505,7 +526,7 @@ describe('remote helper on a real Linux host', () => {
       expect(machine.check.ok || /Neither Claude Code nor Codex was found/.test(machine.check.detail ?? '')).toBe(true)
     }
     // The file there is the installer's, by its hash, in its folder, owner-only.
-    const there = sshRun(`sha256sum "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"; stat -c %a "$HOME/.aicc" "$HOME/.aicc/${machine.did}" "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"`)
+    const there = sshRun(`${TOOLS.sha256} "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"; ${TOOLS.mode} "$HOME/.aicc" "$HOME/.aicc/${machine.did}" "$HOME/.aicc/${machine.did}/helper/${helper.folder}/aicc-helper"`)
     note('host-file', there.out)
     // The account's rc file prints a line first: only the command's own lines are read.
     const lines = there.out.split(/\r?\n/)
@@ -606,7 +627,7 @@ describe('remote helper on a real Linux host', () => {
       // Its own files, in its own folder on the host: the user's, 0700 and
       // 0600, naming the helper's status, hook and relay modes and nothing of
       // the app's computer.
-      const modes = sshRun(`stat -c '%a %u' "${folder}" "${folder}/settings.json" "${folder}/mcp.json"; id -u`).out.trim().split('\n')
+      const modes = sshRun(`${TOOLS.modeAndUid} "${folder}" "${folder}/settings.json" "${folder}/mcp.json"; id -u`).out.trim().split('\n')
       note('session-1-files', modes)
       const uid = modes.pop()
       expect(modes).toEqual([`700 ${uid}`, `600 ${uid}`, `600 ${uid}`])
@@ -732,7 +753,7 @@ describe('remote helper on a real Linux host', () => {
       pty.write(`echo "P1:$(pwd):${LOGIN()}:${INTERACTIVE}:\${COLORFGBG}"\r`)
       await until('the shell\'s answer', () => out.includes(`P1:${machine.home}:L:i:15;0`))
       if (expectRc) {
-        expect(out).toContain('rc file: hello from ~/.bashrc')
+        expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)
         pty.write('echo "R1:${AICC_RC_MARK:-unset}"\r')
         await until('the rc variable', () => out.includes('R1:from-rc'))
       }
@@ -834,7 +855,7 @@ describe('remote helper on a real Linux host', () => {
         // The command is in no process's command line on the host: the wrapper's
         // shell names only its fixed text, and nothing else names the session's
         // command line text (the tmux client's own arguments aside).
-        const wrappers = sshRun('for p in $(pgrep -f -- "aicc_post_connect=[$]AICC"); do tr "\\0" " " < /proc/$p/cmdline; echo; done').out.trim().split('\n').filter(Boolean)
+        const wrappers = sshRun(`for p in $(pgrep -f -- "aicc_post_connect=[$]AICC"); do ${TOOLS.commandLine('$p')}; echo; done`).out.trim().split('\n').filter(Boolean)
         note('plain-3-wrappers', wrappers)
         expect(wrappers.length).toBeGreaterThan(0)
         for (const w of wrappers) {
@@ -1015,10 +1036,16 @@ describe('remote helper on a real Linux host', () => {
       await until('the setup script', () => out.includes('D8A:'))
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
       expect(out).toContain('D8A:0:none')
-      // Its program and arguments, read from the fake CLI's own command line there (NUL between them).
-      const line = sshRun(`p=$(pgrep -n -u "$(id -u)" -f -- "^${d}/aicc-fake-cli( |$)") && base64 < /proc/$p/cmdline | tr -d '\\n'`).out.trim()
-      const argv = Buffer.from(line, 'base64').toString('utf8').split('\0').slice(0, -1)
+      // Its program and arguments as it was handed them at its start, from the
+      // fake CLI's own `argv` answer: each in hex, so every boundary shows, on
+      // any host system (2.1.3-beta.29, plan section 5.8; a joined process
+      // command line cannot show where one argument ends).
+      pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => ARGV_LINE.test(out))
+      const [, count, list] = ARGV_LINE.exec(out)!
+      const argv = list.split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
       note('d8-4-cli-argv', argv)
+      expect(argv.length).toBe(Number(count))
       expect(argv).toEqual(plan.spec.argv.slice(8))
       const physical = sshRun(`cd -- "${d}" && pwd -P`).out.trim()
       pty.write('pwd\r')
@@ -1127,7 +1154,7 @@ describe('remote helper on a real Linux host', () => {
     // `open`: its settings.json is 300 KiB of valid JSON (over the 256 KiB
     // bound), and its settings.local.json can be written by anyone (0666).
     const big = JSON.stringify({ ...JSON.parse(hookText('big')), pad: 'x'.repeat(300 * 1024) })
-    const made = sshRun(`umask 077 && mkdir -p ${d}/proj/open/.claude && cat > ${d}/proj/open/.claude/settings.json && printf '%s' '${hookText('open')}' > ${d}/proj/open/.claude/settings.local.json && chmod 666 ${d}/proj/open/.claude/settings.local.json && stat -c '%a %s' ${d}/proj/open/.claude/settings.local.json ${d}/proj/open/.claude/settings.json`, Buffer.from(big))
+    const made = sshRun(`umask 077 && mkdir -p ${d}/proj/open/.claude && cat > ${d}/proj/open/.claude/settings.json && printf '%s' '${hookText('open')}' > ${d}/proj/open/.claude/settings.local.json && chmod 666 ${d}/proj/open/.claude/settings.local.json && ${TOOLS.modeAndSize} ${d}/proj/open/.claude/settings.local.json ${d}/proj/open/.claude/settings.json`, Buffer.from(big))
     note('proj-open-files', made.out)
     expect(made.out.trim().split('\n'), made.err).toEqual([`666 ${hookText('open').length}`, `600 ${Buffer.byteLength(big)}`])
     const open = await tabSettings('e2e-tab-open', `${d}/proj/open`)
@@ -1154,7 +1181,7 @@ describe('remote helper on a real Linux host', () => {
     if (onRunner()) expect(sudo, 'sudo with no password on the CI runner').toBe(true)
     if (!sudo) return
     // `other`: its settings.json is made another user's (nobody); still 0600.
-    const other = sshRun(`umask 077 && mkdir -p ${d}/proj/other/.claude && printf '%s' '${hookText('other')}' > ${d}/proj/other/.claude/settings.json && sudo -n chown nobody ${d}/proj/other/.claude/settings.json && stat -c '%U %a' ${d}/proj/other/.claude/settings.json`)
+    const other = sshRun(`umask 077 && mkdir -p ${d}/proj/other/.claude && printf '%s' '${hookText('other')}' > ${d}/proj/other/.claude/settings.json && sudo -n chown nobody ${d}/proj/other/.claude/settings.json && ${TOOLS.ownerAndMode} ${d}/proj/other/.claude/settings.json`)
     note('proj-other-file', other.out)
     expect(other.out.trim(), other.err).toBe('nobody 600')
     const theirs = await tabSettings('e2e-tab-other', `${d}/proj/other`)
@@ -1628,7 +1655,7 @@ describe('remote helper on a real Linux host', () => {
       pty.write('env AICC_HELPER_SESSION\r')
       await until('the hook mode\'s session variable', () => out.includes(`env AICC_HELPER_SESSION=${plan.helper.sid}`))
       // Its one session file, the user's alone, names the helper copy its CLI runs.
-      const modes = sshRun(`stat -c '%a %u' "${plan.helper.folder}" "${plan.helper.folder}/codex-launch.json"; id -u`).out.trim().split('\n')
+      const modes = sshRun(`${TOOLS.modeAndUid} "${plan.helper.folder}" "${plan.helper.folder}/codex-launch.json"; id -u`).out.trim().split('\n')
       const uid = modes.pop()
       expect(modes).toEqual([`700 ${uid}`, `600 ${uid}`])
       expect(sshRun(`grep -c -F -e '/helper/${machine.helper.folder}/' "${plan.helper.folder}/codex-launch.json"`).out.trim()).not.toBe('0')
@@ -1761,7 +1788,7 @@ describe('remote helper on a real Linux host', () => {
   })
 
   it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder\'s files name it, and the next Check removes it, named (2.1.3-beta.19 section 1.2; aicc_planning#442)', async () => {
-    const other = await readBundledLinuxHelper(await otherBuild())
+    const other = await readBundledLinuxHelper(await otherBuild(), legLinuxRow(LEG))
     if (!other.ok) throw new Error(`the other build and its manifest do not read: ${other.why}`)
     expect(other.helper.sha256).not.toBe(helper.sha256)
     expect(other.helper.version).not.toBe(helper.version)
@@ -1873,7 +1900,7 @@ describe('remote helper on a real Linux host', () => {
     const secret = `e2e-not-a-token-${tag}`
     try {
       for (const id of [a, b]) expect(await prepareAccountFolder(ctx, rec, via, id, 'make', 'keep'), id).toEqual({ ok: true, own: [] })
-      const shape = sshRun(`stat -c '%a %u' "${folderA}" "$HOME/.aicc/accounts"; id -u; cat "${folderA}/.aicc-account"; for n in projects memory agents skills commands plugins CLAUDE.md; do readlink "${folderA}/$n"; done`).out.trim().split('\n')
+      const shape = sshRun(`${TOOLS.modeAndUid} "${folderA}" "$HOME/.aicc/accounts"; id -u; cat "${folderA}/.aicc-account"; for n in projects memory agents skills commands plugins CLAUDE.md; do readlink "${folderA}/$n"; done`).out.trim().split('\n')
       note('account-folder', shape)
       const uid = shape[2]
       // The marker names the profile id and this install (2.1.3-beta.20 fix round, MAJOR-1).
@@ -1967,7 +1994,7 @@ describe('remote helper on a real Linux host', () => {
       const png = randomBytes(200_000)
       const first = await pty.putPicture(png, 'png')
       expect(first.sha256).toBe(sha(png))
-      const read = sshRun(`sha256sum "${pictures}/${first.name}" | cut -d' ' -f1; stat -c '%a %u' "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
+      const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
       note('paste-tab-read', read)
       const uid = read.pop()
       expect(read).toEqual([sha(png), `700 ${uid}`, `600 ${uid}`])
@@ -2017,7 +2044,7 @@ describe('remote helper on a real Linux host', () => {
       // A round trip: stored, and read back on the host by its hash.
       const stored = await conn.putFile('paste-1.png', data)
       expect(stored.sha256).toBe(sha(data))
-      expect(sshRun(`sha256sum "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
+      expect(sshRun(`${TOOLS.sha256} "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
       ph1.roundTrip = stored.sha256
       // The session's 100 MiB, which the holder reads from its own folder on
       // the host: a sparse file there makes what it holds, with one more
@@ -2079,10 +2106,10 @@ describe('remote helper on a real Linux host', () => {
     // matched, and so did this test's own ssh client when the host is this
     // machine (the CI job's localhost sshd; run 45336427954's reading lists
     // both). Kept as a reading, not a check, so the record shows such a match.
-    note('self-match', sshRun(`pgrep -a -f -- "[.]aicc/${machine.did}"; test -e "$HOME/.aicc/${machine.did}" || true`).out)
+    note('self-match', sshRun(`${TOOLS.processList} -- "[.]aicc/${machine.did}"; test -e "$HOME/.aicc/${machine.did}" || true`).out)
     // So the device id is given as $D: this check's own command line never
     // holds ".aicc/<did>", and the processes it lists are the run's own.
-    const left = sshRun(`D=${machine.did}; ls -A "$HOME/.aicc" 2>/dev/null | wc -l; test -e "$HOME/.aicc/$D" && echo there || echo gone; pgrep -a -f -- "[.]aicc/$D" || true`)
+    const left = sshRun(`D=${machine.did}; ls -A "$HOME/.aicc" 2>/dev/null | wc -l; test -e "$HOME/.aicc/$D" && echo there || echo gone; ${TOOLS.processList} -- "[.]aicc/$D" || true`)
     note('left', left.out)
     // As many entries in ~/.aicc as before the run (none on a fresh account), the device folder gone, no process of the run.
     const [count, gone, ...procs] = left.out.trim().split('\n').map((l) => l.trim())

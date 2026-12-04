@@ -15,6 +15,11 @@
 //!                         flood done
 //! title <text>        ->  the window title set to <text> (OSC 0), then
 //!                         title set
+//! argv                ->  argv <n>: <hex>,<hex>,... its own argument list as
+//!                         it was started, the program as named first, each
+//!                         argument's bytes in hex, so a test reads where one
+//!                         argument ends on any OS (a joined command line
+//!                         cannot show it)
 //! draw-codex <model>  ->  the screen cleared and drawn as Codex's ready,
 //!                         empty composer (its prompt glyph on the top row,
 //!                         its footer naming <model> two rows under it), the
@@ -88,7 +93,13 @@ fn main() {
             let _ = out.flush();
             std::process::exit(code.trim().parse::<i32>().unwrap_or(1));
         }
-        if text == "pwd" {
+        if text == "argv" {
+            // 2.1.3-beta.29 (plan section 5.8): what this process was handed at
+            // its start, read by the remote helper device check on every host
+            // system in place of a read of the process's command line there.
+            let all: Vec<String> = std::env::args_os().map(|a| hex(&os_bytes(&a))).collect();
+            let _ = writeln!(out, "argv {}: {}", all.len(), all.join(","));
+        } else if text == "pwd" {
             match std::env::current_dir() {
                 Ok(dir) => {
                     let _ = writeln!(out, "cwd: {}", dir.display());
@@ -152,6 +163,24 @@ fn main() {
         }
         let _ = out.flush();
     }
+}
+
+/// `bytes` as lower-case hex, two digits a byte.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// An argument's bytes as the OS gave them: exactly on Unix; on Windows, its
+/// UTF-16 text as UTF-8 (lossy only for text that is not valid Unicode).
+#[cfg(unix)]
+fn os_bytes(arg: &std::ffi::OsStr) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    arg.as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn os_bytes(arg: &std::ffi::OsStr) -> Vec<u8> {
+    arg.to_string_lossy().into_owned().into_bytes()
 }
 
 /// A copy of this program run with `args` and no standard handles, with no

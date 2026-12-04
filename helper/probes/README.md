@@ -622,6 +622,60 @@ the stand-in Codex wrote for the ask (the record whose byte count the result
 names), that the review started under that sshd by the helper's run mode and
 never under the check's own process (the runner's app side).
 
+From 2.1.3-beta.29 (plan section 5.7) the job is a matrix with one leg per
+Linux host system. This file has a third mode for a CI leg,
+`REMOTE_REVIEW_CODEX=real-ci`: the REAL Codex 0.157.1 the job installed,
+meant to answer P11's model stand-in on the runner's loopback. A step after
+the device check's verdict puts that Codex on the login PATH where the rc step
+put the stand-in, and a step after the review check's verdict, whatever it
+was, puts the stand-in back, so the paste check and every later check see
+what they see on `linux-x64`. The review's argv still passes
+`--ignore-user-config`, so the model is named through the environment: every
+Codex run there gets the machine's environment (`hostRunEnv`) plus
+`CODEX_HOME`, a Codex home in the run's own host folder signed in before PV1
+with a key made up for the run and given to `codex login --with-api-key` on
+standard input, and `OPENAI_BASE_URL`, the stand-in's address. PV1 reads that
+the turn reached the stand-in and that no stand-in Codex record was written;
+step 6 is asked as on a host line (the fake CLI's tab and the file's own call)
+and reads that the review's Codex reached the stand-in; step 7 runs real
+Claude Code as on `linux-x64`.
+
+A `real-ci` pass on the arm64 leg opens that row's review proof (decided, plan
+Q6): it prints the `REMOTE_REVIEW_PROVEN` entry to record, as a host line
+does. What it proves: on arm64 Linux, the real Codex 0.157.1 runs the
+review's argv through the helper's run mode with no terminal, its turn
+reaches a model, its events are read, and PV2's host read matches this
+computer's. What it does not prove: a signed-in account's own model
+answering a review there. The entry is recorded on that basis, and says so
+where it is recorded. If the run cannot be set up (plan fact F12), the leg
+runs with `stand-in` as `linux-x64` does, and the arm64 proof stays closed.
+
+That is where it stands. The `linux-arm64` leg's first `real-ci` run (CI run
+47323438162, 4 Dec 2026, `ubuntu-24.04-arm`) did not hold F12: Codex 0.157.1,
+with `OPENAI_BASE_URL` set to the stand-in, opened its Responses connection to
+the vendor's own address (`wss://api.openai.com/v1/responses`), which refused
+the made-up key with 401, and PV1's run exited 1; the stand-in saw no request.
+Every other check of that leg passed. So the leg runs `stand-in`, the arm64
+review proof stays closed, and the mode and the job's swap and restore steps
+stay for a later leg.
+
+That run also sent the made-up key to the vendor's own address. The mode's run
+environment now sends every address but the loopback to a dead port
+(`HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY`, with `NO_PROXY` naming the
+loopback), as the keychain readings do, so a connection that honours them
+fails instead. Whether the real client's websocket honours them is not shown
+(no leg runs the mode): the first leg to turn it on must show, before relying
+on it, that a run with them and no stand-in fails to connect rather than
+reach the vendor.
+
+The proxy names are upper case only. The environment reaches the host in the
+helper's `run` request, and the helper refuses a request that names a variable
+twice with the case ignored (`an environment name is given twice (case
+ignored)`, exit 1 with nothing started), so a lower-case copy of each would
+stop every run and a check that wants a run to fail to connect would pass on
+that refusal. The helper starts the program with exactly the request's
+environment, so no lower-case name is there to override them.
+
 ## Status
 
 Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see
@@ -640,8 +694,10 @@ of it, answering P11's model stand-in with its scripted review turn; the
 readings are in the header of `tests/live/remote-review.live.ts`). The one
 recorded change from that CI line is the stand-in Codex: the plan names real
 Codex 0.157.1 against P11, and the review's argv passes
-`--ignore-user-config` with a fixed host environment, so it cannot be pointed
-at a loopback model.
+`--ignore-user-config` with a fixed host environment, so a config file cannot
+point it at a loopback model. From 2.1.3-beta.29 the `real-ci` mode tries
+the environment instead (above); on Codex 0.157.1 that did not reach P11
+either (plan fact F12), so both Linux legs keep the stand-in.
 
 ## Results
 

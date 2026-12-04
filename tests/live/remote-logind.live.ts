@@ -24,6 +24,11 @@
  *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
+ *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
+ *                           the leg (2.1.3-beta.29): its row of the helper table and
+ *                           the host's expected answers (tests/live/host-tools.ts);
+ *                           in CI each is given, on a host line none is needed for
+ *                           Linux x86-64
  *
  * In order: the control (a login there is a logind session, and logind
  * ends a login's processes at its end); Add and Check (the Check reads
@@ -73,6 +78,7 @@ import { routeSshTab } from '../../src/main/remote-helper/route'
 import { holderLabel } from '../../src/main/remote-helper/scripts'
 import { readListing, readRecord, type HolderRecord } from '../../src/main/session-helper/protocol'
 import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { legLinuxRow, legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -80,6 +86,9 @@ const need = (name: string): string => {
   if (!v) throw new Error(`${name} is not set: this check needs it (see the file's header)`)
   return v
 }
+/** The leg this run is on: its row of the helper table and the host's
+ *  expected answers (tests/live/host-tools.ts). */
+const LEG = legOf()
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -254,7 +263,8 @@ beforeAll(async () => {
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   // Its logind settings and its sshd are the job's own: the job's runner only.
   if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s own sshd on 127.0.0.1 only')
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') })
+  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
+  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)
