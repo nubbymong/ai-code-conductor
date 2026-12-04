@@ -22,7 +22,7 @@ import {
   manifestText,
   sha256Hex,
 } from '../../../scripts/verify-bundled-helper.mjs'
-import { helperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import { helperManifest, hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
 import {
   DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, elf32ArmStaticProblems, HOST_HELPERS, hostFileProblems, LINUX_ARMV7_HELPER, LINUX_ARMV7_HELPER_SOURCE, machoProblems,
 } from '../../../scripts/verify-bundled-helper.mjs'
@@ -52,6 +52,10 @@ const WIN_TODAY = Buffer.from(buildPe({ imports: TODAYS_HELPER }).bytes)
 const LINUX_STATIC = buildElf({ body: [1, 2, 3, 4] })
 /** A static-pie AArch64 program, as Rust's aarch64 musl target links it. */
 const ARM_STATIC = buildElf({ machine: 183, body: [5, 6, 7, 8] })
+/** A static ARMv7 hard-float program, and the two thin signed macOS programs (2.1.3-beta.29). */
+const ARMV7_STATIC = buildElf32Arm({ body: [9, 10, 11, 12] })
+const MACOS_ARM64 = buildMacho({ body: [13, 14, 15, 16] })
+const MACOS_X64 = buildMacho({ cpu: MACHO_CPU_X86_64, body: [17, 18, 19, 20] })
 
 function fakeFs(files: Record<string, Buffer>) {
   return {
@@ -78,19 +82,38 @@ const linuxHelper = join(RES, 'helper', 'linux-x64', 'aicc-helper')
 const linuxFolder = join(RES, 'helper', 'linux-x64')
 const armHelper = join(RES, 'helper', 'linux-arm64', 'aicc-helper')
 const armFolder = join(RES, 'helper', 'linux-arm64')
+const armv7Helper = join(RES, 'helper', 'linux-armv7', 'aicc-helper')
+const armv7Folder = join(RES, 'helper', 'linux-armv7')
+const macArmHelper = join(RES, 'helper', 'darwin-arm64', 'aicc-helper')
+const macArmFolder = join(RES, 'helper', 'darwin-arm64')
+const macX64Helper = join(RES, 'helper', 'darwin-x64', 'aicc-helper')
+const macX64Folder = join(RES, 'helper', 'darwin-x64')
 const manifestFile = join(RES, 'helper', 'manifest.json')
 
-/** The manifest for the two Linux helpers' bytes, as the writer writes it. */
-const manifestFor = (x64: Buffer, arm: Buffer = ARM_STATIC, version = '0.1.0') => Buffer.from(manifestText(makeManifest({ version, sha256: { [LINUX_HELPER]: sha256Hex(x64), [LINUX_ARM64_HELPER]: sha256Hex(arm) } })))
+/** The three host helpers added in 2.1.3-beta.29, by the name windowsPackage takes. */
+type Newer = { armv7?: Buffer; macArm?: Buffer; macX64?: Buffer }
 
-/** A whole Windows package: the helper, the two static Linux helpers and their manifest, each as given. */
-function windowsPackage(over: { exe?: Buffer; linux?: Buffer | null; arm?: Buffer | null; manifest?: Buffer | null; more?: Record<string, Buffer> } = {}) {
-  const linux = over.linux === undefined ? LINUX_STATIC : over.linux
-  const arm = over.arm === undefined ? ARM_STATIC : over.arm
+/** The manifest for the five host helpers' bytes, as the writer writes it (each of the newer three as packaged unless named). */
+const manifestFor = (x64: Buffer, arm: Buffer = ARM_STATIC, version = '0.1.0', newer: Newer = {}) => Buffer.from(manifestText(makeManifest({
+  version,
+  sha256: {
+    [LINUX_HELPER]: sha256Hex(x64), [LINUX_ARM64_HELPER]: sha256Hex(arm), [LINUX_ARMV7_HELPER]: sha256Hex(newer.armv7 ?? ARMV7_STATIC),
+    [DARWIN_ARM64_HELPER]: sha256Hex(newer.macArm ?? MACOS_ARM64), [DARWIN_X64_HELPER]: sha256Hex(newer.macX64 ?? MACOS_X64),
+  },
+})))
+
+/** A whole Windows package: the helper, the five host helpers and their manifest, each as given (null: not there). */
+function windowsPackage(over: { exe?: Buffer; linux?: Buffer | null; arm?: Buffer | null; armv7?: Buffer | null; macArm?: Buffer | null; macX64?: Buffer | null; manifest?: Buffer | null; more?: Record<string, Buffer> } = {}) {
+  const pick = (b: Buffer | null | undefined, packaged: Buffer) => (b === undefined ? packaged : b)
+  const linux = pick(over.linux, LINUX_STATIC)
+  const arm = pick(over.arm, ARM_STATIC)
+  const armv7 = pick(over.armv7, ARMV7_STATIC)
+  const macArm = pick(over.macArm, MACOS_ARM64)
+  const macX64 = pick(over.macX64, MACOS_X64)
   const files: Record<string, Buffer> = { [exe('win32')]: over.exe ?? WIN_STATIC }
-  if (linux !== null) files[linuxHelper] = linux
-  if (arm !== null) files[armHelper] = arm
-  const manifest = over.manifest === undefined ? manifestFor(linux ?? LINUX_STATIC, arm ?? ARM_STATIC) : over.manifest
+  for (const [file, bytes] of [[linuxHelper, linux], [armHelper, arm], [armv7Helper, armv7], [macArmHelper, macArm], [macX64Helper, macX64]] as const) if (bytes !== null) files[file] = bytes
+  const newer = { armv7: armv7 ?? undefined, macArm: macArm ?? undefined, macX64: macX64 ?? undefined }
+  const manifest = over.manifest === undefined ? manifestFor(linux ?? LINUX_STATIC, arm ?? ARM_STATIC, '0.1.0', newer) : over.manifest
   if (manifest !== null) files[manifestFile] = manifest
   return { ...files, ...(over.more ?? {}) }
 }
@@ -106,13 +129,13 @@ describe('verify-bundled-helper: the installer carries the session helper', () =
       expect(problems, platform).toEqual([])
       expect(version).toHaveBeenCalledWith(exe(platform))
       // Only the Windows package's files are read whole: its helper's imports,
-      // the two Linux helpers and the manifest. The others are not PE images.
-      if (platform === 'win32') expect(read.mock.calls.map((c) => c[0]).sort()).toEqual([exe('win32'), linuxHelper, armHelper, manifestFile].sort())
+      // the five host helpers and the manifest. The others are not PE images.
+      if (platform === 'win32') expect(read.mock.calls.map((c) => c[0]).sort()).toEqual([exe('win32'), linuxHelper, armHelper, armv7Helper, macArmHelper, macX64Helper, manifestFile].sort())
       else expect(read).not.toHaveBeenCalled()
     }
     expect(helperExeName('win32')).toBe('aicc-helper.exe')
     expect(helperExeName('linux')).toBe('aicc-helper')
-    expect(expectedEntries('win32')).toEqual(['aicc-helper.exe', 'linux-x64', 'linux-arm64', 'manifest.json'])
+    expect(expectedEntries('win32')).toEqual(['aicc-helper.exe', 'linux-x64', 'linux-arm64', 'linux-armv7', 'darwin-arm64', 'darwin-x64', 'manifest.json'])
     expect(expectedEntries('linux')).toEqual(['aicc-helper'])
     expect(expectedEntries('darwin')).toEqual(['aicc-helper'])
   })
@@ -310,79 +333,142 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     expect(elfStaticProblems(buildElf().subarray(0, 100))).toEqual(['has no program headers that can be read'])
   })
 
-  it('the manifest is exactly {v: 1, files: [{path, version, sha256}, {path, version, sha256}]}: the x86-64 helper, then the arm64 one', () => {
+  it('the manifest is exactly {v: 1, files: [{path, version, sha256}, ...]}: the five host helpers in the table\'s order; four, six or another order fail', () => {
     const x = sha256Hex(LINUX_STATIC)
     const a = sha256Hex(ARM_STATIC)
-    const sha256 = { [LINUX_HELPER]: x, [LINUX_ARM64_HELPER]: a }
-    const one = { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: x }
-    const two = { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: a }
-    const good = { v: 1, files: [one, two] }
-    const problems = (m: unknown) => manifestProblems(typeof m === 'string' ? m : JSON.stringify(m), { expectedVersion: '0.1.0', sha256 })
+    const r = sha256Hex(ARMV7_STATIC)
+    const m = sha256Hex(MACOS_ARM64)
+    const i = sha256Hex(MACOS_X64)
+    const sha256 = { [LINUX_HELPER]: x, [LINUX_ARM64_HELPER]: a, [LINUX_ARMV7_HELPER]: r, [DARWIN_ARM64_HELPER]: m, [DARWIN_X64_HELPER]: i }
+    const entry = (path: string, sha: string) => ({ path, version: '0.1.0', sha256: sha })
+    const one = entry('linux-x64/aicc-helper', x)
+    const two = entry('linux-arm64/aicc-helper', a)
+    const three = entry('linux-armv7/aicc-helper', r)
+    const four = entry('darwin-arm64/aicc-helper', m)
+    const five = entry('darwin-x64/aicc-helper', i)
+    const all = [one, two, three, four, five]
+    const good = { v: 1, files: all }
+    const problems = (mf: unknown) => manifestProblems(typeof mf === 'string' ? mf : JSON.stringify(mf), { expectedVersion: '0.1.0', sha256 })
     expect(problems(good)).toEqual([])
     expect(makeManifest({ version: '0.1.0', sha256 })).toEqual(good)
     // A hash given for a path the table does not have is never listed; the order is the table's.
-    expect(makeManifest({ version: '0.1.0', sha256: { [LINUX_ARM64_HELPER]: a, 'darwin-arm64/aicc-helper': x, [LINUX_HELPER]: x } })).toEqual(good)
-    expect(makeManifest({ version: '0.1.0', sha256: { [LINUX_HELPER]: x } })).toEqual({ v: 1, files: [one] })
+    expect(makeManifest({ version: '0.1.0', sha256: { [DARWIN_X64_HELPER]: i, 'linux-armv6/aicc-helper': x, [LINUX_ARMV7_HELPER]: r, [LINUX_HELPER]: x, [DARWIN_ARM64_HELPER]: m, [LINUX_ARM64_HELPER]: a, 'freebsd-x64/aicc-helper': x } })).toEqual(good)
+    expect(makeManifest({ version: '0.1.0', sha256: { [DARWIN_ARM64_HELPER]: m, [LINUX_HELPER]: x } })).toEqual({ v: 1, files: [one, four] })
     expect(manifestText(good)).toBe(`${JSON.stringify(good, null, 2)}\n`)
     expect(problems('not json')).toEqual(['is not JSON'])
     expect(problems([good])).toEqual(['is not a JSON object'])
     expect(problems({ ...good, extra: 1 })).toEqual(['has the fields extra, files, v, not exactly v and files'])
     expect(problems({ ...good, v: 2 })).toEqual(['is version 2, not 1'])
     expect(problems({ v: 1, files: {} })).toEqual(['files is not a list'])
-    const count = (n: number) => [`lists ${n} files, not exactly 2 (the Linux helpers linux-x64/aicc-helper and linux-arm64/aicc-helper)`]
+    const count = (n: number) => [`lists ${n} files, not exactly 5 (the host helpers linux-x64/aicc-helper, linux-arm64/aicc-helper, linux-armv7/aicc-helper, darwin-arm64/aicc-helper, darwin-x64/aicc-helper, in that order)`]
     expect(problems({ v: 1, files: [] })).toEqual(count(0))
-    // A package's manifest without either helper fails.
-    expect(problems({ v: 1, files: [one] })).toEqual(count(1))
-    expect(problems({ v: 1, files: [two] })).toEqual(count(1))
-    expect(problems({ v: 1, files: [one, two, { ...one, path: 'darwin-arm64/aicc-helper' }] })).toEqual(count(3))
-    expect(problems({ v: 1, files: [{ path: 'linux-x64/aicc-helper', version: '0.1.0' }, two] })).toEqual(['its entry 1 has the fields path, version, not exactly path, version and sha256'])
-    expect(problems({ v: 1, files: [{ ...one, path: 'aicc-helper' }, two] })).toEqual(['its entry 1 names "aicc-helper", not linux-x64/aicc-helper'])
-    // In the other order, each entry is refused in the other's place.
-    expect(problems({ v: 1, files: [two, one] })).toEqual(['its entry 1 names "linux-arm64/aicc-helper", not linux-x64/aicc-helper', 'its entry 2 names "linux-x64/aicc-helper", not linux-arm64/aicc-helper'])
-    expect(problems({ v: 1, files: [one, { ...two, version: '0.0.9' }] })).toEqual(['its entry 2 says version "0.0.9", not 0.1.0'])
-    expect(problems({ v: 1, files: [one, { ...two, sha256: a.toUpperCase() }] })).toEqual(['its entry 2 has a sha256 that is not 64 lower-case hex characters'])
-    expect(problems({ v: 1, files: [{ ...one, sha256: '0'.repeat(64) }, two] })).toEqual([`its entry 1 says sha256 ${'0'.repeat(64)}, but the packaged linux-x64/aicc-helper's is ${x}`])
-    // The arm64 entry holding the x86-64 file's hash (one file in both places) fails.
-    expect(problems({ v: 1, files: [one, { ...two, sha256: x }] })).toEqual([`its entry 2 says sha256 ${x}, but the packaged linux-arm64/aicc-helper's is ${a}`])
-    // The Windows helper is refused wherever it is listed, beside the Linux helpers too.
+    // Four: a package's manifest without any one of the five fails.
+    for (let k = 0; k < all.length; k++) expect(problems({ v: 1, files: all.filter((_, j) => j !== k) }), all[k].path).toEqual(count(4))
+    // The two Linux files alone (a package's manifest before 2.1.3-beta.29) fail.
+    expect(problems({ v: 1, files: [one, two] })).toEqual(count(2))
+    // Six: a sixth row, or one of the five listed twice.
+    expect(problems({ v: 1, files: [...all, entry('linux-armv6/aicc-helper', x)] })).toEqual(count(6))
+    expect(problems({ v: 1, files: [...all, five] })).toEqual(count(6))
+    expect(problems({ v: 1, files: [{ path: 'linux-x64/aicc-helper', version: '0.1.0' }, two, three, four, five] })).toEqual(['its entry 1 has the fields path, version, not exactly path, version and sha256'])
+    expect(problems({ v: 1, files: [{ ...one, path: 'aicc-helper' }, two, three, four, five] })).toEqual(['its entry 1 names "aicc-helper", not linux-x64/aicc-helper'])
+    // In another order, each entry is refused in the other's place.
+    expect(problems({ v: 1, files: [two, one, three, four, five] })).toEqual(['its entry 1 names "linux-arm64/aicc-helper", not linux-x64/aicc-helper', 'its entry 2 names "linux-x64/aicc-helper", not linux-arm64/aicc-helper'])
+    expect(problems({ v: 1, files: [one, two, three, five, four] })).toEqual(['its entry 4 names "darwin-x64/aicc-helper", not darwin-arm64/aicc-helper', 'its entry 5 names "darwin-arm64/aicc-helper", not darwin-x64/aicc-helper'])
+    expect(problems({ v: 1, files: [one, two, four, three, five] })).toEqual(['its entry 3 names "darwin-arm64/aicc-helper", not linux-armv7/aicc-helper', 'its entry 4 names "linux-armv7/aicc-helper", not darwin-arm64/aicc-helper'])
+    expect(problems({ v: 1, files: [...all].reverse() })).toEqual([
+      'its entry 1 names "darwin-x64/aicc-helper", not linux-x64/aicc-helper',
+      'its entry 2 names "darwin-arm64/aicc-helper", not linux-arm64/aicc-helper',
+      'its entry 4 names "linux-arm64/aicc-helper", not darwin-arm64/aicc-helper',
+      'its entry 5 names "linux-x64/aicc-helper", not darwin-x64/aicc-helper',
+    ])
+    expect(problems({ v: 1, files: [one, { ...two, version: '0.0.9' }, three, four, five] })).toEqual(['its entry 2 says version "0.0.9", not 0.1.0'])
+    expect(problems({ v: 1, files: [one, two, three, { ...four, sha256: m.toUpperCase() }, five] })).toEqual(['its entry 4 has a sha256 that is not 64 lower-case hex characters'])
+    expect(problems({ v: 1, files: [{ ...one, sha256: '0'.repeat(64) }, two, three, four, five] })).toEqual([`its entry 1 says sha256 ${'0'.repeat(64)}, but the packaged linux-x64/aicc-helper's is ${x}`])
+    // The arm64 entry holding the x86-64 file's hash, and the Intel Mac entry holding the x86-64 Linux file's (one file in two places), fail.
+    expect(problems({ v: 1, files: [one, { ...two, sha256: x }, three, four, five] })).toEqual([`its entry 2 says sha256 ${x}, but the packaged linux-arm64/aicc-helper's is ${a}`])
+    expect(problems({ v: 1, files: [one, two, three, four, { ...five, sha256: x }] })).toEqual([`its entry 5 says sha256 ${x}, but the packaged darwin-x64/aicc-helper's is ${i}`])
+    // The Windows helper is refused wherever it is listed, beside the host helpers too.
     for (const path of ['aicc-helper.exe', 'resources/helper/aicc-helper.exe', 'AICC-HELPER.EXE']) {
-      expect(problems({ v: 1, files: [one, two, { ...one, path }] })[0], path).toMatch(/^lists the Windows helper/)
+      expect(problems({ v: 1, files: [...all, { ...one, path }] })[0], path).toMatch(/^lists the Windows helper/)
     }
   })
 
-  it('the writer makes the manifest the check accepts from both helpers, and refuses either one missing or not static for its own machine before anything is packaged', () => {
+  it('the writer makes the manifest the check accepts from all five host helpers, and refuses any one missing or not its row\'s kind of file before anything is packaged', () => {
+    const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
+    const all = { [LINUX_HELPER_SOURCE]: LINUX_STATIC, [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC, [LINUX_ARMV7_HELPER_SOURCE]: ARMV7_STATIC, [DARWIN_ARM64_HELPER_SOURCE]: MACOS_ARM64, [DARWIN_X64_HELPER_SOURCE]: MACOS_X64 }
+    const made = hostHelperManifest(all, cargo)
+    expect(made.problems).toEqual([])
+    const sha256 = { [LINUX_HELPER]: sha256Hex(LINUX_STATIC), [LINUX_ARM64_HELPER]: sha256Hex(ARM_STATIC), [LINUX_ARMV7_HELPER]: sha256Hex(ARMV7_STATIC), [DARWIN_ARM64_HELPER]: sha256Hex(MACOS_ARM64), [DARWIN_X64_HELPER]: sha256Hex(MACOS_X64) }
+    expect(made.text).toBe(manifestText(makeManifest({ version: '0.1.0', sha256 })))
+    expect(JSON.parse(made.text!).files.map((f: { path: string }) => f.path)).toEqual(HOST_HELPERS.map((h: { path: string }) => h.path))
+    expect(manifestProblems(made.text!, { expectedVersion: '0.1.0', sha256 })).toEqual([])
+    // And the whole package with it passes.
+    expect(check('win32', windowsPackage({ manifest: Buffer.from(made.text!) })).problems).toEqual([])
+    // A package needs all five: by default any one missing stops it.
+    for (const h of HOST_HELPERS) expect(hostHelperManifest({ ...all, [h.source]: null }, cargo), h.id).toEqual({ problems: [`${h.source} is missing or empty`] })
+    expect(hostHelperManifest({ ...all, [DARWIN_X64_HELPER_SOURCE]: Buffer.alloc(0) }, cargo)).toEqual({ problems: [`${DARWIN_X64_HELPER_SOURCE} is missing or empty`] })
+    expect(hostHelperManifest(null, cargo)).toEqual({ problems: HOST_HELPERS.map((h: { source: string }) => `${h.source} is missing or empty`) })
+    // The two Linux files alone (what a package carried before 2.1.3-beta.29): the three newer ones are named.
+    expect(hostHelperManifest({ [LINUX_HELPER_SOURCE]: LINUX_STATIC, [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo)).toEqual({ problems: [`${LINUX_ARMV7_HELPER_SOURCE} is missing or empty`, `${DARWIN_ARM64_HELPER_SOURCE} is missing or empty`, `${DARWIN_X64_HELPER_SOURCE} is missing or empty`] })
+    // Each is checked for its own row's kind of file.
+    for (const [source, wrong, why] of [
+      [LINUX_HELPER_SOURCE, buildElf({ needed: true }), ['names a shared library (a NEEDED entry), so it is not static']],
+      [LINUX_ARM64_HELPER_SOURCE, LINUX_STATIC, ['is built for ELF machine 62, not AArch64 (183)']],
+      [LINUX_ARMV7_HELPER_SOURCE, ELF32_ARM_CONTROLS.dynamic(), ['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static']],
+      [LINUX_ARMV7_HELPER_SOURCE, ELF32_ARM_CONTROLS['soft-float'](), ['is not built for the hard-float ABI (its flags are 0x05000200, without 0x400)']],
+      [LINUX_ARMV7_HELPER_SOURCE, ARM_STATIC, ['is not a 32-bit ELF file']],
+      [DARWIN_ARM64_HELPER_SOURCE, buildFatMacho([MACOS_ARM64, MACOS_X64]), ['is a universal (fat) Mach-O file, not a thin one for one architecture']],
+      [DARWIN_ARM64_HELPER_SOURCE, buildMacho({ signed: false }), ['carries no code signature (no LC_CODE_SIGNATURE load command)']],
+      [DARWIN_ARM64_HELPER_SOURCE, buildMacho({ total: 80 }), ['has load commands that run past their stated total (80 bytes)']],
+      [DARWIN_X64_HELPER_SOURCE, MACOS_ARM64, ['is built for Mach-O CPU 0x0100000c, not x86-64 (0x01000007)']],
+      [DARWIN_X64_HELPER_SOURCE, LINUX_STATIC, ['is not a 64-bit Mach-O file']],
+    ] as Array<[string, Buffer, string[]]>) {
+      expect(hostHelperManifest({ ...all, [source]: wrong }, cargo), `${source}: ${why[0]}`).toEqual({ problems: why.map((w) => `${source} ${w}`) })
+    }
+    // The two macOS files swapped: each is refused in the other's place.
+    expect(hostHelperManifest({ ...all, [DARWIN_ARM64_HELPER_SOURCE]: MACOS_X64, [DARWIN_X64_HELPER_SOURCE]: MACOS_ARM64 }, cargo)).toEqual({ problems: [`${DARWIN_ARM64_HELPER_SOURCE} is built for Mach-O CPU 0x01000007, not arm64 (0x0100000c)`, `${DARWIN_X64_HELPER_SOURCE} is built for Mach-O CPU 0x0100000c, not x86-64 (0x01000007)`] })
+    expect(hostHelperManifest(all, '[dependencies]\n')).toEqual({ problems: ['helper/Cargo.toml names no package version'] })
+  })
+
+  it('a dev run, the remote helper device check (x86-64 only) and a build job list what they have: --only-present', () => {
+    const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
+    const x64Only = hostHelperManifest({ [LINUX_HELPER_SOURCE]: LINUX_STATIC }, cargo, { onlyPresent: true })
+    expect(x64Only).toEqual({ problems: [], text: manifestText({ v: 1, files: [{ path: LINUX_HELPER, version: '0.1.0', sha256: sha256Hex(LINUX_STATIC) }] }) })
+    const armv7Only = hostHelperManifest({ [LINUX_ARMV7_HELPER_SOURCE]: ARMV7_STATIC }, cargo, { onlyPresent: true })
+    expect(armv7Only.text).toBe(manifestText({ v: 1, files: [{ path: LINUX_ARMV7_HELPER, version: '0.1.0', sha256: sha256Hex(ARMV7_STATIC) }] }))
+    // The macOS job's two files, in the table's order.
+    const macs = hostHelperManifest({ [DARWIN_X64_HELPER_SOURCE]: MACOS_X64, [DARWIN_ARM64_HELPER_SOURCE]: MACOS_ARM64 }, cargo, { onlyPresent: true })
+    expect(JSON.parse(macs.text!).files.map((f: { path: string }) => f.path)).toEqual([DARWIN_ARM64_HELPER, DARWIN_X64_HELPER])
+    // Still at least one, and each one there still checked.
+    expect(hostHelperManifest({}, cargo, { onlyPresent: true })).toEqual({ problems: [`no host helper is there: ${LINUX_HELPER_SOURCE}, ${LINUX_ARM64_HELPER_SOURCE}, ${LINUX_ARMV7_HELPER_SOURCE}, ${DARWIN_ARM64_HELPER_SOURCE}, ${DARWIN_X64_HELPER_SOURCE}`] })
+    expect(hostHelperManifest({ [LINUX_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true })).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is built for ELF machine 183, not x86-64 (62)`] })
+    expect(hostHelperManifest({ [DARWIN_ARM64_HELPER_SOURCE]: MACOS_X64 }, cargo, { onlyPresent: true })).toEqual({ problems: [`${DARWIN_ARM64_HELPER_SOURCE} is built for Mach-O CPU 0x01000007, not arm64 (0x0100000c)`] })
+    expect(hostHelperManifest({ [LINUX_ARMV7_HELPER_SOURCE]: ELF32_ARM_CONTROLS['soft-float']() }, cargo, { onlyPresent: true })).toEqual({ problems: [`${LINUX_ARMV7_HELPER_SOURCE} is not built for the hard-float ABI (its flags are 0x05000200, without 0x400)`] })
+    // A package from such a manifest fails the packaged check.
+    expect(check('win32', windowsPackage({ manifest: Buffer.from(x64Only.text!) })).problems).toEqual([`${manifestFile} lists 1 files, not exactly 5 (the host helpers linux-x64/aicc-helper, linux-arm64/aicc-helper, linux-armv7/aicc-helper, darwin-arm64/aicc-helper, darwin-x64/aicc-helper, in that order)`])
+  })
+
+  it('the old two-row writer (helperManifest) keeps its answers for the callers that still use it, until they move', () => {
     const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
     const both = { [LINUX_HELPER_SOURCE]: LINUX_STATIC, [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }
     const made = helperManifest(both, cargo)
     expect(made.problems).toEqual([])
-    const sha256 = { [LINUX_HELPER]: sha256Hex(LINUX_STATIC), [LINUX_ARM64_HELPER]: sha256Hex(ARM_STATIC) }
-    expect(made.text).toBe(manifestText(makeManifest({ version: '0.1.0', sha256 })))
-    expect(manifestProblems(made.text!, { expectedVersion: '0.1.0', sha256 })).toEqual([])
-    // And the whole package with it passes.
-    expect(check('win32', windowsPackage({ manifest: Buffer.from(made.text!) })).problems).toEqual([])
-    // A package needs both: by default either one missing stops it.
+    expect(made.text).toBe(manifestText(makeManifest({ version: '0.1.0', sha256: { [LINUX_HELPER]: sha256Hex(LINUX_STATIC), [LINUX_ARM64_HELPER]: sha256Hex(ARM_STATIC) } })))
+    // It never asks for, or lists, the three newer files.
+    expect(helperManifest({ ...both, [LINUX_ARMV7_HELPER_SOURCE]: ARMV7_STATIC, [DARWIN_ARM64_HELPER_SOURCE]: MACOS_ARM64 }, cargo)).toEqual(made)
     expect(helperManifest({ ...both, [LINUX_ARM64_HELPER_SOURCE]: null }, cargo)).toEqual({ problems: [`${LINUX_ARM64_HELPER_SOURCE} is missing or empty`] })
     expect(helperManifest({ [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`] })
     expect(helperManifest({ ...both, [LINUX_HELPER_SOURCE]: Buffer.alloc(0) }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`] })
     expect(helperManifest(null, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`, `${LINUX_ARM64_HELPER_SOURCE} is missing or empty`] })
-    // Each is checked for its own machine.
     expect(helperManifest({ ...both, [LINUX_HELPER_SOURCE]: buildElf({ needed: true }) }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} names a shared library (a NEEDED entry), so it is not static`] })
     expect(helperManifest({ ...both, [LINUX_ARM64_HELPER_SOURCE]: LINUX_STATIC }, cargo)).toEqual({ problems: [`${LINUX_ARM64_HELPER_SOURCE} is built for ELF machine 62, not AArch64 (183)`] })
     expect(helperManifest({ [LINUX_HELPER_SOURCE]: ARM_STATIC, [LINUX_ARM64_HELPER_SOURCE]: LINUX_STATIC }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is built for ELF machine 183, not x86-64 (62)`, `${LINUX_ARM64_HELPER_SOURCE} is built for ELF machine 62, not AArch64 (183)`] })
     expect(helperManifest(both, '[dependencies]\n')).toEqual({ problems: ['helper/Cargo.toml names no package version'] })
-  })
-
-  it('a dev run and the remote helper device check (x86-64 only) list what they have: --only-present', () => {
-    const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
     const x64Only = helperManifest({ [LINUX_HELPER_SOURCE]: LINUX_STATIC }, cargo, { onlyPresent: true })
     expect(x64Only).toEqual({ problems: [], text: manifestText({ v: 1, files: [{ path: LINUX_HELPER, version: '0.1.0', sha256: sha256Hex(LINUX_STATIC) }] }) })
-    const armOnly = helperManifest({ [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true })
-    expect(armOnly.text).toBe(manifestText({ v: 1, files: [{ path: LINUX_ARM64_HELPER, version: '0.1.0', sha256: sha256Hex(ARM_STATIC) }] }))
-    // Still at least one, and each one there still checked.
+    expect(helperManifest({ [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true }).text).toBe(manifestText({ v: 1, files: [{ path: LINUX_ARM64_HELPER, version: '0.1.0', sha256: sha256Hex(ARM_STATIC) }] }))
     expect(helperManifest({}, cargo, { onlyPresent: true })).toEqual({ problems: [`no Linux helper is there: ${LINUX_HELPER_SOURCE}, ${LINUX_ARM64_HELPER_SOURCE}`] })
     expect(helperManifest({ [LINUX_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true })).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is built for ELF machine 183, not x86-64 (62)`] })
-    // A package from such a manifest fails the packaged check.
-    expect(check('win32', windowsPackage({ manifest: Buffer.from(x64Only.text!) })).problems).toEqual([`${manifestFile} lists 1 files, not exactly 2 (the Linux helpers linux-x64/aicc-helper and linux-arm64/aicc-helper)`])
   })
 
   it('the writer takes --only-present and nothing else', () => {
@@ -596,5 +682,73 @@ describe('verify-bundled-helper: the 32-bit ARM helper\'s check, and the generat
     expect(imports).toEqual(['node:fs', '../check-pe-imports.mjs'])
     const peImports = [...readFileSync(join(ROOT, 'scripts', 'check-pe-imports.mjs'), 'utf8').matchAll(/^import .* from '([^']+)'\r?$/gm)].map((m) => m[1])
     expect(peImports.every((m) => m.startsWith('node:')), peImports.join(', ')).toBe(true)
+  })
+})
+
+// The whole Windows package from 2.1.3-beta.29: the helper, five host helpers,
+// each alone in the folder named by its row's id, and their manifest.
+describe('verify-bundled-helper: the Windows package carries all five host helpers (2.1.3-beta.29)', () => {
+  it('a package with four of the five, or the two Linux files only, fails, naming each folder that is missing, and the Windows helper is not run', () => {
+    for (const [gone, folder, what] of [
+      ['linux', linuxFolder, 'static x86-64 Linux helper'],
+      ['arm', armFolder, 'static AArch64 Linux helper'],
+      ['armv7', armv7Folder, 'static 32-bit ARM Linux helper'],
+      ['macArm', macArmFolder, 'arm64 macOS helper'],
+      ['macX64', macX64Folder, 'x86-64 macOS helper'],
+    ] as const) {
+      const { problems, version } = check('win32', windowsPackage({ [gone]: null, manifest: manifestFor(LINUX_STATIC) }))
+      expect(problems, gone).toEqual([`${folder} is missing: the Windows package carries the ${what} there`])
+      expect(version).not.toHaveBeenCalled()
+    }
+    const twoOnly = check('win32', windowsPackage({ armv7: null, macArm: null, macX64: null, manifest: manifestFor(LINUX_STATIC) }))
+    expect(twoOnly.problems).toEqual([
+      `${armv7Folder} is missing: the Windows package carries the static 32-bit ARM Linux helper there`,
+      `${macArmFolder} is missing: the Windows package carries the arm64 macOS helper there`,
+      `${macX64Folder} is missing: the Windows package carries the x86-64 macOS helper there`,
+    ])
+  })
+
+  it('a package with a sixth folder, or more beside a host helper, fails', () => {
+    const sixth = check('win32', windowsPackage({ more: { [join(RES, 'helper', 'linux-armv6', 'aicc-helper')]: ARMV7_STATIC } }))
+    expect(sixth.problems).toEqual([`${join(RES, 'helper')} holds more than the helper: linux-armv6`])
+    expect(sixth.version).not.toHaveBeenCalled()
+    expect(check('win32', windowsPackage({ more: { [join(macArmFolder, 'aicc-fake-cli')]: MACOS_ARM64 } })).problems).toEqual([`${macArmFolder} holds more than the macOS helper: aicc-fake-cli`])
+    expect(check('win32', windowsPackage({ more: { [join(armv7Folder, 'aicc-helper.sig')]: ARMV7_STATIC } })).problems).toEqual([`${armv7Folder} holds more than the Linux helper: aicc-helper.sig`])
+    expect(check('win32', windowsPackage({ macX64: Buffer.alloc(0) })).problems).toEqual([`${macX64Helper} is empty or not a file`])
+  })
+
+  it('a file that is not its row\'s kind fails in its place, even when the manifest holds its hash, and the Windows helper is not run', () => {
+    for (const [over, file, why] of [
+      [{ armv7: ARM_STATIC }, armv7Helper, ['is not a 32-bit ELF file']],
+      [{ armv7: ELF32_ARM_CONTROLS.dynamic() }, armv7Helper, ['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static']],
+      [{ armv7: ELF32_ARM_CONTROLS['soft-float']() }, armv7Helper, ['is not built for the hard-float ABI (its flags are 0x05000200, without 0x400)']],
+      [{ macArm: MACOS_X64 }, macArmHelper, ['is built for Mach-O CPU 0x01000007, not arm64 (0x0100000c)']],
+      [{ macArm: buildMacho({ signed: false }) }, macArmHelper, ['carries no code signature (no LC_CODE_SIGNATURE load command)']],
+      [{ macX64: buildFatMacho([MACOS_ARM64, MACOS_X64]) }, macX64Helper, ['is a universal (fat) Mach-O file, not a thin one for one architecture']],
+      [{ macX64: buildMacho({ cpu: MACHO_CPU_X86_64, count: 0xffffffff }) }, macX64Helper, ['states 4294967295 load commands, more than their stated total (112 bytes) holds']],
+      [{ macX64: LINUX_STATIC }, macX64Helper, ['is not a 64-bit Mach-O file']],
+    ] as Array<[Record<string, Buffer>, string, string[]]>) {
+      const { problems, version } = check('win32', windowsPackage(over))
+      expect(problems, why[0]).toEqual(why.map((w) => `${file} ${w}`))
+      expect(version).not.toHaveBeenCalled()
+    }
+    // The two macOS files swapped: each is refused in the other's place.
+    expect(check('win32', windowsPackage({ macArm: MACOS_X64, macX64: MACOS_ARM64 })).problems).toEqual([
+      `${macArmHelper} is built for Mach-O CPU 0x01000007, not arm64 (0x0100000c)`,
+      `${macX64Helper} is built for Mach-O CPU 0x0100000c, not x86-64 (0x01000007)`,
+    ])
+  })
+
+  it('a manifest that holds another hash for a newer row fails, and one in another order fails', () => {
+    const otherMac = buildMacho({ cpu: MACHO_CPU_X86_64, body: [7, 7] })
+    const wrong = check('win32', windowsPackage({ manifest: manifestFor(LINUX_STATIC, ARM_STATIC, '0.1.0', { macX64: otherMac }) }))
+    expect(wrong.problems).toEqual([`${manifestFile} its entry 5 says sha256 ${sha256Hex(otherMac)}, but the packaged darwin-x64/aicc-helper's is ${sha256Hex(MACOS_X64)}`])
+    expect(wrong.version).not.toHaveBeenCalled()
+    const files = JSON.parse(manifestFor(LINUX_STATIC).toString('utf8')).files
+    const swapped = check('win32', windowsPackage({ manifest: Buffer.from(JSON.stringify({ v: 1, files: [files[0], files[1], files[3], files[2], files[4]] })) }))
+    expect(swapped.problems).toEqual([
+      `${manifestFile} its entry 3 names "darwin-arm64/aicc-helper", not linux-armv7/aicc-helper`,
+      `${manifestFile} its entry 4 names "linux-armv7/aicc-helper", not darwin-arm64/aicc-helper`,
+    ])
   })
 })

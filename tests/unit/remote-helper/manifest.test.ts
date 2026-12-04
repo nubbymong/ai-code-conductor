@@ -16,7 +16,7 @@ import { createHash } from 'crypto'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
-import { helperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import { helperManifest, hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
 import {
   LINUX_ARM64_HELPER, LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER, LINUX_HELPER_SOURCE, LINUX_HELPERS, MANIFEST, MANIFEST_SOURCE, makeManifest, manifestText,
 } from '../../../scripts/verify-bundled-helper.mjs'
@@ -391,6 +391,19 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       for (const r of HOST_HELPER_ROWS) {
         expect(bundledHostHelperPaths(where, r).file).toBe(isPackaged ? join(root, 'helper', r.id, 'aicc-helper') : join(root, ...r.dev.split('/')))
       }
+    })
+  }
+
+  for (const isPackaged of [false, true]) {
+    it(`reads the manifest the writer makes for all five, each file by its own hash (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
+      const where = { isPackaged, resourcesPath: tempRoot(), appPath: '' }
+      if (!isPackaged) where.appPath = where.resourcesPath
+      const bySource = Object.fromEntries(HOST_HELPER_ROWS.map((r) => [r.dev, FILES[r.id]!]))
+      const made = hostHelperManifest(bySource, CARGO) as { problems: string[]; text?: string }
+      expect(made.problems).toEqual([])
+      lay(where, FILES, made.text!)
+      const r = await readBundledHostHelpers(where)
+      expect(r.ok && r.helpers.map((h) => [h.id, h.sha256, h.version])).toEqual(HOST_HELPER_ROWS.map((row) => [row.id, sha(FILES[row.id]!), VERSION]))
     })
   }
 
