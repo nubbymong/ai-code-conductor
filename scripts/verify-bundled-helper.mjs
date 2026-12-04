@@ -145,6 +145,7 @@ export const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('h
 
 const PT_DYNAMIC = 2
 const PT_INTERP = 3
+const DT_NULL = 0n
 const DT_NEEDED = 1n
 // The same two tags in the 32-bit layout, where a dynamic entry's tag is 32 bits (a number, not a bigint).
 const DT_NULL32 = 0
@@ -185,7 +186,7 @@ export function elfStaticProblems(bytes, machine = EM_X86_64) {
     }
     for (let e = offset; e + 16 <= offset + size; e += 16) {
       const tag = b.readBigInt64LE(e)
-      if (tag === 0n) break
+      if (tag === DT_NULL) break
       if (tag === DT_NEEDED) needed = true
     }
   }
