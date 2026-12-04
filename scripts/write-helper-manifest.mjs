@@ -18,17 +18,18 @@
 // that is not a static ELF program for its own machine (x86-64 or AArch64),
 // before anything is packaged.
 //
-// From 2.1.3-beta.29 (plan section 5.1) it lists the five host helpers
+// From 2.1.3-beta.29 (plan section 5.1) it lists the four host helpers
 // (verify-bundled-helper.mjs HOST_HELPERS), each checked for its own row's
 // kind of file before it is listed:
 //
-//   helper/target/helper-linux-musl-armv7/aicc-helper  (the 32-bit ARM job's helper-linux-musl-armv7 artifact)
 //   helper/target/helper-darwin-arm64/aicc-helper      (the macOS job's helper-darwin-arm64 artifact)
 //   helper/target/helper-darwin-x64/aicc-helper        (the macOS job's helper-darwin-x64 artifact)
 //
-// beside the two above, copied to resources/helper/<row id>/aicc-helper.
+// beside the two above, copied to resources/helper/<row id>/aicc-helper. The
+// 32-bit ARM Linux row is on HOLD (plan step L5.11), so its helper is not
+// listed.
 //
-// A package needs all five, so by default all must be there. A dev run of the
+// A package needs all four, so by default all must be there. A dev run of the
 // app, the remote helper device check (remote-helper-e2e, x86-64 only) and
 // each build job (on its own files) list what they have: with --only-present
 // the manifest lists each helper that is there, and at least one must be.
@@ -76,7 +77,7 @@ export function hostHelperManifest(files, cargoToml, { onlyPresent = false } = {
  * The same for the two Linux helpers only (LINUX_HELPERS, the first two host
  * rows), as before 2.1.3-beta.29: kept, with its old answers, for the callers
  * that still use it until they move to hostHelperManifest. The command below
- * writes the five-row manifest.
+ * writes the four-row manifest.
  */
 export function helperManifest(files, cargoToml, { onlyPresent = false } = {}) {
   const rows = LINUX_HELPERS.map((l) => HOST_HELPERS.find((h) => h.path === l.path))
@@ -103,7 +104,7 @@ function main(argv = process.argv) {
   const { problems, text } = hostHelperManifest(files, readFileSync(join(root, 'helper', 'Cargo.toml'), 'utf8'), { onlyPresent })
   if (problems.length > 0) {
     for (const p of problems) console.error(`[write-helper-manifest] ${p}`)
-    console.error(`[write-helper-manifest] FAIL: the Windows package carries all five host helpers. Put the helper-linux-musl artifact of a Helper run on this commit (ci.yml, or release.yml's Linux helper job) at ${HOST_HELPERS[0].source}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${HOST_HELPERS[1].source}, the helper-linux-musl-armv7 artifact of the 32-bit ARM job's run at ${HOST_HELPERS[2].source}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${HOST_HELPERS[3].source} and ${HOST_HELPERS[4].source}, then run this again (a dev run or a build job that has only some of them: --only-present).`)
+    console.error(`[write-helper-manifest] FAIL: the Windows package carries all four host helpers. Put the helper-linux-musl artifact of a Helper run on this commit (ci.yml, or release.yml's Linux helper job) at ${HOST_HELPERS[0].source}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${HOST_HELPERS[1].source}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${HOST_HELPERS[2].source} and ${HOST_HELPERS[3].source}, then run this again (a dev run or a build job that has only some of them: --only-present).`)
     return 1
   }
   const out = join(root, MANIFEST_SOURCE)

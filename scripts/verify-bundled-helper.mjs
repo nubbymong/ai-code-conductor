@@ -16,14 +16,15 @@
 // (section 1.3) it carries two, one per machine architecture (LINUX_HELPERS):
 // resources/helper/linux-x64/aicc-helper (x86-64) and
 // resources/helper/linux-arm64/aicc-helper (arm64, which Linux reports as
-// aarch64). From 2.1.3-beta.29 (plan section 5.1) it carries five host
+// aarch64). From 2.1.3-beta.29 (plan section 5.1) it carries four host
 // helpers, one per row of the host table (HOST_HELPERS), each in the folder
-// named by its row's id: linux-x64, linux-arm64, linux-armv7 (32-bit ARM,
-// ARMv7 hard-float), darwin-arm64 (Apple silicon) and darwin-x64 (Intel Macs).
-// The manifest lists all five, in that order:
+// named by its row's id: linux-x64, linux-arm64, darwin-arm64 (Apple silicon)
+// and darwin-x64 (Intel Macs). The 32-bit ARM Linux row is on HOLD (plan step
+// L5.11), so it is not in the table; its file check (elf32ArmStaticProblems)
+// stays for its return. The manifest lists all four, in that order:
 //
 //   {"v":1,"files":[{"path":"linux-x64/aicc-helper","version":"<helper/Cargo.toml>","sha256":"<64 lower-case hex>"},
-//                   {"path":"linux-arm64/aicc-helper", ...}, {"path":"linux-armv7/aicc-helper", ...},
+//                   {"path":"linux-arm64/aicc-helper", ...},
 //                   {"path":"darwin-arm64/aicc-helper", ...}, {"path":"darwin-x64/aicc-helper", ...}]}
 //
 // `path` is relative to resources/helper/. scripts/write-helper-manifest.mjs
@@ -67,14 +68,10 @@ export const LINUX_HELPER_SOURCE = 'helper/target/helper-linux-musl/aicc-helper'
 export const LINUX_ARM64_HELPER_SOURCE = 'helper/target/helper-linux-musl-arm64/aicc-helper'
 /** Where scripts/write-helper-manifest.mjs writes the manifest before packaging. */
 export const MANIFEST_SOURCE = 'helper/target/helper-manifest/manifest.json'
-/** The 32-bit ARM (ARMv7, hard-float) static Linux helper in the Windows package, relative to resources/helper/ (2.1.3-beta.29). */
-export const LINUX_ARMV7_HELPER = 'linux-armv7/aicc-helper'
 /** The arm64 (Apple silicon) macOS helper in the Windows package, relative to resources/helper/ (2.1.3-beta.29). */
 export const DARWIN_ARM64_HELPER = 'darwin-arm64/aicc-helper'
 /** The x86-64 (Intel) macOS helper in the Windows package, relative to resources/helper/ (2.1.3-beta.29). */
 export const DARWIN_X64_HELPER = 'darwin-x64/aicc-helper'
-/** Where the release job puts the 32-bit ARM static Linux helper before packaging (the helper-linux-musl-armv7 artifact). */
-export const LINUX_ARMV7_HELPER_SOURCE = 'helper/target/helper-linux-musl-armv7/aicc-helper'
 /** Where the release job puts the arm64 macOS helper before packaging (the helper-darwin-arm64 artifact). */
 export const DARWIN_ARM64_HELPER_SOURCE = 'helper/target/helper-darwin-arm64/aicc-helper'
 /** Where the release job puts the x86-64 macOS helper before packaging (the helper-darwin-x64 artifact). */
@@ -115,7 +112,6 @@ export const LINUX_HELPERS = Object.freeze([
 export const HOST_HELPERS = Object.freeze([
   Object.freeze({ id: 'linux-x64', os: 'Linux', path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_X86_64 }), what: 'static x86-64 Linux helper' }),
   Object.freeze({ id: 'linux-arm64', os: 'Linux', path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_AARCH64 }), what: 'static AArch64 Linux helper' }),
-  Object.freeze({ id: 'linux-armv7', os: 'Linux', path: LINUX_ARMV7_HELPER, source: LINUX_ARMV7_HELPER_SOURCE, check: Object.freeze({ kind: 'elf32-arm-hard-float', machine: EM_ARM }), what: 'static 32-bit ARM Linux helper' }),
   Object.freeze({ id: 'darwin-arm64', os: 'Darwin', path: DARWIN_ARM64_HELPER, source: DARWIN_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_ARM64 }), what: 'arm64 macOS helper' }),
   Object.freeze({ id: 'darwin-x64', os: 'Darwin', path: DARWIN_X64_HELPER, source: DARWIN_X64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_X86_64 }), what: 'x86-64 macOS helper' }),
 ])
@@ -318,7 +314,7 @@ const isWindowsHelper = (p) => typeof p === 'string' && /(^|[\\/])aicc-helper\.e
  * names and the SHA-256 of each packaged host helper (`sha256`, by its
  * path): an empty list when it is right. Exactly
  * `{v: 1, files: [{path, version, sha256}, ...]}`, one entry per host helper
- * in HOST_HELPERS' order, five in all; one that names the Windows helper is
+ * in HOST_HELPERS' order, four in all; one that names the Windows helper is
  * refused.
  */
 export function manifestProblems(text, { expectedVersion, sha256 }) {
@@ -377,7 +373,7 @@ function oneHostHelper(folder, want, fs) {
  * What is wrong with the host helpers and the manifest in a Windows package's
  * resources/helper/ (`folder`): an empty list when all are right. Each helper
  * is checked for its own row's kind of file, and a package without any one of
- * the five fails.
+ * the four fails.
  */
 function hostHelperProblems(folder, { expectedVersion, fs }) {
   const problems = []
@@ -502,7 +498,7 @@ function main() {
   }
   if (!ok) {
     const linux = process.platform === 'win32'
-      ? ` The Windows package also carries the five host helpers: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, the helper-linux-musl-armv7 artifact of the 32-bit ARM job's run at ${LINUX_ARMV7_HELPER_SOURCE}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, then run node scripts/write-helper-manifest.mjs before packaging.`
+      ? ` The Windows package also carries the four host helpers: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, then run node scripts/write-helper-manifest.mjs before packaging.`
       : ''
     console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${linux}`)
     process.exit(1)
