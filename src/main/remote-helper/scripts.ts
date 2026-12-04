@@ -154,13 +154,18 @@ const NOT_REVISION = noneOf(`${DIGITS}${UPPER}${LOWER}._/~^@{}-`)
 // ── the parts ────────────────────────────────────────────────────────────────
 
 /** The checks every script makes first (the module comment). `N`, `D` and `I`
- *  are set before it from the first three values. */
+ *  are set before it from the first three values. `pv`: a private folder of
+ *  the user's. 2.1.3-beta.29 (plan decision D13): macOS writes `@` after the
+ *  mode of a folder with extended attributes, and then no `+` for an access
+ *  list, so `@` is taken only when `ls -lde` on the path (kept in `pq`, as
+ *  `set --` replaces it) prints that one line, no access list; `+` is still
+ *  refused. Neither GNU nor BusyBox `ls` prints `@`. */
 const CHECKS = [
   'set -f',
   'u=$(id -u)',
   'r() { echo "AICC-RESULT $N $*"; }',
   'no() { r end refused "$1"; exit 0; }',
-  'pv() { set -- $(ls -ldn "$1" 2>/dev/null); [ "$3" = "$u" ] || return 1; case "$1" in drwx------|drwx------.) return 0;; esac; return 1; }',
+  'pv() { pq=$1; set -- $(ls -ldn "$1" 2>/dev/null); [ "$3" = "$u" ] || return 1; case "$1" in drwx------|drwx------.) return 0;; drwx------@) pn=$(ls -lde "$pq" 2>/dev/null | wc -l); pn=$((pn+0)); [ "$pn" -eq 1 ] && return 0;; esac; return 1; }',
   `case "$D" in *${NOT_HEX}*|"") no bad-device-id;; esac`,
   '[ ${#D} -eq 32 ] || no bad-device-id',
   'case "$HOME" in /*) ;; *) no home-not-absolute;; esac',
