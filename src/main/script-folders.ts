@@ -29,24 +29,10 @@
 //
 // A local session launch waits for this, bounded
 // (awaitScriptFolders, from pty-handlers), so a tab restored at start has its
-// scripts; past the bound it starts without them. The bound is counted from
-// the start of this run's check, not from each launch's ask
-// (aicc_planning#513): a check still running that long after it began is a
-// cold start's, which main saw take 8.8 to 13.6 s on a runner's first app,
-// where a launch that waited a bound of its own started without the scripts
-// all the same. That is a trade, not a free gain. A tab asked for while the
-// check runs (restored at start, or opened in the first seconds) starts
-// sooner, by up to the time between the check's start and its ask (about
-// 2.5 s on the runner); but when the check ends 5 s or more after it began
-// and yet within 5 s of the ask, a bound from the ask would have waited for
-// it, and that tab now starts without the scripts: no status line of the
-// app's for the session's whole life, and the direct Claude Code line, not
-// the resume list. None of the checks measured so far ended in that window
-// (1.0 to 3.5 s, or 8.8 s and later); it is the owner's choice, raised with
-// #513, whether a small wait counted from the ask should cover it. A folder
-// the rule cannot make owner-only (a network share, a FAT drive) is said
-// once at start, and the features its scripts serve are skipped for the run;
-// the sessions still start.
+// scripts; past the bound it starts without them. A folder the rule cannot
+// make owner-only (a network share, a FAT drive) is said once at start, and
+// the features its scripts serve are skipped for the run; the sessions still
+// start.
 import * as fs from 'fs'
 import * as path from 'path'
 import { logWarn } from './debug-logger'
@@ -91,17 +77,15 @@ function noRead(a: Asked | undefined): boolean {
   return !a?.answer || a.answer.unread === true
 }
 
-/** How long after this run's check began a local launch may still wait for
- *  the check and the deploys (awaitScriptFolders): one deadline for the run,
- *  never a fresh bound per launch. A launch asked for 3 s into the check
- *  waits at most 2 s more, and one asked for later is not held for it at all
- *  (aicc_planning#513). As main saw the check (the owner-only call), it took
- *  1.0 to 1.6 s in every later app on a runner and 2.6 to 3.5 s with the
- *  disk cache purged; a runner's first app, whose first Windows PowerShell
- *  starts cold, took 8.8 to 13.6 s (CONTEXT.d/2026-11-27-b20-snap-d1.md).
- *  The trade (the header of this file): a check that ends 5 s or more after
- *  it began, but within 5 s of a launch's ask, is no longer waited for, and
- *  that launch starts without its status line and resume list. */
+/** How long a local launch waits for this run's check and deploys, counted
+ *  from that launch's own ask (awaitScriptFolders). Not a deadline counted
+ *  from the check's start: aicc_planning#513 tried one and dropped it, since
+ *  a tab asked late into a slow check would then start without the app's
+ *  status line for the session's whole life, a bigger cost than the wait it
+ *  saved. As main saw the check, it took 1.0 to 1.6 s in every later app on
+ *  a runner, 2.6 to 3.5 s with the disk cache purged, and 8.8 to 13.6 s in a
+ *  runner's first app, whose first Windows PowerShell starts cold
+ *  (CONTEXT.d/2026-11-27-b20-snap-d1.md). */
 export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000
 /** How much of the rule's reason a warning carries. */
 const DETAIL_MAX = 300
@@ -143,9 +127,6 @@ let phase: Phase = 'idle'
 let passed = new Map<string, string>()
 /** Launches waiting for the deploys to have run. */
 let waiters: Array<() => void> = []
-/** When this run's check began (performance.now(), a clock that never goes
- *  back), or null when none began. */
-let checkBeganAt: number | null = null
 
 /** A folder's identity (its volume and file id), or null when the file system
  *  gives none. */
@@ -179,7 +160,6 @@ function scriptFolders(resourcesDir: string): [string, string] {
  *  scripts serve is skipped for the run. Never throws. */
 export async function secureScriptFolders(resourcesDir: string, secure: SecureScriptFolders): Promise<void> {
   phase = 'securing'
-  checkBeganAt = performance.now()
   passed = new Map()
   const refused: Array<{ name: string; why: string }> = []
   try {
@@ -232,32 +212,16 @@ export function scriptFoldersDeployed(): void {
   }
 }
 
-/** Whether this run's check and deploys are still running. A launch asked
- *  for now waits for them only while scriptFoldersWaitLeft() is above 0
- *  too (awaitScriptFolders). */
+/** Whether this run's check and deploys are still running (a launch that
+ *  starts now waits for them, awaitScriptFolders). */
 export function scriptFoldersPending(): boolean {
   return phase === 'securing' || phase === 'deploying'
 }
 
-/** How long, at most, a launch asked for now would wait for this run's check
- *  and deploys: `waitMs` less the time since the check began, never below 0;
- *  all of `waitMs` when no check began. The deadline is the run's, counted
- *  from the check's start (SCRIPT_FOLDERS_LAUNCH_WAIT_MS), so a check that
- *  has run that long holds no launch any more. It says nothing of whether the
- *  check still runs (scriptFoldersPending). */
-export function scriptFoldersWaitLeft(waitMs: number = SCRIPT_FOLDERS_LAUNCH_WAIT_MS): number {
-  if (checkBeganAt === null) return waitMs
-  return Math.max(0, checkBeganAt + waitMs - performance.now())
-}
-
-/** A local launch: wait for this run's check and deploys, at most until
- *  `waitMs` after the check began (scriptFoldersWaitLeft). At once when they
- *  ran, when nothing started them, or when that deadline has passed. Never
- *  rejects. */
+/** A local launch: wait, at most `waitMs`, for this run's check and deploys.
+ *  At once when they ran, or when nothing started them. Never rejects. */
 export function awaitScriptFolders(waitMs: number = SCRIPT_FOLDERS_LAUNCH_WAIT_MS): Promise<void> {
   if (!scriptFoldersPending()) return Promise.resolve()
-  const left = scriptFoldersWaitLeft(waitMs)
-  if (left <= 0) return Promise.resolve()
   return new Promise<void>((resolve) => {
     let done = false
     const finish = (): void => {
@@ -266,7 +230,7 @@ export function awaitScriptFolders(waitMs: number = SCRIPT_FOLDERS_LAUNCH_WAIT_M
       clearTimeout(timer)
       resolve()
     }
-    const timer = setTimeout(finish, left)
+    const timer = setTimeout(finish, waitMs)
     ;(timer as { unref?: () => void }).unref?.()
     waiters.push(finish)
   })
@@ -327,5 +291,4 @@ export function __resetScriptFoldersForTests(): void {
   phase = 'idle'
   passed = new Map()
   waiters = []
-  checkBeganAt = null
 }

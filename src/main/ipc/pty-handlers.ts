@@ -54,7 +54,7 @@ import {
   CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
-import { scriptFoldersPending, scriptFoldersWaitLeft, awaitScriptFolders } from '../script-folders'
+import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
 import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-start-lookup'
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
@@ -1098,12 +1098,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // resources folder's scripts folders, and the deploys into them, still
     // run (script-folders.ts) waits for them, bounded, as a prepared spawn,
     // so a tab restored at start gets its status line, resume list and hooks;
-    // past the bound it starts without them. The bound is the run's, counted
-    // from the check's start (scriptFoldersWaitLeft): a launch asked for once
-    // it has passed is not held for a check that has not come in its usual
-    // time (aicc_planning#513). A sign-in tab is not held for them: its line
-    // runs no script of the app's (local-sign-in-tab.ts localSignInLine).
-    const holdForScripts = launchProvider !== null && !options?.shellOnly && !options?.ssh && scriptFoldersPending() && scriptFoldersWaitLeft() > 0
+    // past the bound (SCRIPT_FOLDERS_LAUNCH_WAIT_MS, counted from this
+    // launch's own ask) it starts without them. A sign-in tab is not held for
+    // them: its line runs no script of the app's (local-sign-in-tab.ts
+    // localSignInLine: no --settings, so no status line of the app's, and no
+    // resume list).
+    const holdForScripts = launchProvider !== null && !options?.shellOnly && !options?.ssh && scriptFoldersPending()
     // On Windows, while the start still looks for Claude Code
     // (claude-start-lookup.ts: its walk of PATH and, when that finds none,
     // the PATH refresh, the first Claude Code lookup and the version probe):
@@ -1270,8 +1270,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // them are over (the spawn's folders, the walk of PATH). Each is timed
       // (heldFor). The scripts folders come before a Codex launch's own wait
       // for its hook folders below: the start wires those only after the
-      // scripts folders' check and the deploys (index.ts), so each wait's
-      // bound then covers its own work alone.
+      // scripts folders' check and the deploys (index.ts). When the scripts
+      // wait saw them end, the hook folders' wait covers its own work alone;
+      // when it ran out its bound first, the hook folders' wait, bounded from
+      // its own call, covers what is left of the check and the deploys too.
       //
       // The session folders have one bound for the whole launch,
       // SPAWN_FOLDERS_WAIT_MS across every wait it makes for them (its hold

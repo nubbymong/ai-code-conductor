@@ -30,7 +30,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 import {
-  secureScriptFolders, scriptFoldersDeployed, scriptFoldersPending, scriptFoldersWaitLeft, awaitScriptFolders, scriptFolderRefusal,
+  secureScriptFolders, scriptFoldersDeployed, scriptFoldersPending, awaitScriptFolders, scriptFolderRefusal,
   checkDeployedScript, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS,
 } from '../../../src/main/script-folders'
 import type { SecureScriptFolders } from '../../../src/main/script-folders'
@@ -435,44 +435,5 @@ describe('awaitScriptFolders: a local launch waits for the start, bounded', () =
     await waiting
     expect(done).toBe(true)
     expect(SCRIPT_FOLDERS_LAUNCH_WAIT_MS).toBe(5000)
-  })
-
-  // aicc_planning#513: the bound is the run's, counted from the check's start,
-  // not a fresh one from each launch's ask. Mutation to prove this can fail:
-  // count it from the ask (setTimeout(finish, waitMs)).
-  it('a launch asked for 3 s into a check that has not answered waits only to 5 s after the check began', async () => {
-    vi.useFakeTimers()
-    void secureScriptFolders(res, () => new Promise(() => {}))
-    await vi.advanceTimersByTimeAsync(3000)
-    let done = false
-    void awaitScriptFolders().then(() => { done = true })
-    await vi.advanceTimersByTimeAsync(1999)
-    expect(done).toBe(false)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(done, 'ended at the run\'s deadline').toBe(true)
-    expect(scriptFoldersPending(), 'the check itself still runs').toBe(true)
-  })
-
-  // Mutation to prove this can fail: count the bound from the ask.
-  it('past the run\'s deadline a launch does not wait at all, though the check still runs', async () => {
-    vi.useFakeTimers()
-    void secureScriptFolders(res, () => new Promise(() => {}))
-    await vi.advanceTimersByTimeAsync(SCRIPT_FOLDERS_LAUNCH_WAIT_MS + 1)
-    expect(scriptFoldersPending()).toBe(true)
-    let done = false
-    void awaitScriptFolders().then(() => { done = true })
-    await vi.advanceTimersByTimeAsync(0)
-    expect(done).toBe(true)
-  })
-
-  it('the wait left: the whole bound with no check begun, less the time since it began, never below 0', async () => {
-    expect(scriptFoldersWaitLeft()).toBe(SCRIPT_FOLDERS_LAUNCH_WAIT_MS)
-    expect(scriptFoldersWaitLeft(10)).toBe(10)
-    vi.useFakeTimers()
-    void secureScriptFolders(res, () => new Promise(() => {}))
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(scriptFoldersWaitLeft()).toBe(2000)
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(scriptFoldersWaitLeft()).toBe(0)
   })
 })
