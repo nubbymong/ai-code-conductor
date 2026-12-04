@@ -679,7 +679,7 @@ describe('the limits, and a stop', () => {
       launchRefusal: () => null,
       reviewer: () => codexRemoteReview,
       // A build that recorded the probes' PASS on a host of this machine's kind.
-      proven: { x86_64: { codex: '0.157.1', git: '2.47.1' } },
+      proven: { 'linux-x64': { codex: '0.157.1', git: '2.47.1' } },
     }
     let done = false
     const p = runRemoteCodexReview({ cccSessionId: 'rr-slow', mode: 'working', timeoutSeconds: 900 }, { did: m.did, cwd: '/home/dev/proj' }, deps).then((r) => { done = true; return r })

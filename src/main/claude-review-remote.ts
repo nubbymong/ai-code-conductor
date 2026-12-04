@@ -18,7 +18,7 @@
 // review there needs its Codex's. Claude Code lists no models to read on a machine, so the
 // allow-lists are this app's own Claude list. Nothing of it ever runs on this
 // computer: a review the machine cannot run is refused, and says why. A
-// machine of an architecture whose run mode no build has proven a review on
+// machine of a host row whose run mode no build has proven a review on
 // (REMOTE_REVIEW_PROVEN, the probes PV1 and PV2) is refused before anything is
 // read or run, as a Codex review there is.
 //
@@ -31,7 +31,7 @@ import type { ReviewUsage } from './providers/core'
 import { logInfo } from './debug-logger'
 import { clip, finishReview, redactFailure, redactHead, MAX_MESSAGE } from './providers/review-support'
 import { machineName, type RemoteMachineRecord } from './remote-helper/machines'
-import { linuxHelperRow } from './remote-helper/manifest'
+import { hostHelperRow } from './remote-helper/manifest'
 import { RUN_OUTPUT_MAX, hostReviewPaths } from './remote-helper/review'
 import type { RemoteReviewTarget } from './remote-helper/review-sessions'
 import { REMOTE_REVIEW_PROVEN, provenFor, type RemoteReviewDeps, type RemoteReviewHost } from './codex-review-remote'
@@ -109,9 +109,10 @@ export async function runRemoteClaudeReview(
   if (version === null) return refused(`the version of Claude Code on ${name} did not read at its last Check. Press Check on the Machines page.`)
   if (reviewer.tooOld(version)) return refused(`${name} has Claude Code ${version}, older than ${reviewer.minVersion}, the oldest version this app runs. Update Claude Code there, then press Check on the Machines page.`)
   // The probes PV1 and PV2 (helper/probes/README.md) proved the run mode on
-  // hosts of an architecture; never a review on this computer in its place.
-  if (!provenFor(deps.proven ?? REMOTE_REVIEW_PROVEN, m.arch)) {
-    return refused(`reviews on Linux ${linuxHelperRow(m.arch)?.name ?? m.arch} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md).`)
+  // hosts of a row (system and architecture together); never a review on
+  // this computer in its place.
+  if (!provenFor(deps.proven ?? REMOTE_REVIEW_PROVEN, m)) {
+    return refused(`reviews on ${hostHelperRow(m.os, m.arch)?.name ?? `Linux ${m.arch}`} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md).`)
   }
   // A git change is read by the git there; named files Claude Code reads itself.
   if (args.mode !== 'paths' && !m.git) {
