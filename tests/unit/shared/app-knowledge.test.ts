@@ -2301,10 +2301,11 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.17 B1 (aicc_planning#412) Save sessions keeps them on Windows.
     expect(machines).toContain('A Claude Code or Codex session has **End** only. After a crash it is ended')
     // aicc_planning#515: after an update with Save sessions the new version
-    // reopens the tabs by itself (no Resume to press), still within five minutes.
-    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes). Close them within five minutes and the tab shows the same session again')
-    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes).')
-    expect(t.variants.primary.body).toContain('Close them within **five minutes** of it opening')
+    // reopens the tabs by itself (no Resume to press); fix round 4: main hears
+    // at the start which tabs come back, so there is no five-minute limit.
+    expect(machines).toContain('On Windows, **Save sessions** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open')
+    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept the same way: the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
+    expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     expect(step('settings').highlights.join('\n')).toContain('or through an update when you choose **Save sessions**')
     // Combined Mode reads the same for either assistant, so it names no provider.
@@ -2327,10 +2328,14 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
     expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close sessions has nothing to end in it.')
     expect(sessions).toContain('A sign-in or install tab is never saved: it closes and does not come back.')
+    // Fix round 4: an update made with the resume prompt unanswered saves the
+    // tabs it offers unmarked, so the next start asks.
+    expect(sessions).toContain('A quit, a crash, or the same version starting again still asks with the resume prompt. So does the start after an update made while the resume prompt was still unanswered: the tabs that prompt offered are saved with the rest, and nobody has said whether to open them.')
     expect(sessions).toContain('Close sessions ends every session and closes its tab')
     expect(sessions).toContain('each session carries on as it was, on the account it was on.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
-    expect(body('machines')).toContain('a kept session whose tab is not restored within five minutes of the new version opening is ended.')
+    expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages it opens with (such as the release notes) are closed, and each kept session waits for its tab however long those pages stay open.')
+    expect(body('machines')).toContain('If the new version asks with the resume prompt instead (an update made while the resume prompt was still unanswered), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     expect(line).toContain('the new version reopens your tabs with nothing asked (no resume prompt, no account picker)')
     // The wording the review replaced is gone from every surface.
@@ -2350,6 +2355,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
       /within five minutes of it opening/,
       /for up to two minutes until the new version opens/,
       /Applies when the app reopens your sessions/,
+      /Close them within (?:\*\*)?five minutes/,
     ]) expect(surfaces).not.toMatch(gone)
   })
 

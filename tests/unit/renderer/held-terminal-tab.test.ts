@@ -95,7 +95,9 @@ describe('the setting', () => {
     // 2.1.3-beta.9, plan section B1: the same switch carries Insights' report terminal.
     expect(block).toContain("Insights' Claude Code report runs this way too.")
     // 2.1.3-beta.17, plan section B1 (the release smoke): an update keeps it running, and its tab takes it over;
-    // aicc_planning#515: with no Resume to press.
-    expect(block).toContain('On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes). Close them within five minutes and each tab shows the same session again.')
+    // aicc_planning#515: with no Resume to press, and (fix round 4) with no
+    // time limit while the release notes are up.
+    expect(block).toContain('On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes), and each tab shows the same session again, however long those pages stay open.')
+    expect(block).not.toContain('five minutes')
   })
 })
