@@ -3,8 +3,8 @@
  * spawn, on the clock.
  *
  * The Snap e2e's first Claude Code tab (runs 47213031983 and 47213083589)
- * waited 5.4 to 5.5 s in main between its request and its spawn, and then
- * started without the resume list: the scripts folders' check (one cold
+ * waited 5.4 to 5.5 s in main between its request and its spawn; the forced
+ * red's tab then started without the resume list: the scripts folders' check (one cold
  * Windows PowerShell call at start) had not answered, the tab's wait ran out
  * its own 5 s bound, and the other holds ran after it, one after another.
  * Here:
