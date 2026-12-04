@@ -117,6 +117,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }), __APP_VERSION__: '2.1.3-beta.27',
+      pendingRestore: null,
       window: { electronAPI: saveApi },
     })
     await save()
@@ -138,7 +139,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   })
 
   it('aicc_planning#515: Save sessions on the UPDATE dialog, and only there, writes the set marked as saved for an update by this version, with the autosave cancelled first', async () => {
-    const go = async (closeDialog: 'update' | 'close') => {
+    const go = async (closeDialog: 'update' | 'close', pendingRestore: unknown = null) => {
       const order: string[] = []
       const api = {
         session: { save: vi.fn(async (s: unknown) => { order.push('save'); return s !== undefined }), gracefulExit: vi.fn(async () => {}) },
@@ -151,6 +152,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
         flushPendingConfigSaves: vi.fn(async () => {}),
         buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [{ id: 'a' }] })), buildSessionState: vi.fn(() => ({ sessions: [{ id: 'a' }] })),
         cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
+        pendingRestore,
         window: { electronAPI: api },
       })
       await handler()
@@ -164,6 +166,42 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(quit.markSavedForUpdate).not.toHaveBeenCalled()
     expect(quit.order).toEqual(['save'])
     expect(quit.written).toEqual({ sessions: [{ id: 'a' }] })
+  })
+
+  it('aicc_planning#515 (fix round 4): with the resume prompt still unanswered, Save sessions on the update dialog writes the set with no mark, the autosave still cancelled, so the newer version asks about it as before', async () => {
+    // The set written then keeps the tabs the prompt offers (buildSessionState,
+    // P3.5): A, B and C were never answered, and the dialog counted only D.
+    const handler = (pendingRestore: unknown) => {
+      const order: string[] = []
+      const api = {
+        session: { save: vi.fn(async (_s: unknown) => { order.push('save'); return true }) },
+        update: { installAndRestart: vi.fn(async () => true) },
+        window: { allowClose: vi.fn() },
+      }
+      const markSavedForUpdate = vi.fn((s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }))
+      const written = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] }
+      const fn = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
+        closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        flushPendingConfigSaves: vi.fn(async () => {}),
+        buildSessionStateWithResumeTargets: vi.fn(async () => written), buildSessionState: vi.fn(() => written),
+        cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
+        pendingRestore,
+        window: { electronAPI: api },
+      })
+      return { fn, order, api, markSavedForUpdate }
+    }
+    const pending = handler({ sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 })
+    await pending.fn()
+    expect(pending.markSavedForUpdate).not.toHaveBeenCalled()
+    expect(pending.order).toEqual(['cancelAutosave', 'save'])
+    expect(pending.api.session.save.mock.calls[0][0]).not.toHaveProperty('savedForUpdate')
+    // The update itself goes ahead as with the mark.
+    expect(pending.api.update.installAndRestart).toHaveBeenCalledTimes(1)
+    // Answered (or nothing was offered): marked.
+    const answered = handler(null)
+    await answered.fn()
+    expect(answered.markSavedForUpdate).toHaveBeenCalledTimes(1)
+    expect(answered.api.session.save.mock.calls[0][0]).toHaveProperty('savedForUpdate', { fromVersion: '2.1.3-beta.27' })
   })
 
   it('startup loads through loadSavedStateAtStartup (load wired to session.load) and offers the prompt only when it returns cards', async () => {
@@ -454,6 +492,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object) => s, persistSessionState, __APP_VERSION__: '2.1.3-beta.27',
+      pendingRestore: null,
       window: { electronAPI: api },
     })
     await save()

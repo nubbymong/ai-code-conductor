@@ -939,7 +939,11 @@ export default function App() {
         // newer version's start reopens the set with nothing asked. A pending
         // autosave would write the set again without the mark.
         cancelSessionAutosave()
-        stateToSave = markSavedForUpdate(stateToSave, __APP_VERSION__)
+        // Only with no resume offer pending: while the prompt is unanswered
+        // the set written keeps the tabs it offers (buildSessionState, P3.5),
+        // which nobody answered and the update dialog did not count. Unmarked,
+        // the newer version asks about the set as before.
+        if (pendingRestore === null) stateToSave = markSavedForUpdate(stateToSave, __APP_VERSION__)
       }
       await window.electronAPI.session.save(stateToSave)
       console.log('[App] Session state saved')
