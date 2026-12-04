@@ -6,8 +6,8 @@
  * planning #508: the status line is the ONLY writer of that reading, applied
  * as one (statusContextReading). The share is of the session's FULL window,
  * the same reading as the strip's "N / window" beside it (planning #524): the
- * tokens over the window whenever the update carries both, not the share the
- * update sent. Claude Code 2.1.336 sends context_window.used_percentage as
+ * tokens over the window whenever the update carries tokens above 0 and a
+ * window, not the share the update sent. Claude Code 2.1.336 sends context_window.used_percentage as
  * the share of its auto-compact window, which can be smaller than
  * context_window_size, and showing it painted 64% beside "258k / 1.0m".
  *
@@ -86,8 +86,9 @@ export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boole
 export interface StatusContextReading {
   /**
    * The share of the full window used, 0-100, unrounded: inputTokens over
-   * contextWindowSize when the update carries both, else the share the update
-   * sent (statusContextReading). The views show it as a whole percent.
+   * contextWindowSize when the update carries tokens above 0 and a window,
+   * else the share the update sent (statusContextReading). The views show it
+   * as a whole percent.
    */
   contextPercent: number
   /**
