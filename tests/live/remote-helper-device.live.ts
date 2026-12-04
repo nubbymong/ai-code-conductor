@@ -1110,7 +1110,14 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     pty.onExit((e) => { exited = e.exitCode })
     try {
       await until('the post-connect command', () => out.includes('D8F:2'))
-      if (ctrlC) pty.write('\x03')
+      if (ctrlC) {
+        // Only once the loop's program runs on the host: a Ctrl-C that lands
+        // between the echo and the `sleep` reaches no program, and zsh (a Mac
+        // host's login shell) runs its INT trap only after the program it then
+        // starts has ended (the plain tabs' Ctrl-C tests above, run 47359658149).
+        await untilHost('the command\'s sleep to run on the host', 'pgrep -u "$(id -u)" -f -- "^sleep 120$" | wc -l', '1')
+        pty.write('\x03')
+      }
       const why = ctrlC ? 'The post-connect command was stopped' : 'The post-connect command failed (exit status 1)'
       await until('the line that says why', () => out.includes(`[${why}, so ${plan.name ?? 'Claude Code'} was not started.`) || exited !== undefined)
       expect(exited, out).toBeUndefined()
@@ -1799,13 +1806,16 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // say non-zero with the tree as dead (run 47363670354, macos-arm64, read
       // only as an empty answer). What is required: the exec ran, and no
       // process of the tree runs after it (one its parent has not yet reaped
-      // shows as a zombie, Z, and is not running).
+      // shows as a zombie, Z, and is not running). The exec's own shell ($$)
+      // is in the ps list, so that an empty answer cannot be a ps that never
+      // ran: ps prints a line for it, and the awk names it "ps ran".
       const tree = [String(rec.pid), ...kids]
-      const killed = sshRun(`kill -KILL ${tree.join(' ')}; echo "kill $?"; sleep 0.5; ps -o pid=,stat= -p ${tree.join(',')} | awk '$2 !~ /^Z/ {print "running " $1}'; true`)
+      const killed = sshRun(`kill -KILL ${tree.join(' ')}; echo "kill $?"; sleep 0.5; ps -o pid=,stat= -p ${tree.join(',')},$$ | awk -v me=$$ '$1 == me {print "ps ran"; next} $2 !~ /^Z/ {print "running " $1}'; true`)
       note('kept-killed-kill', { code: killed.code, out: killed.out, err: killed.err.slice(-600) })
       const said = killed.out.trim().split('\n').map((l) => l.trim()).filter(Boolean)
       expect(said[0], `the kill's exec did not answer: ${killed.err.slice(-300)}`).toMatch(/^kill [0-9]+$/)
-      expect(said.slice(1), 'a process of the killed tree still runs').toEqual([])
+      expect(said.filter((l) => l === 'ps ran'), `ps did not list the exec's own shell: ${killed.err.slice(-300)}`).toHaveLength(1)
+      expect(said.slice(1).filter((l) => l !== 'ps ran'), 'a process of the killed tree still runs').toEqual([])
       await until('the tab\'s end', () => exit !== null, 30_000)
       note('kept-killed-ms', Date.now() - killedAt)
       expect(shownAtExit).toContain(`[This tab's session on ${target.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]`)

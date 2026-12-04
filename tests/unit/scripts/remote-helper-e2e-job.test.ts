@@ -857,8 +857,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
 
   // Plan section 5.7's acceptance (step L5.10): each leg's summary lists the
   // checks it ran, with each verdict as its report reads, and a check with
-  // no report says it did not run; on the macOS job also each check an
-  // entry, or every Mac entry, does not run, with its reason.
+  // no report says it has none (it did not run, or ended before writing
+  // one); on the macOS job also each check an entry, or every Mac entry,
+  // does not run, with its reason.
   it('lists, in each leg\'s job summary, every check its job runs with its verdict, and says when one did not run', () => {
     for (const [j, stepNames, mac_] of [[job, names(), false], [mac, macNames(), true]] as const) {
       const s = j.steps.find((x) => x.name === 'List the checks the leg ran in its summary')
@@ -870,7 +871,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
       const lines = String(s?.run).split('\n')
       // It never fails the leg itself, and writes to the job summary and the log.
       expect(lines[0]).toBe('set +e')
-      expect(lines).toContain('  if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi')
+      expect(lines).toContain('  if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi')
       expect(lines).toContain('  said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?')
       expect(lines).toContain('} | tee -a "$GITHUB_STEP_SUMMARY"')
       // Every report a vitest step of the job writes has its row, and every row is one of them.
@@ -1275,10 +1276,14 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toContain("const standIn = LEG.os === 'Linux'")
     // The killed-tree test requires its exec's answer and no running process of the tree, not the kill's own status (run 47363670354).
     expect(live).toContain("      expect(said[0], `the kill's exec did not answer: ${killed.err.slice(-300)}`).toMatch(/^kill [0-9]+$/)")
-    expect(live).toContain("      expect(said.slice(1), 'a process of the killed tree still runs').toEqual([])")
+    expect(live).toContain("      expect(said.slice(1).filter((l) => l !== 'ps ran'), 'a process of the killed tree still runs').toEqual([])")
+    // And ps is proved to have run: the exec's own shell ($$) is in its list and must be answered once, so an empty answer is not a ps that never ran.
+    expect(live).toContain("ps -o pid=,stat= -p ${tree.join(',')},$$ | awk -v me=$$ '$1 == me {print \"ps ran\"; next} $2 !~ /^Z/ {print \"running \" $1}'; true`)")
+    expect(live).toContain("      expect(said.filter((l) => l === 'ps ran'), `ps did not list the exec's own shell: ${killed.err.slice(-300)}`).toHaveLength(1)")
     expect(live).not.toContain('&& echo killed`).out.trim()).toBe(\'killed\')')
-    // The Ctrl-C tests wait for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
-    expect(live).toContain("      await untilHost('the command\\'s sleep to run on the host', 'pgrep -u \"$(id -u)\" -f -- \"^sleep 120$\" | wc -l', '1')\n      pty.write('\\x03')")
+    // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
+    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(2)
+    expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
     expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
     expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
     expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)

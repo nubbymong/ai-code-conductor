@@ -2403,8 +2403,8 @@ jobs:
       # live file compares the reason with NO_CLI_FOUND, plan step L4.4); the
       # file takes `checked` too, for a row with none (step L5.10; the 32-bit
       # ARM row, on HOLD in this beta). Like the device check it is a first
-      # check: when it is red, the
-      # steps after it that carry no condition do not run, and the job is red.
+      # check: when it is red, the steps after it that carry no condition do
+      # not run, and the job is red.
       - name: Run the no-CLI check on the machine (before any CLI is on its login PATH)
         shell: bash
         env:
@@ -2884,8 +2884,8 @@ jobs:
 
       # Plan section 5.7's acceptance (step L5.10): the leg's job summary
       # lists the checks it ran, each with its verdict as its report reads
-      # (scripts/ci/vitest-ran.mjs), and a check with no report says it did
-      # not run, so none is skipped silently. It only writes: each check's own
+      # (scripts/ci/vitest-ran.mjs), and a check with no report says it has
+      # none, so none is skipped silently. It only writes: each check's own
       # verdict step is what fails the leg.
       - name: List the checks the leg ran in its summary
         if: always()
@@ -2896,7 +2896,7 @@ jobs:
         run: |
           set +e
           row() {
-            if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi
             said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
             echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
           }
@@ -2931,15 +2931,14 @@ jobs:
   # row of the helper table, darwin-arm64), and macos-x64 on its Intel
   # runner, macos-15-intel (darwin-x64; plan step L5.10, fact F4). The job's
   # first part needs nothing of the helper's own Mac build: the account's
-  # login shell set
-  # to zsh with the rc files a Mac account with Homebrew and Node has, and an
-  # sshd on the loopback address with a throwaway host key and client key
-  # (plan decision D11), started with the entry's sshd_prefix in front. It is
-  # tried with UsePAM yes (as a Mac runs its own), then UsePAM no (as the
-  # Linux job runs it), then the system's own Remote Login, and the kind that
-  # answered is recorded each time (plan fact F5). On the macos-arm64 entry
-  # only, Claude Code 2.1.332 and Codex 0.157.1 go into prefixes of their own
-  # as on Linux (fact F7), and the keychain readings of plan section 5.9 are
+  # login shell set to zsh with the rc files a Mac account with Homebrew and
+  # Node has, and an sshd on the loopback address with a throwaway host key
+  # and client key (plan decision D11), started with the entry's sshd_prefix
+  # in front. It is tried with UsePAM yes (as a Mac runs its own), then UsePAM
+  # no (as the Linux job runs it), then the system's own Remote Login, and the
+  # kind that answered is recorded each time (plan fact F5). On the macos-arm64
+  # entry only, Claude Code 2.1.332 and Codex 0.157.1 go into prefixes of their
+  # own as on Linux (fact F7), and the keychain readings of plan section 5.9 are
   # taken (fact F9, for decision D12): a throwaway keychain whose password is
   # made in the step, masked, and given to `security` on standard input only;
   # made-up values that are not shaped like any real key; real Claude Code
@@ -3450,7 +3449,7 @@ jobs:
         run: |
           set +e
           row() {
-            if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi
             said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
             echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
           }
