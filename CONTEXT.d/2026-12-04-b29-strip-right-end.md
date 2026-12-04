@@ -50,19 +50,19 @@ lines changed and the cost: 1086.22, 1034.13 and 963.57 px with a level; 1096.59
 Tests. The e2e spec's sixth case (working, level) now asserts nothing in the row is cut instead of
 the ratchet against planning #525's base; a seventh does the same with no level, and asserts the
 fault with the classes of 5dc34ccfe and of beta.28 first. Both sweep the width to a quarter pixel
-for the order (the track at its floor and the window dropped before the duration goes; then + and
-- together; then the cost; nothing cut at any of those widths, and, 40 px under the cost's last
-width, all four dropped with the context reading whole and blank room after it). The roomy cases
-and the fresh and Fable 5.2 tabs at 1024 px compare every item's edges with the classes of
-5dc34ccfe. 7 of 7 green in the scratch harness. The unit tests
-(`session-status-strip-remote-usage.test.tsx`, `context-meter-one-reading.test.tsx`) pin the box's
-classes, its empty first item, the order, the pair as one item, the box's title and the cost's (its
-own line first, then the other figures; a mutant giving the cost only its own title fails two unit
-tests). Red then green, each mutant restored after: the box keeping its whole width with the items plain `shrink-0` fails cases 6 and 7 (the duration cut at 1024 px) and
-two unit tests; + and - as separate items (`STRIP_LINES_CLASS` as `contents`) fails cases 6 and 7
-and the unit pair test, and, with the 1024 px figure checks taken out of a scratch copy, the sweep's
-own pair check; the context box back to shrinking from its content fails cases 1, 5, 6 and 7 and
-three unit tests.
+for the order (the track at its floor and the window dropped before the duration goes; then + and -
+together; then the cost; nothing cut at any of those widths, and, 40 px under the cost's last width,
+all four dropped with the context reading whole and blank room after it). The roomy cases and the
+fresh and Fable 5.2 tabs at 1024 px compare every item's edges with the classes of 5dc34ccfe. 7 of 7
+green in the scratch harness. The unit tests (`session-status-strip-remote-usage.test.tsx`,
+`context-meter-one-reading.test.tsx`) pin the box's classes, its empty first item, the order, the
+pair as one item, the box's title and the cost's (its own line first, then the other figures; a
+mutant giving the cost only its own title fails two unit tests). Red then green, each mutant
+restored after: the box keeping its whole width with the items plain `shrink-0` fails cases 6 and 7
+(the duration cut at 1024 px) and two unit tests; + and - as separate items (`STRIP_LINES_CLASS` as
+`contents`) fails cases 6 and 7 and the unit pair test, and, with the 1024 px figure checks taken
+out of a scratch copy, the sweep's own pair check; the context box back to shrinking from its
+content fails cases 1, 5, 6 and 7 and three unit tests.
 
 Open points:
 
