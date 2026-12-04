@@ -409,11 +409,12 @@ describe('an open line\'s actions reach the page\'s actions with the line\'s own
 })
 
 // F13, F17, #517: the Account cell's two lines. The name and plan; then the
-// email and the roles in one span cut at its end (the provider's mark, when
-// both providers show, in the gutter beside it). How many tabs run on it is
+// email and the roles on one line, the email cut first so the roles stay
+// whole (the provider's mark, when both providers show, in the gutter beside
+// it). How many tabs run on it is
 // the open line's Running row, never the closed line's.
 describe("the Account cell's lines", () => {
-  it('line 2 is the email, then the roles, in one span cut at its end; the mark in the gutter; no third line', async () => {
+  it('line 2 is the email, then the roles, the email giving way first; the mark in the gutter; no third line', async () => {
     await draw(ownerSeed())
     const work = rowOf(profileKey('w0rk'))
     const sub = one('accounts-subline', work)!
@@ -426,17 +427,78 @@ describe("the Account cell's lines", () => {
     expect(gutter.querySelector('svg')).not.toBeNull()
     const text = sub.children[1] as HTMLElement
     expect(text.dataset.testid).toBe('accounts-subtext')
-    expect(text.className).toContain('truncate')
-    expect(text.className).toContain('min-w-0')
+    expect(text.className).toBe('flex min-w-0')
     expect(text.textContent).toBe('w***@example.com · Primary · Reviewer')
-    expect(one('accounts-email', text)!.textContent).toBe('w***@example.com')
-    expect(one('accounts-roles', text)!.textContent).toBe('Primary · Reviewer')
+    // The email gives way first, down to 4 characters, so the roles (said
+    // nowhere else on a closed line) stay whole: "w***@exam… · Primary ·
+    // Reviewer" (#517 UX review). The separator is its own item, kept whole
+    // with its spaces.
+    expect([...text.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['accounts-email', 'accounts-subtext-separator', 'accounts-roles'])
+    const email = one('accounts-email', text)!
+    const roles = one('accounts-roles', text)!
+    expect(email.textContent).toBe('w***@example.com')
+    expect(email.className.split(' ')).toEqual(expect.arrayContaining(['truncate', 'min-w-[4ch]', 'shrink-[1000]']))
+    expect(one('accounts-subtext-separator', text)!.className).toBe('shrink-0 whitespace-pre')
+    expect(one('accounts-subtext-separator', text)!.textContent).toBe(' · ')
+    expect(roles.textContent).toBe('Primary · Reviewer')
+    expect(roles.className).toBe('truncate min-w-0')
     // No tooltip that repeats words already on screen (titleWhenCut).
     expect(text.getAttribute('title')).toBeNull()
     expect(one('accounts-roles-line', work)).toBeNull()
     // Work has two tabs running: its Running row says so, its line does not.
     expect(one('accounts-line', work)!.textContent).not.toMatch(/\d running/)
     for (const line of all('accounts-line')) expect(line.textContent).not.toMatch(/\d running/)
+  })
+
+  // #517 UX review: the toggle is stretched over the line and takes every
+  // pointer event there, so a tooltip on the text under it never showed. The
+  // text that can be cut is marked data-cut; the toggle shows it whole.
+  it('the line\'s cut text shows whole as the toggle\'s tooltip; text that fits, or none, takes it away', async () => {
+    await draw(ownerSeed(), fakeActions(), { wide: true })
+    const work = rowOf(profileKey('w0rk'))
+    const toggle = one('accounts-row-toggle', work)!
+    const email = one('accounts-email', work)!
+    const name = one('accounts-name', work)!
+    const lab = rowOf(profileKey('l4b'))
+    const cutBox = (el: HTMLElement, cut: boolean) => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: cut ? 400 : 100 })
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: 100 })
+    }
+    let under: Element[] = []
+    const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] }
+    const had = doc.elementsFromPoint
+    doc.elementsFromPoint = () => under
+    const move = () => act(() => { toggle.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 50, clientY: 30 })) })
+    try {
+      // Every piece of the line that can be cut is marked, with its whole words.
+      expect(email.dataset.cut).toBe('w***@example.com · Primary · Reviewer')
+      expect(one('accounts-roles', work)!.dataset.cut).toBe('w***@example.com · Primary · Reviewer')
+      expect(name.dataset.cut).toBe('Work')
+      for (const id of ['accounts-window-label', 'accounts-reset', 'accounts-sign-in-cell', 'accounts-web-cell']) {
+        const els = all(id, one('accounts-line', work)!)
+        expect(els.length, id).toBeGreaterThan(0)
+        for (const el of els) expect(el.dataset.cut, id).toBe(el.textContent)
+      }
+      expect(one('accounts-model-hot-name', lab)!.dataset.cut).toBe('Opus 92% used')
+      // The pointer over the cut email (the cover first, as the browser lists it).
+      cutBox(email, true)
+      under = [toggle, email, one('accounts-subtext', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe('w***@example.com · Primary · Reviewer')
+      // The email fits: no tooltip.
+      cutBox(email, false)
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+      // A cut element of another line under the pointer is not this line's.
+      const other = one('accounts-email', rowOf(profileKey('stud10')))!
+      cutBox(other, true)
+      under = [toggle, other]
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+    } finally {
+      if (had === undefined) delete doc.elementsFromPoint
+      else doc.elementsFromPoint = had
+    }
   })
 
   it('no roles: the email alone', async () => {

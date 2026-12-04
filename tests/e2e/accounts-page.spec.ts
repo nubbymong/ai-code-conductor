@@ -26,6 +26,13 @@
  * One fault case first shows the edge measure sees a name off the gutter, so
  * a pass cannot come from a measure that never sees a difference.
  *
+ * A closed line's toggle is stretched over the whole line and takes every
+ * pointer event on it, so the text under it shows no tooltip of its own
+ * (#517 UX review). The last test points at the long email, which is cut, and
+ * expects the toggle to carry it whole as its title (titleOfCutUnder). A
+ * plain `hover()` would refuse, because the toggle intercepts the pointer
+ * there: that interception is the point, so it is forced.
+ *
  * It runs on CI in the Snap e2e job (ci.yml, the Windows runner) on a dispatch
  * with snap_e2e, after the Snap check; no pull request or push runs it.
  */
@@ -127,6 +134,22 @@ test.describe('the Accounts page\'s layout (aicc_planning#499)', () => {
     expect(Math.abs(fault.nameXs[0] - fault.headingX)).toBeGreaterThan(2)
     const r = await measure(1440)
     expect(Math.abs(r.nameXs[0] - r.headingX)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('a cut email under the line\'s toggle shows whole as the toggle\'s tooltip', async () => {
+    const long = 'a-very-long-unbroken-address-for-a-shared-team-account@example.com'
+    await measure(1440)
+    const row = page.locator('[data-testid="accounts-row"]').filter({ has: page.locator('[data-testid="accounts-email"]', { hasText: long }) })
+    const email = row.locator('[data-testid="accounts-email"]')
+    const toggle = row.locator('[data-testid="accounts-row-toggle"]')
+    // It is cut at this width (the Account column gives way first).
+    expect(await email.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    expect(await toggle.getAttribute('title')).toBeNull()
+    await email.hover({ force: true })
+    await expect(toggle).toHaveAttribute('title', long)
+    // Over the name, which fits: no tooltip.
+    await row.locator('[data-testid="accounts-name"]').hover({ force: true })
+    await expect(toggle).not.toHaveAttribute('title', /./)
   })
 
   test(`at every width from 860 to 1600 px: one left edge, 64 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {

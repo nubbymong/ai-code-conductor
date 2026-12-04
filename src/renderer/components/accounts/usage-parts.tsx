@@ -62,16 +62,42 @@ const DUPLICATE_ACTION = 'Sign in as its own account'
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
+/** The element's text does not fit its box (cut at its end, or clamped). */
+function isCut(el: HTMLElement): boolean {
+  return el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
+}
+
 /** A tooltip only while the text is cut (nubbymong/aicc_planning#517): a
  *  `title` that repeats the words already on screen pops a box that says
  *  nothing new (the open line's "Readings" label did, and read as a button).
  *  Set as an element's onMouseEnter, it gives the element its full text as a
- *  title when it does not fit, and takes the title away when it does. */
+ *  title when it does not fit, and takes the title away when it does. Only
+ *  where the pointer can reach the element: on an account's closed line, the
+ *  line's toggle covers its text, which is marked `data-cut` instead
+ *  (titleOfCutUnder). */
 export function titleWhenCut(text: string) {
   return (e: React.MouseEvent<HTMLElement>) => {
     const el = e.currentTarget
-    if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) el.title = text
+    if (isCut(el)) el.title = text
     else el.removeAttribute('title')
+  }
+}
+
+/** The tooltip for text under an account line's toggle (#517 UX review).
+ *  The toggle is stretched over the whole line, so it takes every pointer
+ *  event there and the text under it never sees one. The line's text that
+ *  can be cut is marked `data-cut`, holding its full words; set as the
+ *  toggle's onMouseMove, this finds the marked element under the pointer,
+ *  within `line`, and while its text is cut gives the toggle that text as
+ *  its own title (and takes the title away anywhere else). */
+export function titleOfCutUnder(line: React.RefObject<HTMLElement | null>) {
+  return (e: React.MouseEvent<HTMLElement>) => {
+    const cover = e.currentTarget
+    const box = line.current
+    const under = box && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(e.clientX, e.clientY) : []
+    const cut = under.find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.cut && !!box?.contains(el) && isCut(el))
+    if (cut) cover.title = cut.dataset.cut!
+    else cover.removeAttribute('title')
   }
 }
 

@@ -75,7 +75,13 @@ describe('the windows a line shows', () => {
     expect(hot).toHaveLength(1)
     expect(hot[0].textContent).toBe('Opus 92% used')
     expect(hot[0].style.color).toBe('var(--status-warning)')
-    expect(hot[0].className).toBe('text-[11px] leading-5 tabular-nums whitespace-nowrap truncate')
+    // The name gives way, never the figure (#517 UX review): a flex pair in
+    // the reset's track, the name cut at its end, the figure whole.
+    expect(hot[0].className).toBe('flex min-w-0 text-[11px] leading-5 tabular-nums whitespace-nowrap')
+    expect([...hot[0].children].map((c) => [c.className, c.textContent])).toEqual([
+      ['truncate min-w-0', 'Opus'],
+      ['shrink-0 whitespace-pre', ' 92% used'],
+    ])
     // In place of the last line's reset time: the 5h line keeps its own.
     const meters = one('accounts-meters')!
     expect(meters.children).toHaveLength(8)
@@ -101,6 +107,20 @@ describe('the windows a line shows', () => {
     expect(shownBuckets(b, NOW, false).map((x) => x.label)).toEqual(['Opus'])
     expect(shownBuckets([model('Haiku', 40, on(DEC, 5)), model('Sonnet', 60, on(DEC, 5))], NOW, false).map((x) => x.label)).toEqual(['Sonnet'])
     expect(shownBuckets(b, NOW, true).map((x) => x.label)).toEqual(['Opus', 'Sonnet', 'Haiku'])
+  })
+
+  it('a long per-model name is cut, its figure never: Codex\'s "GPT-5.3-Codex-Spark Weekly"', () => {
+    const s = ownerSeed()
+    const lab = s.profiles.usage[pid('l4b')]
+    const long: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, buckets: lab.buckets.map((b) => (b.label === 'Opus' ? { ...b, label: 'GPT-5.3-Codex-Spark Weekly' } : b)) } } } }
+    draw(props(itemOf(long, 'Lab')))
+    const hot = one('accounts-model-hot')!
+    expect(hot.textContent).toBe('GPT-5.3-Codex-Spark Weekly 92% used')
+    expect(one('accounts-model-hot-name')!.className).toContain('truncate')
+    expect(one('accounts-model-hot-name')!.textContent).toBe('GPT-5.3-Codex-Spark Weekly')
+    expect(one('accounts-model-hot-figure')!.className).toContain('shrink-0')
+    expect(one('accounts-model-hot-figure')!.className).not.toContain('truncate')
+    expect(one('accounts-model-hot-figure')!.textContent).toBe(' 92% used')
   })
 
   it('the last line used up: its "back at" stays, and the per-model window is not named over it', () => {

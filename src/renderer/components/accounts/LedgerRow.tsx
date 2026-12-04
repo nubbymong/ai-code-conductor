@@ -12,9 +12,12 @@
 // One rhythm and one shape (nubbymong/aicc_planning#517): every text line
 // sits in a 20 px box, with 12 px above and below, and every closed line is
 // 64 px, two lines. The Account cell is the name and plan; then the email and
-// the roles in one line that is cut at its end ("w***@example.com · Primary
-// · Reviewer"). How many tabs run on it is the open line's Running row, not
-// the closed line's. The chevron and the colour chip sit in a 34 px gutter
+// the roles on one line ("w***@example.com · Primary · Reviewer"), where the
+// email gives way first, so the roles stay whole ("w***@exam… · Primary ·
+// Reviewer"). The tabs running on it are the open line's Running row, not
+// the closed line's. The toggle covers the closed line, so the line's text
+// that can be cut is marked `data-cut` and the toggle shows it whole as its
+// tooltip (titleOfCutUnder). The chevron and the colour chip sit in a 34 px gutter
 // of their own, and the provider's mark, when both providers are listed, in
 // the same gutter under the chip, so the column heading, the name and the
 // email share one left edge. Lines open and close on their own: any number
@@ -34,7 +37,7 @@ import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { IdentityEditor, type LegacyIdentityEdit } from '../settings/accounts/IdentityEditor'
 import { AccountIsolationNotice } from '../settings/AccountIsolationNotice'
 import { ExternalAckDialog, type ExternalAck } from './ExternalAckDialog'
-import { LineButton, MUTED, PlanPill, titleWhenCut } from './usage-parts'
+import { LineButton, MUTED, PlanPill, titleOfCutUnder } from './usage-parts'
 import { UsageCell, usageMoreRows, type UsageCellProps } from './UsageCell'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from './SignInLayers'
 import { OpenPart, type LineMessage } from './OpenPart'
@@ -47,10 +50,11 @@ export { ACCOUNT_GUTTER, LEDGER_INSET, LEDGER_TRACKS, USAGE_FLOOR_PX, type Ledge
 
 /** A status phrase on one 20 px line, with its quiet label when narrow. The
  *  label has a fixed 44 px track, so the two values of the folded cell start
- *  at one x. */
+ *  at one x. Under the line's toggle: cut, its words are the toggle's
+ *  tooltip (`data-cut`, titleOfCutUnder). */
 function Cell({ cell, label, testId }: { cell: CellText; label?: string; testId?: string }) {
   return (
-    <div className="min-w-0 h-5 text-[12px] leading-5 truncate" onMouseEnter={titleWhenCut(cell.text)} data-testid={testId}>
+    <div className="min-w-0 h-5 text-[12px] leading-5 truncate" data-cut={cell.text} data-testid={testId}>
       {label && <span className="inline-block w-11 text-[11px]" style={{ color: MUTED }} data-testid="accounts-cell-label">{label}</span>}
       <span style={{ color: TONE_COLOUR[cell.tone] }}>{cell.text}</span>
     </div>
@@ -118,6 +122,9 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   // Signing out of, or archiving, this computer's own sign-in waits for a yes.
   const [ack, setAck] = useState<ExternalAck | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
+  // The closed line: its toggle covers it, and shows the tooltip of the cut
+  // text under the pointer (titleOfCutUnder).
+  const lineBox = useRef<HTMLDivElement>(null)
   const openNow = useRef(open)
   openNow.current = open
   // The line as it is drawn now: an answer that lands later reads the
@@ -273,7 +280,9 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
   // A parked line dims its words, never its Make active button.
   const quiet = parked ? 'opacity-60' : ''
   const running = item.running
-  // The roles follow the email on the line's second line, cut at its end.
+  // The roles follow the email on the line's second line. The email gives
+  // way first (to 4 characters), so the roles, which the closed line says
+  // nowhere else, stay whole as long as they can.
   const roles = item.roles
   const rolesText = roles.join(' · ')
   const subText = [item.email, rolesText].filter(Boolean).join(' · ')
@@ -308,7 +317,7 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
       data-state={state}
       data-open={open ? 'true' : undefined}
     >
-      <div className={`relative grid ${cols} gap-x-4 items-start py-3 min-h-16`} data-testid="accounts-line">
+      <div ref={lineBox} className={`relative grid ${cols} gap-x-4 items-start py-3 min-h-16`} data-testid="accounts-line">
         {/* Account: the chevron and chip in the gutter, then two lines (the name; the email and the roles). */}
         <div className={`min-w-0 ${ACCOUNT_GUTTER} ${quiet}`} data-testid="accounts-account-cell">
           <div className="-ml-[34px] flex items-center gap-2 h-5 min-w-0">
@@ -317,6 +326,7 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
               aria-expanded={open}
               aria-controls={open ? regionId : undefined}
               onClick={onToggle}
+              onMouseMove={titleOfCutUnder(lineBox)}
               className="inline-flex items-center min-w-0 h-5 text-left rounded-[4px] focus-ring after:content-[''] after:absolute after:inset-0"
               data-testid="accounts-row-toggle"
             >
@@ -324,17 +334,17 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
                 <ChevronGlyph open={open} />
                 <span className="inline-block w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: chip }} />
               </span>
-              <span className="text-[13px] font-medium leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-testid="accounts-name">{item.name}</span>
+              <span className="text-[13px] font-medium leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-cut={item.name} data-testid="accounts-name">{item.name}</span>
             </button>
             {item.plan && <PlanPill testId="accounts-plan">{item.plan}</PlanPill>}
           </div>
           {(item.email || roles.length > 0 || multiProvider) && (
             <div className="-ml-[34px] flex items-center h-5 min-w-0 text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-subline">
               {gutterMark}
-              <span className="truncate min-w-0" onMouseEnter={titleWhenCut(subText)} data-testid="accounts-subtext">
-                {item.email && <span data-testid="accounts-email">{item.email}</span>}
-                {item.email && roles.length > 0 ? ' · ' : null}
-                {roles.length > 0 && <span data-testid="accounts-roles">{rolesText}</span>}
+              <span className="flex min-w-0" data-testid="accounts-subtext">
+                {item.email && <span className="truncate min-w-[4ch] shrink-[1000]" data-cut={subText} data-testid="accounts-email">{item.email}</span>}
+                {item.email && roles.length > 0 && <span className="shrink-0 whitespace-pre" data-testid="accounts-subtext-separator">{' · '}</span>}
+                {roles.length > 0 && <span className="truncate min-w-0" data-cut={subText} data-testid="accounts-roles">{rolesText}</span>}
               </span>
             </div>
           )}

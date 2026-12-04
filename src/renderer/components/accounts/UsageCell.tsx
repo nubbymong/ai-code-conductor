@@ -93,20 +93,24 @@ function usedText(used: number, approx: boolean): string {
  *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
  *  window at 90% or more, named in place of the reset time ("Opus 92% used",
  *  in the warning colour), unless this window is the used-up one, whose
- *  "back at" stays. */
+ *  "back at" stays. A long name gives way, never the figure: "GPT-5.3-Code…
+ *  92% used" (#517 UX review).
+ *
+ *  The line sits under its toggle, so its words that can be cut are marked
+ *  `data-cut` for the toggle's tooltip (usage-parts titleOfCutUnder). */
 function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
   const projected = bucketPastReset(bucket, now)
   const used = usedNow(bucket, now)
   const when = projected ? 'reset' : usedUp ? 'back at' : 'resets'
   const resetText = bucket.resetsAt ? `${when} ${formatResetTime(bucket.resetsAt)}` : ''
-  const hotText = hot && !usedUp ? `${hot.label} ${usedText(usedNow(hot, now), approx)}` : null
+  const hotFigure = hot && !usedUp ? usedText(usedNow(hot, now), approx) : null
   return (
     <>
       <span
         className={`${small ? 'text-[11px]' : 'text-[12px]'} leading-5 truncate ${bold ? 'font-medium' : 'font-normal'}`}
         style={{ color: bold ? 'var(--text-primary)' : small ? MUTED : 'var(--text-secondary)' }}
-        onMouseEnter={titleWhenCut(bucket.label)}
+        data-cut={bucket.label}
         data-testid="accounts-window-label"
       >
         {bucket.label}
@@ -124,22 +128,22 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
         <span className="block h-full rounded-full" style={{ width: `${used}%`, backgroundColor: fillColour(used) }} />
       </span>
       <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{usedText(used, approx)}</span>
-      {hotText !== null
+      {hot && hotFigure !== null
         ? (
           <span
-            className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
+            className="flex min-w-0 text-[11px] leading-5 tabular-nums whitespace-nowrap"
             style={{ color: 'var(--status-warning)' }}
-            onMouseEnter={titleWhenCut(hotText)}
             data-testid="accounts-model-hot"
           >
-            {hotText}
+            <span className="truncate min-w-0" data-cut={`${hot.label} ${hotFigure}`} data-testid="accounts-model-hot-name">{hot.label}</span>
+            <span className="shrink-0 whitespace-pre" data-testid="accounts-model-hot-figure">{` ${hotFigure}`}</span>
           </span>
         )
         : (
           <span
             className="text-[11px] leading-5 tabular-nums whitespace-nowrap truncate"
             style={{ color: usedUp ? 'var(--status-danger)' : MUTED }}
-            onMouseEnter={titleWhenCut(resetText)}
+            data-cut={resetText}
             data-testid="accounts-reset"
           >
             {resetText}
@@ -167,7 +171,8 @@ function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly Us
   )
 }
 
-/** A quiet 11 px line in a 20 px box. */
+/** A quiet 11 px line in a 20 px box, on the open part (out from under the
+ *  line's toggle, so it takes its own tooltip). */
 function Quiet({ text, testId }: { text: string; testId?: string }) {
   return <p className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-testid={testId} onMouseEnter={titleWhenCut(text)}>{text}</p>
 }
@@ -185,17 +190,18 @@ function SignInInstead({ action, onClick, lastAt, now }: { action: string; onCli
   return (
     <div className="flex items-center gap-3 h-5" data-testid="accounts-signin-action">
       <LineButton onClick={onClick}>{action}</LineButton>
-      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
+      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-cut={`Last reading ${relAgo(lastAt, now)}`}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
     </div>
   )
 }
 
 /** The line in place of meters (two lines at most), with its button at the
- *  right. Its words are quiet; the button is never dimmed. */
+ *  right. Its words are quiet; the button is never dimmed. Clamped, they are
+ *  whole in the toggle's tooltip (`data-cut`, as MeterLine's). */
 function Instead({ children, action, testId }: { children: string; action?: React.ReactNode; testId?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 min-h-5">
-      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} onMouseEnter={titleWhenCut(children)} data-testid={testId}>{children}</p>
+      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} data-cut={children} data-testid={testId}>{children}</p>
       {action && <span className="shrink-0 h-5 flex items-center">{action}</span>}
     </div>
   )
