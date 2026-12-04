@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T03:39:00.053Z",
-  "head": "9985f2293a2a817b97dae11dc37870f6af436501",
-  "tree": "a2f8481b5b7cbfca05d18fba7bdda7db38c64b2b",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-04T10:11:57.186Z",
+  "head": "2209819858edeeac74ecf8caef037eef53396d92",
+  "tree": "4243410af7e038b15016f573763024d7ff8074c5",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4339,
-  "excludedFileCount": 727,
-  "scannedFileCount": 3612,
+  "trackedFileCount": 4348,
+  "excludedFileCount": 730,
+  "scannedFileCount": 3618,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1293,
-  "pathDigest": "a468efd3b01139459cc2215f89be5fb827407a42141015fe9ff18b1ddafbe65b",
+  "matchedPathCount": 1296,
+  "pathDigest": "a3bcb497d54cfd2f0d95ce39db6f7539a06c33f4a4c18d161d8777cda63fc505",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3101,6 +3101,13 @@
       "lineCount": 9
     },
     {
+      "path": "src/renderer/components/MachineRows.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "src/renderer/components/MemoryPage.tsx",
       "predicates": [
         "P11"
@@ -3262,7 +3269,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/renderer/components/accounts/ledger.ts",
@@ -4347,7 +4354,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 15
+      "lineCount": 16
     },
     {
       "path": "src/shared/sentinel-types.ts",
@@ -7027,7 +7034,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 104
+      "lineCount": 115
     },
     {
       "path": "tests/unit/main/session-helper-not-held-line.test.ts",
@@ -8283,7 +8290,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/renderer/accounts-added-order.test.ts",
@@ -8376,7 +8383,14 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 22
+    },
+    {
+      "path": "tests/unit/renderer/accounts-widths.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -9030,6 +9044,14 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/renderer/machines-page-518.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/machines-page.test.tsx",
@@ -10092,7 +10114,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 628,
+      "lineCount": 630,
       "truncated": true
     },
     {

@@ -778,7 +778,7 @@ not show it. The conversation itself stays in Claude Code's files.
 The **Accounts** page (Accounts on the left rail) shows every account at once,
 Codex beside Claude Code, one line each, grouped In use, Not in use and Not
 usable now: sort by Room,
-Weekly or Name, and with both assistants on, show one of them. Each bar fills
+Weekly, Name or Resets soonest, and with both assistants on, show one of them. Each bar fills
 as the allowance is used and says how much is used, as claude.ai does. Each
 Codex account shows its 5-hour and weekly allowance and its plan:
 

@@ -35,6 +35,20 @@ export interface HeldSession {
    *  (an Insights report), not a tab's session. Its label names the report;
    *  ending it stops its CLI and the report fails, and no tab resumes it. */
   run?: boolean
+  /** Planning #518: the id of the tab that shows it, for the page's Go to
+   *  tab: an agent session's record label, a plain or partner terminal's
+   *  base tab id. Main's own (toHeld), set only while `tabOpen`, and only in
+   *  the shape of the app's own session ids (REATTACH_TAB_ID); absent for a
+   *  report (`run`). The page only reads it: no door takes it back. */
+  tabId?: string
+  /** Planning #518: the account an agent session's tab runs on, as the
+   *  app's last save of its tabs names it (its registry account id,
+   *  providerAccountId, when it has one, else its profileId), for the row
+   *  to name it. The page looks it up under the session's own provider
+   *  (`kind`): an id of another provider's accounts names nothing. Absent
+   *  for a plain or partner terminal, a report, and a tab the save did not
+   *  name. */
+  accountId?: string
 }
 
 /** What the session helper is doing on a machine. */

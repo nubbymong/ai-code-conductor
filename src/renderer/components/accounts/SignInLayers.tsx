@@ -28,7 +28,8 @@ import {
 } from '../../stores/providerAccountsStore'
 import { DIALOG_INPUT_STYLE } from '../ui/Dialog'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { FormRow, LineButton, MUTED, TextButton, titleWhenCut } from './usage-parts'
+import { FormRow, MUTED, TextButton } from './usage-parts'
+import { LineButton, titleWhenCut } from '../rows/RowParts'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
 

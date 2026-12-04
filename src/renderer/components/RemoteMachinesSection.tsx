@@ -1,12 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
-import { REMOTE_ROUTE_POINTS, machineCliVersions, type RemoteActionResult, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, machineCliList, type RemoteActionResult, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useConfigStore } from '../stores/configStore'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useLaunchSessionAction } from '../hooks/useLaunchConfig'
 import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
-import { ROW_CLASS, RowButton, RowDot, RowState, TerminalBadge } from './MachineRows'
+import {
+  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, ROW_CLASS, RowButton, RowDot, RowState, SessionColumns, SessionRow, SystemFact,
+  machineCardStyle, useRowAccounts, type RowAccount,
+} from './MachineRows'
+import { LineButton, ListHeading, Segmented } from './rows/RowParts'
+import { goToSession } from '../lib/goToSession'
 import { persistSessionState } from '../session-persistence'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -23,7 +28,6 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { hostSignInWords, registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import { MachineMark } from './MachineMark'
-import type { MachineKind } from '../../shared/machine-kinds'
 import {
   MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines,
   type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type RowTone, type StatusFilter,
@@ -54,6 +58,17 @@ import {
 // rows and kept-session rows are one line each (MachineRows): a mark, the
 // name, a dot with a few words, and small buttons; the longer sentence is the
 // hover text.
+//
+// Planning #518 step 1 (the approved mockup "machines-uniform" v4): each
+// machine is a full-width card, as This computer is: its mark in relief, its
+// head (its name and status, one facts line with its helper's version, Check
+// and Remove), then the sessions running there, under "Running on <its
+// name>", as session rows in columns. Each row says first whether a tab of
+// this app shows it, names the account it runs on (its open tab's, else its
+// saved config's), and offers Go to tab while its tab is open. The count
+// joins the section's title; Status and Sort are segmented choices. The
+// accounts fold stays as it shipped, between a card's head and its sessions,
+// until step 2 takes it away.
 
 /** The provider whose account profiles sign in on machines (2.1.3-beta.25
  *  plan phase 4: a registry provider's, Codex's, are listed after them). */
@@ -139,43 +154,73 @@ function AccountsFold({ summary, rows }: { summary: string; rows: React.ReactNod
   )
 }
 
-function KeptSessions({ rows, switchOn, busy, onReattach, onEnd }: {
+/** What a kept session's row says on its second line (planning #518,
+ *  section 10 item 2): the account it runs on and its kind, from its open
+ *  tab, else from its saved config; with neither, that it has none (in the
+ *  line's quiet colour). */
+interface KeptLine { account?: RowAccount; facts: string[] }
+
+/** The sessions running on a machine (planning #518, sections 5 to 7):
+ *  under "Running on <its name>", as session rows in columns. None: no
+ *  heading and no sentence, the card is its head. */
+function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd }: {
+  machine: string
   rows: KeptRow[]
+  lineOf: (row: KeptRow) => KeptLine
   switchOn: boolean
   busy: boolean
   onReattach: (row: KeptRow) => void
   onEnd: (row: KeptRow) => void
 }) {
   if (rows.length === 0) return null
+  const heading = `Running on ${machine}`
   return (
-    <ul className="flex flex-col border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }} aria-label="Sessions kept here" data-testid="remote-kept-sessions">
-      {rows.map((r) => {
-        const st = keptState(r)
-        return (
-          <li key={r.session.sid} className={`${ROW_CLASS} grid-cols-[16px_minmax(0,1fr)_auto_auto]`} data-testid="remote-kept-session" data-sid={r.session.sid}>
-            <TerminalBadge title="Session kept on this machine" />
-            <span className="truncate font-medium min-w-0" style={{ color: 'var(--text-primary)' }} title={r.label}>{r.label}</span>
-            <RowState tone={st.tone} text={st.text} more={st.more} testId="remote-kept-state" />
-            <span className="justify-self-end flex items-center gap-1.5">
-              {!r.open && r.session.untilEnded && r.config && (
-                <RowButton
-                  disabled={busy}
-                  onClick={() => onReattach(r)}
-                  title={switchOn ? 'Open it in a tab again' : 'Remote sessions through the session helper are off'}
-                  aria-label={`Re-attach ${r.label}`}
-                  data-testid="remote-kept-reattach"
-                >
-                  Re-attach
-                </RowButton>
+    <div className="mt-1">
+      <ListHeading level="h3" gutter={CARD_TEXT_EDGE} title={heading} count={rows.length} />
+      <SessionColumns label={heading} testId="remote-kept-sessions">
+        {rows.map((r) => {
+          const line = lineOf(r)
+          const id = r.session.appSessionId
+          return (
+            <SessionRow
+              key={r.session.sid}
+              testId="remote-kept-session"
+              idData={{ 'data-sid': r.session.sid }}
+              label={r.label}
+              badgeTitle={`Session running on ${machine}`}
+              state={{ ...keptState(r), testId: 'remote-kept-state' }}
+              account={line.account}
+              facts={line.facts}
+              factsTestId="remote-kept-kind"
+              buttons={(
+                <>
+                  {/* A tab of this app shows it: Go to tab (section 5). */}
+                  {r.open && id && (
+                    <LineButton onClick={() => goToSession(id)} disabled={busy} title="Show its tab" aria-label={`Go to tab ${r.label}`} testId="remote-kept-goto">
+                      Go to tab
+                    </LineButton>
+                  )}
+                  {!r.open && r.session.untilEnded && r.config && (
+                    <LineButton
+                      disabled={busy}
+                      onClick={() => onReattach(r)}
+                      title={switchOn ? 'Open it in a tab again' : 'Remote sessions through the session helper are off'}
+                      aria-label={`Re-attach ${r.label}`}
+                      testId="remote-kept-reattach"
+                    >
+                      Re-attach
+                    </LineButton>
+                  )}
+                  {(!r.open || !r.session.attached) && (
+                    <LineButton danger disabled={busy} onClick={() => onEnd(r)} aria-label={`End ${r.label}`} testId="remote-kept-end">End</LineButton>
+                  )}
+                </>
               )}
-              {(!r.open || !r.session.attached) && (
-                <RowButton danger disabled={busy} onClick={() => onEnd(r)} aria-label={`End ${r.label}`} data-testid="remote-kept-end">End</RowButton>
-              )}
-            </span>
-          </li>
-        )
-      })}
-    </ul>
+            />
+          )
+        })}
+      </SessionColumns>
+    </div>
   )
 }
 
@@ -186,61 +231,15 @@ function when(ms: number): string {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
 }
 
-/** A status pill: its words, in its tone's colour. */
+/** A machine's status pill: its words, in its tone's colour. */
 function Pill({ tone, title, testId, children }: { tone: 'ok' | 'warn' | 'off'; title?: string; testId?: string; children: React.ReactNode }) {
   const color = tone === 'ok' ? 'var(--status-success)' : tone === 'warn' ? 'var(--status-warning)' : 'var(--text-muted)'
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 text-[11px] leading-4 font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
-      style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
-      title={title}
-      data-testid={testId}
-      data-tone={tone}
-    >
-      <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} aria-hidden="true" />
-      {children}
-    </span>
-  )
+  return <HeadPill color={color} title={title} testId={testId} tone={tone}>{children}</HeadPill>
 }
 
-/** A card's head: the mark, the name with its status, the system line and the address line. */
-function CardHead({ mark, dim, name, title, status, system, address, children, actions }: {
-  mark: MachineKind
-  dim?: boolean
-  name: string
-  title?: string
-  status: React.ReactNode
-  system: React.ReactNode
-  address: React.ReactNode
-  children?: React.ReactNode
-  actions?: React.ReactNode
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <MachineMark kind={mark} dim={dim} />
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap min-h-[20px]">
-          <span className="text-sm font-semibold truncate min-w-0" style={{ color: 'var(--color-text)' }} title={title}>{name}</span>
-          {status}
-        </div>
-        {system}
-        {address}
-        {children}
-      </div>
-      {actions}
-    </div>
-  )
-}
-
-/** The system line: its name and version, with its architecture as a chip. */
-function SystemLine({ os, arch, muted, testId }: { os: string; arch?: string; muted?: boolean; testId: string }) {
-  return (
-    <div className="flex items-center gap-1.5 flex-wrap mt-[3px] text-xs" style={{ color: muted ? 'var(--text-muted)' : 'var(--text-secondary)' }} data-testid={testId}>
-      <span>{os}</span>
-      {arch && <span className="font-mono text-[10.5px] leading-[14px] px-[5px] rounded border" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }} data-testid="remote-machine-arch">{arch}</span>}
-    </div>
-  )
-}
+/** A short line under a card's facts (its SSH Persistent note, why its
+ *  sessions were not listed). */
+const NOTE_CLASS = 'mt-1 text-[12px] leading-5'
 
 /** 2.1.3-beta.20 section 5: what a machine's card shows of its accounts, and
  *  what its rows do. Absent: an app without the accounts doors. */
@@ -268,7 +267,7 @@ interface CardAccounts {
   adoptTitle: string
 }
 
-function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, keptWhy, onReattach, onEnd, accounts, moreAccounts = [] }: {
+function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, keptWhy, keptLine, onReattach, onEnd, accounts, moreAccounts = [] }: {
   m: RemoteMachineView
   /** The time the card's "Seen" words are counted from. */
   now: number
@@ -285,6 +284,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   /** 2.1.3-beta.19: the sessions its helper keeps, by list mode, or why they were not read. */
   kept: KeptRow[]
   keptWhy?: string
+  /** Planning #518: what each kept session's second line says. */
+  keptLine: (row: KeptRow) => KeptLine
   onReattach: (row: KeptRow) => void
   onEnd: (row: KeptRow) => void
   /** 2.1.3-beta.20 section 5 (frame 4): its accounts. */
@@ -357,16 +358,16 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   const summary = sets.length > 0
     ? accountsSummary(sets.flatMap((set) => set.profiles.map((p) => ({ name: p.name, mark: accountMark(accountOf(p.id, set), set.read) }))))
     : ''
-  // The one line under the address: why it is not checked, and the tabs that run through it.
-  // It is a warning only while it carries the Not checked words (a Not
-  // reachable card says so in its pill instead).
+  // Why it is not checked, and the tabs that run through it: one fact on the
+  // facts line. It is a warning only while it carries the Not checked words
+  // (a Not reachable card says so in its pill instead).
   const notes: string[] = []
   const notChecked = !down && !m.checked
   if (notChecked) notes.push(`Not checked: ${m.lastCheck.detail ?? 'its last check failed'}`)
   if (m.inUse > 0) notes.push(m.inUse === 1 ? 'a tab runs through the helper here' : `${m.inUse} tabs run through the helper here`)
   const state = notes.join(' · ')
   // planning #498: the CLIs' versions its last Check found there.
-  const clis = machineCliVersions(m)
+  const clis = machineCliList(m)
   const pill = down
     ? <Pill tone="warn" testId="remote-machine-status" title={`It did not answer at ${when(m.lastCheck.at)}${m.lastCheck.detail ? `: ${m.lastCheck.detail}` : ''}`}>Not reachable</Pill>
     : (
@@ -375,52 +376,65 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         </Pill>
       )
   return (
-    <li className="rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0" style={{ background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }} data-testid="remote-machine" data-did={m.did}>
-      <CardHead
-        mark={m.kind}
-        dim={down}
+    <li className={MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="remote-machine" data-did={m.did}>
+      <MachineMark kind={m.kind} dim={down} />
+      <MachineHead
         name={m.label}
-        title={m.target}
+        nameTitle={m.target}
         status={pill}
-        system={<SystemLine os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" />}
-        address={(
-          <div className="flex flex-wrap gap-x-[1ch] mt-[3px] font-mono text-[11px] leading-4 min-w-0" style={{ color: 'var(--text-muted)' }} title={m.target} data-testid="remote-machine-address">
-            <span className="truncate">{shortAddress(m.target)}</span>
-            {m.board && <span data-testid="remote-machine-board">{'·'} {m.board}</span>}
-            {down && m.lastSeen !== undefined && <span data-testid="remote-machine-seen">{'·'} Last seen {seenText(m.lastSeen, now)}</span>}
-          </div>
+        // Planning #518 (section 9 item 6): its facts on one line, each after a dot.
+        facts={(
+          <Facts>
+            <SystemFact os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" archTestId="remote-machine-arch" />
+            <Fact className="font-mono text-[11px]" title={m.target} data-testid="remote-machine-address">{shortAddress(m.target)}</Fact>
+            {m.board && <Fact data-testid="remote-machine-board">{m.board}</Fact>}
+            {down && m.lastSeen !== undefined && <Fact data-testid="remote-machine-seen">Last seen {seenText(m.lastSeen, now)}</Fact>}
+            {/* Section 9 item 7: its helper's version, as This computer's card says its own. */}
+            <Fact data-testid="remote-machine-helper">
+              <span>Helper <span style={down ? undefined : { color: 'var(--text-primary)' }}>{m.helperVersion}</span></span>
+            </Fact>
+            {clis.length > 0 && (
+              <Fact group title="As its last Check found them" data-testid="remote-machine-clis">
+                {clis.map((c) => <span key={c} className="machine-fact" title="As its last Check found them">{c}</span>)}
+              </Fact>
+            )}
+            {state && (
+              <Fact style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>
+                {state.charAt(0).toUpperCase() + state.slice(1)}
+              </Fact>
+            )}
+          </Facts>
         )}
         actions={!confirming && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <DialogButton variant="secondary" onClick={onCheck} disabled={busy} aria-label={`Check ${m.label}`}>Check</DialogButton>
-            <DialogButton
-              variant="danger"
+          <>
+            <LineButton onClick={onCheck} disabled={busy} aria-label={`Check ${m.label}`}>Check</LineButton>
+            <LineButton
+              danger
               onClick={() => { onAsk(); setOwnConfirm(null); setConfirming('ask') }}
               disabled={busy || m.inUse > 0}
               title={m.inUse > 0 ? 'Close the tabs that run through the helper here first' : 'Remove the session helper from this machine'}
               aria-label={`Remove ${m.label}`}
             >
               Remove
-            </DialogButton>
-          </div>
+            </LineButton>
+          </>
         )}
       >
-        {clis && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} title="As its last Check found them" data-testid="remote-machine-clis">{clis}</div>}
-        {state && <div className="text-[11px] mt-1" style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>{state.charAt(0).toUpperCase() + state.slice(1)}</div>}
-        {switchOn && m.persistentNote && <div className="text-[11px] mt-1" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</div>}
-        {keptWhy && <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</div>}
-      </CardHead>
-      {sets.length > 0 && <AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} />}
+        {switchOn && m.persistentNote && <p className={NOTE_CLASS} style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</p>}
+        {keptWhy && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</p>}
+      </MachineHead>
+      {/* Planning #518 step 1: the accounts fold stays as it shipped, a stopgap until step 2. */}
+      {sets.length > 0 && <div className="mt-2.5"><AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} /></div>}
       {ownConfirm && (
-        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={CONFIRM_CLASS} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
+        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={`${CONFIRM_CLASS} mt-2.5`} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
           <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm), hostSignInWords(setOf(ownConfirm)?.provider))}</span>
           <DialogButton variant="danger-solid" onClick={() => { void signOut(ownConfirm, true) }} disabled={busy}>Sign out {label}&apos;s own sign-in</DialogButton>
           <DialogButton variant="ghost" onClick={() => setOwnConfirm(null)} disabled={busy}>Keep it</DialogButton>
         </div>
       )}
-      <KeptSessions rows={kept} switchOn={switchOn} busy={busy} onReattach={onReattach} onEnd={onEnd} />
+      <KeptSessions machine={m.label} rows={kept} lineOf={keptLine} switchOn={switchOn} busy={busy} onReattach={onReattach} onEnd={onEnd} />
       {confirming === 'ask' && (
-        <div role="group" aria-label={`Confirm removing ${m.label}`} className={CONFIRM_CLASS} style={CONFIRM_STYLE}>
+        <div role="group" aria-label={`Confirm removing ${m.label}`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE}>
           {signingOut > 0 ? (
             <div className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }} data-testid="remote-remove-listing">
               Remove {m.name}? {signingOut === 1 ? 'This account is' : 'These accounts are'} signed in there and {signingOut === 1 ? 'is' : 'are'} signed out first:
@@ -443,7 +457,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         </div>
       )}
       {confirming === 'not-answering' && (
-        <div role="group" aria-label={`Confirm removing ${m.label}, not reachable`} className={CONFIRM_CLASS} style={CONFIRM_STYLE} data-testid="remote-remove-not-answering">
+        <div role="group" aria-label={`Confirm removing ${m.label}, not reachable`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE} data-testid="remote-remove-not-answering">
           <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts)}</span>
           <DialogButton variant="danger-solid" onClick={() => { void remove(true) }} disabled={busy}>Remove anyway</DialogButton>
           <DialogButton variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Keep it</DialogButton>
@@ -455,6 +469,9 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
 
 const CONFIRM_CLASS = 'flex items-center gap-2 flex-wrap rounded-md px-2.5 py-2'
 const CONFIRM_STYLE: React.CSSProperties = { background: 'color-mix(in srgb, var(--status-danger) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--status-danger) 40%, transparent)' }
+/** Planning #518 (section 5): a question about the whole machine sits at the
+ *  foot of its card, on the text edge. */
+const CARD_QUESTION_PLACE = 'mt-3 ml-14'
 
 /** The question asked before anything goes to a machine, as the card of the
  *  machine being added (last in the list, "Not added yet"). */
@@ -463,28 +480,34 @@ interface Asking { token: string; target: string; label: string; details: string
 function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boolean; onInstall: () => void; onCancel: () => void }) {
   return (
     // A plain list item, as the other cards are; the question is the group.
-    <li className="rounded-[10px] p-3 flex flex-col gap-2.5 min-w-0" style={{ background: 'var(--surface-base)', border: '1px dashed var(--border-strong)' }} data-testid="remote-consent">
-      <CardHead
-        mark="unknown"
+    // Planning #518: the same card with a dashed border, the question in its head.
+    <li className={MACHINE_CARD_CLASS} style={machineCardStyle(true)} data-testid="remote-consent">
+      <MachineMark kind="unknown" />
+      <MachineHead
         name={ask.label}
-        title={ask.target}
+        nameTitle={ask.target}
         status={<Pill tone="off">Not added yet</Pill>}
-        system={<div className="mt-[3px] text-xs" style={{ color: 'var(--text-muted)' }}>System not known yet</div>}
-        address={<div className="mt-[3px] font-mono text-[11px] leading-4 truncate" style={{ color: 'var(--text-muted)' }} title={ask.target}>{shortAddress(ask.target)}</div>}
-      />
-      <div className="border-t pt-2.5 flex flex-col gap-2" style={{ borderColor: 'var(--border-subtle)' }} role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
-        <p className="text-[12.5px] leading-[18px]" style={{ color: 'var(--text-primary)' }}>Install the session helper on {ask.label}?</p>
-        <div className="flex items-center gap-2">
-          <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
-          <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
-        </div>
-        <details className="text-[11px] leading-[16.5px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
-          <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
-          <div className="mt-1.5 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
-            {ask.details.map((d) => <p key={d}>{d}</p>)}
+        facts={(
+          <Facts>
+            <Fact>System not known yet</Fact>
+            <Fact className="font-mono text-[11px]" title={ask.target}>{shortAddress(ask.target)}</Fact>
+          </Facts>
+        )}
+      >
+        <div className="mt-2.5 flex flex-col gap-2" role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
+          <p className="text-[12px] leading-5" style={{ color: 'var(--text-primary)' }}>Install the session helper on {ask.label}?</p>
+          <div className="flex items-center gap-2">
+            <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
+            <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
           </div>
-        </details>
-      </div>
+          <details className="text-[11px] leading-[16.5px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
+            <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
+            <div className="mt-1.5 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
+              {ask.details.map((d) => <p key={d}>{d}</p>)}
+            </div>
+          </details>
+        </div>
+      </MachineHead>
     </li>
   )
 }
@@ -504,25 +527,25 @@ function RouteNote() {
   )
 }
 
-const SELECT_CLASS = 'text-xs h-7 rounded-md px-2 bg-[var(--surface-base)] border border-[var(--border-strong)] text-[var(--text-primary)] disabled:opacity-40'
+const SELECT_CLASS = 'text-[12px] h-7 rounded-[6px] px-2 bg-[var(--surface-base)] border border-[var(--border-strong)] text-[var(--text-primary)] disabled:opacity-40'
 
-/** The list's toolbar (the mockup v3's): a search over names and addresses,
- *  the Kind and Status filters, the count with Clear, and the sort. */
-function ListTools({ filter, onFilter, sort, onSort, shown, total }: {
+/** The list's toolbar (the mockup v3's; planning #518, section 5): a search
+ *  over names and addresses, the Kind select, and Status and Sort as the
+ *  Accounts page's segmented choices. The count and Clear sit by the
+ *  section's title. */
+function ListTools({ filter, onFilter, sort, onSort }: {
   filter: MachineFilter
   onFilter: (f: MachineFilter) => void
   sort: MachineSort
   onSort: (s: MachineSort) => void
-  shown: number
-  total: number
 }) {
   return (
-    <div className="basis-full flex items-center gap-2 flex-wrap" role="group" aria-label="Filter and sort the machines" data-testid="remote-list-tools">
-      <label className="relative flex-[9_1_170px] min-w-[170px] max-w-[260px] block">
+    <div className="flex items-center gap-1.5 flex-wrap mb-3" role="group" aria-label="Filter and sort the machines" data-testid="remote-list-tools">
+      <label className="relative flex-[100_1_170px] min-w-[170px] max-w-[260px] block">
         <svg className="absolute left-[9px] top-2 pointer-events-none" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" style={{ color: 'var(--text-muted)' }} aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" /><path d="M16 16l5.5 5.5" /></svg>
         <input
           type="search"
-          className="w-full h-7 pl-7 pr-2 text-xs rounded-md outline-none bg-[var(--surface-base)] border border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+          className="w-full h-7 pl-7 pr-2 text-[12px] rounded-[6px] outline-none bg-[var(--surface-base)] border border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
           placeholder="Filter by name or address"
           aria-label="Filter by name or address"
           autoComplete="off"
@@ -532,43 +555,30 @@ function ListTools({ filter, onFilter, sort, onSort, shown, total }: {
           data-testid="remote-filter-search"
         />
       </label>
-      <select aria-label="Kind" className={SELECT_CLASS} value={filter.family} onChange={(e) => onFilter({ ...filter, family: e.target.value as MachineFamily | 'all' })} data-testid="remote-filter-kind">
+      <select aria-label="Kind" className={`${SELECT_CLASS} w-[104px]`} value={filter.family} onChange={(e) => onFilter({ ...filter, family: e.target.value as MachineFamily | 'all' })} data-testid="remote-filter-kind">
         <option value="all">All kinds</option>
         {MACHINE_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
       </select>
-      <div className="inline-flex h-7 rounded-md overflow-hidden border" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-strong)' }} role="group" aria-label="Status" data-testid="remote-filter-status">
-        {STATUS_FILTERS.map((s, i) => {
-          const on = filter.status === s.id
+      <Segmented<StatusFilter>
+        label="Status"
+        value={filter.status}
+        onChange={(status) => onFilter({ ...filter, status })}
+        testId="remote-filter-status"
+        options={STATUS_FILTERS.map((x) => {
           // The rows' dot for each status (All has none).
-          const tone: RowTone | null = s.id === 'ok' ? 'ok' : s.id === 'down' ? 'warn' : s.id === 'new' ? 'none' : null
-          return (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onFilter({ ...filter, status: s.id as StatusFilter })}
-              className={`inline-flex items-center gap-1.5 px-2.5 text-xs whitespace-nowrap focus-ring ${i > 0 ? 'border-l' : ''} ${on ? 'font-medium' : ''}`}
-              style={{ borderColor: 'var(--border-subtle)', color: on ? 'var(--color-text)' : 'var(--text-secondary)', background: on ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'transparent' }}
-              data-status={s.id}
-            >
-              {tone && <RowDot tone={tone} />}
-              {s.label}
-            </button>
-          )
+          const tone: RowTone | null = x.id === 'ok' ? 'ok' : x.id === 'down' ? 'warn' : x.id === 'new' ? 'none' : null
+          return { value: x.id, label: x.label, ...(tone ? { lead: <RowDot tone={tone} /> } : {}) }
         })}
-      </div>
-      <div className="flex-auto flex items-center gap-2">
-        <span className="inline-flex items-center gap-2 ml-1 min-w-[126px]">
-          <span className="text-[11.5px] whitespace-nowrap tabular-nums" style={{ color: 'var(--text-muted)' }} role="status" data-testid="remote-list-count">{listCountText(shown, total)}</span>
-          {filtering(filter) && <button type="button" className="text-[11.5px] focus-ring rounded" style={{ color: 'var(--brand)' }} onClick={() => onFilter(NO_FILTER)} data-testid="remote-filter-clear">Clear</button>}
-        </span>
-        <span className="inline-flex items-center gap-2 ml-auto pl-3">
-          <label className="text-[11.5px]" style={{ color: 'var(--text-muted)' }} htmlFor="remote-machines-sort">Sort</label>
-          <select id="remote-machines-sort" className={SELECT_CLASS} value={sort} onChange={(e) => onSort(e.target.value as MachineSort)} data-testid="remote-sort">
-            {MACHINE_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-        </span>
-      </div>
+      />
+      <span className="flex-1" />
+      <Segmented<MachineSort>
+        label="Sort"
+        showLabel
+        value={sort}
+        onChange={onSort}
+        testId="remote-sort"
+        options={MACHINE_SORTS.map((x) => ({ value: x.id, label: x.label }))}
+      />
     </div>
   )
 }
@@ -595,6 +605,8 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   const configs = useConfigStore((s) => s.configs)
   const openSessions = useSessionStore((s) => s.sessions)
   const reattach = useLaunchSessionAction()
+  // Planning #518: a kept session's row names the account it runs on, as the Accounts page does.
+  const accountOf = useRowAccounts()
   // 2.1.3-beta.20 section 5: each machine's accounts (its last read, kept
   // with the account cards' in the store), and this computer's accounts.
   const hostByDid = useHostAccountsStore((s) => s.byDid)
@@ -665,6 +677,18 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   const addable = state.candidates.filter((c) => c.addable)
   const openIds = new Set(openSessions.map((s) => s.id))
   const openLabels = new Map(openSessions.map((s) => [s.id, s.customName?.trim() || s.label] as [string, string]))
+  const openById = new Map(openSessions.map((s) => [s.id, s] as [string, Session]))
+  // Planning #518 (section 10 item 2): a kept session's account and kind come
+  // from its open tab, else from its paired config; a shell-only one runs no
+  // CLI and on no account. With neither, its line says so, in the quiet colour.
+  const keptLine = (row: KeptRow): KeptLine => {
+    const id = row.session.appSessionId
+    const from: Pick<Session, 'provider' | 'profileId' | 'providerAccountId' | 'shellOnly'> | undefined = (id ? openById.get(id) : undefined) ?? row.config
+    if (!from) return { facts: ['No saved config'] }
+    if (from.shellOnly) return { facts: ['Terminal'] }
+    const provider: ProviderId = from.provider ?? HOST_PROVIDER
+    return { account: accountOf(provider, sessionHostAccountId({ ...from, provider })), facts: [PROVIDER_NAMES[provider]] }
+  }
   const rowsOf = (did: string): { rows: KeptRow[]; why?: string } => {
     const listed = sessions.find((x) => x.did === did)
     if (!listed) return { rows: [] }
@@ -789,9 +813,21 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
   const shown = sortMachines(cards.filter((c) => matchesFilter(c, filter)), sort)
 
   return (
-    <section aria-label="Other machines" className="rounded-xl p-4" style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }} data-testid="remote-machines">
-      <div className="flex items-center gap-3 flex-wrap mb-3 min-h-[28px]">
-        <h2 className="text-sm font-semibold text-text">Other machines <span className="text-[11px] font-normal ml-0.5" style={{ color: 'var(--text-muted)' }}>(preview)</span></h2>
+    // Planning #518 (section 9 item 2): no raised section; its title stands on
+    // the page, its machines are cards like This computer's.
+    <section aria-label="Other machines" className="mt-6" data-testid="remote-machines">
+      <div className="flex items-center gap-3 flex-wrap mb-2 min-h-[28px]">
+        <h2 className="text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }}>Other machines</h2>
+        {/* Section 6: the count joins the title ("Other machines 3 · preview"), "3 of 12" while a filter hides some. */}
+        {cards.length > 0 && (
+          <span className="-ml-1 text-[11px] leading-5 tabular-nums" style={{ color: 'var(--text-muted)' }} role="status" data-testid="remote-list-count">
+            {listCountText(shown.length, cards.length)}<span className="sr-only"> machines</span>
+          </span>
+        )}
+        <span className={`${cards.length > 0 ? '-ml-2' : '-ml-1'} mr-1 text-[11px] leading-5`} style={{ color: 'var(--text-muted)' }}>{cards.length > 0 ? '· preview' : 'preview'}</span>
+        {cards.length > 0 && filtering(filter) && (
+          <button type="button" className="-ml-2 text-[12px] leading-5 font-medium focus-ring rounded" style={{ color: 'var(--brand)' }} onClick={() => setFilter(NO_FILTER)} data-testid="remote-filter-clear">Clear</button>
+        )}
         <RouteNote />
         <span className="flex-1" />
         <div className="flex items-center gap-2 flex-wrap">
@@ -811,28 +847,29 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
               </option>
             ))}
           </select>
-          <DialogButton variant="secondary" disabled={busy || !choice || !state.bundled.ok || consent !== null} onClick={() => { void ask() }} data-testid="remote-add">
+          <LineButton disabled={busy || !choice || !state.bundled.ok || consent !== null} onClick={() => { void ask() }} testId="remote-add">
             {busy ? 'Working...' : 'Add a machine'}
-          </DialogButton>
+          </LineButton>
         </div>
-        {cards.length > 0 && <ListTools filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} shown={shown.length} total={cards.length} />}
       </div>
+      {cards.length > 0 && <ListTools filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} />}
       {!state.switchOn && (
-        <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }} data-testid="remote-switch-off">
+        <p className="text-[12px] leading-5 mb-3" style={{ color: 'var(--text-secondary)' }} data-testid="remote-switch-off">
           Remote sessions through the session helper are off. Switch them on in Settings, General, under Terminal. A machine you add here is used once it is on.
         </p>
       )}
-      {!state.bundled.ok && <p className="text-xs mb-3" style={{ color: 'var(--status-warning)' }} data-testid="remote-no-helper">{state.bundled.why}</p>}
+      {!state.bundled.ok && <p className="text-[12px] leading-5 mb-3" style={{ color: 'var(--status-warning)' }} data-testid="remote-no-helper">{state.bundled.why}</p>}
       {/* Only while the list loaded and Add can work: otherwise the line above says why, and "No other machines yet" would not be true. */}
       {cards.length === 0 && state.bundled.ok && (
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }} data-testid="remote-empty">
+        <p className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-empty">
           {state.candidates.length === 0
             ? 'No other machines yet. Save an SSH config that signs in with a key, then add it here.'
             : 'No other machines yet. Pick a saved SSH config and press Add a machine.'}
         </p>
       )}
       {shown.length > 0 && (
-        <ul className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))' }} data-testid="remote-machine-list">
+        // Section 9 item 6: cards stack full width, 10 px apart.
+        <ul className="flex flex-col gap-2.5" data-testid="remote-machine-list">
           {shown.map((c) => c.adding
             ? (
                 <AddingCard
@@ -855,6 +892,7 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
                   onAsk={() => setNotice(null)}
                   kept={rowsOf(c.m.did).rows}
                   keptWhy={rowsOf(c.m.did).why}
+                  keptLine={keptLine}
                   onReattach={(row) => reattachRow(c.m.did, row)}
                   onEnd={(row) => endRow(c.m.did, row)}
                   accounts={accountsOf(c.m)}
@@ -863,9 +901,9 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
               ))}
         </ul>
       )}
-      {cards.length > 0 && shown.length === 0 && <p className="text-xs text-center pt-5 pb-2.5" style={{ color: 'var(--text-muted)' }} role="status" data-testid="remote-no-match">No machines match.</p>}
+      {cards.length > 0 && shown.length === 0 && <p className="text-[12px] leading-5 text-center pt-5 pb-2.5" style={{ color: 'var(--text-muted)' }} role="status" data-testid="remote-no-match">No machines match.</p>}
       <div role="status" aria-live="polite" data-testid="remote-notice">
-        {notice && <p className="text-xs mt-2" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>{notice.text}</p>}
+        {notice && <p className="text-[12px] leading-5 mt-2" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>{notice.text}</p>}
       </div>
     </section>
   )

@@ -109,12 +109,19 @@ export interface RemoteMachineView {
   persistentNote?: string
 }
 
+/** planning #498: the CLIs' versions a machine's last Check found there, one
+ *  for each it found, in the card's order (planning #518: each is a fact of
+ *  its own on the card's facts line). */
+export function machineCliList(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string[] {
+  const named = [m.claudeVersion ? `Claude Code ${m.claudeVersion}` : '', m.codexVersion ? `Codex ${m.codexVersion}` : '']
+  return named.filter((s) => s !== '')
+}
+
 /** planning #498: a machine card's line of the CLIs' versions its last Check
  *  found there ("Claude Code 2.1.332 " + middle dot + " Codex 0.157.1"), or ''
  *  when it found neither. */
 export function machineCliVersions(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string {
-  const named = [m.claudeVersion ? `Claude Code ${m.claudeVersion}` : '', m.codexVersion ? `Codex ${m.codexVersion}` : '']
-  return named.filter((s) => s !== '').join(` ${String.fromCharCode(0xb7)} `)
+  return machineCliList(m).join(` ${String.fromCharCode(0xb7)} `)
 }
 
 /** One session the session helper keeps on a machine, as list mode reads it

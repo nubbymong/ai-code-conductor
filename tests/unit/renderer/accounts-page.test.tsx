@@ -17,7 +17,8 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, ACCOUNTS_RENEWAL_LINE, CLAUDE_ACCOUNTS_NOTE, READINGS_NOTE_ROOM_PX, resetAccountsPageMemory, WIDE_FROM_PX } from '../../../src/renderer/components/accounts/AccountsPage'
-import { METER_COLS, ROW_RULE } from '../../../src/renderer/components/accounts/layout'
+import { COLUMNS_ROW_HEIGHT, COLUMNS_ROW_PX, METER_COLS } from '../../../src/renderer/components/accounts/layout'
+import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../../../src/renderer/components/rows/layout'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { FORM_LABEL_TRACK } from '../../../src/renderer/components/accounts/usage-parts'
@@ -104,9 +105,13 @@ describe('the groups: In use, Not in use, Not usable now (#510)', () => {
     expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, ~0% of 5h and ~18% of the week used.')
     const h = all('accounts-band-heading')[0]
     expect(one('accounts-band-count', h)!.textContent).toBe('3 · a session is open on it now')
-    // Neatness 8: summary 28, column headings 24, group heading 32.
+    // Neatness 8: summary 28, column headings 24 (at least: a wrapped wait
+    // makes them two lines, below), group heading 32.
     expect(one('accounts-summary')!.className).toContain('h-7')
-    expect(one('accounts-columns')!.className).toContain('h-6')
+    expect(COLUMNS_ROW_PX).toBe(24)
+    expect(one('accounts-columns')!.className.split(' ')).toEqual(expect.arrayContaining(COLUMNS_ROW_HEIGHT.split(' ')))
+    // 24 px with its rule (border-box): one 20 px line, 1 px above and below.
+    expect(COLUMNS_ROW_HEIGHT).toBe('min-h-6 py-px')
     expect(h.className).toContain('h-8')
   })
 
@@ -256,7 +261,7 @@ describe('the neatness pass, as the page is built', () => {
     expect(one('accounts-body')!.dataset.layout).toBe('wide')
     expect(all('accounts-columns')[0].children).toHaveLength(5)
     // The Usage heading's own word (the seed's rate limit follows it, #517).
-    expect(one('accounts-column-usage')!.firstElementChild!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.firstElementChild!.textContent).toBe('Usage')
     expect(['account', 'sign-in', 'web'].map((k) => one(`accounts-column-${k}`)!.textContent)).toEqual(['Account', 'Sign-in', 'Web session'])
     expect(container.textContent).not.toMatch(/Setup token|Lend/)
     act(() => root.unmount())
@@ -265,6 +270,31 @@ describe('the neatness pass, as the page is built', () => {
     expect(one('accounts-body')!.dataset.layout).toBe('narrow')
     expect(one('accounts-column-sign-in')!.textContent).toBe('Sign-ins')
     expect(one('accounts-column-web')).toBeNull()
+  })
+
+  // Planning #518 (the owner, on beta.27): the reset date and time get a
+  // column of their own. Its heading sits in the header row on the meters'
+  // own tracks, so it stands over every line's reset time, in both layouts.
+  it("a Resets heading in the header row, on the meters' tracks, over each line's reset times", async () => {
+    for (const wide of [true, false]) {
+      await draw(ownerSeed(), fakeActions(), { wide })
+      const usage = one('accounts-column-usage')!
+      expect(usage.className).toContain(METER_COLS)
+      expect(usage.className).toContain('gap-x-2.5')
+      expect([...usage.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(['accounts-column-usage-title', 'accounts-column-resets'])
+      // "Usage" over the label, bar and figure; "Resets" in the fourth track, the one each line's reset is in.
+      expect(one('accounts-column-usage-title')!.className).toContain('col-span-3')
+      expect(one('accounts-column-resets')!.textContent).toBe('Resets')
+      for (const meters of all('accounts-meters')) {
+        expect(meters.className).toContain(METER_COLS)
+        expect(meters.className).toContain('gap-x-2.5')
+        const resets = all('accounts-reset', meters)
+        resets.forEach((r) => expect([...meters.children].indexOf(r) % 4).toBe(3))
+      }
+      expect(all('accounts-reset').length).toBeGreaterThan(0)
+      act(() => root.unmount())
+      root = createRoot(container)
+    }
   })
 
   it('the Account heading, the names and the group titles share one left edge: the 34 px gutter', async () => {
@@ -499,6 +529,13 @@ describe("the Account cell's lines", () => {
         expect(els.length, id).toBeGreaterThan(0)
         for (const el of els) expect(el.dataset.cut, id).toBe(el.textContent)
       }
+      // Lab's Opus window, at 92%, is named over its last line's bar (planning
+      // #518: never in a reset's place): the phrase is marked with its whole
+      // words, and both lines' resets are marked like every other line's.
+      const labLine = one('accounts-line', lab)!
+      expect(all('accounts-window-label', labLine).map((e) => e.dataset.cut)).toEqual(['5h', 'Weekly'])
+      expect(all('accounts-reset', labLine)).toHaveLength(2)
+      for (const el of all('accounts-reset', labLine)) expect(el.dataset.cut).toBe(el.textContent)
       expect(one('accounts-model-hot-name', lab)!.dataset.cut).toBe('Opus 92% used')
       // The pointer over the cut email (the cover first, as the browser lists it).
       cutBox(email, true)
@@ -530,6 +567,46 @@ describe("the Account cell's lines", () => {
     }
   })
 
+  // Planning #518 (the owner, 4 Dec 2026): the Resets column counts down
+  // ("in 1h 52m"), and the exact day and time it counts to is its tooltip,
+  // shown by the toggle over it whether or not its words are cut.
+  it("over a reset, the toggle's tooltip is the exact day and time, cut or not", async () => {
+    await draw(ownerSeed(), fakeActions(), { wide: true })
+    const work = rowOf(profileKey('w0rk'))
+    const toggle = one('accounts-row-toggle', work)!
+    const [fiveHour, week] = all('accounts-reset', work)
+    expect(fiveHour.textContent).toBe('in 1h 52m')
+    expect(fiveHour.title).toMatch(/^Resets Today \d{1,2}:10/)
+    expect(week.textContent).toBe('in 3d 17h')
+    expect(week.title).toMatch(/^Resets \S+ \S+ \d{1,2}:00/)
+    let under: Element[] = []
+    const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] }
+    const had = doc.elementsFromPoint
+    doc.elementsFromPoint = () => under
+    const move = () => act(() => { toggle.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 400, clientY: 20 })) })
+    try {
+      // The words fit (jsdom: no width at all is no cut).
+      under = [toggle, fiveHour, one('accounts-meters', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe(fiveHour.title)
+      under = [toggle, week, one('accounts-meters', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe(week.title)
+      // Cut, the tooltip is still the day and time, which says more.
+      Object.defineProperty(week, 'scrollWidth', { configurable: true, value: 400 })
+      Object.defineProperty(week, 'clientWidth', { configurable: true, value: 40 })
+      move()
+      expect(toggle.getAttribute('title')).toBe(week.title)
+      // Off the reset, over a bar, no tooltip.
+      under = [toggle, all('accounts-bar', work)[0], work]
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+    } finally {
+      if (had === undefined) delete doc.elementsFromPoint
+      else doc.elementsFromPoint = had
+    }
+  })
+
   it('no roles: the email alone', async () => {
     await draw(ownerSeed())
     const research = rowOf(profileKey('res3arch'))
@@ -551,17 +628,29 @@ describe("the Account cell's lines", () => {
 // #517: the background check's rate limit is the host's, the same for every
 // account waiting on it: said once, in the Usage heading, never on a closed line.
 describe('the rate limit, once, in the Usage heading (#517)', () => {
-  it('the wait of an idle Claude Code line, named as the background check\'s, at the column\'s right end; no closed line says it', async () => {
+  it('the wait of an idle Claude Code line, named as the background check\'s, at the right end before Resets; no closed line says it', async () => {
     await draw(ownerSeed())
-    const heading = one('accounts-column-usage')!
+    const heading = one('accounts-column-usage-title')!
     // The word stands alone at the left; the note, with its subject, at the
     // right end (#517 UX review: "Usage Rate limited" read as the usage being
-    // limited).
+    // limited), which is now the end of the label, bar and figure, before
+    // the Resets heading (planning #518).
     expect(heading.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'min-w-0']))
     expect(heading.firstElementChild!.textContent).toBe('Usage')
     const note = one('accounts-rate-limited-page', heading)!
     expect(heading.lastElementChild).toBe(note)
     expect(note.textContent).toBe('Background check rate limited · retries in 9:32')
+    // Planning #518: it shares the column with the Resets heading, so at the
+    // column's floor its words wrap at the right end instead of being cut.
+    expect(note.className.split(' ')).toContain('text-right')
+    expect(note.className.split(' ')).not.toContain('truncate')
+    // The header row grows with it (accounts-widths.test.ts measures that it
+    // wraps at the floor): never shorter than its words, so the second line
+    // stays inside the row, over its sticky background and above its rule.
+    // A fixed h-6 let it run over the rule and the lines scrolling under it.
+    const row = one('accounts-columns')!.className.split(' ')
+    expect(row).toContain('min-h-6')
+    expect(row.filter((c) => /^(max-)?h-/.test(c))).toEqual([])
     // Phrasing content inside the heading's span: a span, not a paragraph.
     expect(note.tagName).toBe('SPAN')
     // The words are a status; the time, which changes every second, is not
@@ -575,6 +664,8 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     await click(one('accounts-row-toggle', rowOf(profileKey('h0bby'))))
     expect(all('accounts-rate-limited', rowOf(profileKey('h0bby')))).toHaveLength(1)
     expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.textContent).toBe('Rate limited · next check in 9:32')
+    // The open line's own note is cut as before (it has the whole read row).
+    expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.className.split(' ')).toContain('truncate')
   })
 
   // Spec 2.7 says "the shown profile lines that are not in use". The build
@@ -591,7 +682,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     // Teaching (parked) and Client C (to sign in again) carry a wait, and
     // nothing else does: the word alone.
     await draw(waits({ [pid('t3ach')]: NOW + 3 * 60_000, [pid('cl1entc')]: NOW + 2 * 60_000 }))
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     act(() => root.unmount())
     root = createRoot(container)
     // Two idle lines: the earlier wait.
@@ -602,7 +693,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     // Only Codex shown: no Claude Code line waits on the page.
     await draw({ ...waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000 }), provider: 'codex' as unknown })
     expect(all('accounts-row').map((r) => r.dataset.accountKey)).toEqual([registryKey(1)])
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     expect(one('accounts-rate-limited-page')).toBeNull()
   })
 
@@ -610,7 +701,7 @@ describe('the rate limit, once, in the Usage heading (#517)', () => {
     const s = ownerSeed()
     const inUse = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...s.profiles.usage[pid('h0bby')], inSession: true } } } }
     await draw(inUse)
-    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-column-usage-title')!.textContent).toBe('Usage')
     expect(one('accounts-rate-limited-page')).toBeNull()
   })
 })
@@ -789,5 +880,75 @@ describe('the neatness findings, as built', () => {
       expect(r.className).toContain('h-5')
       expect(r.children).toHaveLength(4)
     }
+  })
+})
+
+// Planning #518, the design note's section 5: the page's strip is the
+// Machines page's 43 px however many accounts it lists. Its choices show
+// only for two accounts or more, so its controls stand in a box as tall as a
+// Segmented (machines-page-518.test.tsx holds the sum).
+describe('the header strip: one height with any number of accounts', () => {
+  it('several, one, none: the controls stand in the 30 px box', async () => {
+    for (const [seed, sort] of [[ownerSeed, true], [firstSeed, false], [emptySeed, false]] as const) {
+      await draw(seed())
+      const box = one('page-strip-controls')!
+      expect(box.className.split(/\s+/), seed.name).toContain(STRIP_CONTROL_HEIGHT)
+      expect(one('accounts-sort') !== null, seed.name).toBe(sort)
+      if (sort) expect(box.contains(one('accounts-sort')), seed.name).toBe(true)
+    }
+  })
+})
+
+// Planning #518 (the owner, 4 Dec 2026): the Resets column counts down from
+// now, so it moves on while the page is open, on the page's one clock (at
+// least once a minute, no timer of its own per line), and on no clock at all
+// while the page is kept open behind another tab, or closed.
+describe('the Resets countdown is live while the page can be seen', () => {
+  /** The owner seed with no rate limit counting down (its 1 s clock), and
+   *  no line open (an open part eases in on an animation frame). */
+  const calm = (): Seed => {
+    const s = ownerSeed()
+    const { rateLimitedUntil: _r, ...hobby } = s.profiles.usage[pid('h0bby')]
+    return { ...s, initialOpen: null, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: hobby } } }
+  }
+  const workFiveHour = () => all('accounts-reset', rowOf(profileKey('w0rk')))[0].textContent
+  const clock = () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+  }
+
+  it('on screen: the values move on within a minute, on one page-level clock for every line', async () => {
+    clock()
+    await draw(calm())
+    // 4:10 pm from 2:18 pm.
+    expect(workFiveHour()).toBe('in 1h 52m')
+    // Eleven lines, and two timers: the page's tick and its drawing at the
+    // next reset (useRenderAtNextReset), never a timer per line.
+    expect(all('accounts-row')).toHaveLength(11)
+    expect(vi.getTimerCount()).toBe(2)
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(workFiveHour()).toBe('in 1h 51m')
+  })
+
+  it('kept open behind another tab: no timer, and the values are the clock\'s again once it is shown', async () => {
+    clock()
+    await draw(calm(), fakeActions(), { shown: false })
+    expect(workFiveHour()).toBe('in 1h 52m')
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => { vi.advanceTimersByTime(120_000) })
+    expect(workFiveHour()).toBe('in 1h 52m')
+    await draw(calm(), fakeActions(), { shown: true })
+    expect(workFiveHour()).toBe('in 1h 50m')
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('closed: no timer left behind', async () => {
+    clock()
+    await draw(calm())
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    act(() => root.unmount())
+    expect(vi.getTimerCount()).toBe(0)
+    root = createRoot(container)
   })
 })

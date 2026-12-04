@@ -121,12 +121,14 @@ describe('the filters', () => {
   })
 })
 
+// Planning #518 (section 6): the count joins the section's title ("Other
+// machines 3"), and reads "3 of 12" while a filter hides some.
 describe('the count', () => {
   it('every card, or how many of them show', () => {
-    expect(listCountText(12, 12)).toBe('12 machines')
-    expect(listCountText(1, 1)).toBe('1 machine')
-    expect(listCountText(3, 12)).toBe('Showing 3 of 12')
-    expect(listCountText(0, 12)).toBe('Showing 0 of 12')
+    expect(listCountText(12, 12)).toBe('12')
+    expect(listCountText(1, 1)).toBe('1')
+    expect(listCountText(3, 12)).toBe('3 of 12')
+    expect(listCountText(0, 12)).toBe('0 of 12')
   })
 })
 

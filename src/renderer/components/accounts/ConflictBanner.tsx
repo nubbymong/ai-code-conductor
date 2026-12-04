@@ -7,7 +7,7 @@ import type { AccountsSnapshot, IdentityConflictView } from '../../../shared/pro
 import { resolveIdentityColor, type IdentityColorKey } from '../../../shared/identity-colors'
 import { providerView } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
-import { LineButton } from './usage-parts'
+import { ColourChip, LineButton } from '../rows/RowParts'
 import { TONE_COLOUR } from './SignInLayers'
 import type { ActionResult } from './model'
 
@@ -28,7 +28,7 @@ export function ConflictBanner({ conflict, snapshot, theme, onResolve }: {
     if (!r.ok) setError(r.message)
   }
   const dot = (key: string) => (
-    <span className="inline-block w-2.5 h-2.5 rounded-[3px] align-middle mx-0.5" style={{ background: resolveIdentityColor(key as IdentityColorKey, theme) }} aria-label={key} />
+    <ColourChip colour={resolveIdentityColor(key as IdentityColorKey, theme)} className="align-middle mx-0.5" aria-label={key} />
   )
   const testId = `identity-conflict-${conflict.identityId}-${conflict.field}`
   return (
