@@ -1351,8 +1351,10 @@ or Intel, through the same host table as Linux: `uname -s` and `uname -m` select
 each by equality (Darwin with `arm64`: darwin-arm64; Darwin with `x86_64`: darwin-x64), and the
 Windows installer carries both files in the manifest after the Linux ones. Each is built on GitHub's
 macOS runner and signed ad hoc, and the app hands out only a thin 64-bit Mach-O executable for its
-row's CPU that carries a code signature (threat model 3.1, "Mac hosts"). The Intel file is built,
-run and tested natively on `macos-15-intel` (fact F4, run 47357668646). The 32-bit ARM Linux row is
+row's CPU that carries a code signature (threat model 3.1, "Mac hosts"). The shipped Intel file is
+cross-built on the Apple silicon runner and run there once under Rosetta, and the crate's tests run
+under Rosetta; the macos-x64 end-to-end leg builds the same target natively on `macos-15-intel` and
+runs every check on that build (fact F4, run 47357668646). The 32-bit ARM Linux row is
 held and out of the table: its helper ran on that job neither natively nor emulated (facts F2 and
 F14, run 47358355166). Routing refuses only a Windows host, so Claude Code tabs, Terminal only tabs,
 partner terminals and Codex configs to a Mac go through the helper. The card names macOS and its
@@ -1372,8 +1374,8 @@ K0, the control, reached the stand-in with the environment key; K1, a sign-in ke
 config folder and no keychain item, was read and sent; K2, an item and no file in a keychain
 unlocked in that same session, was read; K3, the same keychain locked, gave "Not logged in" and no
 request; K4, both, sent the keychain's token, so the item wins over the file; K5, the runner's login
-keychain read over ssh, answered "User interaction is not allowed" (exit 36), as P13 did on a real
-Mac; K6, a Codex sign-in by API key, left auth.json in place and `codex login status` over ssh read
+keychain read over ssh, answered "User interaction is not allowed" (exit 36), as P13 did on a macOS
+test machine; K6, a Codex sign-in by API key, left auth.json in place and `codex login status` over ssh read
 it. FILE holds, so no refusal was added and the existing flow (sign in from the machine's card, the
 sign-in read from the account's own folder) stands; the app adds no keychain code. Limits: a
 throwaway keychain on a runner is not a user's login keychain, FILE shows the read side only, and

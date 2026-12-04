@@ -146,7 +146,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
     access list entry; any entry is refused with the private-folder reason,
     as `+` is on Linux. The check never clears an attribute.
   - *Logout.* A Mac has no logind. Its record reads logout clean-up `off`, as
-    an earlier probe on a real Mac saw a holder outlive an SSH logout, so an
+    an earlier probe on a macOS test machine saw a holder outlive an SSH logout, so an
     SSH Persistent session there is kept until the user ends it.
   - *Sign-in.* Claude Code on a Mac keeps its sign-in in the login keychain
     when it can, and an SSH session finds that keychain locked (on a test Mac
