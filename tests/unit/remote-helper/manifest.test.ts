@@ -421,6 +421,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
         [`an ${label} Mach-O whose last command runs past the stated total`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]], total: 24 })],
         [`an ${label} Mach-O with a 4-byte command`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 4]], total: 24 })],
         [`an ${label} Mach-O with a total past the file`, buildMacho({ cpu, total: 100_000 })],
+        // The default commands total 112 bytes and the file ends right after them: 113 runs one byte past the end.
+        [`an ${label} Mach-O with a total one byte past the end of the file`, buildMacho({ cpu, total: 113 })],
         [`an ${label} Mach-O with a count the total cannot hold`, buildMacho({ cpu, count: 0xffffffff })],
         [`an ${label} Mach-O with a count of 4`, buildMacho({ cpu, count: 4 })],
         [`an ${label} Mach-O with a count of 0`, buildMacho({ cpu, count: 0 })],
