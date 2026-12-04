@@ -330,7 +330,7 @@ export function LedgerRow({ item, data, actions, sort, open, onToggle, layout, m
               aria-expanded={open}
               aria-controls={open ? regionId : undefined}
               onClick={onToggle}
-              onMouseMove={titleOfCutUnder(lineBox)}
+              {...titleOfCutUnder(lineBox)}
               className="inline-flex items-center min-w-0 h-5 text-left rounded-[4px] focus-ring after:content-[''] after:absolute after:inset-0"
               data-testid="accounts-row-toggle"
             >

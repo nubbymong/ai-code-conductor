@@ -515,6 +515,15 @@ describe("the Account cell's lines", () => {
       under = [toggle, other]
       move()
       expect(toggle.getAttribute('title')).toBeNull()
+      // The pointer leaves straight off a cut element (no later move clears
+      // the title): the title goes with it, so a screen reader that focuses
+      // the toggle later does not read another cell's text.
+      cutBox(email, true)
+      under = [toggle, email, one('accounts-subtext', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe('w***@example.com · Primary · Reviewer')
+      act(() => { toggle.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
+      expect(toggle.getAttribute('title')).toBeNull()
     } finally {
       if (had === undefined) delete doc.elementsFromPoint
       else doc.elementsFromPoint = had

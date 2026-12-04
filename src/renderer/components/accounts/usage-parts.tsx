@@ -89,15 +89,23 @@ export function titleWhenCut(text: string) {
  *  can be cut is marked `data-cut`, holding its full words; set as the
  *  toggle's onMouseMove, this finds the marked element under the pointer,
  *  within `line`, and while its text is cut gives the toggle that text as
- *  its own title (and takes the title away anywhere else). */
+ *  its own title (and takes the title away anywhere else). Spread both
+ *  handlers onto the toggle: the pointer can leave straight off a cut element
+ *  (mousemoves are coalesced per frame), and a title left behind is another
+ *  cell's text, read out as the toggle's description when it is focused. */
 export function titleOfCutUnder(line: React.RefObject<HTMLElement | null>) {
-  return (e: React.MouseEvent<HTMLElement>) => {
-    const cover = e.currentTarget
-    const box = line.current
-    const under = box && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(e.clientX, e.clientY) : []
-    const cut = under.find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.cut && !!box?.contains(el) && isCut(el))
-    if (cut) cover.title = cut.dataset.cut!
-    else cover.removeAttribute('title')
+  return {
+    onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
+      const cover = e.currentTarget
+      const box = line.current
+      const under = box && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(e.clientX, e.clientY) : []
+      const cut = under.find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.cut && !!box?.contains(el) && isCut(el))
+      if (cut) cover.title = cut.dataset.cut!
+      else cover.removeAttribute('title')
+    },
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
+      e.currentTarget.removeAttribute('title')
+    },
   }
 }
 
