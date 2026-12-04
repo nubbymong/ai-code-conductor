@@ -506,8 +506,10 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // 2.1.3-beta.20 (aicc_planning#445, #444): one grid of every account, not a section per assistant.
     // 2.1.3-beta.26 (#509): the app renews no sign-in; Claude Code renews it when a session opens.
     // 2.1.3-beta.26 (#507, #510): the bars fill as the allowance is used, the cards sit in three
-    // groups, and the sort is Room, Weekly or Name, as the page and USER_GUIDE.md say.
-    expect(stepText('multi-account')).toMatch(/shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name/)
+    // groups, and the sort is Room, Weekly or Name, as the page and USER_GUIDE.md say;
+    // planning #518 added Resets soonest.
+    expect(stepText('multi-account')).toMatch(/shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly, Name or Resets soonest,/)
+    expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')).toContain('sort by Room, Weekly, Name or Resets soonest, and with both assistants on')
     expect(stepText('multi-account')).not.toMatch(/saying what is left|5h left|Weekly left/)
     expect(stepText('multi-account')).not.toMatch(/in a section per assistant when both are/)
     expect(stepText('multi-account')).toMatch(/The app never renews a sign-in itself: Claude Code \*\*renews it when you open a session\*\* on the account/)
@@ -3478,6 +3480,11 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
     expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
+    // Planning #518 (the owner, 4 Dec 2026): a fourth sort, by the soonest reset, named as the page names it.
+    expect(a).toContain('Sort the lines by Room, Weekly, Name or Resets soonest, and with Claude Code and Codex both on')
+    expect(a).toContain('Resets soonest puts first the line whose 5-hour or weekly limit resets soonest, a used-up limit by when it is back, and lines with no reset ahead last.')
+    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    expect(usageTip).toContain('sort them by **Room**, **Weekly**, **Name** or **Resets soonest**,')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
     expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
     expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')

@@ -24,7 +24,7 @@ import { bucketPastReset, isModelBucket, relAgo } from '../../../shared/usage-la
 import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
-import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
+import { mainWindow, roomWindow, soonestResetWindow, usedNow, usedUpWindow, type UsageSortKey } from '../../utils/accountUsageGrid'
 import { METER_COLS } from './layout'
 import { calendarDays, shortDate } from './ledger'
 import {
@@ -174,12 +174,15 @@ export function usedText(used: number, approx: boolean): string {
  *  bar's own track, so the line keeps its 20 px, its figure and its reset.
  *  A long name gives way, never the figure: "GPT-5.3-Codex-… 92% used"
  *  (#517 UX review). It stays when this window is the used-up one: the
- *  "back" is in the Resets track, the caption is not.
+ *  "back" is in the Resets track, the caption is not. `boldReset`: under the
+ *  Resets soonest sort, this window's reset set the line's place, so its
+ *  reset is the medium one, as the label of the window a room sort
+ *  measures is.
  *
  *  The line sits under its toggle, so its words that can be cut are marked
  *  `data-cut` for the toggle's tooltip, and the reset's title is the
  *  toggle's tooltip over it (usage-parts titleOfCutUnder). */
-function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
+function MeterLine({ bucket, now, bold, boldReset, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; boldReset: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
   const used = usedNow(bucket, now)
   const resets = resetText(bucket, now, usedUp)
@@ -227,8 +230,8 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
         : bar}
       <span className="text-[12px] leading-5 tabular-nums text-right whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-used">{usedText(used, approx)}</span>
       <span
-        className="text-[12px] leading-5 tabular-nums whitespace-nowrap truncate"
-        style={{ color: usedUp ? 'var(--status-danger)' : 'var(--text-secondary)' }}
+        className={`text-[12px] leading-5 tabular-nums whitespace-nowrap truncate ${boldReset ? 'font-medium' : 'font-normal'}`}
+        style={{ color: usedUp ? 'var(--status-danger)' : boldReset ? 'var(--text-primary)' : 'var(--text-secondary)' }}
         title={exact || undefined}
         data-cut={resets}
         data-testid="accounts-reset"
@@ -241,9 +244,13 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
 
 /** The meters: one grid of 20 px lines, so a line's bars, figures and reset
  *  times align. Closed, a per-model window at 90% or more is named on the last
- *  account-wide line (hotModel); open, every window has its own line. */
+ *  account-wide line (hotModel); open, every window has its own line. Under
+ *  the Resets soonest sort, the reset that set the line's place is the
+ *  medium one (soonestResetWindow, the sort's own rule); the medium label
+ *  keeps Room's window. */
 function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly UsageBucket[]; now: number; sort: UsageSortKey; expanded: boolean; approx: boolean }) {
   const bold = boldKey(buckets, sort)
+  const boldReset = sort === 'reset' ? soonestResetWindow(buckets, now)?.key : undefined
   const out = usedUpWindow(buckets, now)
   const shown = shownBuckets(buckets, now, expanded)
   const hot = expanded ? null : hotModel(buckets, now)
@@ -251,7 +258,7 @@ function Meters({ buckets, now, sort, expanded, approx }: { buckets: readonly Us
   return (
     <div className={`grid items-center gap-x-2.5 ${METER_COLS} auto-rows-[20px]`} data-testid="accounts-meters">
       {shown.map((b) => (
-        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} usedUp={out?.key === b.key} approx={approx} hot={b === namedOn ? hot : null} />
+        <MeterLine key={b.key} bucket={b} now={now} bold={b.key === bold} boldReset={b.key === boldReset} usedUp={out?.key === b.key} approx={approx} hot={b === namedOn ? hot : null} />
       ))}
     </div>
   )

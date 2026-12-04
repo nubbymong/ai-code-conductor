@@ -571,6 +571,101 @@ describe('the sort and the provider filter, kept per viewer (aicc_planning#445)'
     expect(order()).toEqual(['claude:b', 'claude:a'])
     expect(configSave).not.toHaveBeenCalled()
   })
+
+  // Planning #518, the owner on 4 Dec 2026, once the Resets column counted
+  // down from now: "Yes then you have a good numeric people can ordeer by if
+  // they wish".
+  const H = 3_600_000
+  /** A reading whose 5h window resets `fiveIn` ms from now and its week
+   *  `weekIn` (each half a minute more, so the whole minutes shown are the
+   *  ones named). */
+  const timed = (profileId: string, fiveIn: number, weekIn: number, five = 30, week = 30): AccountUsage => ({
+    ...usage(profileId, five, week),
+    buckets: [
+      { key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: new Date(Date.now() + fiveIn + 30_000).toISOString(), severity: 'normal' },
+      { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: new Date(Date.now() + weekIn + 30_000).toISOString(), severity: 'normal' },
+    ],
+  })
+  /** Each line's medium-weight reset, the one that set its place. */
+  const boldResets = () => rows().map((r) => Array.from(r.querySelectorAll('[data-testid="accounts-reset"].font-medium')).map((x) => x.textContent))
+  const three = () => {
+    // a: the most room, its resets the latest; b: its week resets soonest; c: its 5h between.
+    latest().emit(timed('a', 4 * H, 90 * H, 10, 10))
+    latest().emit(timed('b', 3 * H, 1 * H, 60, 20))
+    latest().emit(timed('c', 2 * H, 50 * H, 40, 20))
+    latest().done()
+  }
+
+  it('Resets soonest: the menu names it; the soonest reset first, that reset in medium weight; saved', async () => {
+    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
+    await mount()
+    three()
+    await flush()
+    expect(order()).toEqual(['claude:a', 'claude:c', 'claude:b'])
+    expect(all('accounts-sort-5h', container).concat(all('accounts-sort-reset', container)).map((b) => b.textContent)).toEqual(['Room', 'Resets soonest'])
+    // Under Room no reset is the medium one.
+    expect(boldResets()).toEqual([[], [], []])
+
+    await click(one('accounts-sort-reset'))
+    await flush()
+    expect(order()).toEqual(['claude:b', 'claude:c', 'claude:a'])
+    expect(one('accounts-sort-reset')?.getAttribute('aria-pressed')).toBe('true')
+    expect(useSettingsStore.getState().settings.accountUsageSort).toBe('reset')
+    expect(configSave).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accountUsageSort: 'reset' }))
+    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3 · free to start on, soonest reset first')
+    // b's week, c's 5h, a's 5h: one per line, in the line's primary colour.
+    expect(boldResets()).toEqual([['in 1h'], ['in 2h'], ['in 4h']])
+    for (const r of rows()) expect((r.querySelector('[data-testid="accounts-reset"].font-medium') as HTMLElement).style.color).toBe('var(--text-primary)')
+    // The medium label, and the most room, keep Room's rule: the 5h window, and a.
+    for (const r of rows()) expect(r.querySelector('[data-testid="accounts-window-label"].font-medium')?.textContent).toBe('5h')
+    expect(summary()).toBe('Most room now: a, 10% of 5h and 10% of the week used.')
+  })
+
+  it('a saved Resets soonest is read back when the page opens', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'reset' }, isLoaded: true })
+    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
+    await mount()
+    three()
+    await flush()
+    expect(one('accounts-sort-reset')?.getAttribute('aria-pressed')).toBe('true')
+    expect(order()).toEqual(['claude:b', 'claude:c', 'claude:a'])
+    expect(configSave).not.toHaveBeenCalled()
+  })
+
+  it('a saved sort the page does not know opens on Room', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'soonest' }, isLoaded: true })
+    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
+    await mount()
+    three()
+    await flush()
+    expect(one('accounts-sort-5h')?.getAttribute('aria-pressed')).toBe('true')
+    expect(order()).toEqual(['claude:a', 'claude:c', 'claude:b'])
+  })
+
+  it('the page clock ticking never moves a line: the order is by the reset times, not by the minutes shown', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 4, 9, 0, 0))
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'reset' }, isLoaded: true })
+    list.mockResolvedValue([profile('a'), profile('b')])
+    await mount()
+    // Both reset within the same shown minute ("in 1h"); b's 40 s sooner, a first by name.
+    latest().emit(timed('a', H + 20_000, 90 * H))
+    latest().emit(timed('b', H - 20_000, 90 * H))
+    latest().done()
+    await flush()
+    const resets = () => rows().map((r) => r.querySelector('[data-testid="accounts-reset"]')?.textContent)
+    expect(resets()).toEqual(['in 1h', 'in 1h'])
+    expect(order()).toEqual(['claude:b', 'claude:a'])
+    const seen: string[][] = []
+    for (let i = 0; i < 4; i++) {
+      await act(async () => { vi.advanceTimersByTime(30_000) })
+      await flush()
+      seen.push(resets() as string[])
+      expect(order(), `after ${(i + 1) * 30} s`).toEqual(['claude:b', 'claude:a'])
+    }
+    // The countdown did move on meanwhile, and the two lines' minutes parted.
+    expect(seen).toEqual([['in 59m', 'in 1h'], ['in 59m', 'in 59m'], ['in 58m', 'in 59m'], ['in 58m', 'in 58m']])
+  })
 })
 
 // Usage track MP3 review (D5): with Claude Code switched off the page reads

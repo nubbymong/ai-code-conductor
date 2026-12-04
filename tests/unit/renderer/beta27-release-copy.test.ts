@@ -128,7 +128,9 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
 
   it('names the sort, the groups, the rail button and the browser pane as the app does', () => {
     const page = line('A new Accounts page replaces the Account usage page.')
-    for (const label of Object.values(USAGE_SORT_LABEL)) expect(page, label).toContain(label)
+    // The three sorts beta.27 shipped, by their labels in the app; Resets
+    // soonest came later (planning #518) and is not in this released line.
+    for (const key of ['5h', 'weekly', 'name'] as const) expect(page, key).toContain(USAGE_SORT_LABEL[key])
     expect(page).toContain('sort by Room, Weekly or Name')
     expect(page).toContain('Lines are grouped In use, Not in use and Not usable now.')
     const grid = read('src/renderer/utils/accountUsageGrid.ts')

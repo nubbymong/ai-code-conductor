@@ -121,7 +121,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Per-session isolation** -- each session gets its own private home, so two sessions on different accounts never cross over',
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
       'Memory, settings, and history stay **shared** across all accounts',
-      'The **Accounts** page (Accounts on the rail) shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly or Name, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
+      'The **Accounts** page (Accounts on the rail) shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly, Name or Resets soonest, and with both assistants on, show one of them. The usage strip at the foot shows one pill per person, grouped by provider',
       'The app never renews a sign-in itself: Claude Code **renews it when you open a session** on the account. An idle account whose sign-in has lapsed shows its last reading as an **estimate**, and its line says **Sign in again**, with the reason, only when you must',
     ],
     howToTrigger: [

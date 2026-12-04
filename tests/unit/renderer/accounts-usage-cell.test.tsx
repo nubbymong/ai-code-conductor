@@ -223,6 +223,33 @@ describe('the windows a line shows', () => {
     expect(container.innerHTML).not.toMatch(/font-(bold|semibold)/)
   })
 
+  // Planning #518: under Resets soonest the reset that set the line's place
+  // is the medium one, as the room sorts' window label is.
+  it('under Resets soonest the reset that set the line\'s place is the medium one, in the primary colour; the medium label keeps Room\'s window', () => {
+    const bold = () => all('accounts-reset').map((e) => e.className.includes('font-medium'))
+    draw(props(itemOf(ownerSeed(), 'Studio'), { sort: 'reset' }))
+    expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 20h'])
+    expect(bold()).toEqual([true, false])
+    expect(all('accounts-reset').map((e) => e.style.color)).toEqual(['var(--text-primary)', 'var(--text-secondary)'])
+    expect(all('accounts-window-label').map((e) => e.className.includes('font-medium'))).toEqual([true, false])
+    // Family's 5h window reset an hour ago: the week's is the reset still to come.
+    draw(props(itemOf(ownerSeed(), 'Family'), { sort: 'reset' }))
+    expect(bold()).toEqual([false, true])
+    // Research reports only a week.
+    draw(props(itemOf(ownerSeed(), 'Research'), { sort: 'reset' }))
+    expect(bold()).toEqual([true])
+    // Client A's 5h window is used up: when it is back set its place, and it stays red.
+    draw(props(itemOf(ownerSeed(), 'Client A'), { sort: 'reset' }))
+    expect(bold()).toEqual([true, false])
+    expect(all('accounts-reset')[0].style.color).toBe('var(--status-danger)')
+    // Under every other sort, no reset is the medium one.
+    for (const sort of ['5h', 'weekly', 'name'] as const) {
+      draw(props(itemOf(ownerSeed(), 'Studio'), { sort }))
+      expect(bold(), sort).toEqual([false, false])
+    }
+    expect(container.innerHTML).not.toMatch(/font-(bold|semibold)/)
+  })
+
   it('a window past its reset reads 0% used and how long ago it reset; a used-up window says when it is back, in red', () => {
     draw(props(itemOf(ownerSeed(), 'Family')))
     // Family's bars are an estimate from an older reading: "~" (#517).
