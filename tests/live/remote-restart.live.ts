@@ -73,8 +73,8 @@ import { readClaudeScreen } from '../../src/shared/claude-screen'
 import { machineCliVersions } from '../../src/shared/remote-machines'
 import { routeSshTab } from '../../src/main/remote-helper/route'
 import { readListing, type HolderRecord } from '../../src/main/session-helper/protocol'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { legLinuxRow, legOf } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -113,7 +113,7 @@ let conversation: string | null = null
 const tabs: RemoteHelperPty[] = []
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let inUse = 0
 const logs: string[] = []
 const log = (m: string) => { logs.push(m) }
@@ -246,8 +246,8 @@ beforeAll(async () => {
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   // The model stand-in listens on this computer's loopback: the job's own sshd only.
   if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s own sshd on 127.0.0.1 only')
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)

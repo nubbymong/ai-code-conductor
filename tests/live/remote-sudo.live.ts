@@ -79,8 +79,8 @@ import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from 
 import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
 import { CONTAINER_LEFT } from '../../src/main/remote-helper/route'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { legLinuxRow, legOf } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { legOf } from './host-tools'
 import type { SSHOptions } from '../../src/main/ssh-options'
 
 const need = (name: string): string => {
@@ -97,7 +97,7 @@ const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let box = ''
 /** The account's password, read from its file; never written anywhere. */
 let password = ''
@@ -185,8 +185,8 @@ beforeAll(async () => {
   password = fs.readFileSync(need('REMOTE_SUDO_FILE'), 'utf8').replace(/\r?\n$/, '')
   if (password.length < 16) throw new Error('the password file holds no password of the run')
   box = need('REMOTE_SUDO_CONTAINER')
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)

@@ -132,8 +132,8 @@ import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../sr
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { hostTools, legLinuxRow, legOf, legTarget } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { hostTools, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
@@ -154,7 +154,7 @@ const TOOLS = hostTools(LEG)
 const note = (k: string, v: unknown) => { readings[k] = v }
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let fakeCli: string
 let remoteFakeDir = ''
 /** A bridge the replay step stopped on the host, until it is let go. */
@@ -272,11 +272,11 @@ async function otherBuild(): Promise<{ manifest: string; file: string }> {
   note('other-build', { version: bumped, status: built.status, error: built.error?.message ?? null, stderr: String(built.stderr ?? '').slice(-4000) })
   if (built.status !== 0) throw new Error(`the other build failed (${built.error?.message ?? `exit ${built.status}`}): ${String(built.stderr ?? '').slice(-600)}`)
   const file = path.join(otherDir, 'target', rustTarget, 'release', 'aicc-helper')
-  const { helperManifest } = await import('../../scripts/write-helper-manifest.mjs')
-  const { LINUX_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
-  const packaged = LINUX_HELPERS.find((l: { path: string }) => l.path === legLinuxRow(LEG).path)
-  if (!packaged) throw new Error(`the packaging script lists no Linux helper for the ${LEG.row.id} leg`)
-  const made = helperManifest({ [packaged.source]: fs.readFileSync(file) }, fs.readFileSync(path.join(otherDir, 'Cargo.toml'), 'utf8'), { onlyPresent: true })
+  const { hostHelperManifest } = await import('../../scripts/write-helper-manifest.mjs')
+  const { HOST_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
+  const packaged = HOST_HELPERS.find((h: { id: string }) => h.id === LEG.row.id)
+  if (!packaged) throw new Error(`the packaging script lists no host helper for the ${LEG.row.id} leg`)
+  const made = hostHelperManifest({ [packaged.source]: fs.readFileSync(file) }, fs.readFileSync(path.join(otherDir, 'Cargo.toml'), 'utf8'), { onlyPresent: true })
   if (made.problems.length > 0 || !made.text) throw new Error(`the other build's manifest was not written: ${made.problems.join('; ')}`)
   const manifest = path.join(otherDir, 'manifest.json')
   fs.writeFileSync(manifest, made.text)
@@ -462,8 +462,8 @@ beforeAll(async () => {
   // The helper and its manifest as A1's scripts make them for the installer
   // (scripts/write-helper-manifest.mjs), read by the app's own reader: the
   // file's hash against the manifest's, its version and folder from it.
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   const cargoVersion = /^version = "([^"]+)"/m.exec(fs.readFileSync(path.join(__dirname, '../../helper/Cargo.toml'), 'utf8'))![1]
@@ -1788,7 +1788,7 @@ describe('remote helper on a real Linux host', () => {
   })
 
   it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder\'s files name it, and the next Check removes it, named (2.1.3-beta.19 section 1.2; aicc_planning#442)', async () => {
-    const other = await readBundledLinuxHelper(await otherBuild(), legLinuxRow(LEG))
+    const other = await readBundledHostHelper(await otherBuild(), LEG.row)
     if (!other.ok) throw new Error(`the other build and its manifest do not read: ${other.why}`)
     expect(other.helper.sha256).not.toBe(helper.sha256)
     expect(other.helper.version).not.toBe(helper.version)

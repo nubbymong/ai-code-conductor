@@ -57,9 +57,9 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { PROVIDER_IDS } from '../../src/shared/providers/ids'
-import { hostTools, legLinuxRow, legOf } from './host-tools'
+import { hostTools, legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -98,7 +98,7 @@ function memoryStore(): MachineStore {
 const OWN = 'AICC-E2E-OWN'
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let machines: RemoteMachines
 let machine: RemoteMachineRecord | undefined
 const logs: string[] = []
@@ -125,11 +125,11 @@ beforeAll(async () => {
   const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   note('target', `${target.user}@${target.host}:${target.port}`)
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
-  note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
+  note('artifact-helper', { id: helper.id, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   machines = new RemoteMachines({ runner: nodeSshRunner(() => 'ssh'), store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 0, log: (l) => { logs.push(l) } })
   aiccBefore = sshRun('ls -A "$HOME/.aicc" 2>/dev/null | wc -l').out.trim() || '0'
   note('aicc-before', aiccBefore)

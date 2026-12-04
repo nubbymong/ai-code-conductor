@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { readFileSync, readdirSync } from 'fs'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
@@ -9,7 +9,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { DEV_LINUX_HELPER, DEV_MANIFEST, hostHelperRowById } from '../../../src/main/remote-helper/manifest'
-import { hostTools, legLinuxRow, legOf } from '../../live/host-tools'
+import { hostTools, legOf } from '../../live/host-tools'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -63,6 +63,12 @@ const foldedRepeats = (names: string[]): string[] => {
 }
 /** The no-CLI check (plan decision D7, section 5.7, step L5.5). */
 const NO_CLI = 'tests/live/remote-no-cli.live.ts'
+/** How every live file reads its helper (plan section 5.8, step L5.7): the host helper reader, given the leg's row. */
+const HOST_READ = "readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)"
+/** An architecture as a computed key or an index (`{ [machine.arch]: x }`, `proof[arch]`), or as the key an own-property read asks for. */
+const ARCH_KEY = /\[\s*(?:[\w$]+[!?]?\.)*arch\s*\]|hasOwnProperty\.call\([^,()]+,\s*(?:[\w$]+[!?]?\.)*arch\s*\)/
+/** The Linux-only names of manifest.ts and the packaging scripts, which plan step L7.2 deletes once nothing calls them. */
+const OLD_NAMES = /\b(readBundledLinuxHelpers?|BundledLinuxHelper|legLinuxRow|linuxHelperRow|LinuxHelperRow|LINUX_HELPER_ROWS|LINUX_HELPERS|helperManifest)\b/
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
 const pr = (action: string, label?: string): GhaContext => ({
@@ -261,8 +267,8 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(read('vitest.config.ts')).not.toMatch(/tests\/live/)
     expect(read('vitest.live.config.ts')).toContain("'tests/live/**/*.live.ts'")
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_FAKE_CLI']) expect(read(LIVE)).toContain(v)
-    // The live file reads the helper through the app's own manifest reader, for its leg's row.
-    expect(read(LIVE)).toContain("readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))")
+    // The live file reads the helper through the app's own host helper reader, for its leg's row (plan step L5.7).
+    expect(read(LIVE)).toContain(HOST_READ)
   })
 
   // 2.1.3-beta.29 (plan section 5.8): each leg's values reach the live files from the job's env, never from the host.
@@ -274,29 +280,33 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
       const text = read(file)
       expect(text, file).toContain("from './host-tools'")
       expect(text, file).toContain('const LEG = legOf()')
-      // Until the row identity change is in, the reader RemoteMachines matches by architecture, given the leg's row (plan section 5.8).
-      expect(text, file).toContain("readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))")
-      expect(text.match(/readBundledLinuxHelper\(/g)?.length, file).toBe(file === LIVE ? 2 : 1)
+      // The host helper reader, given the leg's row: RemoteMachines matches a bundled helper by its row's id (plan section 5.8, step L5.7).
+      expect(text, file).toContain(HOST_READ)
+      expect(text, file).toContain('let helper: BundledHostHelper')
+      expect(text.match(/readBundledHostHelper\(/g)?.length, file).toBe(file === LIVE ? 2 : 1)
       expect(text, file).not.toMatch(/toBe\('Linux'\)/)
     }
     // The device check's other build: the leg's target and the leg's row, and both its reads of a helper on the leg's row.
     const device = read(LIVE)
     expect(device).toContain("spawnSync('cargo', ['build', '--locked', '--release', '--target', rustTarget, '--bin', 'aicc-helper']")
     expect(device).toContain('const rustTarget = legTarget()')
-    expect(device).toContain('readBundledLinuxHelper(await otherBuild(), legLinuxRow(LEG))')
-    expect(device).not.toMatch(/x86_64-unknown-linux-musl|LINUX_HELPERS\[/)
+    expect(device).toContain('readBundledHostHelper(await otherBuild(), LEG.row)')
+    // Its manifest by the packaging's own host table and writer, for the leg's row.
+    expect(device).toContain('const packaged = HOST_HELPERS.find((h: { id: string }) => h.id === LEG.row.id)')
+    expect(device).toContain('const made = hostHelperManifest(')
+    expect(device).not.toMatch(/x86_64-unknown-linux-musl|LINUX_HELPERS|\bhelperManifest\(/)
     expect(device).toContain('expect(machine.os).toBe(LEG.os)')
     expect(device).toContain('expect(machine.arch).toBe(LEG.arch)')
     expect(device).toContain('expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)')
-    // Every leg the matrix runs has a row the old reader takes.
-    for (const e of legs()) expect(legLinuxRow(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: e.row, REMOTE_HELPER_ARCH: e.arch, REMOTE_HELPER_TARGET: e.target, REMOTE_HELPER_RC_FILE: '~/.bashrc' })).path, e.leg).toBe(hostHelperRowById(e.row)?.path)
+    // Every leg the matrix runs reads as its own row of the table, the one the host reader is given.
+    for (const e of legs()) expect(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: e.row, REMOTE_HELPER_ARCH: e.arch, REMOTE_HELPER_TARGET: e.target, REMOTE_HELPER_RC_FILE: '~/.bashrc' }).row, e.leg).toBe(hostHelperRowById(e.row))
   })
 
   it('reads the leg from the environment, every value given in CI, and refuses a row or an answer the table does not have', () => {
     const ci = { GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-arm64', REMOTE_HELPER_ARCH: 'aarch64', REMOTE_HELPER_RC_FILE: '~/.bashrc' }
     const arm = legOf(ci)
     expect([arm.row.id, arm.os, arm.arch, arm.rcFile]).toEqual(['linux-arm64', 'Linux', 'aarch64', '~/.bashrc'])
-    expect(legLinuxRow(arm).arch).toBe('aarch64')
+    expect(arm.row.path).toBe('linux-arm64/aicc-helper')
     for (const name of ['REMOTE_HELPER_ROW', 'REMOTE_HELPER_ARCH', 'REMOTE_HELPER_RC_FILE']) expect(() => legOf({ ...ci, [name]: '' }), name).toThrow(`${name} is not set`)
     // A host line that names no leg is read as the one before 2.1.3-beta.29: Linux x86-64, ~/.bashrc.
     const plain = legOf({})
@@ -306,9 +316,32 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x86' })).toThrow('no row of the helper table')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
-    // The old reader has no row for a Mac or a 32-bit ARM leg: it fails, saying so.
-    expect(() => legLinuxRow(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }))).toThrow('has no row in the Linux-only table')
-    expect(() => legLinuxRow(legOf({ REMOTE_HELPER_ROW: 'linux-armv7', REMOTE_HELPER_ARCH: 'armv8l' }))).toThrow('has no row in the Linux-only table')
+    // A Mac or a 32-bit ARM leg reads as its own row too: the host reader takes every row (plan step L5.7).
+    expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
+    expect(legOf({ REMOTE_HELPER_ROW: 'linux-armv7', REMOTE_HELPER_ARCH: 'armv8l' }).row).toBe(hostHelperRowById('linux-armv7'))
+  })
+
+  // 2.1.3-beta.29 (plan sections 5.2 and 5.8, step L5.7): a helper and a review proof are found by the host's row, never by its architecture alone.
+  it('finds a helper and a review proof by the host\'s row in every file under tests/live: no architecture as a computed key, none of the old Linux-only names', () => {
+    const files = readdirSync(resolve(ROOT, 'tests/live')).filter((n) => n.endsWith('.ts')).map((n) => `tests/live/${n}`)
+    for (const f of [...LIVE_FILES, 'tests/live/host-tools.ts']) expect(files, 'the scan reads every live file').toContain(f)
+    for (const file of files) {
+      const text = read(file)
+      expect(text.match(ARCH_KEY)?.[0], file).toBeUndefined()
+      expect(text.match(OLD_NAMES)?.[0], file).toBeUndefined()
+    }
+    // The review check's proof table is keyed by the app's own key function, and the entry it prints names the row.
+    const review = read('tests/live/remote-review.live.ts')
+    expect(review).toContain('const key = reviewProofKey(m)')
+    expect(review).toContain('{ proven: { ...REMOTE_REVIEW_PROVEN, [proofKey(machine)]: proof } }')
+    expect(review).toContain('proven: { ...REMOTE_REVIEW_PROVEN, [key]: null },')
+    expect(review).toContain("in the commit that records this PASS: '${proofKey(machine)}': Object.freeze(")
+    expect(review).toContain("const entry = codexKind !== 'stand-in' ? `'${proofKey(machine)}': Object.freeze(")
+    // Proved reachable: each way an architecture can be a key again is found, and a row's key is not.
+    for (const bad of ['{ ...REMOTE_REVIEW_PROVEN, [machine.arch]: proof }', 'REMOTE_REVIEW_PROVEN[machine.arch]', '{ [LEG.arch]: 1 }', 'proof[arch]', 'x[machine!.arch]', 'Object.prototype.hasOwnProperty.call(REMOTE_REVIEW_PROVEN, machine.arch)']) expect(bad, bad).toMatch(ARCH_KEY)
+    for (const good of ['{ [proofKey(machine)]: proof }', 'row.arches[0]', '[key]: null', 'expect(machine.arch).toBe(LEG.arch)']) expect(good, good).not.toMatch(ARCH_KEY)
+    for (const bad of ['readBundledLinuxHelper(', 'type BundledLinuxHelper', 'legLinuxRow(LEG)', 'LINUX_HELPERS.find(', 'helperManifest({']) expect(bad, bad).toMatch(OLD_NAMES)
+    expect('hostHelperManifest({ readBundledHostHelper(').not.toMatch(OLD_NAMES)
   })
 
   it('runs the host\'s own commands through host-tools.ts: on Linux the ones each check ran before, on a Mac their BSD forms', () => {
