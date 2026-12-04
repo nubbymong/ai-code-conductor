@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The Helper (os) job, from 2.1.3-beta.19 the arm64 Helper job
-// (ci.yml helper-linux-arm64) and from 2.1.3-beta.29 the 32-bit ARM Helper job
-// (helper-linux-armv7), build and test the Rust session helper (helper/),
-// and only when a change touches it. Like the Test jobs (scripts/ci/change-scope.mjs)
+// (ci.yml helper-linux-arm64) and from 2.1.3-beta.29 the 32-bit ARM and macOS
+// Helper jobs (helper-linux-armv7, helper-darwin), build and test the Rust
+// session helper (helper/), and only when a change touches it. Like the Test
+// jobs (scripts/ci/change-scope.mjs)
 // each decides INSIDE the job: the job always starts, on all its runners, runs
 // this right after checkout, and every later step is skipped by a step-level
 // `if` on the `helper` output. A job-level path filter is never used, so the
@@ -14,11 +15,12 @@
 //   - this script
 //   - the import check the job's Windows leg runs on the built helper
 //     (scripts/check-pe-imports.mjs), so a change to it meets a real program
-//   - from 2.1.3-beta.29, what the 32-bit ARM job runs on its built file: the
-//     maker of its check's controls (scripts/ci/elf32-arm-fixture.mjs) and
-//     the manifest writer with the app's file checks it runs
-//     (scripts/write-helper-manifest.mjs, scripts/verify-bundled-helper.mjs),
-//     so a change to any of them meets a real program too
+//   - from 2.1.3-beta.29, what the 32-bit ARM and macOS jobs run on their
+//     built files: the maker of the 32-bit ARM check's controls
+//     (scripts/ci/elf32-arm-fixture.mjs) and the manifest writer with the
+//     app's file checks it runs (scripts/write-helper-manifest.mjs,
+//     scripts/verify-bundled-helper.mjs), so a change to any of them meets a
+//     real program too
 //
 // Anything this cannot read for certain (not a pull request, not a merge
 // commit, git failing, an empty list) answers helper=true: the job builds.
