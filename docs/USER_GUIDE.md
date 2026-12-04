@@ -154,7 +154,7 @@ instance of it. You can run many sessions from the same config.
   checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,
   and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
-  kept until you end it. Where it does
+  kept until you end it. Where the machine's logind does
   (KillUserProcesses), the machine's card says SSH Persistent tabs are not
   kept (no re-attach), as do the tab's SSH pill and its config's SSH
   Persistent chip when you point at them: the tab's session ends when you
@@ -166,8 +166,8 @@ instance of it. You can run many sessions from the same config.
   tab says so when it ends that way. Turning linger on does not change this. To have such
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
   its logind settings, or to add your user to `KillExcludeUsers`, then press
-  Check. Where the Check got no answer from logind (no loginctl there, or no
-  logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
+  Check. On a Linux machine where the Check got no answer from logind (no
+  loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
   them, and a Codex session, which has no usual SSH path, goes through the
   helper not kept; the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
