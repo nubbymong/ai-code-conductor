@@ -73,14 +73,17 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   next point, not compiled in); the host never downloads it. The launcher execs only
   on a hash match, which the app checks again. This catches corruption, wrong
   files and changes by other users past the folder modes; not root or the same
-  user (section 2). `emit`, `mcp` and `askpass` are not hash-checked. macOS
-  helpers are signed (Windows at R13); Linux relies on the manifest.
+  user (section 2). `emit`, `mcp` and `askpass` are not hash-checked. The macOS
+  helper of This computer is signed with the app (Windows at R13); the Linux
+  helpers and, from 2.1.3-beta.29, the macOS helpers for a remote Mac rely on
+  the manifest.
 - **The manifest for a remote machine (from 2.1.3-beta.17).** It is a file the
   Windows installer carries beside the Linux helper
   (`resources/helper/manifest.json`: the Linux helper's path, version and
   SHA-256), written by the release job before packaging and checked against
   the packaged file by `npm run verify:helper`; it lists only the Linux
   helpers that installer carries (x86-64 and, from 2.1.3-beta.19, arm64),
+  and from 2.1.3-beta.29 the two macOS helpers (Apple silicon and Intel),
   never the Windows helper (signing changes its bytes).
 - **Remote step 1 (2.1.3-beta.17, Linux hosts, key sign-in).** The Linux
   helper goes to a host only after the user's yes, by standard input to a
@@ -89,10 +92,14 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   match. From 2.1.3-beta.19 the architecture the host's probe reports
   (`uname -m`) only selects one row of a fixed table, by equality (x86_64:
   linux-x64/aicc-helper; aarch64: linux-arm64/aicc-helper); any other is
-  refused before anything is sent, and the answer never forms a path. The Add
-  question names both files with their SHA-256, its one-time token holds both
-  hashes, and the file sent must be the one it named for that row. The app
-  also refuses a bundled file that is not built for its row's ELF machine. The
+  refused before anything is sent, and the answer never forms a path (from
+  2.1.3-beta.29 the system and the architecture select it together; see Mac
+  hosts, below). The Add
+  question names each file this build carries with its SHA-256 (both Linux
+  files at 2.1.3-beta.19), its one-time token holds every one of those hashes,
+  and the file sent must be the one it named for that row. The app also
+  refuses a bundled file that is not built for its row's ELF machine (a Mac
+  row's check is under Mac hosts, below). The
   launcher hashes it again before every start and runs it only on
   the expected hash. Every script checks $HOME (absolute, a real folder,
   owned, not open to others) before it acts. Every script except probe and
@@ -107,6 +114,50 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   key, from the user's own known_hosts (the app's own pin store, section 3.8,
   is not built yet). An adversarial pass of step 1 is owed to the security
   round before 2.1 stable (aicc_planning #320).
+- **Mac hosts (2.1.3-beta.29; design notes).** The Windows installer also
+  carries two macOS helpers, `darwin-arm64/aicc-helper` (Apple silicon) and
+  `darwin-x64/aicc-helper` (Intel), and the manifest lists them after the
+  Linux ones. Each is built on GitHub's macOS runner and signed ad hoc
+  (`codesign --force --sign -`), because an Apple silicon Mac runs no unsigned
+  arm64 program. An ad hoc signature names no signer, so it is not a trust
+  anchor: a Mac file's integrity rests on the same chain as a Linux file's,
+  the signed installer that carries it, the manifest hash written before
+  packaging, the app's re-hash before upload, the staged hash compared before
+  commit, and the launcher's hash check before every start. Packaging signs
+  Windows programs only, so a macOS file's bytes, and its manifest hash, are
+  the build job's. The build job checks each file for one architecture
+  (`lipo -archs`), a valid signature (`codesign --verify --strict`) and
+  libraries under `/usr/lib` only (`otool -L`), each check first shown to
+  refuse a control, and `npm run verify:helper` checks the packaged copies.
+  - *Row selection.* The system (`uname -s`) and the architecture (`uname -m`)
+    select one row together, each by equality: Linux with `x86_64` or
+    `aarch64`, Darwin with `arm64` or `x86_64`. Any other pair is refused
+    before anything is sent, and neither answer forms a path, so a Linux
+    aarch64 host can never be handed the Apple silicon file.
+  - *File check.* The app refuses a bundled file that is not its row's kind,
+    read at fixed offsets: for a Mac row, a thin 64-bit Mach-O executable
+    (magic `0xfeedfacf`; a universal file, `0xcafebabe`, is refused) for the
+    row's CPU type, whose load commands carry a code signature
+    (`LC_CODE_SIGNATURE`). A wrong file reads as a changed install and is
+    uploaded nowhere.
+  - *Private folders.* A macOS listing marks a file with extended attributes
+    `@`, and `@` takes the place where `+` would mark an access list. The
+    folder check takes `@` only after a second read (`ls -lde`) shows no
+    access list entry; any entry is refused with the private-folder reason,
+    as `+` is on Linux. The check never clears an attribute.
+  - *Logout.* A Mac has no logind. Its record reads logout clean-up `off`, as
+    an earlier probe on a real Mac saw a holder outlive an SSH logout, so an
+    SSH Persistent session there is kept until the user ends it.
+  - *Sign-in.* Claude Code on a Mac keeps its sign-in in the login keychain
+    when it can, and an SSH session finds that keychain locked (on a test Mac
+    it answered User interaction is not allowed). The app adds no keychain
+    code and unlocks nothing; the account folder it makes there is private,
+    as on Linux.
+  - *Observed, and not.* On GitHub's macOS runners (Apple silicon, and Intel
+    natively), the ad hoc signed helper was added, checked and held sessions
+    over the runner's own sshd; the Apple silicon runner reported Gatekeeper's
+    assessments enabled. Its first run on a user's own Mac, under that Mac's
+    settings, is not observed.
 - **This computer (2.1.3-beta.6, plain and partner terminals).** There is no
   host and no manifest here: the hash manifest in the first point of this
   section is for remote machines, and on This computer the trust anchor is the signed install
