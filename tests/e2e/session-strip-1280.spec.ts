@@ -448,9 +448,19 @@ async function smokeControls(): Promise<number> {
  * whole in the box the row gives it (a floor the box cannot hold would push
  * it out there, over the percentage, not past the row's end), and the
  * context reading ends inside the row.
+ *
+ * The row's scroll width measures the cut only while the cost is not dropped
+ * (planning #526). Once it has, the cost sits on its give box's clipped second
+ * line with its overflow-x still visible, so where the box is narrower than the
+ * cost (a strip of about 964 px and less with no level, 954 px with one) its
+ * width counts toward the scroll width though nothing drawn is cut: the
+ * context reading is whole and blank room follows it (the probe, no level: 3 px
+ * of "cut" at 963 px and 93 px at 873 px). There the last item drawn is the
+ * context reading, and its right edge against the row's (the last check) is
+ * the measure.
  */
 function expectNothingCut(r: Reading, what: string): void {
-  expect(r.rowScroll, `${what}: nothing in the row is cut`).toBeLessThanOrEqual(r.rowClient + 1)
+  if (r.figures.cost !== 'dropped') expect(r.rowScroll, `${what}: nothing in the row is cut`).toBeLessThanOrEqual(r.rowClient + 1)
   expect(r.trackRight, `${what}: the track is drawn whole in its box`).toBeLessThanOrEqual(r.trackBoxRight + 0.5)
   expect(r.ctxPctRight, `${what}: the context reading is whole`).toBeLessThanOrEqual(r.rowRight + 0.5)
 }
@@ -516,6 +526,14 @@ async function expectGiveWayOrder(shape: Shape, controls: number): Promise<{ dur
   expectNothingCut(withCost, 'the last width with the cost')
   expect(withoutCost.figures, 'the cost dropped last, whole').toEqual({ cost: 'dropped', added: 'dropped', removed: 'dropped', duration: 'dropped' })
   expectNothingCut(withoutCost, 'the first width without the cost')
+
+  // Well under the cost's last width: nothing further gives way, nothing drawn
+  // is cut (the context reading is whole), and the room the figures held is
+  // still blank at the row's end, a box their title can be hovered on.
+  const beyond = await measure(NOW, shape, cost - 40, controls)
+  expect(beyond.figures, 'forty px under the last width with the cost: all dropped').toEqual({ cost: 'dropped', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+  expectNothingCut(beyond, 'forty px under the last width with the cost')
+  expect(beyond.rowRight - beyond.ctxPctRight, 'blank room remains after the context reading').toBeGreaterThan(0.5)
 
   expect(duration, 'the duration drops on a wider strip than the lines changed').toBeGreaterThan(lines)
   expect(lines, 'the lines changed drop on a wider strip than the cost').toBeGreaterThan(cost)
