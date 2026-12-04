@@ -7,9 +7,10 @@
  * as one (statusContextReading). The share is of the session's FULL window,
  * the same reading as the strip's "N / window" beside it (planning #524): the
  * tokens over the window whenever the update carries tokens above 0 and a
- * window, not the share the update sent. Claude Code 2.1.336 sends context_window.used_percentage as
- * the share of its auto-compact window, which can be smaller than
- * context_window_size, and showing it painted 64% beside "258k / 1.0m".
+ * window, not the share the update sent. Claude Code 2.1.336 sends
+ * context_window.used_percentage as the share of its auto-compact window,
+ * which can be smaller than context_window_size, and showing it painted 64%
+ * beside "258k / 1.0m".
  *
  * A session's terminal text is never a reading:
  * a Claude Code or Codex session reports its context through its status line
