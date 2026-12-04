@@ -166,7 +166,7 @@ export const trainingSteps: TrainingStep[] = [
       'One place for both assistants. Settings, Accounts starts with a Providers card: turn Claude Code and Codex on or off, and see whether each is installed and which version. Your accounts themselves, Claude Code and Codex, each Codex account with its own sign-in, are on the Accounts page; an assistant that is off shows one line there saying so.',
     highlights: [
       'Turn **Claude Code** or **Codex** on or off; at least one stays on, and a provider cannot be turned off while anything of it is running',
-      'Open an account\'s line on the **Accounts** page and choose **Edit** to change its name, colour and group, or to link it to another of your accounts, Claude or Codex; a line in **In use** says how many tabs run on it',
+      'Open an account\'s line on the **Accounts** page and choose **Edit** to change its name, colour and group, or to link it to another of your accounts, Claude or Codex; its open line names the tabs running on it, on its **Running** row',
       'A provider that is off starts nowhere: its configs say why, and a tab restored for it reads **Not started** until you turn it back on and Restart the tab',
       'Claude Code or Codex missing, or Codex too old? Its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**',
       '**Add account**, then **Codex account**, on the Accounts page: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',

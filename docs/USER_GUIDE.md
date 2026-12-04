@@ -364,7 +364,7 @@ Claude and Codex.
   it). The name, colour and group show on every linked account, and the
   colour on the account's chips everywhere. (This computer's own sign-in has
   no name field and cannot be linked.)
-- An account's open line says how many tabs run on it, on its **Running**
+- An account's open line names the tabs running on it, on its **Running**
   row. Lines open and close on their own, so several can be open at once, and
   Escape closes the one you are in. When an account cannot be made inactive,
   archived or removed because tabs use it, its line opens and names each one

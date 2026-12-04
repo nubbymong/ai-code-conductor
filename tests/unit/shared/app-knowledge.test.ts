@@ -3395,8 +3395,26 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const a = body('accounts')
     expect(a).toContain('Click a line to open it, and again to close it; several lines can be open at once, and Escape closes the line you are in.')
     expect(a).not.toContain('one line is open at a time')
-    expect(a).toContain("the page's Usage heading says Rate limited with a countdown to the next check, once for the whole page, while each idle line keeps its last reading.")
+    // #517 UX review: the heading names whose check waits; an open line's
+    // Usage read row keeps its own words.
+    expect(a).toContain("the page's Usage heading says Background check rate limited, with a countdown to when it retries, once for the whole page, while each idle line keeps its last reading; an open line says Rate limited, with the same countdown, on its Usage read row.")
+    expect(a).not.toContain('Usage heading says Rate limited')
     expect(a).not.toContain('each idle line says Rate limited')
+    // The SSH tab's account is the one the home folder's .claude.json names
+    // on its machine: a known issue while the shim does not read
+    // CLAUDE_CONFIG_DIR.
+    const configDir = issue('Accounts page and SSH tabs:')
+    expect(configDir).toBeDefined()
+    expect(configDir!).toContain('matched to one of your accounts by the email in the .claude.json file in your home folder on that machine')
+    expect(configDir!).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
+    expect(configDir!).not.toContain(EM_DASH)
+    // How many tabs run on an account: the open line names them (OpenPart's
+    // Running row lists the tab titles, with no count).
+    expect(flat('docs', 'USER_GUIDE.md')).toContain("An account's open line names the tabs running on it, on its **Running** row.")
+    expect(flat('docs', 'USER_GUIDE.md')).not.toContain('says how many tabs run on it')
+    const tour = JSON.stringify(trainingSteps)
+    expect(tour).toContain('its open line names the tabs running on it, on its **Running** row')
+    expect(tour).not.toContain('says how many tabs run on it')
     expect(a).toContain('A per-model weekly limit at 90% or more is named on the line in place of a reset time, for example Opus 92% used')
     expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
     expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
