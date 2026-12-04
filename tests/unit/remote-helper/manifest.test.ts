@@ -338,6 +338,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       const cpu = id === 'darwin-x64' ? MACHO_CPU_X86_64 : undefined
       expect(hostHelperFileFits(buildMacho({ cpu, signed: false }), row(id)), `unsigned on ${id}`).toBe(false)
       expect(hostHelperFileFits(buildMacho({ cpu, total: 80 }), row(id)), `past its total on ${id}`).toBe(false)
+      // The last command's size alone runs past the stated total, the signature before it: no later command's head catches it.
+      expect(hostHelperFileFits(buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]], total: 24 }), row(id)), `the last command past its total on ${id}`).toBe(false)
       expect(hostHelperFileFits(buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 4]], total: 24 }), row(id)), `a 4-byte command on ${id}`).toBe(false)
       expect(hostHelperFileFits(buildMacho({ cpu, total: 100_000 }), row(id)), `a total past the file on ${id}`).toBe(false)
       expect(hostHelperFileFits(buildMacho({ cpu, count: 0xffffffff }), row(id)), `a count the total cannot hold on ${id}`).toBe(false)

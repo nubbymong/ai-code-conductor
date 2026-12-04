@@ -37,6 +37,8 @@ export function buildMacho({ cpu = MACHO_CPU_ARM64, fileType = 2, signed = true,
   const cmds: Array<[number, number]> = commands ?? [[LC_SEGMENT_64, 72], [LC_MAIN, 24], ...(signed ? [[LC_CODE_SIGNATURE, 16] as [number, number]] : [])]
   // A command's bytes are its stated size, except where a test states a size the walk must refuse.
   const room = cmds.reduce((n, [, size]) => n + Math.max(size, 8), 0)
+  // A fixture is small: a stated size meant to overrun belongs in `total` or a modest command, never a huge allocation.
+  if (room > 1 << 20) throw new Error(`buildMacho: the commands would need ${room} bytes; state the overrun with a smaller size`)
   const b = Buffer.alloc(32 + room + body.length)
   b.writeUInt32LE(0xfeedfacf, 0)
   b.writeUInt32LE(cpu, 4)

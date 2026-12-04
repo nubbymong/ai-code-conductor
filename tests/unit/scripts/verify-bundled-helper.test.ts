@@ -543,8 +543,10 @@ describe('verify-bundled-helper: the host helpers\' file checks (2.1.3-beta.29)'
     expect(machoProblems(buildMacho({ commands: [[LC_CODE_SIGNATURE, 0]], total: 8 }), MACHO_CPU_ARM64)).toEqual(['has a load command of 0 bytes, less than 8'])
     // The commands' sizes run past the total the header states (72 + 24 + 16 = 112 > 80).
     expect(machoProblems(buildMacho({ total: 80 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (80 bytes)'])
+    // The last command's size alone runs past the total, the signature before it: no later command's head catches it.
+    expect(machoProblems(buildMacho({ commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]], total: 24 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (24 bytes)'])
     // One command whose size alone runs past the total, the signature after it.
-    expect(machoProblems(buildMacho({ commands: [[LC_SEGMENT_64, 0x7ffffff8], [LC_CODE_SIGNATURE, 16]], total: 88 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (88 bytes)'])
+    expect(machoProblems(buildMacho({ commands: [[LC_SEGMENT_64, 4096], [LC_CODE_SIGNATURE, 16]], total: 88 }), MACHO_CPU_ARM64)).toEqual(['has load commands that run past their stated total (88 bytes)'])
     // A stated total past the end of the file.
     expect(machoProblems(buildMacho({ total: 100_000 }), MACHO_CPU_ARM64)).toEqual(['has load commands whose stated total (100000 bytes) runs past the end of the file'])
     expect(machoProblems(buildMacho({ total: 0xffffffff }), MACHO_CPU_ARM64)).toEqual(['has load commands whose stated total (4294967295 bytes) runs past the end of the file'])
