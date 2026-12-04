@@ -3,8 +3,8 @@
 // The Accounts page's Usage cell (nubbymong/aicc_planning#499), carrying the
 // Account usage card's behaviour over (#507 what is used, #509 readings, #510
 // states, #511 per-model windows), with the neatness pass:
-//  - label 44, bar at least 96, "N% used" in 68 (room for an estimate's
-//    "~"), then the Resets column, 164 (item 4; #517; planning #518: the
+//  - label 44, bar at least 161, "N% used" in 68 (room for an estimate's
+//    "~"), then the Resets column, 99 (item 4; #517; planning #518: the
 //    reset is a column of its own, in the line's 12 px: the time from now,
 //    "in 2h 14m", with the exact day and time as its tooltip);
 //  - closed, every line has one shape (nubbymong/aicc_planning#517): the
@@ -207,8 +207,10 @@ describe('the windows a line shows', () => {
     // word (the heading says it): 5:25 pm, and 8 Dec 11:00 am, from 2:18 pm on 3 Dec.
     expect(all('accounts-reset').map((e) => e.textContent)).toEqual(['in 3h 7m', 'in 4d 20h'])
     expect(one('accounts-meters')!.className).toContain(METER_COLS)
-    expect(METER_COLS).toBe(`grid-cols-[44px_minmax(96px,1fr)_68px_minmax(0,${RESETS_PX}px)]`)
-    expect(RESETS_PX).toBe(164)
+    // The time from now needs 99 px (accounts-widths.test.ts); the 65 px the
+    // day-and-time track gave up went to the bar's floor (96 to 161).
+    expect(METER_COLS).toBe(`grid-cols-[44px_minmax(161px,1fr)_68px_minmax(0,${RESETS_PX}px)]`)
+    expect(RESETS_PX).toBe(99)
     // The words already on screen pop no tooltip (titleWhenCut); the reset's
     // tooltip says what its words do not: the exact day and time.
     for (const e of all('accounts-window-label')) expect(e.getAttribute('title')).toBeNull()

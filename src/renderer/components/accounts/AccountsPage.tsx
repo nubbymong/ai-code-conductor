@@ -437,11 +437,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   (planning #518): "Usage" stands alone at the left, as the
                   other headings do, with the wait, named as the background
                   check's, at the right end of the label, bar and figure (#517
-                  UX review); then "Resets", over every line's reset time. The
+                  UX review); then "Resets", over every line's reset. The
                   wait wraps there rather than being cut: at the column's
-                  floor its three tracks are 228 px, and "Usage" and its words
-                  about 302 (accounts-widths.test.ts), so the row takes a
-                  second line while it does. */}
+                  floor its three tracks are 293 px, and "Usage" and its words
+                  about 285 for a wait under ten minutes and 302 for one of an
+                  hour or more (accounts-widths.test.ts), so the row takes a
+                  second line while a long one shows. */}
               <span className={`grid ${METER_COLS} gap-x-2.5 items-center min-w-0`} data-testid="accounts-column-usage">
                 <span className="col-span-3 flex items-center justify-between gap-3 min-w-0" data-testid="accounts-column-usage-title">
                   <span className="shrink-0">Usage</span>

@@ -12,20 +12,24 @@
 //  - every value the Resets column can show (the time from now to a reset,
 //    a used-up window's time until it is back, how long ago a window reset:
 //    planning #518, the owner, 4 Dec 2026), for every minute of the week
-//    ahead, every hour to 99 days ahead and every day to 999 days ago, fits
-//    RESETS_PX whole, as does its heading; its words are the same in every
-//    locale (the exact day and time is its tooltip, which has no track);
-//  - the header's wait does not fit on one line beside "Usage" in the tracks
-//    before Resets at the Usage floor, so the header row must be able to
-//    grow with it; and it wraps to two lines there, never three.
+//    ahead, every hour to 99 days ahead and every day to 999 days ago, at
+//    the regular weight and at the medium one a reset takes under the
+//    Resets soonest sort, fits RESETS_PX whole with 2 px to spare, and
+//    RESETS_PX is no wider than that (the rest is the bar's); its heading
+//    fits too; its words are the same in every locale (the exact day and
+//    time is its tooltip, which has no track);
+//  - the header's wait, in the tracks before Resets at the Usage floor: under
+//    ten minutes it fits on one line beside "Usage"; an hour or more does
+//    not, so the header row must be able to grow with it, and it wraps to
+//    two lines there, never three;
 //  - the caption that names a per-model window at 90% or more over a closed
 //    line's bar ("Opus 92% used", in the bar's own track, so it never takes a
-//    reset's place): its figure is whole beside the name at the Usage floor,
-//    the names Claude readings carry fit with every figure but a used-up
-//    Sonnet's, and what is cut there is the name, whole in the tooltip.
+//    reset's place): at the Usage floor every name Claude readings carry fits
+//    whole beside every figure it can show (90% to 100%, and an estimate's
+//    "~"), and what is cut there is Codex's long name, never its figure,
+//    whole in the tooltip.
 // A longer phrase, a narrower track or another font in the app makes this
-// fail. Kerning is not applied: the budgets below keep more than a pixel or
-// two of room.
+// fail. Kerning is not applied: the budgets below keep 2 px of room or more.
 //
 // PURE: the page's real formatters and constants, and the font file.
 import { describe, it, expect, vi, afterEach } from 'vitest'
@@ -111,14 +115,37 @@ describe('the Resets column, measured in the page\'s font (planning #518)', () =
     }
     // And nothing else (no empty value, no "0m").
     for (const v of values) expect(v).toMatch(/^((back )?in [1-9]\d*[dhm]( \d+[hm])?|reset (just now|[1-9]\d*[dhm] ago))$/)
-    let widest = { text: '', px: 0 }
+    let widest = { text: '', px: 0, weight: 0 }
     for (const v of values) {
       expect(font.missing(v), v).toEqual([])
-      // The column's 12 px, tabular figures (UsageCell's reset span).
-      const px = font.width(v, 12, true)
-      if (px > widest.px) widest = { text: v, px }
+      // The column's 12 px, tabular figures (UsageCell's reset span), regular
+      // and, for the reset that set a line's place under Resets soonest, medium.
+      for (const weight of [400, 500]) {
+        const px = font.width(v, 12, true, weight)
+        if (px > widest.px) widest = { text: v, px, weight }
+      }
     }
-    expect(widest.px, `"${widest.text}" is ${widest.px.toFixed(1)} px`).toBeLessThanOrEqual(RESETS_PX - 2)
+    const said = `"${widest.text}" is ${widest.px.toFixed(2)} px at ${widest.weight}`
+    // Measured 4 Dec 2026: a used-up window back in two-digit hours and
+    // minutes ("back in 23h 59m"; the figures are tabular, so every such
+    // value is as wide), 95.92 px regular, 96.74 medium.
+    expect(widest.text, said).toMatch(/^back in \d\dh \d\dm$/)
+    expect(widest.weight, said).toBe(500)
+    expect(widest.px, said).toBe(font.width('back in 23h 59m', 12, true, 500))
+    expect(widest.px, said).toBeLessThanOrEqual(RESETS_PX - 2)
+    // And the track is no wider than that: what it does not need is the bar's.
+    expect(RESETS_PX, said).toBe(Math.ceil(widest.px + 2))
+  })
+
+  it('the medium weight is measured from the font\'s own weight axis: wider than regular, tabular figures still one width', () => {
+    const v = 'back in 23h 59m'
+    expect(font.width(v, 12, true, 400)).toBe(font.width(v, 12, true))
+    expect(font.width(v, 12, true, 500)).toBeGreaterThan(font.width(v, 12, true, 400))
+    expect(font.width(v, 12, true, 900)).toBeGreaterThan(font.width(v, 12, true, 500))
+    for (const weight of [400, 500, 900]) {
+      const digits = new Set('0123456789'.split('').map((d) => font.width(d, 12, true, weight).toFixed(6)))
+      expect(digits.size, String(weight)).toBe(1)
+    }
   })
 
   it('its heading fits its track', () => {
@@ -146,18 +173,26 @@ describe('the header\'s wait, measured in the page\'s font (planning #518)', () 
     return n
   }
 
-  it('does not fit beside "Usage" at the Usage floor, so the header row grows with it', () => {
-    expect(titleRoom).toBe(228)
-    for (const ms of [5 * 60_000, (4 * 3600 - 1) * 1000]) {
+  /** An hour, four hours, and a 30-day wait carried over a restart. */
+  const long = [3600 * 1000, (4 * 3600 - 1) * 1000, (30 * 24 * 3600 - 1) * 1000]
+
+  it('at the Usage floor a wait under ten minutes fits beside "Usage"; one of an hour or more does not, so the header row grows with it', () => {
+    // Label, bar and figure at their floors: 44 + 161 + 68 and two gaps.
+    expect(titleRoom).toBe(293)
+    for (const ms of [1_000, 5 * 60_000, (10 * 60 - 1) * 1000]) {
       expect(font.missing(wait(ms))).toEqual([])
-      expect(usageWord + font.width(wait(ms), 11, true)).toBeGreaterThan(titleRoom)
+      expect(usageWord + font.width(wait(ms), 11, true), wait(ms)).toBeLessThanOrEqual(titleRoom - 2)
+      expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBe(1)
+    }
+    for (const ms of long) {
+      expect(font.missing(wait(ms))).toEqual([])
+      expect(usageWord + font.width(wait(ms), 11, true), wait(ms)).toBeGreaterThan(titleRoom + 2)
     }
   })
 
-  it('wraps to two lines there, never three (four hours, and a 30-day wait carried over a restart)', () => {
-    for (const ms of [(4 * 3600 - 1) * 1000, (30 * 24 * 3600 - 1) * 1000]) {
-      expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBe(2)
-    }
+  it('wraps to two lines there, never three; a wait of ten minutes to an hour is within a pixel of one line, and never more than two', () => {
+    for (const ms of long) expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBe(2)
+    for (const ms of [10 * 60_000, (3600 - 1) * 1000]) expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBeLessThanOrEqual(2)
   })
 })
 
@@ -177,33 +212,33 @@ describe("the per-model caption over a bar, measured in the page's font (plannin
   // widths in both English clocks (a locale that formatted the figure would
   // move them).
   for (const locale of ['en-US', 'en-GB']) {
-    it(`at the Usage floor the figure is whole beside the name, and the names Claude carries fit, in ${locale}`, () => {
+    it(`at the Usage floor every name Claude carries fits whole beside every figure it can show, in ${locale}`, () => {
       inLocale(locale, () => {
         for (const label of [...claude, codex]) expect(font.missing(label), label).toEqual([])
         expect(font.missing(usedText(100, true))).toEqual([])
-        // The widest figure, an estimate used up, leaves the name room for letters.
-        expect(figure(100, true), 'the widest figure').toBeLessThanOrEqual(room - 20)
-        // Every name fits whole beside a two-digit figure ("92% used"), with a pixel or two over for kerning.
+        // The bar's floor, with the room the Resets column gave up (planning #518).
+        expect(room).toBe(161)
+        // 90% to 100%, read or an estimate ("~100% used", the widest), with
+        // 2 px over for kerning. Measured 4 Dec 2026: "Sonnet ~100% used"
+        // is 107.36 px.
         for (const label of claude) {
-          for (const used of [90, 92, 99]) expect(name(label) + figure(used, false), `${label} ${used}%`).toBeLessThanOrEqual(room - 2)
-        }
-        // And beside "100% used" for Fable and Opus; an estimate's "~99% used" is as wide.
-        for (const label of ['Fable', 'Opus']) {
-          expect(name(label) + figure(100, false), `${label} 100%`).toBeLessThanOrEqual(room - 2)
-          expect(name(label) + figure(99, true), `${label} ~99%`).toBeLessThanOrEqual(room - 2)
+          for (let used = 90; used <= 100; used++) {
+            for (const approx of [false, true]) {
+              expect(name(label) + figure(used, approx), `${label} ${usedText(used, approx)}`).toBeLessThanOrEqual(room - 2)
+            }
+          }
         }
       })
     })
 
-    it(`what is cut there is the name, never the figure: a used-up Sonnet by a few px, Codex's long name by most of it, in ${locale}`, () => {
+    it(`what is cut there is Codex's long name, never its figure, in ${locale}`, () => {
       inLocale(locale, () => {
         // The phrase is whole in the tooltip when it is cut (UsageCell's
         // data-cut, accounts-usage-cell.test.tsx); this holds what the
-        // floor leaves the name.
+        // floor leaves the name. Measured 4 Dec 2026: 222.82 px with "92%
+        // used", against 161.
         const over = (label: string, used: number, approx: boolean) => name(label) + figure(used, approx) - room
-        expect(over('Sonnet', 100, false)).toBeGreaterThan(0)
-        expect(over('Sonnet', 100, false)).toBeLessThan(8)
-        expect(over(codex, 92, false)).toBeGreaterThan(100)
+        expect(over(codex, 92, false)).toBeGreaterThan(0)
         // Beside the widest figure the name still has 20 px or more.
         expect(room - figure(100, true)).toBeGreaterThanOrEqual(20)
       })

@@ -6,8 +6,11 @@
 // the text is drawn with `tabular-nums`.
 //
 // What it is and is not: advance widths at the font's default instance (Inter
-// [wght]'s is 400, the weight these texts are drawn in), the font's cmap and
-// its GSUB `tnum` single substitutions. Kerning (GPOS) is not applied, so a
+// [wght]'s is 400, the weight most of these texts are drawn in) or, given a
+// weight, at that point of its weight axis (fvar, normalised through avar,
+// with HVAR's advance deltas: the Resets column's medium-weight 500 under its
+// own sort), the font's cmap and its GSUB `tnum` single substitutions.
+// Kerning (GPOS) is not applied, so a
 // measure is the text's width before its pairs are nudged together or apart;
 // keep a budget's margin larger than a pixel or two. A user who picks another
 // family in Font & Size sees other widths; the region's zoom scales the text
@@ -114,10 +117,112 @@ function singleSubstitutions(gsub: Buffer, feature: string): Map<number, number>
   return subs
 }
 
+/** F2DOT14. */
+const f2dot14 = (d: Buffer, at: number) => d.readInt16BE(at) / 16384
+
+/** The font's weight axis (fvar, avar) and its advance-width deltas (HVAR):
+ *  `at(weight)` gives each glyph's change of advance at that weight, in font
+ *  units. A font with no weight axis has none to give. */
+function weightVariation(t: Map<string, Buffer>): { at: (weight: number) => (glyph: number) => number } {
+  const fvar = t.get('fvar')
+  const hvar = t.get('HVAR')
+  if (!fvar || !hvar) return { at: () => { throw new Error('the font has no weight variation (fvar and HVAR)') } }
+  const axesAt = fvar.readUInt16BE(4)
+  const axisCount = fvar.readUInt16BE(8)
+  const axisSize = fvar.readUInt16BE(10)
+  let wght = -1
+  for (let i = 0; i < axisCount; i++) if (fvar.toString('latin1', axesAt + i * axisSize, axesAt + i * axisSize + 4) === 'wght') wght = i
+  if (wght < 0) return { at: () => { throw new Error('the font has no wght axis') } }
+  const axis = axesAt + wght * axisSize
+  const [min, def, max] = [4, 8, 12].map((o) => fvar.readInt32BE(axis + o) / 65536)
+  const avar = t.get('avar')
+  /** The weight's normalised coordinate on the axis, after avar's map. */
+  const coord = (weight: number): number => {
+    const w = Math.min(max, Math.max(min, weight))
+    let n = w < def ? (w - def) / (def - min) : w > def ? (w - def) / (max - def) : 0
+    if (avar) {
+      let p = 8
+      for (let i = 0; i < wght; i++) p += 2 + 4 * avar.readUInt16BE(p)
+      const pairs: [number, number][] = []
+      const count = avar.readUInt16BE(p)
+      for (let i = 0; i < count; i++) pairs.push([f2dot14(avar, p + 2 + 4 * i), f2dot14(avar, p + 4 + 4 * i)])
+      for (let i = 1; i < pairs.length; i++) {
+        const [f0, t0] = pairs[i - 1]
+        const [f1, t1] = pairs[i]
+        if (n >= f0 && n <= f1) { n = f1 === f0 ? t0 : t0 + ((n - f0) * (t1 - t0)) / (f1 - f0); break }
+      }
+    }
+    return n
+  }
+  // HVAR: an item variation store, and the map from a glyph to its row.
+  const store = hvar.readUInt32BE(4)
+  const widthMap = hvar.readUInt32BE(8)
+  const regionList = store + hvar.readUInt32BE(store + 2)
+  const regionAxes = hvar.readUInt16BE(regionList)
+  const regions: [number, number, number][][] = []
+  for (let r = 0; r < hvar.readUInt16BE(regionList + 2); r++) {
+    const axes: [number, number, number][] = []
+    for (let a = 0; a < regionAxes; a++) {
+      const o = regionList + 4 + (r * regionAxes + a) * 6
+      axes.push([f2dot14(hvar, o), f2dot14(hvar, o + 2), f2dot14(hvar, o + 4)])
+    }
+    regions.push(axes)
+  }
+  const data: number[] = []
+  for (let i = 0; i < hvar.readUInt16BE(store + 6); i++) data.push(store + hvar.readUInt32BE(store + 8 + 4 * i))
+  const rowOf = (g: number): [number, number] => {
+    if (!widthMap) return [0, g]
+    const format = hvar.readUInt8(widthMap)
+    const entry = hvar.readUInt8(widthMap + 1)
+    const count = format === 0 ? hvar.readUInt16BE(widthMap + 2) : hvar.readUInt32BE(widthMap + 2)
+    const at = widthMap + (format === 0 ? 4 : 6)
+    const size = ((entry & 0x30) >> 4) + 1
+    const innerBits = (entry & 0x0f) + 1
+    let e = 0
+    for (let k = 0; k < size; k++) e = (e * 256) + hvar.readUInt8(at + Math.min(g, count - 1) * size + k)
+    return [Math.floor(e / 2 ** innerBits), e % 2 ** innerBits]
+  }
+  /** A region's share at coordinate `c` on the one axis it spans. */
+  const scalar = (axes: [number, number, number][], c: number): number => {
+    let s = 1
+    axes.forEach(([start, peak, end], a) => {
+      const v = a === wght ? c : 0
+      if (peak === 0 || v === peak) return
+      if (v <= start || v >= end) { s = 0; return }
+      s *= v < peak ? (v - start) / (peak - start) : (end - v) / (end - peak)
+    })
+    return s
+  }
+  return {
+    at(weight) {
+      const c = coord(weight)
+      return (g) => {
+        const [outer, inner] = rowOf(g)
+        const d = data[outer]
+        const words = hvar.readUInt16BE(d + 2)
+        const long = (words & 0x8000) !== 0
+        const nWords = words & 0x7fff
+        const nRegions = hvar.readUInt16BE(d + 4)
+        const rowSize = long ? 4 * nWords + 2 * (nRegions - nWords) : 2 * nWords + (nRegions - nWords)
+        let p = d + 6 + 2 * nRegions + inner * rowSize
+        let sum = 0
+        for (let i = 0; i < nRegions; i++) {
+          let v: number
+          if (i < nWords) { v = long ? hvar.readInt32BE(p) : hvar.readInt16BE(p); p += long ? 4 : 2 } else { v = long ? hvar.readInt16BE(p) : hvar.readInt8(p); p += long ? 2 : 1 }
+          sum += v * scalar(regions[hvar.readUInt16BE(d + 6 + 2 * i)], c)
+        }
+        return sum
+      }
+    },
+  }
+}
+
 export interface FontWidths {
   /** The width of `text` drawn at `px`, in CSS px; `tabular`: drawn with
-   *  `tabular-nums` (the font's `tnum` substitutions). */
-  width: (text: string, px: number, tabular?: boolean) => number
+   *  `tabular-nums` (the font's `tnum` substitutions); `weight`: drawn at
+   *  that CSS weight on the font's wght axis (left out: its default
+   *  instance). */
+  width: (text: string, px: number, tabular?: boolean, weight?: number) => number
   /** The code points the font has no glyph for, in `text`: a measure of a
    *  string with any is not the browser's (it would draw a fallback). */
   missing: (text: string) => string[]
@@ -179,12 +284,15 @@ export function fontWidths(file: string): FontWidths {
     return 0
   }
   const tnum = t.has('GSUB') ? singleSubstitutions(need('GSUB'), 'tnum') : new Map<number, number>()
+  const vary = weightVariation(t)
   return {
-    width(text, px, tabular = false) {
+    width(text, px, tabular = false, weight?: number) {
       let units = 0
+      const at = weight === undefined ? null : vary.at(weight)
       for (const ch of text) {
-        const g = glyphOf(ch.codePointAt(0)!)
-        units += advance(tabular ? (tnum.get(g) ?? g) : g)
+        const c = glyphOf(ch.codePointAt(0)!)
+        const g = tabular ? (tnum.get(c) ?? c) : c
+        units += advance(g) + (at ? at(g) : 0)
       }
       return (units / unitsPerEm) * px
     },
