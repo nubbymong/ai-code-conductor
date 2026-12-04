@@ -3,8 +3,11 @@ import { persistentTab } from '../../shared/ssh-persistent'
 
 /**
  * aicc_planning#514: what the close and update dialogs say each choice does
- * to the tabs open now, with counts, in plain lines. Each tab is in exactly
- * one kind, and a kind with none open has no line.
+ * to the tabs open now, with counts, in plain lines: a lead-in that names
+ * Save sessions, a line for each kind of tab open (what Save sessions does
+ * to it), then one for Close sessions, so the two halves mirror the two
+ * buttons. Each tab is in exactly one kind, a kind with none open has no
+ * line, and what keeps running comes before what stops, in both dialogs.
  *
  * - kept (update only): its own session is held by the session helper and an
  *   update keeps it running, for the new version's tab to take over. Main
@@ -16,10 +19,18 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   Persistent tab, which a quit or an update detaches from, and the next
  *   start reattaches to. Close sessions leaves them running too: their tabs
  *   close, but nothing ends them on the host.
- * - the rest of the Claude Code and Codex tabs: they restart and pick up
- *   their conversations;
- * - the rest of the Terminal only tabs: they start again;
- * - a sign-in or install tab (transient): never saved, it ends.
+ * - the rest of the local Claude Code and Codex tabs: they restart and pick
+ *   up their conversations (the conversation the app saved for each: a
+ *   Claude Code tab's by session-resume-enrich.ts, a Codex tab's by its kept
+ *   conversation, pty-manager.ts keptCodexConversations).
+ * - the rest of the SSH tabs that are not Terminal only: they restart, and
+ *   nothing is promised of their conversation: on the usual SSH path the
+ *   first start after a relaunch is not a reconnect, so its launch carries
+ *   neither --continue nor --resume (pty-manager.ts claudeCmdWith; the mark
+ *   it reads, sshReachedClaudeRunning, is never saved).
+ * - the rest of the Terminal only tabs: each restarts as a new terminal.
+ * - a sign-in or install tab (transient): never saved, it closes and does not
+ *   come back.
  */
 
 /** What the dialogs read of an open tab (a sessionStore Session is one). */
@@ -80,6 +91,7 @@ export interface CloseDialogCounts {
   kept: number
   ssh: number
   resume: number
+  sshRestart: number
   fresh: number
   oneOff: number
 }
@@ -93,12 +105,14 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
   const keptTerminals = mode === 'update' ? Math.min(Math.max(0, kept.terminals), question.terminals.length) : 0
   let ssh = 0
   let agents = 0
+  let sshRestart = 0
   let terminals = 0
   let oneOff = 0
   for (const t of tabs) {
     if (t.transient) oneOff++
     else if (sshKeepsRunning(t)) ssh++
     else if (t.shellOnly) terminals++
+    else if (t.sessionType === 'ssh') sshRestart++
     else agents++
   }
   return {
@@ -106,41 +120,134 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
     kept: keptAgents + keptTerminals,
     ssh,
     resume: agents - keptAgents,
+    sshRestart,
     fresh: terminals - keptTerminals,
     oneOff,
   }
 }
 
-/** The dialog's text: one line per kind with any open (what Save sessions
- *  does), then what Close sessions does. */
+/** The dialog's text: the lead-in, one line per kind with any open (what
+ *  Save sessions does), then what Close sessions does. */
 export interface CloseDialogText {
+  lead: string
   lines: string[]
   close: string
 }
 
+/** One kind's line in its four shapes: `one` and `many` ({n}, the count) in
+ *  a set of several kinds; `it` when the one tab open is of this kind; `all`
+ *  ({n}) when every tab open, two or more, is. */
+interface KindLine {
+  one: string
+  many: string
+  it: string
+  all: string
+}
+
+const UPDATE_LINES = {
+  kept: {
+    one: '1 keeps running through the update and comes back in its tab.',
+    many: '{n} keep running through the update and come back in the same tabs.',
+    it: 'It keeps running through the update and comes back in its tab.',
+    all: 'All {n} keep running through the update and come back in the same tabs.',
+  },
+  ssh: {
+    one: '1 SSH session keeps running on its host and reconnects.',
+    many: '{n} SSH sessions keep running on their hosts and reconnect.',
+    it: 'It keeps running on its host and reconnects.',
+    all: 'All {n} SSH sessions keep running on their hosts and reconnect.',
+  },
+  resume: {
+    one: '1 restarts and picks up its conversation.',
+    many: '{n} restart and pick up their conversations.',
+    it: 'It restarts and picks up its conversation.',
+    all: 'All {n} restart and pick up their conversations.',
+  },
+  sshRestart: {
+    one: '1 SSH session restarts.',
+    many: '{n} SSH sessions restart.',
+    it: 'It restarts.',
+    all: 'All {n} SSH sessions restart.',
+  },
+  fresh: {
+    one: '1 terminal restarts as a new terminal.',
+    many: '{n} terminals restart as new terminals.',
+    it: 'It restarts as a new terminal.',
+    all: 'All {n} terminals restart as new terminals.',
+  },
+} satisfies Record<string, KindLine>
+
+const QUIT_LINES = {
+  ssh: {
+    one: '1 SSH session keeps running on its host and reconnects at the next launch.',
+    many: '{n} SSH sessions keep running on their hosts and reconnect at the next launch.',
+    it: 'It keeps running on its host and reconnects at the next launch.',
+    all: 'All {n} SSH sessions keep running on their hosts and reconnect at the next launch.',
+  },
+  resume: {
+    one: '1 stops now and picks up its conversation at the next launch.',
+    many: '{n} stop now and pick up their conversations at the next launch.',
+    it: 'It stops now and picks up its conversation at the next launch.',
+    all: 'All {n} stop now and pick up their conversations at the next launch.',
+  },
+  sshRestart: {
+    one: '1 SSH session stops now and starts again at the next launch.',
+    many: '{n} SSH sessions stop now and start again at the next launch.',
+    it: 'It stops now and starts again at the next launch.',
+    all: 'All {n} SSH sessions stop now and start again at the next launch.',
+  },
+  fresh: {
+    one: '1 terminal closes and opens again as a new terminal at the next launch.',
+    many: '{n} terminals close and open again as new terminals at the next launch.',
+    it: 'It closes and opens again as a new terminal at the next launch.',
+    all: 'All {n} terminals close and open again as new terminals at the next launch.',
+  },
+} satisfies Record<string, KindLine>
+
+const ONE_OFF_LINE: KindLine = {
+  one: '1 sign-in or install tab closes and does not come back.',
+  many: '{n} sign-in or install tabs close and do not come back.',
+  it: 'It closes and does not come back.',
+  all: 'All {n} sign-in or install tabs close and do not come back.',
+}
+
+/** The lead-in, with the button's own name, so the lines below it read as
+ *  what that button does. */
+export const SAVE_SESSIONS_LEAD = 'With Save sessions:'
+
 export function closeDialogText(mode: 'close' | 'update', tabs: ReadonlyArray<CloseDialogTab>, kept: UpdateKeepCounts): CloseDialogText {
   const c = closeDialogCounts(mode, tabs, kept)
   const lines: string[] = []
-  const say = (n: number, one: string, many: string) => { if (n > 0) lines.push(n === 1 ? one : many.replace('{n}', String(n))) }
-  if (mode === 'update') {
-    say(c.kept, '1 keeps running through the update and is back in its tab straight away.', '{n} keep running through the update and are back in their tabs straight away.')
-    say(c.ssh, '1 SSH session keeps running on its host and reconnects.', '{n} SSH sessions keep running on their hosts and reconnect.')
-    say(c.resume, '1 restarts and picks up its conversation.', '{n} restart and pick up their conversations.')
-    say(c.fresh, '1 terminal starts again.', '{n} terminals start again.')
-  } else {
-    say(c.resume, '1 ends and picks up its conversation at the next launch.', '{n} end and pick up their conversations at the next launch.')
-    say(c.ssh, '1 SSH session keeps running on its host and reconnects at the next launch.', '{n} SSH sessions keep running on their hosts and reconnect at the next launch.')
-    say(c.fresh, '1 terminal ends and starts again at the next launch.', '{n} terminals end and start again at the next launch.')
+  const say = (n: number, w: KindLine) => {
+    if (n <= 0) return
+    const shape = c.total === 1 ? w.it : n === c.total ? w.all : n === 1 ? w.one : w.many
+    lines.push(shape.replace('{n}', String(n)))
   }
-  say(c.oneOff, '1 sign-in or install tab ends.', '{n} sign-in or install tabs end.')
-  return { lines, close: closeLine(c) }
+  // What keeps running first, then what stops.
+  if (mode === 'update') {
+    say(c.kept, UPDATE_LINES.kept)
+    say(c.ssh, UPDATE_LINES.ssh)
+    say(c.resume, UPDATE_LINES.resume)
+    say(c.sshRestart, UPDATE_LINES.sshRestart)
+    say(c.fresh, UPDATE_LINES.fresh)
+  } else {
+    say(c.ssh, QUIT_LINES.ssh)
+    say(c.resume, QUIT_LINES.resume)
+    say(c.sshRestart, QUIT_LINES.sshRestart)
+    say(c.fresh, QUIT_LINES.fresh)
+  }
+  say(c.oneOff, ONE_OFF_LINE)
+  return { lead: SAVE_SESSIONS_LEAD, lines, close: closeLine(c) }
 }
 
-/** Close sessions ends every tab's session, but an SSH Persistent one: its
- *  tab closes and its session keeps running on its host. */
+/** Close sessions ends every tab's session and closes its tab, but an SSH
+ *  Persistent one: its tab closes and its session keeps running on its host
+ *  (a quit's or an update's teardown detaches tmux, pty-manager.ts
+ *  gracefulExitPty, and lets go of a kept remote, remote-helper/session.ts
+ *  RemoteHelperPty.kill). */
 function closeLine(c: CloseDialogCounts): string {
   const ends = c.total - c.ssh
-  if (c.ssh === 0) return c.total === 1 ? 'Close sessions ends it.' : `Close sessions ends all ${c.total}.`
+  if (c.ssh === 0) return c.total === 1 ? 'Close sessions ends it and closes its tab.' : `Close sessions ends all ${c.total} and closes their tabs.`
   const running = c.ssh === 1 ? 'the SSH session keeps running on its host' : `the ${c.ssh} SSH sessions keep running on their hosts`
   if (ends > 0) return `Close sessions ends ${ends} and closes every tab; ${running}.`
   return `Close sessions closes ${c.total === 1 ? 'its tab' : 'every tab'}; ${running}.`

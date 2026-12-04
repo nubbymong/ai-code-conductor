@@ -43,8 +43,9 @@ function useKeptThroughUpdate(mode: 'close' | 'update', tabs: ReadonlyArray<Clos
 /**
  * Closing (or updating) with sessions open: save them, close them, or cancel.
  * It says what each choice does to the tabs open now, with counts
- * (closeDialogText, aicc_planning#514): a line for each kind of tab open, for
- * Save sessions, then one for Close sessions.
+ * (closeDialogText, aicc_planning#514): a lead-in naming Save sessions, a
+ * line for each kind of tab open (what that button does), then one that
+ * starts with Close sessions, so each half names its button.
  * It paints on the top layer (WINDOW_CLOSE_Z), above the onboarding pages and
  * the introduction's takeover and replay, and keeps Tab inside itself while
  * it is open: it was once painted under those surfaces, invisible, with focus
@@ -77,6 +78,7 @@ export default function CloseDialog({ mode, tabs, onSaveAndClose, onCloseWithout
         <DialogBody>
           {text && (
             <div className="space-y-1 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid="close-dialog-lines">
+              <p className="font-medium" data-testid="close-dialog-lead">{text.lead}</p>
               {text.lines.map((line) => <p key={line}>{line}</p>)}
               <p className="pt-1.5" data-testid="close-dialog-close-line">{text.close}</p>
             </div>

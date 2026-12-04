@@ -27,6 +27,8 @@ const terminal = (extra: Partial<CloseDialogTab> = {}): CloseDialogTab => ({ id:
 /** An SSH Persistent tab: its config never chose a Connection. */
 const sshPersistent = (extra: Partial<CloseDialogTab> = {}): CloseDialogTab => ({ id: id(), sessionType: 'ssh', sshConfig: {}, ...extra })
 const signIn = (): CloseDialogTab => ({ id: id(), sessionType: 'local', shellOnly: true, transient: true })
+/** An SSH tab whose config ends with its connection (not SSH Persistent). */
+const sshPlain = (extra: Partial<CloseDialogTab> = {}): CloseDialogTab => ({ id: id(), sessionType: 'ssh', sshConfig: { detachable: false }, ...extra })
 const many = <T,>(count: number, make: () => T): T[] => Array.from({ length: count }, make)
 const none = { agents: 0, terminals: 0 }
 
@@ -93,79 +95,139 @@ describe('updateKeepQuestion: what the dialog asks main about', () => {
   })
 })
 
+describe('the lead-in', () => {
+  it("names Save sessions with the button's own words, in both dialogs, so the lines below read as what that button does", () => {
+    for (const mode of ['close', 'update'] as const) {
+      expect(closeDialogText(mode, [agent()], none).lead).toBe('With Save sessions:')
+    }
+  })
+})
+
 describe('the update dialog', () => {
-  it('the example: 4 kept, 3 SSH Persistent, 2 restart, each kind its own line, in that order', () => {
-    const tabs = [...many(6, () => agent()), ...many(3, () => sshPersistent())]
+  it("the owner's case: 4 kept, 3 SSH Persistent, each kind its own line, then the Close sessions line", () => {
+    const tabs = [...many(4, () => agent()), ...many(3, () => sshPersistent())]
     const text = closeDialogText('update', tabs, { agents: 4, terminals: 0 })
+    expect(text.lead).toBe('With Save sessions:')
     expect(text.lines).toEqual([
-      '4 keep running through the update and are back in their tabs straight away.',
+      '4 keep running through the update and come back in the same tabs.',
       '3 SSH sessions keep running on their hosts and reconnect.',
+    ])
+    expect(text.close).toBe('Close sessions ends 4 and closes every tab; the 3 SSH sessions keep running on their hosts.')
+  })
+
+  it('what keeps running first, then what stops: kept, SSH Persistent, restart, SSH restart, terminals, sign-in or install tabs', () => {
+    const tabs = [...many(4, () => agent()), ...many(2, () => sshPersistent()), ...many(2, () => sshPlain()), ...many(3, () => terminal()), signIn(), signIn()]
+    expect(closeDialogText('update', tabs, { agents: 2, terminals: 1 }).lines).toEqual([
+      '3 keep running through the update and come back in the same tabs.',
+      '2 SSH sessions keep running on their hosts and reconnect.',
       '2 restart and pick up their conversations.',
+      '2 SSH sessions restart.',
+      '2 terminals restart as new terminals.',
+      '2 sign-in or install tabs close and do not come back.',
     ])
   })
 
-  it('kept counts both kinds; the Terminal only tabs not kept start again', () => {
-    const tabs = [...many(2, () => agent()), ...many(5, () => terminal())]
-    expect(closeDialogText('update', tabs, { agents: 2, terminals: 3 }).lines).toEqual([
-      '5 keep running through the update and are back in their tabs straight away.',
-      '2 terminals start again.',
-    ])
-  })
-
-  it('one of a kind reads in the singular', () => {
-    const tabs = [agent(), agent(), terminal(), sshPersistent(), signIn()]
+  it('one of a kind, among several tabs, reads in the singular', () => {
+    const tabs = [agent(), agent(), terminal(), sshPersistent(), sshPlain(), signIn()]
     expect(closeDialogText('update', tabs, { agents: 1, terminals: 0 }).lines).toEqual([
-      '1 keeps running through the update and is back in its tab straight away.',
+      '1 keeps running through the update and comes back in its tab.',
       '1 SSH session keeps running on its host and reconnects.',
       '1 restarts and picks up its conversation.',
-      '1 terminal starts again.',
-      '1 sign-in or install tab ends.',
+      '1 SSH session restarts.',
+      '1 terminal restarts as a new terminal.',
+      '1 sign-in or install tab closes and does not come back.',
+    ])
+  })
+
+  it('one tab open: the line starts with It, as the Close sessions line does', () => {
+    const one = (tab: CloseDialogTab, kept = none) => closeDialogText('update', [tab], kept)
+    expect(one(agent(), { agents: 1, terminals: 0 }).lines).toEqual(['It keeps running through the update and comes back in its tab.'])
+    expect(one(agent()).lines).toEqual(['It restarts and picks up its conversation.'])
+    expect(one(sshPersistent()).lines).toEqual(['It keeps running on its host and reconnects.'])
+    expect(one(sshPlain()).lines).toEqual(['It restarts.'])
+    expect(one(terminal()).lines).toEqual(['It restarts as a new terminal.'])
+    expect(one(signIn()).lines).toEqual(['It closes and does not come back.'])
+    expect(one(agent()).close).toBe('Close sessions ends it and closes its tab.')
+  })
+
+  it('every tab open of one kind: the line starts with All', () => {
+    expect(closeDialogText('update', many(4, () => agent()), { agents: 4, terminals: 0 }).lines).toEqual(['All 4 keep running through the update and come back in the same tabs.'])
+    expect(closeDialogText('update', many(3, () => agent()), none).lines).toEqual(['All 3 restart and pick up their conversations.'])
+    expect(closeDialogText('update', many(2, () => sshPersistent()), none).lines).toEqual(['All 2 SSH sessions keep running on their hosts and reconnect.'])
+    expect(closeDialogText('update', many(2, () => sshPlain()), none).lines).toEqual(['All 2 SSH sessions restart.'])
+    expect(closeDialogText('update', many(2, () => terminal()), none).lines).toEqual(['All 2 terminals restart as new terminals.'])
+    expect(closeDialogText('update', [signIn(), signIn()], none).lines).toEqual(['All 2 sign-in or install tabs close and do not come back.'])
+    // Every tab kept, agent sessions and terminals alike: one line, All.
+    expect(closeDialogText('update', [...many(2, () => agent()), ...many(3, () => terminal())], { agents: 2, terminals: 3 }).lines).toEqual([
+      'All 5 keep running through the update and come back in the same tabs.',
+    ])
+    // A mixed set keeps the plain count.
+    expect(closeDialogText('update', [...many(2, () => agent()), terminal()], { agents: 2, terminals: 0 }).lines).toEqual([
+      '2 keep running through the update and come back in the same tabs.',
+      '1 terminal restarts as a new terminal.',
     ])
   })
 
   it('a kind with none open has no line (nothing kept: no kept line, no SSH: no SSH line)', () => {
-    const text = closeDialogText('update', [agent(), agent(), agent()], none)
-    expect(text.lines).toEqual(['3 restart and pick up their conversations.'])
+    const text = closeDialogText('update', [agent(), agent(), agent(), terminal()], none)
+    expect(text.lines).toEqual(['3 restart and pick up their conversations.', '1 terminal restarts as a new terminal.'])
     expect(text.lines.join(' ')).not.toMatch(/\b0\b/)
   })
 
-  it('every agent kept leaves no restart line', () => {
-    expect(closeDialogText('update', [agent(), agent()], { agents: 2, terminals: 0 }).lines).toEqual([
-      '2 keep running through the update and are back in their tabs straight away.',
-    ])
+  it('an SSH tab that is not SSH Persistent restarts, and is never promised its conversation; a Terminal only SSH tab is a terminal', () => {
+    const c = closeDialogCounts('update', [sshPlain(), sshPersistent({ sshTmuxPersistent: false }), sshPersistent({ neverStarted: true }), sshPersistent({ shellOnly: true }), agent()], none)
+    expect(c).toMatchObject({ total: 5, ssh: 0, resume: 1, sshRestart: 3, fresh: 1 })
   })
 
   it("main's answer above the tabs asked about counts as all of them, never more", () => {
     const c = closeDialogCounts('update', [agent(), terminal()], { agents: 9, terminals: 9 })
     expect(c).toMatchObject({ total: 2, kept: 2, resume: 0, fresh: 0 })
   })
-
-  it('sign-in and install tabs, plural', () => {
-    expect(closeDialogText('update', [signIn(), signIn()], none).lines).toEqual(['2 sign-in or install tabs end.'])
-  })
 })
 
 describe('the quit dialog', () => {
-  it('held sessions end at a quit: nothing is kept, whatever is passed', () => {
+  it('held sessions stop at a quit: nothing is kept, whatever is passed', () => {
     const tabs = [agent(), agent(), terminal()]
     const c = closeDialogCounts('close', tabs, { agents: 2, terminals: 1 })
     expect(c.kept).toBe(0)
     expect(closeDialogText('close', tabs, { agents: 2, terminals: 1 }).lines).toEqual([
-      '2 end and pick up their conversations at the next launch.',
-      '1 terminal ends and starts again at the next launch.',
+      '2 stop now and pick up their conversations at the next launch.',
+      '1 terminal closes and opens again as a new terminal at the next launch.',
     ])
   })
 
-  it('SSH Persistent sessions keep running on their hosts; singular forms', () => {
-    expect(closeDialogText('close', [agent(), sshPersistent(), terminal(), signIn()], none).lines).toEqual([
-      '1 ends and picks up its conversation at the next launch.',
+  it('the same order as the update dialog: what keeps running first (SSH Persistent), then what stops; singular forms', () => {
+    expect(closeDialogText('close', [agent(), sshPersistent(), sshPlain(), terminal(), signIn()], none).lines).toEqual([
       '1 SSH session keeps running on its host and reconnects at the next launch.',
-      '1 terminal ends and starts again at the next launch.',
-      '1 sign-in or install tab ends.',
+      '1 stops now and picks up its conversation at the next launch.',
+      '1 SSH session stops now and starts again at the next launch.',
+      '1 terminal closes and opens again as a new terminal at the next launch.',
+      '1 sign-in or install tab closes and does not come back.',
     ])
-    expect(closeDialogText('close', [sshPersistent(), sshPersistent()], none).lines).toEqual([
-      '2 SSH sessions keep running on their hosts and reconnect at the next launch.',
+  })
+
+  it('plural, It and All forms', () => {
+    expect(closeDialogText('close', [...many(2, () => agent()), ...many(3, () => sshPersistent()), ...many(2, () => sshPlain()), ...many(2, () => terminal())], none).lines).toEqual([
+      '3 SSH sessions keep running on their hosts and reconnect at the next launch.',
+      '2 stop now and pick up their conversations at the next launch.',
+      '2 SSH sessions stop now and start again at the next launch.',
+      '2 terminals close and open again as new terminals at the next launch.',
     ])
+    expect(closeDialogText('close', [agent()], none).lines).toEqual(['It stops now and picks up its conversation at the next launch.'])
+    expect(closeDialogText('close', [sshPersistent()], none).lines).toEqual(['It keeps running on its host and reconnects at the next launch.'])
+    expect(closeDialogText('close', [sshPlain()], none).lines).toEqual(['It stops now and starts again at the next launch.'])
+    expect(closeDialogText('close', [terminal()], none).lines).toEqual(['It closes and opens again as a new terminal at the next launch.'])
+    expect(closeDialogText('close', many(2, () => agent()), none).lines).toEqual(['All 2 stop now and pick up their conversations at the next launch.'])
+    expect(closeDialogText('close', many(2, () => sshPersistent()), none).lines).toEqual(['All 2 SSH sessions keep running on their hosts and reconnect at the next launch.'])
+    expect(closeDialogText('close', many(2, () => sshPlain()), none).lines).toEqual(['All 2 SSH sessions stop now and start again at the next launch.'])
+    expect(closeDialogText('close', many(2, () => terminal()), none).lines).toEqual(['All 2 terminals close and open again as new terminals at the next launch.'])
+  })
+
+  it('"ends" is the Close sessions verb only: no Save line says a session ends', () => {
+    const tabs = [agent(), agent(), sshPersistent(), sshPlain(), terminal(), signIn()]
+    for (const mode of ['close', 'update'] as const) {
+      for (const line of closeDialogText(mode, tabs, none).lines) expect(line).not.toMatch(/\bends?\b/)
+    }
   })
 
   it('never says the update line', () => {
@@ -175,9 +237,9 @@ describe('the quit dialog', () => {
 })
 
 describe('the Close sessions line', () => {
-  it('ends all of them when no SSH session keeps running', () => {
-    expect(closeDialogText('update', [...many(4, () => agent()), ...many(3, () => terminal())], { agents: 4, terminals: 0 }).close).toBe('Close sessions ends all 7.')
-    expect(closeDialogText('close', [agent()], none).close).toBe('Close sessions ends it.')
+  it('ends them and says their tabs close when no SSH session keeps running', () => {
+    expect(closeDialogText('update', [...many(4, () => agent()), ...many(3, () => terminal())], { agents: 4, terminals: 0 }).close).toBe('Close sessions ends all 7 and closes their tabs.')
+    expect(closeDialogText('close', [agent()], none).close).toBe('Close sessions ends it and closes its tab.')
   })
 
   it('says the SSH Persistent sessions keep running: their tabs close, the hosts keep them', () => {
@@ -195,13 +257,14 @@ describe('the Close sessions line', () => {
 
 describe('plain text', () => {
   it('no em dash, no curly quotes, every line a sentence', () => {
-    const tabs = [agent(), agent(), terminal(), terminal(), sshPersistent(), sshPersistent(), signIn(), signIn()]
+    const tabs = [agent(), agent(), terminal(), terminal(), sshPersistent(), sshPersistent(), sshPlain(), signIn(), signIn()]
     for (const mode of ['close', 'update'] as const) {
       const text = closeDialogText(mode, tabs, { agents: 1, terminals: 1 })
       for (const line of [...text.lines, text.close]) {
-        expect(line).not.toMatch(/[—‘’“”]/)
+        expect(line).not.toMatch(/[\u2014\u2018\u2019\u201c\u201d]/)
         expect(line).toMatch(/^[0-9A-Z].*\.$/)
       }
+      expect(text.lead).toMatch(/^[A-Z][^.]*:$/)
     }
   })
 })

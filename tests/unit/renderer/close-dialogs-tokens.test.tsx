@@ -103,12 +103,14 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
     expect(sessionsKept).toHaveBeenCalledWith({ agents: ['a1', 'a2', 'a3'], terminals: ['t1'] })
     expect(container.textContent).toContain('You have 7 active sessions.')
     expect(lines()).toEqual([
-      '3 keep running through the update and are back in their tabs straight away.',
+      'With Save sessions:',
+      '3 keep running through the update and come back in the same tabs.',
       '2 SSH sessions keep running on their hosts and reconnect.',
       '1 restarts and picks up its conversation.',
-      '1 sign-in or install tab ends.',
+      '1 sign-in or install tab closes and does not come back.',
       'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
     ])
+    expect(byTest('close-dialog-lead')?.textContent).toBe('With Save sessions:')
     expect(container.textContent).not.toContain('Save them and they come back')
   })
 
@@ -118,27 +120,28 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
     await show('update')
     expect(byTest('close-dialog-lines')).toBeNull()
     await act(async () => { answer({ agents: 0, terminals: 0 }) })
-    expect(lines()[0]).toBe('2 SSH sessions keep running on their hosts and reconnect.')
+    expect(lines().slice(0, 2)).toEqual(['With Save sessions:', '2 SSH sessions keep running on their hosts and reconnect.'])
   })
 
   it('update: an answer that does not read, or a failed question, reads as nothing kept', async () => {
     sessionsKept.mockResolvedValue({ agents: 'all', terminals: 1 })
     await show('update')
-    expect(lines()).not.toContain('3 keep running through the update and are back in their tabs straight away.')
+    expect(lines()).not.toContain('3 keep running through the update and come back in the same tabs.')
     expect(lines()).toContain('3 restart and pick up their conversations.')
     act(() => { root.unmount() })
     root = createRoot(container)
     sessionsKept.mockRejectedValue(new Error('gone'))
     await show('update')
     expect(lines()).toContain('3 restart and pick up their conversations.')
-    expect(lines()).toContain('1 terminal starts again.')
+    expect(lines()).toContain('1 terminal restarts as a new terminal.')
   })
 
   it('update with no local tab: main is not asked', async () => {
     await show('update', [{ id: 's1', sessionType: 'ssh', sshConfig: {} }])
     expect(sessionsKept).not.toHaveBeenCalled()
     expect(lines()).toEqual([
-      '1 SSH session keeps running on its host and reconnects.',
+      'With Save sessions:',
+      'It keeps running on its host and reconnects.',
       'Close sessions closes its tab; the SSH session keeps running on its host.',
     ])
   })
@@ -147,17 +150,18 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
     await show('close')
     expect(sessionsKept).not.toHaveBeenCalled()
     expect(lines()).toEqual([
-      '3 end and pick up their conversations at the next launch.',
+      'With Save sessions:',
       '2 SSH sessions keep running on their hosts and reconnect at the next launch.',
-      '1 terminal ends and starts again at the next launch.',
-      '1 sign-in or install tab ends.',
+      '3 stop now and pick up their conversations at the next launch.',
+      '1 terminal closes and opens again as a new terminal at the next launch.',
+      '1 sign-in or install tab closes and does not come back.',
       'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
     ])
   })
 
-  it('no kind with none open: two Claude Code tabs at a quit read two lines', async () => {
+  it('no kind with none open: two Claude Code tabs at a quit read the lead-in, one line and the Close sessions line', async () => {
     await show('close', [{ id: 'a1', sessionType: 'local' }, { id: 'a2', sessionType: 'local' }])
-    expect(lines()).toEqual(['2 end and pick up their conversations at the next launch.', 'Close sessions ends all 2.'])
+    expect(lines()).toEqual(['With Save sessions:', 'All 2 stop now and pick up their conversations at the next launch.', 'Close sessions ends all 2 and closes their tabs.'])
   })
 })
 
