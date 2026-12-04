@@ -34,8 +34,8 @@
 import * as path from 'path'
 import { REVIEW_DIFF_MAX_BYTES, REVIEW_FILE_LINE_BYTES, parseReviewRange, type ReviewFile } from '../review-diff'
 import { REVIEW_READ_MAX, RUN_TIMEOUT_RE } from './scripts'
-import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
-import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { launchFailure, machineName, refusalText, type RemoteMachineRecord } from './machines'
 import { hexText } from './os-release'
 
 /** The run mode's exec past the review's own timeout. */
@@ -292,9 +292,14 @@ export async function runOnHost(ctx: HostReviewCtx, m: RemoteMachineRecord, spec
   if (r.timedOut) return { outcome: null, stdout: '', stderr: r.stderr, timedOut: true, cancelled: false }
   const failed = sshFailure(r)
   if (failed) return none(`${m.host} could not be reached: ${failed}`, r.stderr)
-  const hash = readHashLine(r.stdout, nonce)
-  if (!hash) return none(`${machineName(m)} did not answer the session helper (is it still added? press Check on the Machines page)`, r.stderr)
-  if (hash.state !== 'ok') return none(`the session helper file on ${m.host} did not pass its hash check (${hash.state}); press Check on the Machines page`, r.stderr)
+  // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+  // hash line) is named, as a Check names it.
+  const launch = launchFailure(r.stdout, nonce, {
+    hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check on the Machines page`,
+    refused: (why) => `${machineName(m)} did not start the session helper: ${why}; press Check on the Machines page`,
+    noAnswer: `${machineName(m)} did not answer the session helper (is it still added? press Check on the Machines page)`,
+  })
+  if (launch) return none(launch, r.stderr)
   const parsed = r.code === 0 ? parseRunResult(afterHashLine(r.stdout, nonce), nonce) : null
   if (parsed) return { outcome: parsed.outcome, stdout: parsed.output, stderr: r.stderr, timedOut: false, cancelled: false }
   // No result line: the run mode started nothing (exit 1, its words on
