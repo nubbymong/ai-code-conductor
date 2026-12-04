@@ -35,17 +35,19 @@ const FOLDER = '/Users/dev/.aicc'
 describe.skipIf(!POSIX)('the private-folder check on a real sh', () => {
   let root = ''
   let bin = ''
+  let mark = ''
   beforeAll(() => {
     if (!PV.startsWith('pv() { pq=$1; ')) throw new Error(`the probe's text defines no pv this test reads: ${JSON.stringify(PV)}`)
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-pv-sh-'))
     bin = path.join(root, 'bin')
+    mark = path.join(root, 'lde-was-read')
     fs.mkdirSync(bin)
-    // ls -ldn prints LDN; ls -lde fails when LDE_FAIL is set or its path is not WANT, else prints LDN LDE times.
+    // ls -ldn prints LDN; ls -lde first makes the MARK file (so a case can tell it was read at all), then fails when LDE_FAIL is set or its path is not WANT, else prints LDN LDE times.
     fs.writeFileSync(path.join(bin, 'ls'), [
       '#!/bin/sh',
       'case "$1" in',
       '-ldn) printf "%s\\n" "$LDN";;',
-      '-lde) [ -z "$LDE_FAIL" ] || exit 1; [ "$2" = "$WANT" ] || exit 1; i=0; while [ "$i" -lt "$LDE" ]; do printf "%s\\n" "$LDN"; i=$((i+1)); done;;',
+      '-lde) : > "$MARK"; [ -z "$LDE_FAIL" ] || exit 1; [ "$2" = "$WANT" ] || exit 1; i=0; while [ "$i" -lt "$LDE" ]; do printf "%s\\n" "$LDN"; i=$((i+1)); done;;',
       '*) exit 2;;',
       'esac',
       '',
@@ -55,10 +57,15 @@ describe.skipIf(!POSIX)('the private-folder check on a real sh', () => {
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-pv-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
 
+  /** Whether the last `pv` run read `ls -lde` at all. */
+  const ldeRead = (): boolean => fs.existsSync(mark)
+
   /** `pv` on `folder` with the stand-ins: `mode` and `owner` as `ls -ldn` prints them, `lines` lines of `ls -lde`. */
   function pv(mode: string, lines: number | 'fail', owner = UID, folder = FOLDER): string {
+    fs.rmSync(mark, { force: true })
     const env: Record<string, string> = {
       PATH: `${bin}:/usr/bin:/bin`,
+      MARK: mark,
       LDN: `${mode}  3 ${owner}  20  96 Dec  4 12:00 ${folder}`,
       LDE: lines === 'fail' ? '1' : String(lines),
       WANT: folder,
@@ -70,7 +77,16 @@ describe.skipIf(!POSIX)('the private-folder check on a real sh', () => {
   }
 
   it('a bare mode and SELinux\'s dot are taken, and ls -lde is not read for them', () => {
-    for (const mode of ['drwx------', 'drwx------.']) expect(pv(mode, 'fail'), mode).toBe('taken')
+    for (const mode of ['drwx------', 'drwx------.']) {
+      expect(pv(mode, 'fail'), mode).toBe('taken')
+      expect(ldeRead(), `${mode}: ls -lde was read`).toBe(false)
+    }
+  })
+
+  // The marker is proven able to show a read: the @ branch reads ls -lde, so the file is there after it.
+  it('@ reads ls -lde, so the marker the bare-mode case relies on does show a read', () => {
+    expect(pv('drwx------@', 1)).toBe('taken')
+    expect(ldeRead()).toBe(true)
   })
 
   it('@ with one line of ls -lde (no access list) is taken', () => {
