@@ -21,8 +21,8 @@
  * was never tight). Then, at that same width, with fix round 9's classes
  * (the context track's 24 px floor) nothing in the row was cut (the Weekly
  * meter's right edge was within the row's), and the note kept a width above
- * 0 px that can be hovered. The first case asserts that for the classes of
- * each later round too (planning #525, below).
+ * 0 px that can be hovered. The first case asserts that for today's classes
+ * too (round 1's 48 px floor cut 4 px; planning #525, below).
  *
  * PR 763 fix round 10 (the second pass on fix round 9): fix round 9 was sized
  * to that fresh tab's waiting meters. A working session with readings adds
