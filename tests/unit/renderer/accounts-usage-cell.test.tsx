@@ -11,7 +11,7 @@
 //    or more is named on the last of them ("Opus 92% used"), an estimate's
 //    figures are marked "~"; open, every window, and every note on the
 //    Usage read row;
-//  - only a used-up window's "back at" is coloured; a rate limit is quiet
+//  - only a used-up window's "back" is coloured; a rate limit is quiet
 //    (item 7); sizes 12 and 11, weights 400 and 500 (item 2).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -132,13 +132,13 @@ describe('the windows a line shows', () => {
     expect(one('accounts-model-hot-figure')!.textContent).toBe(' 92% used')
   })
 
-  it('the last line used up: its "back at" stays, and the per-model window is not named over it', () => {
+  it('the last line used up: its "back" stays, and the per-model window is not named over it', () => {
     const s = ownerSeed()
     const lab = s.profiles.usage[pid('l4b')]
     const out: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, buckets: lab.buckets.map((b) => (b.key === 'weekly_all:' ? { ...b, percent: 100 } : b)) } } } }
     draw(props(itemOf(out, 'Lab')))
     expect(one('accounts-model-hot')).toBeNull()
-    expect(all('accounts-reset').map((e) => e.textContent)[1]).toMatch(/^back at /)
+    expect(all('accounts-reset').map((e) => e.textContent)[1]).toMatch(/^back /)
   })
 
   it('open: every window', () => {
@@ -177,7 +177,7 @@ describe('the windows a line shows', () => {
     // Planning #518: the Resets column is the line's normal text colour, not quiet.
     expect(all('accounts-reset')[0].style.color).toBe('var(--text-secondary)')
     draw(props(itemOf(ownerSeed(), 'Client A')))
-    expect(all('accounts-reset')[0].textContent).toMatch(/^back at /)
+    expect(all('accounts-reset')[0].textContent).toMatch(/^back (today|tomorrow|\d)/)
     expect(all('accounts-reset')[0].style.color).toBe('var(--status-danger)')
     expect(all('accounts-reset')[1].style.color).toBe('var(--text-secondary)')
   })
@@ -213,7 +213,13 @@ describe('the Resets column', () => {
     const b = { key: 'five_hour:', label: '5h', group: 'session' as const, percent: 40, severity: 'normal' as const }
     const soon = on(DEC, 3, 16, 10)
     expect(resetText({ ...b, resetsAt: iso(soon) }, NOW, false)).toBe(`Today ${time(soon)}`)
-    expect(resetText({ ...b, resetsAt: iso(soon) }, NOW, true)).toBe(`back at today ${time(soon)}`)
+    // The day leads the time, so a used-up window is "back today 4:10 pm",
+    // never "back at today" (the review of planning #518's Resets column).
+    expect(resetText({ ...b, resetsAt: iso(soon) }, NOW, true)).toBe(`back today ${time(soon)}`)
+    const next = on(DEC, 4, 12, 0)
+    expect(resetText({ ...b, resetsAt: iso(next) }, NOW, true)).toBe(`back tomorrow ${time(next)}`)
+    const later = on(DEC, 10, 8, 0)
+    expect(resetText({ ...b, resetsAt: iso(later) }, NOW, true)).toBe(`back ${date(later)} ${time(later)}`)
     const passed = on(DEC, 3, 13, 5)
     expect(resetText({ ...b, resetsAt: iso(passed) }, NOW, false)).toBe(`reset today ${time(passed)}`)
     expect(resetText({ ...b, resetsAt: undefined }, NOW, false)).toBe('')
@@ -233,7 +239,8 @@ describe('the Resets column', () => {
       for (const r of resets) {
         expect(r.textContent).not.toMatch(/\bresets\b/)
         // A day (Today, Tomorrow or a date such as "7 Dec"), then a time.
-        expect(r.textContent).toMatch(/^(reset |back at )?(Today|Tomorrow|today|tomorrow|\S+ \S+) \d{1,2}:\d{2}/)
+        expect(r.textContent).toMatch(/^(reset |back )?(Today|Tomorrow|today|tomorrow|\S+ \S+) \d{1,2}:\d{2}/)
+        expect(r.textContent).not.toMatch(/\bat\b/)
         expect(r.className).toContain('text-[12px]')
         expect(r.className).not.toContain('text-[11px]')
         expect(r.style.color).not.toBe('var(--text-muted)')

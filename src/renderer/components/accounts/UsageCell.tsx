@@ -85,8 +85,8 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
  *  day and a time, always. "Today 8:50 am", "Tomorrow 8:50 am", else the
  *  page's short date, "10 Dec 8:00 am"; the time in the locale's own 12- or
  *  24-hour clock, as the old reset words had it. `after`: it follows a word
- *  ("reset", "back at"), so its day is in lower case ("reset today 1:05
- *  pm"). '' for a time that cannot be read. */
+ *  ("reset", "back"), so its day is in lower case ("reset today 1:05 pm").
+ *  '' for a time that cannot be read. */
 export function resetDayTime(iso: string, now: number, after = false): string {
   const at = new Date(iso).getTime()
   if (!Number.isFinite(at)) return ''
@@ -101,10 +101,11 @@ export function resetDayTime(iso: string, now: number, after = false): string {
 /** What a line says in the Resets column: when it resets ("Tomorrow 8:50
  *  am"; the heading says "Resets", so the word does not), when it reset
  *  ("reset today 1:05 pm": projected past its reset, so 0% used), or when a
- *  used-up window is back ("back at tomorrow 2:00 am"). */
+ *  used-up window is back ("back tomorrow 2:00 am", "back 10 Dec 8:00 am":
+ *  the day leads its time, so no "at" before it). */
 export function resetText(bucket: UsageBucket, now: number, usedUp: boolean): string {
   if (!bucket.resetsAt) return ''
-  const lead = bucketPastReset(bucket, now) ? 'reset' : usedUp ? 'back at' : ''
+  const lead = bucketPastReset(bucket, now) ? 'reset' : usedUp ? 'back' : ''
   const when = resetDayTime(bucket.resetsAt, now, lead !== '')
   if (!when) return ''
   return lead ? `${lead} ${when}` : when
@@ -118,13 +119,13 @@ function usedText(used: number, approx: boolean): string {
 
 /** One window: its label, a 4 px bar that fills with use, "N% used", and in
  *  the Resets column when it resets ("Today 4:10 pm"), reset ("reset today
- *  1:05 pm": projected past its reset, so 0% used) or comes back ("back at
+ *  1:05 pm": projected past its reset, so 0% used) or comes back ("back
  *  today 6:40 pm": used up, the one coloured phrase, since a used-up window
  *  stops a session starting), in the line's own 12 px and colour.
  *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
  *  window at 90% or more, named in place of the reset time ("Opus 92% used",
  *  in the warning colour), unless this window is the used-up one, whose
- *  "back at" stays. A long name gives way, never the figure: "GPT-5.3-Code…
+ *  "back" stays. A long name gives way, never the figure: "GPT-5.3-Code…
  *  92% used" (#517 UX review).
  *
  *  The line sits under its toggle, so its words that can be cut are marked
