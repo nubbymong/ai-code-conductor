@@ -27,7 +27,8 @@ import { mainWindow, roomWindow, usedNow, usedUpWindow, type UsageSortKey } from
 import { METER_COLS } from './layout'
 import {
   LineButton, MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
-  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, fillColour, inSessionLine, readingLine, signInWhy, titleWhenCut,
+  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, fillColour, inSessionLine, readingLine, signInWhy,
+  titleWhenCut,
 } from './usage-parts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
@@ -273,12 +274,13 @@ function profileParts(p: UsageCellProps): UsageParts {
   }
   const ok = row?.status === 'ok' ? row : null
   const inUse = entry.inUse
-  const waiting = !!ok && inUse && ok.sessionReading === false
   const limitedUntil = !inUse && typeof row?.rateLimitedUntil === 'number' && row.rateLimitedUntil > now ? row.rateLimitedUntil : null
-  // The note that changes what the number means; where there is one, the
-  // figures are marked as an estimate.
-  const meaning = waiting && ok ? inSessionLine(ok, now) : ok && !inUse && ok.estimate ? estimateLine(ok, now) : null
-  const approx = meaning !== null
+  // Where the figures are an estimate (figuresAreEstimate, the rule the Most
+  // room summary uses too), they are marked "~" and a note says why: waiting
+  // for the session's first reading, or the idle account's last reading.
+  const approx = figuresAreEstimate(ok, inUse)
+  const waiting = approx && inUse
+  const meaning = !ok || !approx ? null : inUse ? inSessionLine(ok, now) : estimateLine(ok, now)
 
   let body: React.ReactNode
   if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} sort={sort} expanded={expanded} approx={approx} />

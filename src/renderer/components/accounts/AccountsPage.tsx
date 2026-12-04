@@ -32,7 +32,9 @@ import { managedListProviders, providerView } from '../../stores/providerAccount
 import { PROVIDER_NAMES } from '../../provider-names'
 import { RowMenu } from '../ui/RowMenu'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
-import { CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RateLimitedLine, RENEWAL_BODY, Segmented } from './usage-parts'
+import {
+  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, LineButton, MetersPending, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine, RENEWAL_BODY, Segmented, figuresAreEstimate,
+} from './usage-parts'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { LedgerRow, type LedgerRowSlots } from './LedgerRow'
 import { ConflictBanner } from './ConflictBanner'
@@ -58,9 +60,10 @@ export const MAC_ONE_ACCOUNT_LINE = 'Multiple Claude Code accounts are not avail
 export const CLAUDE_ACCOUNTS_NOTE = 'For Claude Code accounts, the email is the account and the name is only a label, and memory, settings and history are shared between them. You pick the account when a session starts.'
 
 /** "How readings work" opens upward, unless the scrolling area above its
- *  link has less room than this for the note (340 x 206 px and its gap);
- *  then it opens downward. */
-export const READINGS_NOTE_ROOM_PX = 220
+ *  link has less room than this for the note (340 x 226 px: ten 20 px lines,
+ *  one more than before #517's sentence on "~", and its padding; then its
+ *  gap); then it opens downward. */
+export const READINGS_NOTE_ROOM_PX = 240
 
 /** The top of the nearest scrolling ancestor (the viewport's top when none). */
 function scrollAreaTop(el: HTMLElement): number {
@@ -271,7 +274,9 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   // The background check's rate limit, said once for the page in the Usage
   // heading (#517): the earliest still ahead among the shown Claude Code
-  // lines that are not in use, where each line used to say it.
+  // lines that are not in use, where each line used to say it. Not a parked,
+  // off, pending or sign-in line either: those never drew it (their Usage
+  // cell says something else), and no background check of theirs waits on it.
   let pausedUntil: number | null = null
   for (const e of live) {
     const i = byKey.get(e.key)
@@ -352,6 +357,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   }
 
   const best = arrangement.best
+  // The summary's figures are the line's own: marked "~" where the line marks
+  // them (figuresAreEstimate, UsageCell's rule).
+  const bestItem = best ? byKey.get(best.key) : undefined
+  const bestIsEstimate = bestItem?.source === 'profile' && figuresAreEstimate(bestItem.row, bestItem.entry.inUse)
   const firstDrawing = arrangement.bands.length === 0
   // The summary: the free account with the most room, or that none has room.
   // A free group with lines but no best holds only accounts with no window to
@@ -361,7 +370,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const summary: React.ReactNode = firstDrawing
     ? 'Reading each account’s usage…'
     : best
-      ? <span className="truncate">Most room now: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{best.name}</span>{mostRoomDetail(best, sort)}</span>
+      ? <span className="truncate">Most room now: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{best.name}</span>{mostRoomDetail(best, sort, bestIsEstimate)}</span>
       : noneHasRoom ? 'No free account has room right now.' : null
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
   const leftovers = data.registry.on ? leftoversLine(snapshot) : null
@@ -407,9 +416,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
               data-testid="accounts-columns"
             >
               <span className={ACCOUNT_GUTTER} data-testid="accounts-column-account">Account</span>
-              <span className="flex items-center gap-3 min-w-0" data-testid="accounts-column-usage">
-                <span>Usage</span>
-                {pausedUntil !== null && <RateLimitedLine until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
+              {/* "Usage" stands alone at the left, as the other headings do; the
+                  wait, named as the background check's, at the column's right
+                  end, over the reset times (#517 UX review). */}
+              <span className="flex items-center justify-between gap-3 min-w-0" data-testid="accounts-column-usage">
+                <span className="shrink-0">Usage</span>
+                {pausedUntil !== null && <RateLimitedLine as="span" lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
               </span>
               {layout === 'wide'
                 ? <><span data-testid="accounts-column-sign-in">Sign-in</span><span data-testid="accounts-column-web">Web session</span></>

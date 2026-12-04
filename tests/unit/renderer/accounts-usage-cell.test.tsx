@@ -189,7 +189,13 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(inLine('accounts-rate-limited')).toBeNull()
     const l = inMore('accounts-rate-limited')!
     expect(l.textContent).toBe('Rate limited · next check in 9:32')
+    // After its source line ("Updated 11 min ago"): quiet.
+    expect(inMore('accounts-source')!.textContent).toBe('Updated 11 min ago')
     expect(l.style.color).toBe('var(--text-muted)')
+    expect(l.className).toContain('text-[11px]')
+    // The words are a status; the ticking time is not announced.
+    expect(l.getAttribute('role')).toBe('status')
+    expect(l.querySelector('[data-testid="accounts-rate-limited-countdown"]')!.getAttribute('aria-live')).toBe('off')
     // A fresh reading: no "~".
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['42% used', '27% used'])
   })

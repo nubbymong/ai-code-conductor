@@ -352,10 +352,13 @@ export function mostRoom(entries: readonly UsageGridEntry[], sort: UsageSortKey)
 
 /** The summary line's details after the name: ", 9% of 5h and 36% of the
  *  week used." (the sorted window first; a window the account does not
- *  report is not named). */
-export function mostRoomDetail(best: UsageGridEntry, sort: UsageSortKey): string {
-  const h = best.fiveHourUsed !== null ? `${best.fiveHourUsed}% of 5h` : null
-  const w = best.weeklyUsed !== null ? `${best.weeklyUsed}% of the week` : null
+ *  report is not named). `approx`: the account's line marks its figures as
+ *  an estimate, and so does the summary: ", ~0% of 5h and ~18% of the week
+ *  used." (nubbymong/aicc_planning#517). */
+export function mostRoomDetail(best: UsageGridEntry, sort: UsageSortKey, approx = false): string {
+  const mark = approx ? '~' : ''
+  const h = best.fiveHourUsed !== null ? `${mark}${best.fiveHourUsed}% of 5h` : null
+  const w = best.weeklyUsed !== null ? `${mark}${best.weeklyUsed}% of the week` : null
   const parts = (roomWindow(sort) === 'weekly' ? [w, h] : [h, w]).filter((p): p is string => p !== null)
   return `, ${parts.join(' and ')} used.`
 }

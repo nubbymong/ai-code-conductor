@@ -99,7 +99,9 @@ describe('the groups: In use, Not in use, Not usable now (#510)', () => {
 
   it('the summary names the free account with the most room; each group heading is its title and one quiet phrase', async () => {
     await draw(ownerSeed())
-    expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, 0% of 5h and 18% of the week used.')
+    // Family's figures are an estimate: its line marks them "~", and so does
+    // the summary (#517 UX review: the two never disagree).
+    expect(one('accounts-summary')!.textContent).toBe('Most room now: Family, ~0% of 5h and ~18% of the week used.')
     const h = all('accounts-band-heading')[0]
     expect(one('accounts-band-count', h)!.textContent).toBe('3 · a session is open on it now')
     // Neatness 8: summary 28, column headings 24, group heading 32.
@@ -522,15 +524,59 @@ describe("the Account cell's lines", () => {
 // #517: the background check's rate limit is the host's, the same for every
 // account waiting on it: said once, in the Usage heading, never on a closed line.
 describe('the rate limit, once, in the Usage heading (#517)', () => {
-  it('the earliest wait of an idle Claude Code line, after the word Usage; no closed line says it', async () => {
+  it('the wait of an idle Claude Code line, named as the background check\'s, at the column\'s right end; no closed line says it', async () => {
     await draw(ownerSeed())
     const heading = one('accounts-column-usage')!
-    expect(heading.textContent).toBe('UsageRate limited · next check in 9:32')
-    expect(one('accounts-rate-limited-page', heading)!.getAttribute('role')).toBe('status')
+    // The word stands alone at the left; the note, with its subject, at the
+    // right end (#517 UX review: "Usage Rate limited" read as the usage being
+    // limited).
+    expect(heading.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'min-w-0']))
+    expect(heading.firstElementChild!.textContent).toBe('Usage')
+    const note = one('accounts-rate-limited-page', heading)!
+    expect(heading.lastElementChild).toBe(note)
+    expect(note.textContent).toBe('Background check rate limited · retries in 9:32')
+    // Phrasing content inside the heading's span: a span, not a paragraph.
+    expect(note.tagName).toBe('SPAN')
+    // The words are a status; the time, which changes every second, is not
+    // announced each time it does.
+    expect(note.getAttribute('role')).toBe('status')
+    const time = one('accounts-rate-limited-page-countdown', note)!
+    expect(time.textContent).toBe('9:32')
+    expect(time.getAttribute('aria-live')).toBe('off')
     expect(all('accounts-rate-limited')).toHaveLength(0)
-    // Its own open line still says it.
+    // Its own open line still says it, in the line's own words.
     await click(one('accounts-row-toggle', rowOf(profileKey('h0bby'))))
     expect(all('accounts-rate-limited', rowOf(profileKey('h0bby')))).toHaveLength(1)
+    expect(one('accounts-rate-limited', rowOf(profileKey('h0bby')))!.textContent).toBe('Rate limited · next check in 9:32')
+  })
+
+  // Spec 2.7 says "the shown profile lines that are not in use". The build
+  // also leaves out parked, off, pending and sign-in lines, as the lines
+  // themselves did before #517 (their Usage cell says something else, and no
+  // background check of theirs waits): a deliberate reading of the spec.
+  it('only an idle line that would have said it: not a parked or a sign-in line; the earliest of several; only among the shown lines', async () => {
+    const s = ownerSeed()
+    const u = s.profiles.usage
+    const waits = (over: Record<string, number | undefined>): Seed => ({
+      ...s,
+      profiles: { ...s.profiles, usage: Object.fromEntries(Object.entries(u).map(([id, r]) => [id, { ...r, rateLimitedUntil: over[id] }])) },
+    })
+    // Teaching (parked) and Client C (to sign in again) carry a wait, and
+    // nothing else does: the word alone.
+    await draw(waits({ [pid('t3ach')]: NOW + 3 * 60_000, [pid('cl1entc')]: NOW + 2 * 60_000 }))
+    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    act(() => root.unmount())
+    root = createRoot(container)
+    // Two idle lines: the earlier wait.
+    await draw(waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000, [pid('pers0nal')]: NOW + 4 * 60_000 + 10_000 }))
+    expect(one('accounts-rate-limited-page')!.textContent).toBe('Background check rate limited · retries in 4:10')
+    act(() => root.unmount())
+    root = createRoot(container)
+    // Only Codex shown: no Claude Code line waits on the page.
+    await draw({ ...waits({ [pid('h0bby')]: NOW + 9 * 60_000 + 32_000 }), provider: 'codex' as unknown })
+    expect(all('accounts-row').map((r) => r.dataset.accountKey)).toEqual([registryKey(1)])
+    expect(one('accounts-column-usage')!.textContent).toBe('Usage')
+    expect(one('accounts-rate-limited-page')).toBeNull()
   })
 
   it('a line in use does not pause the page; nothing waiting: the word alone', async () => {
@@ -596,6 +642,10 @@ describe('the foot', () => {
   })
 
   it('How readings work opens upward with room above its link, downward without', async () => {
+    // The note says what "~" means, the one place on the page that does, and
+    // is one 20 px line taller for it (#517 UX review).
+    expect(ACCOUNTS_RENEWAL_LINE).toContain('a window reads 0% used once its reset time passes. A figure marked ~ is an estimate from an older reading. A slow background check')
+    expect(READINGS_NOTE_ROOM_PX).toBe(240)
     await draw(ownerSeed())
     const link = one('accounts-readings')!
     const at = (top: number) => { link.getBoundingClientRect = () => ({ top, bottom: top + 20, left: 0, right: 100, width: 100, height: 20, x: 0, y: top, toJSON: () => ({}) }) as DOMRect }

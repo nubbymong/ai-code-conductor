@@ -35,7 +35,7 @@ export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 
 /** How readings work, less the last sentence, which says where the page
  *  shows the date a sign-in must be renewed by. */
-export const RENEWAL_BODY = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it.'
+export const RENEWAL_BODY = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A figure marked ~ is an estimate from an older reading. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it.'
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 
 /** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
@@ -237,18 +237,49 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
   )
 }
 
+/** The words before an open line's countdown: its row's label (Usage read)
+ *  already says whose figures they are. */
+export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
+/** The words before the page's countdown, in its Usage heading, where no
+ *  label says whose check waits: the background check of idle accounts, not
+ *  a session and not the usage itself (#517 UX review). */
+export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries in'
+
 /** #509: an idle account waiting out a rate limit says so, with the time left
  *  until the background check can read again, while it keeps its reading. A
  *  quiet note: the limit is on the app's background check, and never stops a
  *  session starting. #517: the page says it once, in its Usage heading (the
- *  pause is the host's, the same for every account waiting on it), and an
- *  open line on its own Usage read row; never on a closed line. */
-export function RateLimitedLine({ until, now, testId = 'accounts-rate-limited' }: { until: number; now: number; testId?: string }) {
+ *  pause is the host's, the same for every account waiting on it; `as` span,
+ *  RATE_LIMITED_PAGE_LEAD), and an open line on its own Usage read row; never
+ *  on a closed line. `value`: the row's first words (no source line before
+ *  it), drawn in the row's own 12 px, not as a quiet 11 px note.
+ *
+ *  The words are a status; the time is not announced: it changes every
+ *  second for as long as the wait lasts (up to 4 hours), so it sits in a
+ *  child that is not live. */
+export function RateLimitedLine({ until, now, testId = 'accounts-rate-limited', as: Tag = 'p', lead = RATE_LIMITED_LEAD, value = false }: {
+  until: number
+  now: number
+  testId?: string
+  as?: 'p' | 'span'
+  lead?: string
+  value?: boolean
+}) {
   return (
-    <p className="text-[11px] leading-5 tabular-nums truncate" style={{ color: MUTED }} role="status" data-testid={testId}>
-      Rate limited · next check in {countdownText(until, now)}
-    </p>
+    <Tag className={`block min-w-0 ${value ? 'text-[12px]' : 'text-[11px]'} leading-5 tabular-nums truncate`} style={value ? undefined : { color: MUTED }} role="status" data-testid={testId}>
+      {`${lead} `}<span aria-live="off" data-testid={`${testId}-countdown`}>{countdownText(until, now)}</span>
+    </Tag>
   )
+}
+
+/** #517: a Claude Code account's figures are an estimate, marked "~", where a
+ *  note changes what the number means: in use and waiting for its session's
+ *  first reading, or idle with its last reading an estimate (its sign-in
+ *  lapsed or was refused). One rule for its line (UsageCell) and the page's
+ *  Most room summary, so the two cannot disagree. */
+export function figuresAreEstimate(row: AccountUsage | null | undefined, inUse: boolean): boolean {
+  if (row?.status !== 'ok') return false
+  return inUse ? row.sessionReading === false : !!row.estimate
 }
 
 /** #509: when an account in use's figure is from: live from its open
