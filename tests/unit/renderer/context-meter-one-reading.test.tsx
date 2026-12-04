@@ -11,9 +11,15 @@
  * and the helper path map the same): contextUsedPercent is Claude Code's
  * context_window.used_percentage, contextWindowSize its context_window_size,
  * inputTokens the current_usage input + cache creation + cache read (sent as
- * nothing when that count is 0). Claude Code computes used_percentage from
- * that count against that window (rounded, clamped to 0-100), so one update
- * is one reading.
+ * nothing when that count is 0).
+ *
+ * planning #524: the share is of the FULL window, the same reading as
+ * "N / window": the tokens over the window whenever the update carries both.
+ * Up to Claude Code 2.1.335, used_percentage was that count against that
+ * window, rounded and clamped to 0-100. From 2.1.336 it is the count against
+ * the auto-compact window, which can be smaller (Fable 5.2: 400k of 1.0m
+ * under an experiment), so it came as 64 beside "258k / 1.0m". It is read
+ * only when an update carries no tokens.
  *
  * Real hook, real router, real session store; the strip's and the card's
  * other stores are mocked as their own tests mock them.
@@ -68,6 +74,9 @@ const { default: SessionRow } = await import('../../../src/renderer/components/s
 // rollout tail and the status a session helper posts from another machine.
 const { mapTokenCountToStatusline } = await import('../../../src/main/providers/codex/telemetry')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
+// Claude Code's status line as the session helper maps it, for the shape
+// Claude Code 2.1.336 really sends (planning #524).
+const { claudeRemoteStatusLine } = await import('../../../src/main/providers/claude/remote-launch')
 
 /** The owner's moment: Claude Code's status line for 194k of a 1.0m window
  *  (used_percentage 19), through the bridge. */
@@ -77,9 +86,39 @@ const mainTick = {
   inputTokens: 194_000, outputTokens: 2_100, costUsd: 4.12,
 }
 
+/** planning #524, the owner's moment on Claude Code 2.1.336: 257,958 tokens
+ *  of Fable 5.2's 1.0m window. used_percentage is 64, the share of its 400k
+ *  auto-compact window (Math.round(257958 / 400000 * 100)); the full window's
+ *  share is 25.8. */
+const fableTick = {
+  sessionId: 's1', model: 'Fable 5.2', modelId: 'claude-fable-5-2',
+  contextUsedPercent: 64, contextRemainingPercent: 36, contextWindowSize: 1_000_000,
+  inputTokens: 257_958, outputTokens: 1_200, costUsd: 3.4,
+}
+
 describe('statusContextReading: one update, one reading', () => {
   it('the share, the tokens and the window come from the one update', () => {
-    expect(statusContextReading(mainTick)).toEqual({ contextPercent: 19, inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    const r = statusContextReading(mainTick)
+    expect(r).toMatchObject({ inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(19.4, 9)
+  })
+
+  it('the share is of the FULL window, as "N / window" is: 257,958 of 1.0m is 25.8, not the 64 Claude Code 2.1.336 sent', () => {
+    const r = statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 })
+    expect(r).toMatchObject({ inputTokens: 257_958, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(25.7958, 9)
+  })
+
+  it('an update with no tokens still reads the share it sent', () => {
+    expect(statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000 }))
+      .toEqual({ contextPercent: 64, inputTokens: undefined, contextWindowSize: 1_000_000 })
+  })
+
+  it('tokens past the window cap at 100, whatever share was sent', () => {
+    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000, inputTokens: 280_000 }))
+      .toEqual({ contextPercent: 100, inputTokens: 280_000, contextWindowSize: 200_000 })
+    expect(statusContextReading({ contextUsedPercent: 70, contextWindowSize: 200_000, inputTokens: 280_000 }))
+      .toEqual({ contextPercent: 100, inputTokens: 280_000, contextWindowSize: 200_000 })
   })
 
   it('a share whose window is missing is no reading: the last good one stays', () => {
@@ -107,12 +146,22 @@ describe('statusContextReading: one update, one reading', () => {
     expect(r && 'contextWindowSize' in r).toBe(false)
   })
 
-  it('a share outside 0-100 is no reading', () => {
-    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000, inputTokens: 280_000 })).toBeNull()
+  it('with no tokens, a share outside 0-100 is no reading', () => {
+    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000 })).toBeNull()
+    expect(statusContextReading({ contextUsedPercent: -1, contextWindowSize: 200_000 })).toBeNull()
   })
 
-  it('no share is no reading, whatever else the update carries', () => {
-    expect(statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 5_000 })).toBeNull()
+  it('no share and no tokens is no reading (Claude Code before its first message)', () => {
+    expect(statusContextReading({ contextWindowSize: 1_000_000 })).toBeNull()
+    expect(statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 0 })).toBeNull()
+  })
+
+  // The tokens and the window are the reading; the share sent is not read
+  // beside them, so its absence changes nothing.
+  it('tokens and a window with no share sent: the tokens over the window', () => {
+    const r = statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 5_000 })
+    expect(r).toMatchObject({ inputTokens: 5_000, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(0.5, 9)
   })
 })
 
@@ -156,6 +205,16 @@ function shown(): { stripTokens: string | null; stripPercent: string | null; car
   }
 }
 
+/** The colours of what shown() rendered: the strip bar's and the card meter's. */
+function shownColours(): { stripBar: string | null; cardMeter: string | null } {
+  const bar = container.querySelector('[data-testid="strip-context"] > span > span') as HTMLElement | null
+  const fill = container.querySelector('[data-testid="context-meter-fill"]')
+  return {
+    stripBar: bar?.style.background ?? null,
+    cardMeter: (fill?.className.match(/\bmeter-(?:neutral|warn|danger)\b/) ?? [null])[0],
+  }
+}
+
 beforeEach(() => {
   cb = null
   ;(globalThis as any).window.electronAPI = {
@@ -191,11 +250,38 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shown()).toEqual({ stripTokens: '194k / 1.0m', stripPercent: '19%', cardPercent: '19%' })
   })
 
+  it('planning #524, the owner\'s moment on Claude Code 2.1.336: "258k / 1.0m" and 26%, in the strip and the card alike, never 64%', () => {
+    mountHook()
+    tick(fableTick)
+    expect(session().contextPercent).toBeCloseTo(25.7958, 9)
+    expect(shown()).toEqual({ stripTokens: '258k / 1.0m', stripPercent: '26%', cardPercent: '26%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--text-muted)', cardMeter: 'meter-neutral' })
+  })
+
+  it('Claude Code 2.1.336\'s own status line, through the session helper: the same 26%', () => {
+    mountHook()
+    // The context_window Claude Code 2.1.336 sends: context_window_size is the
+    // full window; used_percentage is the share of its 400k auto-compact
+    // window; current_usage is what occupies the window.
+    const line = claudeRemoteStatusLine({
+      model: { id: 'claude-fable-5-2', display_name: 'Fable 5.2' },
+      context_window: {
+        total_input_tokens: 257_958, total_output_tokens: 1_200, context_window_size: 1_000_000,
+        current_usage: { input_tokens: 12, cache_creation_input_tokens: 1_946, cache_read_input_tokens: 256_000, output_tokens: 1_200 },
+        used_percentage: 64, remaining_percentage: 36,
+      },
+    })
+    expect(line).toMatchObject({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 })
+    tick({ sessionId: 's1', ...line })
+    expect(shown()).toEqual({ stripTokens: '258k / 1.0m', stripPercent: '26%', cardPercent: '26%' })
+  })
+
   it('a window missing for one update keeps the last good reading: no 100% beside "194k / 1.0m"', () => {
     mountHook()
     tick(mainTick)
     tick({ sessionId: 's1', contextUsedPercent: 100, inputTokens: 199_500 })
-    expect(session()).toMatchObject({ contextPercent: 19, inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(session()).toMatchObject({ inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(session().contextPercent).toBeCloseTo(19.4, 9)
     expect(shown()).toEqual({ stripTokens: '194k / 1.0m', stripPercent: '19%', cardPercent: '19%' })
   })
 
@@ -246,5 +332,32 @@ describe('the session record, the strip and the card (planning #508)', () => {
       }),
     })
     expect(shown()).toEqual({ stripTokens: '59k / 258k', stripPercent: '23%', cardPercent: '23%' })
+  })
+
+  // planning #524 reads the share as the tokens over the window. Codex's two
+  // producers already send exactly that, so its share is the one it sent, to
+  // the last digit (24.187..., not a rounded or re-measured figure).
+  it("a Codex session's share is the one its producer sent, to the last digit, local and remote alike", () => {
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+    mountHook()
+    const local = mapTokenCountToStatusline(
+      { ...codexUsage, last_token_usage: { input_tokens: 61_000, cached_input_tokens: 50_000, output_tokens: 1_500 } },
+      { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.157.1', timestamp: '' }, 's1', 258_400,
+    )
+    expect(local.contextUsedPercent).not.toBe(Math.round(local.contextUsedPercent!))
+    tick(local)
+    expect(session().contextPercent).toBe(local.contextUsedPercent)
+    expect(shown()).toEqual({ stripTokens: '63k / 258k', stripPercent: '24%', cardPercent: '24%' })
+    const remote = codexRemoteStatusLine({
+      model: 'gpt-5.5', window: 258_400,
+      tokens: { input: 600_000, cached: 540_000, output: 30_000, reasoning: 0, total: 630_000 },
+      last: { input: 61_000, output: 1_500 },
+    })!
+    // Its release update first, so the remote reading is seen to land.
+    tick({ sessionId: 's1', inputTokens: 0, contextUsedPercent: 0 })
+    expect(session().contextPercent).toBe(0)
+    tick({ sessionId: 's1', ...remote })
+    expect(session().contextPercent).toBe(remote.contextUsedPercent)
+    expect(remote.contextUsedPercent).toBe(local.contextUsedPercent)
   })
 })

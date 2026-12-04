@@ -4,7 +4,14 @@
  * and the sidebar card's figure, all read the one session record).
  *
  * planning #508: the status line is the ONLY writer of that reading, applied
- * as one (statusContextReading). A session's terminal text is never a reading:
+ * as one (statusContextReading). The share is of the session's FULL window,
+ * the same reading as the strip's "N / window" beside it (planning #524): the
+ * tokens over the window whenever the update carries both, not the share the
+ * update sent. Claude Code 2.1.336 sends context_window.used_percentage as
+ * the share of its auto-compact window, which can be smaller than
+ * context_window_size, and showing it painted 64% beside "258k / 1.0m".
+ *
+ * A session's terminal text is never a reading:
  * a Claude Code or Codex session reports its context through its status line
  * (Claude Code's context_window, through the bridge; Codex's rollout, through
  * its telemetry), and a terminal-only session shows no context figure
@@ -77,6 +84,11 @@ export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boole
 
 /** The context fields of a session record, as one reading sets them. */
 export interface StatusContextReading {
+  /**
+   * The share of the full window used, 0-100, unrounded: inputTokens over
+   * contextWindowSize when the update carries both, else the share the update
+   * sent (statusContextReading). The views show it as a whole percent.
+   */
   contextPercent: number
   /**
    * The tokens the share was measured from, the figure beside "N / window":
@@ -95,10 +107,24 @@ export interface StatusContextReading {
  * the share used, the tokens and the window, all from that one update, so the
  * strip's "N / window", its bar and the card's figure never mix two readings.
  *
- * Null when the update carries no reading, and the session keeps its last
- * good one: no share (Claude Code: no messages yet), a share outside 0-100,
- * or a share whose window is missing or not a size. A share is never shown
- * against a guessed window, nor beside an earlier update's tokens and window.
+ * When the update carries tokens above 0 and a window, the share is the
+ * tokens over that window, capped at 100 (planning #524), and the share the
+ * update sent is not read. That is the share of the FULL window, the same
+ * reading as "N / window". Claude Code 2.1.336 measures used_percentage
+ * against its auto-compact window, which can be smaller than
+ * context_window_size: an experiment sets Fable 5.2's to 400k of its 1.0m, so
+ * 257,958 tokens came as 64 beside "258k / 1.0m", where the full window's
+ * share is 26. Before 2.1.336 it was these same tokens over this same window,
+ * rounded, so the meter reads as it did then. Codex's producers already send
+ * these tokens over this window as their share (providers/codex/telemetry.ts,
+ * remote-status.ts), so a Codex share is the one it sent, to the last digit.
+ *
+ * With no tokens, the share the update sent is the reading. Null when the
+ * update then carries no reading, and the session keeps its last good one: no
+ * share (Claude Code: no messages yet, when it sends no tokens either), a
+ * share outside 0-100, or a share whose window is missing or not a size. A
+ * share is never shown against a guessed window, nor beside an earlier
+ * update's tokens and window.
  *
  * A share of 0 needs no window (nothing used is nothing of any window): Codex
  * sends one when it lets a conversation go (providers/codex/telemetry.ts,
@@ -107,13 +133,19 @@ export interface StatusContextReading {
 export function statusContextReading(
   data: Pick<StatuslineData, 'contextUsedPercent' | 'contextWindowSize' | 'inputTokens'>,
 ): StatusContextReading | null {
-  const used = data.contextUsedPercent
-  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || used > 100) return null
   const window = data.contextWindowSize
   const hasWindow = typeof window === 'number' && Number.isFinite(window) && window > 0
-  if (!hasWindow && used !== 0) return null
   const t = data.inputTokens
   const inputTokens = typeof t === 'number' && Number.isFinite(t) && t >= 0 ? t : undefined
+  let used: number
+  if (hasWindow && inputTokens !== undefined && inputTokens > 0) {
+    used = Math.min(100, (inputTokens / window) * 100)
+  } else {
+    const sent = data.contextUsedPercent
+    if (typeof sent !== 'number' || !Number.isFinite(sent) || sent < 0 || sent > 100) return null
+    if (!hasWindow && sent !== 0) return null
+    used = sent
+  }
   return hasWindow ? { contextPercent: used, inputTokens, contextWindowSize: window } : { contextPercent: used, inputTokens }
 }
 
