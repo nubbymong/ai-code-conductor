@@ -1,6 +1,6 @@
 /**
  * A machine with no assistant CLI on it (2.1.3-beta.29 plan, decision D7 and
- * section 5.7, step L5.5; aicc_planning#490, #519). The app's own
+ * section 5.7, steps L5.5 and L5.10; aicc_planning#490, #519). The app's own
  * remote-helper code under Node, over real ssh with key sign-in only, as
  * tests/live/remote-helper-device.live.ts runs it, against a host whose
  * login shell finds neither vendor CLI on its PATH.
@@ -17,13 +17,13 @@
  * What it takes, from the environment (no secret anywhere):
  *   REMOTE_HELPER_HOSTS, REMOTE_HELPER_BIN, REMOTE_HELPER_MANIFEST
  *                            as the device check takes them
- *   REMOTE_NO_CLI_EXPECT     what the leg's row gives such a machine:
- *                            `not-checked`, today's rule for every row (its
- *                            Check does not pass), the control on a leg whose
- *                            row has a vendor CLI build. `checked`, for a row
- *                            with none, comes with that row's rule and its leg
- *                            (plan steps L4.4 and L5.10), and is refused here
- *                            until then.
+ *   REMOTE_NO_CLI_EXPECT     what the leg's row gives such a machine (plan
+ *                            decision D7, machines.ts): `not-checked` on a row
+ *                            with a vendor CLI build (its Check does not pass,
+ *                            for the reason NO_CLI_FOUND); `checked` on a row
+ *                            with none (its Check passes on the helper's
+ *                            self-test, and its card says REMOTE_NO_CLI_NOTE).
+ *                            Any other value is refused.
  *   REMOTE_HELPER_NEVER      hosts to refuse, beside the hosts file's "never"
  *                            (not needed on a GitHub-hosted runner checking its
  *                            own sshd)
@@ -36,12 +36,12 @@
  *   1. No CLI there: an interactive login shell of the account finds no
  *      command of either assistant (the provider ids, which are their
  *      commands), so the run tests what it says.
- *   2. Add (`not-checked`): the machine is added, its helper uploaded and
- *      read, and its Check does not pass: the record is kept with `check.ok`
- *      false and a reason, the machine was reached, and Add's answer says it
- *      is not checked. The reason's sentence is not compared: it is not an
- *      exported constant until the no-CLI rule lands (plan step L4.4), and
- *      from L5.10 this file compares it with that constant.
+ *   2. Add: the machine is added, its helper uploaded and read, and the
+ *      machine was reached. `not-checked`: its Check does not pass, the
+ *      record is kept with `check.ok` false and the reason NO_CLI_FOUND
+ *      (machines.ts, plan step L4.4), and Add's answer says it is not
+ *      checked. `checked`: its Check passes, and its card carries
+ *      REMOTE_NO_CLI_NOTE (src/shared/remote-machines.ts).
  *   3. Check again: the same.
  *   4. Remove: its folder in ~/.aicc goes, no helper process of it is left,
  *      and ~/.aicc holds as many entries as it did before the Add.
@@ -55,7 +55,8 @@ import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { NO_CLI_FOUND, RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { REMOTE_NO_CLI_NOTE } from '../../src/shared/remote-machines'
 import { nodeSshRunner, execArgv, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { PROVIDER_IDS } from '../../src/shared/providers/ids'
@@ -99,6 +100,8 @@ const OWN = 'AICC-E2E-OWN'
 
 let target: SshTarget
 let helper: BundledHostHelper
+/** What the leg's row gives a machine with no CLI (REMOTE_NO_CLI_EXPECT). */
+let checked = false
 let machines: RemoteMachines
 let machine: RemoteMachineRecord | undefined
 const logs: string[] = []
@@ -118,7 +121,8 @@ beforeAll(async () => {
   note('commit', commitUnderTest())
   note('leg', { row: LEG.row.id, os: LEG.os, arch: LEG.arch, rcFile: LEG.rcFile })
   const expect_ = need('REMOTE_NO_CLI_EXPECT')
-  if (expect_ !== 'not-checked') throw new Error(`REMOTE_NO_CLI_EXPECT is \`not-checked\`; \`${expect_}\` comes with the no-CLI rule and its leg (plan steps L4.4 and L5.10)`)
+  if (expect_ !== 'not-checked' && expect_ !== 'checked') throw new Error(`REMOTE_NO_CLI_EXPECT is \`not-checked\` or \`checked\`, not \`${expect_}\``)
+  checked = expect_ === 'checked'
   note('expect', expect_)
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host?: unknown; user?: unknown; port?: unknown; never?: unknown }
   target = { host: String(hosts.host), user: String(hosts.user), port: Number(hosts.port ?? 22) }
@@ -146,6 +150,32 @@ afterAll(async () => {
   }
 })
 
+/** What the leg's row gives a machine with no CLI, after an Add or a Check
+ *  (`answer` is its answer): not checked, for NO_CLI_FOUND; or checked, and
+ *  the card's note (plan decision D7). */
+function expectWhatTheRowGives(what: 'add' | 'check', answer: { ok: boolean; message: string }): void {
+  const m = machines.list().find((x) => x.did === machine?.did)
+  const view = machines.views(() => helper.sha256).find((v) => v.did === machine?.did)
+  note(`card-after-${what}`, view)
+  if (checked) {
+    expect(m?.check.ok, m?.check.detail).toBe(true)
+    expect(answer.ok, answer.message).toBe(true)
+    expect(answer.message).not.toContain('not checked')
+    expect(view?.noCliNote).toBe(REMOTE_NO_CLI_NOTE)
+  } else {
+    expect(m?.check.ok).toBe(false)
+    expect(m?.check.detail).toBe(NO_CLI_FOUND)
+    if (what === 'add') {
+      expect(answer.ok, answer.message).toBe(true)
+      expect(answer.message).toContain('not checked')
+    } else {
+      expect(answer.ok, answer.message).toBe(false)
+      expect(answer.message).toContain(NO_CLI_FOUND)
+    }
+    expect(view?.noCliNote).toBeUndefined()
+  }
+}
+
 describe('a machine with no assistant CLI on it', () => {
   it('1. no command of either assistant is found by an interactive login shell there', () => {
     const r = sshRun(`exec "$SHELL" -ilc 'for c in ${PROVIDER_IDS.join(' ')}; do command -v "$c" || echo "none:$c"; done' </dev/null 2>/dev/null`)
@@ -154,7 +184,7 @@ describe('a machine with no assistant CLI on it', () => {
     expect(found.slice(-PROVIDER_IDS.length)).toEqual(PROVIDER_IDS.map((id) => `none:${id}`))
   })
 
-  it('2. Add: the machine is added and reached, and its Check does not pass, with a reason', async () => {
+  it('2. Add: the machine is added and reached, and its Check gives what its row gives a machine with no CLI', async () => {
     const q = await machines.prepare([{ id: 'nocli', label: 'no-CLI host', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user } }], 'nocli')
     note('prepare', q)
     expect(q.ok, JSON.stringify(q)).toBe(true)
@@ -165,23 +195,20 @@ describe('a machine with no assistant CLI on it', () => {
     ;[machine] = machines.list()
     note('record-after-add', machine)
     expect(machine, 'Add kept no record').toBeDefined()
-    expect(machine!.check.ok).toBe(false)
     expect(machine!.check.unreachable, 'the machine was not reached').toBeUndefined()
-    expect((machine!.check.detail ?? '').trim()).not.toBe('')
     expect(machine!.os).toBe(LEG.os)
     expect(machine!.arch).toBe(LEG.arch)
-    expect(r.message).toContain('not checked')
+    expectWhatTheRowGives('add', r)
   })
 
-  it('3. Check again: it still does not pass', async () => {
+  it('3. Check again: the same', async () => {
     expect(machine, 'step 2 added no machine').toBeDefined()
     const c = await machines.check(machine!.did)
     note('check', c)
-    expect(c.ok, c.message).toBe(false)
     machine = machines.list().find((m) => m.did === machine!.did)
     note('record-after-check', machine)
-    expect(machine?.check.ok).toBe(false)
     expect(machine?.check.unreachable).toBeUndefined()
+    expectWhatTheRowGives('check', c)
   })
 
   it('4. Remove: its folder goes, no helper process of it is left, and ~/.aicc holds what it held before', async () => {

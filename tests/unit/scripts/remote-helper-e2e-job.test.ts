@@ -405,11 +405,17 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     expect(at('Run the no-CLI check on the machine')).toBeGreaterThan(at('Write the hosts file (no secret)'))
     expect(at('Give the account rc files')).toBeGreaterThan(at('Fail the no-CLI check when no test ran'))
-    // The live file: check.ok false, the machine reached, and the refusal's sentence not quoted (not an exported constant yet, plan step L4.4).
+    // The live file (plan step L5.10): the machine reached; `not-checked` compared with L4.4's NO_CLI_FOUND, `checked` with its card's note; no other value taken.
     const live = read(NO_CLI)
     expect(live).toContain("need('REMOTE_NO_CLI_EXPECT')")
-    expect(live).toContain('expect(machine!.check.ok).toBe(false)')
+    expect(live).toContain("if (expect_ !== 'not-checked' && expect_ !== 'checked') throw new Error(")
+    expect(live).toContain("import { NO_CLI_FOUND, RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'")
+    expect(live).toContain('    expect(m?.check.detail).toBe(NO_CLI_FOUND)')
+    expect(live).toContain('      expect(answer.message).toContain(NO_CLI_FOUND)')
+    expect(live).toContain('    expect(view?.noCliNote).toBe(REMOTE_NO_CLI_NOTE)')
+    expect(live.match(/expectWhatTheRowGives\('(add|check)', [a-z]+\)/g)).toEqual(["expectWhatTheRowGives('add', r)", "expectWhatTheRowGives('check', c)"])
     expect(live).toContain("expect(machine!.check.unreachable, 'the machine was not reached').toBeUndefined()")
+    // The sentence is the constant's, never written out here (it names both assistants).
     expect(live).not.toMatch(/Neither .* was found/)
     // It names the assistants only through the imported provider ids (plan section 7.0).
     expect(live).toContain("import { PROVIDER_IDS } from '../../src/shared/providers/ids'")

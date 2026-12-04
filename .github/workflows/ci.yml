@@ -2395,9 +2395,11 @@ jobs:
       # with no assistant CLI on it, added and Checked before the rc step puts
       # any CLI on the account's login PATH (so this step comes after the hosts
       # file and before the rc step). The entry's no_cli says what its row
-      # gives such a machine: `not-checked` on every entry here, today's rule
-      # (its Check does not pass), the control for a row with a vendor CLI
-      # build. Like the device check it is a first check: when it is red, the
+      # gives such a machine: `not-checked` on every entry here, the control
+      # for a row with a vendor CLI build (its Check does not pass, and the
+      # live file compares the reason with NO_CLI_FOUND, plan step L4.4); the
+      # file takes `checked` too, for a row with none (step L5.10). Like the
+      # device check it is a first check: when it is red, the
       # steps after it that carry no condition do not run, and the job is red.
       - name: Run the no-CLI check on the machine (before any CLI is on its login PATH)
         shell: bash
