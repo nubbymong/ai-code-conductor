@@ -294,8 +294,6 @@ describe('the Resets column', () => {
     expect(resetDayTime(iso(on(DEC, 4, 0, 5)), NOW)).toMatch(/^Tomorrow /)
     // An earlier day (a reset that has passed) is its date.
     expect(resetDayTime(iso(on(DEC, 2, 9, 0)), NOW)).toBe(`${date(on(DEC, 2, 9, 0))} ${time(on(DEC, 2, 9, 0))}`)
-    // After a word, the day reads on in lower case.
-    expect(resetDayTime(iso(today), NOW, true)).toBe(`today ${time(today)}`)
     expect(resetDayTime('not a time', NOW)).toBe('')
   })
 

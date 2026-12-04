@@ -86,17 +86,16 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
 /** When a window resets, as a day and a time: "Today 8:50 am", "Tomorrow
  *  8:50 am", else the page's short date, "10 Dec 8:00 am"; the time in the
  *  locale's own 12- or 24-hour clock, as the old reset words had it. The
- *  Resets cell's tooltip says it (resetTitle). `after`: it follows a word,
- *  so its day is in lower case ("reset today 1:05 pm"). '' for a time that
- *  cannot be read. */
-export function resetDayTime(iso: string, now: number, after = false): string {
+ *  Resets cell's tooltip says it (resetTitle). '' for a time that cannot be
+ *  read. */
+export function resetDayTime(iso: string, now: number): string {
   const at = new Date(iso).getTime()
   if (!Number.isFinite(at)) return ''
   try {
     const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
     const days = calendarDays(now, at)
     const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDate(at, now)
-    return `${after && (days === 0 || days === 1) ? day.toLowerCase() : day} ${time}`
+    return `${day} ${time}`
   } catch { return '' }
 }
 
