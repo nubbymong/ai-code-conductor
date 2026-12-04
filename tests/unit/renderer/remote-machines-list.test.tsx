@@ -16,6 +16,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { RemoteMachineView, RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { seenText } from '../../../src/renderer/utils/machineList'
+// The sentence the main process sends when the build carries no helper for another machine (L3: readBundledHostHelpers).
+import { NO_HOST_HELPER } from '../../../src/main/remote-helper/manifest'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -346,9 +348,9 @@ describe('no machine yet', () => {
   })
 
   // Review of the build (MINOR): when the list did not load, or the build
-  // carries no Linux helper, the line above the list says why, and "No other
+  // carries no host helper, the line above the list says why, and "No other
   // machines yet" (with "press Add a machine") would not be true.
-  it('a list that did not load, or a build with no Linux helper, says only why: no empty-list line', async () => {
+  it('a list that did not load, or a build with no host helper, says only why: no empty-list line', async () => {
     const unread = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
     install(state({ machines: [], candidates: [], bundled: { ok: false, why: unread } }))
     await mount()
@@ -356,7 +358,7 @@ describe('no machine yet', () => {
     expect(q('[data-testid="remote-empty"]')).toBeNull()
     act(() => root.unmount())
     container.remove()
-    install(state({ machines: [], bundled: { ok: false, why: 'This build of the app carries no Linux session helper, so no machine can be added from it.' } }))
+    install(state({ machines: [], bundled: { ok: false, why: NO_HOST_HELPER } }))
     await mount()
     expect(button('Add a machine')?.disabled).toBe(true)
     expect(q('[data-testid="remote-empty"]')).toBeNull()

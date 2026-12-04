@@ -16,7 +16,7 @@ import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { REMOTE_OTHER_HELPER, type RemoteMachinesState } from '../../../src/shared/remote-machines'
-import { helperManifest, hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import { hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
 import { DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildElf } from '../scripts/elf-image'
 import { MACHO_CPU_X86_64, buildMacho } from '../scripts/macho-image'
@@ -89,7 +89,8 @@ beforeEach(() => {
   vi.mocked(app.getAppPath).mockReturnValue(root)
   put(join(root, ...LINUX_HELPER_SOURCE.split('/')), X64)
   put(join(root, ...LINUX_ARM64_HELPER_SOURCE.split('/')), ARM)
-  const made = helperManifest({ [LINUX_HELPER_SOURCE]: X64, [LINUX_ARM64_HELPER_SOURCE]: ARM }, CARGO)
+  // The two Linux files only: the writer lists what is there (--only-present).
+  const made = hostHelperManifest({ [LINUX_HELPER_SOURCE]: X64, [LINUX_ARM64_HELPER_SOURCE]: ARM }, CARGO, { onlyPresent: true })
   expect(made.problems).toEqual([])
   put(join(root, ...MANIFEST_SOURCE.split('/')), made.text!)
   h.configs = []

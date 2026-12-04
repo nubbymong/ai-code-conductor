@@ -224,6 +224,23 @@ describe('remote machines: the Add list', () => {
     expect(c[2].why).toMatch(/Windows/)
     expect(c[3].why).toMatch(/host name/)
   })
+
+  // 2.1.3-beta.29 (lead's call, L7.2 review): the preview takes Linux and Mac
+  // machines, so a Windows host's refusal says so, in the words route.ts uses
+  // for its own Windows refusal. The same config with a Unix remote is
+  // addable, so its remote OS is what stops the Windows one; Add asks the list
+  // first, so the refusal comes before anything reaches the machine.
+  it('a key sign-in config whose remote OS is Windows is refused, in words that name Linux and Mac machines; the same config on a Unix remote is addable', async () => {
+    const config = (remoteOs: string) => [{ id: 'cfg-host', label: 'Host', sessionType: 'ssh', sshConfig: { host: 'host.lan', port: 22, username: 'dev', remoteOs } }]
+    const WHY = 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: false, why: WHY })
+    expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: WHY })
+    expect(ssh.calls).toEqual([])
+    expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
+  })
 })
 
 describe('remote machines: a config that keeps a password (2.1.3-beta.26, planning #487)', () => {
@@ -1231,7 +1248,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
   })
 
   // Remote parity: the clean-up is the Linux helper's, as the helper is
-  // (this build adds Linux machines only). A machine whose probe now answers
+  // (the build here carries the Linux x86-64 helper only). A machine whose probe now answers
   // as macOS, or as a Windows host (Git Bash as its SSH shell, or no /bin/sh
   // at all), gets no install and no sweep: nothing there is removed and the
   // answer claims nothing of it.

@@ -809,7 +809,7 @@ export class RemoteMachines {
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       const why = problem ? `It cannot be added: ${problem}.`
         : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
-          : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux machines only.'
+          : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
             : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
               : undefined
       out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })

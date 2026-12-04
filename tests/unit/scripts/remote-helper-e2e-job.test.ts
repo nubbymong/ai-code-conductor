@@ -8,7 +8,7 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
-import { DEV_LINUX_HELPER, DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
+import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
 /**
@@ -67,7 +67,7 @@ const NO_CLI = 'tests/live/remote-no-cli.live.ts'
 const HOST_READ = "readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)"
 /** An architecture as a computed key or an index (`{ [machine.arch]: x }`, `proof[arch]`), or as the key an own-property read asks for. */
 const ARCH_KEY = /\[\s*(?:[\w$]+[!?]?\.)*arch\s*\]|hasOwnProperty\.call\([^,()]+,\s*(?:[\w$]+[!?]?\.)*arch\s*\)/
-/** The Linux-only names of manifest.ts and the packaging scripts, which plan step L7.2 deletes once nothing calls them. */
+/** The Linux-only names of manifest.ts and the packaging scripts, which plan step L7.2 deleted: no live file names one again. */
 const OLD_NAMES = /\b(readBundledLinuxHelpers?|BundledLinuxHelper|legLinuxRow|linuxHelperRow|LinuxHelperRow|LINUX_HELPER_ROWS|LINUX_HELPERS|helperManifest)\b/
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
@@ -223,7 +223,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // The helper goes where release.yml hands it to the Windows package, and where a dev run reads it.
     expect(String(build.run)).toContain('cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"')
     expect(LINUX_HELPER_SOURCE).toBe(`helper/target/helper-linux-musl/aicc-helper`)
-    expect(DEV_LINUX_HELPER).toBe(LINUX_HELPER_SOURCE)
+    expect(hostHelperRowById('linux-x64')!.dev).toBe(LINUX_HELPER_SOURCE)
     // For each leg, the build is the one a Helper job runs for that target, into the same dev folder.
     const helperSteps = Object.entries(ci.jobs).filter(([id]) => /^helper(-|$)/.test(id)).flatMap(([, j]) => j.steps).map((s) => String(s.run ?? ''))
     for (const e of legs()) {

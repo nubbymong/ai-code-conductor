@@ -241,7 +241,13 @@ describe('the review round on lane L6', () => {
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
 
-  it('keeps a Mac out of the logind no-answer sentences', () => {
+  // The switch's label and a Windows host's Add refusal name the Mac (the lead's call at plan step L7.2, after
+  // round 2 took round 1's change back out as outside lane L6's files).
+  it('names the Mac in the remote switch\'s label and in a Windows host\'s Add refusal, and keeps a Mac out of the logind no-answer sentences', () => {
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (Linux and Mac, preview)')
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
+    expect(read('src/main/remote-helper/machines.ts')).toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
+    expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')
     expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
   })
