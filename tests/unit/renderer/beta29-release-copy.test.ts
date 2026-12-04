@@ -14,7 +14,11 @@
 //   - the held 32-bit ARM row is named nowhere as taken;
 //   - each Mac known issue offers a workaround only where a run saw it work,
 //     and the sign-in one offers none and names no keychain step;
-//   - the arm64 review sentences keep their refused form (L6.7).
+//   - the arm64 review sentences keep their refused form (L6.7);
+//   - from the release cut: the private-folder fix line names the tab start,
+//     the kept list, a review run and the account read (planning #527); the
+//     version package.json and its lockfile carry; the known issue for a
+//     missed Ctrl-C on a zsh host, with its workaround.
 // beta28-release-copy.test.ts keeps what beta.28's own entry said.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -255,5 +259,37 @@ describe('the review round on lane L6', () => {
   it('says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
     expect(read('docs/remote/helper-threat-model.md')).not.toContain('probe on a real Mac')
     expect(tip('tip.remote-add-mac').variants.primary.body).toContain('Their own installers can put them in')
+  })
+})
+
+// The release cut for 2.1.3-beta.29, after lane L6 and step L7.2.
+describe('the 2.1.3-beta.29 release cut', () => {
+  it('is the version package.json and its lockfile carry', () => {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
+    const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
+    expect(pkg.version).toBe(entry.version)
+    expect(lock.version).toBe(entry.version)
+    expect(lock.packages[''].version).toBe(entry.version)
+  })
+
+  // Planning #527, after step L4.10: the launcher's refusal is named at a tab's start, the kept list, a
+  // review run and the account read too, where each said the machine did not answer.
+  it('says the tab start, the kept list, a review run and the account read name a refusal too', () => {
+    const fix = line('A Check on a machine whose .aicc folder')
+    expect(fix).toContain('Starting a tab on such a machine, the list of kept sessions on its card and a code review run there now say so too, instead of saying the machine did not answer')
+    expect(fix).toContain('and so does the app\'s log when it reads a tab\'s account there.')
+    expect(fix).toContain('Each of them names any other reason the machine gave for not starting the session helper in the same way.')
+    expect(issue('Remote sessions through the session helper (preview): a tab\'s header says Account not available'))
+      .toContain('did not answer the account read or the machine refused to start it (a Check on the Machines page then says why)')
+  })
+
+  // The zsh window in the post-connect wrapper ships with a live workaround (AGENTS.md: a known issue for it).
+  it('names the missed Ctrl-C on a zsh host as a known issue, with pressing it again as the workaround', () => {
+    const ctrlC = issue('Remote sessions through the session helper (preview): on a Mac you added, or another machine whose login shell is zsh')
+    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting, run command starts a program can be missed')
+    expect(ctrlC).toContain('A Ctrl-C pressed once the program is running stops it as usual.')
+    expect(ctrlC.endsWith('Workaround: press Ctrl-C again.')).toBe(true)
+    expect(ctrlC).not.toMatch(/#\d|planning/)
+    expect(ctrlC).not.toContain(String.fromCharCode(0x2014))
   })
 })
