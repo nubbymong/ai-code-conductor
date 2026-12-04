@@ -206,9 +206,12 @@ Round 4 (the Round 3 recheck: 1 MINOR, 3 NITs): the rounding, the header, two re
 - NIT, two stale docs. The accountUsageSort setting's doc lists 'reset' (Resets soonest).
   resetDayTime's third argument, which lower-cased the day after a word and no caller used, is
   dropped with its one test line; the function, its other tests and the tooltip are as before.
-  The widths test's value sweep was written for the floor and ran to "in 100d", one day past
-  the 99 days its header names, and missed "in 1m": its probes are half a minute short now, and
-  the test holds both ends of the range (red against the old probes).
+  The widths test's value sweep was written for a wait rounded down, each probe half a minute in.
+  Once the wait rounded up its last hourly probe (99 days 23 hours and half a minute) read "in
+  100d", one day past the 99 days its header names. Its probes are half a minute short now, and
+  the test holds both ends of the range: "in 1m" and "in 7d" at the short end, "in 99d 23h" at
+  the long one, and no "in 100d" (against the old probes that last line is the only red; see
+  Round 5 for a correction to what this paragraph first said).
 
 Still open after Round 4:
 
@@ -219,3 +222,32 @@ Still open after Round 4:
   fourth sort.
 - A 10:00 to 59:59 wait at the Usage floor is one line or two by kerning; the two-line header
   between 402 and about 411 px is measured, not seen.
+
+Round 5 (the Round 4 recheck: 2 NITs, both records): one false claim struck, one title reworded.
+
+- NIT, a false claim in the Round 4 record. This fragment, and commit 9cb1ce76's body, said the old
+  sweep probes (half a minute in) "missed 'in 1m'". They did not. The first probe, 30 s, reads
+  "in 1m" under the rounded-down wait and under the rounded-up one alike, and the old minute probes
+  hold "in 1m" (checked against the real resetText). The likely source of the slip is vitest
+  printing the list, which starts with 'in 1m' (with the old probes the failure reads "expected
+  [ 'in 1m', 'back in 1m', ... ] to not include 'in 100d'"). What the old probes do reach, once the wait
+  rounds up, is "in 100d": the last hourly probe, 99 days 23 hours and half a minute, rounds up
+  to 100 days. Against the old probes the only red is the `not.toContain('in 100d')` line; the
+  "in 1m" line passes (run with the two probe lines swapped back, then restored and compared
+  byte for byte). The Round 4 paragraph above now says it that way. 9cb1ce76 is pushed nowhere
+  but cannot be amended: its body's "misses 'in 1m'" is superseded by this note, and the PR body
+  must not repeat it. The red the commit claimed is genuine; only the second half of its reason
+  was wrong.
+- NIT, a test title that claimed more than the loop samples. The test in accounts-usage-cell was
+  titled "across every wait from 1 ms to 8 days", but its loop steps 12,345 ms from 1 ms. That
+  step shares only a factor of 15 s with a minute, so none of its 55,991 samples lands exactly on
+  a minute (counted). The behaviour is sound (the recheck checked every whole second from 1 s to
+  8 days against the real function, 0 violations, and the exact-unit cases are pinned by the test
+  above it); the title now says "sampled every 12,345 ms from 1 ms to 8 days", with a comment
+  saying why the exact units are not this test's. Title and comment only; no assertion moved.
+  This is the same class as Round 3's "every locale". The Round 4 line "A sweep from 1 ms to 8
+  days" describes the range, not a sampling claim, and stays.
+
+Still open after Round 5: unchanged from after Round 4 (the ADR-009 pass for HeldSession.tabId and
+accountId, the release sweep's README and beta.29 changelog entry, the 10:00 to 59:59 header wait
+at the Usage floor).
