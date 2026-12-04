@@ -96,6 +96,6 @@ describe('the setting', () => {
     expect(block).toContain("Insights' Claude Code report runs this way too.")
     // 2.1.3-beta.17, plan section B1 (the release smoke): an update keeps it running, and its tab takes it over;
     // aicc_planning#515: with no Resume to press.
-    expect(block).toContain('On Windows it keeps running through an app update when you choose Save sessions, for up to two minutes until the new version opens, which reopens your tabs by itself once the pages it opens with are closed: within five minutes of it opening, its tab takes the same session over.')
+    expect(block).toContain('On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes). Close them within five minutes and each tab shows the same session again.')
   })
 })
