@@ -196,3 +196,31 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
     }
   })
 })
+
+// 2.1.3-beta.29 (plan section 5.2): manifest.ts says a build with no usable
+// helper, or a changed one, without the word Linux; until L4.1 Add's question
+// and the Machines state say them as this build always has. Through the real
+// wiring (readBuildHelpers), from the files a dev run reads.
+describe('a build with no usable helper says so in the words it always has, in the state and in Add\'s question', () => {
+  const NO = 'This build of the app carries no Linux session helper, so no machine can be added from it.'
+  const CHANGED = 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.'
+  const NEW_CONFIG = { id: 'cfg-new', label: 'New', sessionType: 'ssh', sshConfig: { host: 'new.lan', port: 22, username: 'dev' } }
+
+  const readBoth = async () => {
+    h.configs = [NEW_CONFIG]
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    const q = await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-new')
+    return { bundled: s.bundled, prepare: q }
+  }
+
+  it('a build with no manifest', async () => {
+    rmSync(join(root, ...MANIFEST_SOURCE.split('/')))
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: NO }, prepare: { ok: false, message: NO } })
+  })
+
+  it('a build whose helper is not the one its manifest names', async () => {
+    put(join(root, ...LINUX_HELPER_SOURCE.split('/')), buildElf({ body: [9, 9, 9, 9] }))
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: CHANGED }, prepare: { ok: false, message: CHANGED } })
+  })
+})

@@ -17,8 +17,8 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { RemoteMachines, MACHINE_TEXT, consentDetails, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
+import { RemoteMachines, MACHINE_TEXT, bundledHelpersToday, consentDetails, type BundledHelpers, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { CHANGED_HOST_HELPER, LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -189,7 +189,9 @@ describe('a row is both of the host\'s answers, and Add still takes Linux x86-64
   const ARMV7 = otherRow('linux-armv7', 1)
   const MAC_ARM = otherRow('darwin-arm64', 2)
   const MAC_X64 = otherRow('darwin-x64', 3)
-  const all = () => [X64, ARM, ARMV7, MAC_ARM, MAC_X64]
+  // The Mac and 32-bit files come first: a lookup by architecture alone (the Mac Intel file answers x86_64 as the
+  // Linux x86-64 one does) would find a Mac file before the Linux one, and the tests below would go red.
+  const all = () => [MAC_X64, MAC_ARM, ARMV7, X64, ARM]
 
   for (const [os, arch] of [['Linux', 'armv7l'], ['Linux', 'armv8l'], ['Darwin', 'arm64'], ['Darwin', 'x86_64']]) {
     it(`a machine answering ${os} on ${arch} is refused with today's sentence even by a build that carries its row's file, and nothing is read, uploaded or kept`, async () => {
@@ -220,6 +222,21 @@ describe('a row is both of the host\'s answers, and Add still takes Linux x86-64
     expect(m.list()[0]).toMatchObject({ os: 'Linux', arch: 'aarch64', helper: { path: 'linux-arm64/aicc-helper', sha256: ARM_SHA } })
   })
 
+  it('a record with neither a system nor an architecture reads Linux x86_64 and linux-x64/aicc-helper, and its card and routing hold it to the Linux x86-64 entry (the system default is load-bearing)', () => {
+    const store = memoryStore()
+    store.value = {
+      v: 1, installId: 'f'.repeat(32),
+      machines: [{ did: 'd'.repeat(32), host: 'old.lan', port: 22, user: 'dev', label: 'Old', addedAt: 1, home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null, path: '/usr/bin', lang: null, helper: { version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }],
+    }
+    const { m } = machines(new FakeSsh(host('x86_64')), all, store)
+    const [rec] = m.list()
+    expect(rec).toMatchObject({ os: 'Linux', arch: 'x86_64', helper: { path: 'linux-x64/aicc-helper', sha256: X64_SHA } })
+    // Its card and tab read the hash of the row its own two answers name: with no system read as Linux there is none.
+    expect(m.views(bundledFor(all()))[0]).toMatchObject({ checked: true, os: 'Linux', arch: 'x86-64' })
+    const tab = { host: 'old.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine: rec, bundledSha256: bundledFor(all()) })).toMatchObject({ via: 'helper', kind: 'away' })
+  })
+
   it('a record saved with the Mac Intel file named keeps it; one with no file named reads the row of its own two answers', () => {
     const store = memoryStore()
     const rec = (did: string, os: string, path?: string) => ({ did, host: `${did.slice(0, 4)}.lan`, port: 22, user: 'dev', label: did.slice(0, 4), addedAt: 1, os, arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null, path: '/usr/bin', lang: null, helper: { ...(path ? { path } : {}), version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } })
@@ -230,6 +247,26 @@ describe('a row is both of the host\'s answers, and Add still takes Linux x86-64
       ['Darwin', 'x86_64', 'darwin-x64/aicc-helper'],
       ['Linux', 'x86_64', 'linux-x64/aicc-helper'],
     ])
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.2): manifest.ts says its build-level refusals without the word Linux, which
+// the sentences of a build that adds Linux machines only have always had. Add's refusal and the Machines
+// state's why show these, so they are pinned word for word until L4.1 takes the mapping out.
+describe('a build with no usable helper, or a changed one, says so as this build always has (until L4.1)', () => {
+  const NO = 'This build of the app carries no Linux session helper, so no machine can be added from it.'
+  const CHANGED = 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.'
+
+  it('the two build-level sentences of manifest.ts come out as the old ones; anything else comes out as it is', () => {
+    expect(MACHINE_TEXT.noBuildHelper).toBe(NO)
+    expect(MACHINE_TEXT.changedBuildHelper).toBe(CHANGED)
+    expect(bundledHelpersToday({ ok: false, why: NO_HOST_HELPER })).toEqual({ ok: false, why: NO })
+    expect(bundledHelpersToday({ ok: false, why: CHANGED_HOST_HELPER })).toEqual({ ok: false, why: CHANGED })
+    expect(NO_HOST_HELPER).not.toBe(NO)
+    expect(CHANGED_HOST_HELPER).not.toBe(CHANGED)
+    expect(bundledHelpersToday({ ok: false, why: 'another sentence' })).toEqual({ ok: false, why: 'another sentence' })
+    const ok: BundledHelpers = { ok: true, helpers: [X64, ARM] }
+    expect(bundledHelpersToday(ok)).toBe(ok)
   })
 })
 
