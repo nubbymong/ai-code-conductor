@@ -588,20 +588,50 @@ export function refusalText(word: string | null): string {
   return (word && REFUSED[word]) || `it refused (${word ?? 'no reason given'})`
 }
 
-/** Why a launcher script's answer (scripts.ts LAUNCH) started no helper, or
- *  null when its hash line read `ok`. The hash line is read first, so a hash
- *  that failed reads as one. The launcher's first checks (scripts.ts
- *  EXISTING: ~/.aicc and the device folder private, the marker this
- *  install's) refuse before it prints any hash line, and that refusal is
- *  named in the script's own words. 2.1.3-beta.29 (plan step L4.10): an
+/** How one reader of a launcher's answer says that it started no helper
+ *  (launchFailure): a hash line that is not `ok` (`hash`, given its state),
+ *  the script's refusal (`refused`, given refusalText's sentence for it), or
+ *  an answer with neither (`noAnswer`). */
+export interface LaunchWords {
+  hash: (state: string) => string
+  refused: (why: string) => string
+  noAnswer: string
+}
+
+/** A Check's words (selfCheck): the reason alone, after "did not pass its check: ". */
+const CHECK_LAUNCH_WORDS: LaunchWords = {
+  hash: (state) => `the helper file there did not pass its hash check (${state})`,
+  refused: (why) => why,
+  noAnswer: 'the helper file there did not pass its hash check (no answer)',
+}
+
+/** Why a launcher script's answer (scripts.ts LAUNCH) started no helper, in
+ *  `words`, or null when its hash line read `ok`. The hash line is read
+ *  first, so a hash that failed reads as one. The launcher's first checks
+ *  (scripts.ts EXISTING: ~/.aicc and the device folder private, the marker
+ *  this install's) refuse before it prints any hash line, and that refusal
+ *  is named in the script's own words. 2.1.3-beta.29 (plan step L4.10): an
  *  access list on a Mac's ~/.aicc was refused there, and the Check said the
- *  helper file had not passed its hash check (no answer). */
-function launchFailure(stdout: string, nonce: string): string | null {
+ *  helper file had not passed its hash check (no answer). planning #527:
+ *  read here, each in its own words: the Check (selfCheck), a tab's start
+ *  (session.ts startHolder), the kept-session list (kept.ts listKept), a
+ *  review's run (review.ts runOnHost) and the account read at a start
+ *  (host-reads.ts readAccountField). Two other readers of a launcher's
+ *  answer name a refusal their own way: the accounts read (host-accounts.ts
+ *  runAccountsRead) reads its script's result before the hash line, as that
+ *  script also refuses after it, and the bridge's stream (ssh-exec.ts
+ *  ExecStream) reads the launcher's lines as they come and carries the
+ *  refusal's word on its error, which session.ts connectOnce says. The
+ *  Check's sweep names a refusal through its script's result
+ *  (sweepCutText). Remove's list step and session.ts leftover read the hash
+ *  line only to know whether the helper ran, and give no reason of their
+ *  own. */
+export function launchFailure(stdout: string, nonce: string, words: LaunchWords): string | null {
   const hash = readHashLine(stdout, nonce)
   if (hash?.state === 'ok') return null
-  if (hash) return `the helper file there did not pass its hash check (${hash.state})`
+  if (hash) return words.hash(hash.state)
   const res = readScriptResult(stdout, nonce)
-  return res && !res.ok ? refusalText(res.refused) : 'the helper file there did not pass its hash check (no answer)'
+  return res && !res.ok ? words.refused(refusalText(res.refused)) : words.noAnswer
 }
 
 export interface MachinesDeps {
@@ -1192,7 +1222,7 @@ export class RemoteMachines {
     const v = await runScript(this.deps.runner, target, 'version', [nonce, did, install, helper.folder, helper.sha256])
     const vf = this.sshFailed(target.host, v)
     if (vf) return { ok: false, why: `it could not be reached (${vf})` }
-    const vl = launchFailure(v.stdout, nonce)
+    const vl = launchFailure(v.stdout, nonce, CHECK_LAUNCH_WORDS)
     if (vl) return { ok: false, why: vl }
     const version = parseVersionLine(afterHashLine(v.stdout, nonce).split(/\r?\n/)[0] ?? '')
     if (version !== helper.version) return { ok: false, why: `the helper there reports version ${version ?? 'nothing'}, not ${helper.version}` }
@@ -1200,7 +1230,7 @@ export class RemoteMachines {
     const s = await runScript(this.deps.runner, target, 'selftest', [nonce, did, install, helper.folder, helper.sha256])
     const sf = this.sshFailed(target.host, s)
     if (sf) return { ok: false, why: `it could not be reached (${sf})` }
-    const sl = launchFailure(s.stdout, nonce)
+    const sl = launchFailure(s.stdout, nonce, CHECK_LAUNCH_WORDS)
     if (sl) return { ok: false, why: sl }
     const report = parseSelfTestResult(afterHashLine(s.stdout, nonce), nonce)
     if (!report) return { ok: false, why: 'its self-test gave no result' }

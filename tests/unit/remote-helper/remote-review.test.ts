@@ -606,6 +606,25 @@ ${big}${ok(c.values[0])}`, code: 0 }) })
     expect((await answering({ stdout: 'nothing\n', code: 0 })).failure).toMatch(/did not answer the session helper/)
     expect((await answering({ stderr: 'ssh: connect to host rocky.lan port 22: Connection refused', code: 255 })).failure).toMatch(/could not be reached: it refused the connection/)
   })
+
+  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // start of LAUNCH) refuse before it prints its hash line, in the script's
+  // own words. The run read only the hash line, so a ~/.aicc that is not
+  // private read as "did not answer". The hash line is still read first.
+  it('a launcher that refuses runs nothing, and the failure names its reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
+    const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
+      ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'Rocky (dev@rocky.lan:22) did not start the session helper: ~/.aicc there is not a private folder of yours; press Check on the Machines page'],
+      ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper file on rocky.lan did not pass its hash check (mismatch); press Check on the Machines page'],
+      ['neither', () => ({ stdout: 'Welcome!\n' }),
+        'Rocky (dev@rocky.lan:22) did not answer the session helper (is it still added? press Check on the Machines page)'],
+    ]
+    for (const [name, answer, failure] of cases) {
+      const got = await runOnHost(ctx(new FakeSsh({ answer })), MACHINE, SPEC, '', 60_000)
+      expect(got, name).toEqual({ outcome: null, stdout: '', stderr: '', timedOut: false, cancelled: false, failure })
+    }
+  })
 })
 
 /** An ssh that answers a run after `afterMs`, or never; its kill is seen. */

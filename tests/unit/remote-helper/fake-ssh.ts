@@ -101,6 +101,12 @@ export interface FakeHost {
    *  hash line (a cut link: ssh killed), with this exit code or signal;
    *  undefined: the bridge runs as `bridge` says. */
   bridgeCut?: (call: ExecCall) => { code: number | null; signal?: string } | undefined
+  /** A bridge exec whose launcher refuses before its hash line (scripts.ts
+   *  EXISTING: a folder that is not private, an install that is not this
+   *  one's): the script's own end line with this word, then the exec ends
+   *  with exit 0, as the launcher's `no` does; undefined: the bridge runs
+   *  as `bridge` says. (planning #527) */
+  bridgeRefused?: (call: ExecCall) => string | undefined
   /** A one-shot exec the host never answers: its ssh runs on until it is
    *  ended on this computer (the exec's own time out kills it). */
   hang?: (call: ExecCall) => boolean
@@ -134,6 +140,12 @@ export class FakeSsh implements SshRunner {
       setImmediate(() => {
         const cut = this.host.bridgeCut?.(call)
         if (cut) { child.finish(cut.code, cut.signal ?? null); return }
+        const refused = this.host.bridgeRefused?.(call)
+        if (refused) {
+          child.stdout.write(`some rc file text\nAICC-RESULT ${nonce} end refused ${refused}\n`)
+          child.finishAfterOutput(0)
+          return
+        }
         const end = this.host.bridge?.(call, child) ?? null
         child.stdout.write(`some rc file text\nAICC-HASH ${nonce} ok ${values[4]}\n`)
         if (!end) { child.finishAfterOutput(this.host.bridgeExit ?? 3); return }

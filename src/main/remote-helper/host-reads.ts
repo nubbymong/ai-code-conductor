@@ -23,9 +23,9 @@
 import type { RemoteHostField, RemoteHostFile } from '../providers/types'
 import type { RemoteAccountNotShown } from '../../shared/types'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
-import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { hostReadsInput, hostReadsOf } from './session-files'
-import { refusalText, type RemoteMachineRecord } from './machines'
+import { launchFailure, refusalText, type RemoteMachineRecord } from './machines'
 import type { RemoteLaunchPlan } from './session'
 
 /** The account field as one start read it: the host's one string, or why
@@ -116,9 +116,14 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return notRead(`${m.host} could not be reached: ${failed}`)
-    const hash = readHashLine(r.stdout, nonce)
-    if (!hash) return notRead('the session helper did not answer')
-    if (hash.state !== 'ok') return notRead(`the session helper file did not pass its hash check (${hash.state})`)
+    // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+    // hash line) is named, as a Check names it.
+    const launch = launchFailure(r.stdout, nonce, {
+      hash: (state) => `the session helper file did not pass its hash check (${state})`,
+      refused: (why) => `the session helper did not start: ${why}`,
+      noAnswer: 'the session helper did not answer',
+    })
+    if (launch) return notRead(launch)
     // The field mode exits 0 with its answer; any other exit (2: a helper with no field mode) is no answer.
     if (r.code !== 0) return notRead(`the session helper's field read exited ${exitText(r)}`)
     const answer = fieldAnswerOf(r.stdout, nonce)

@@ -127,7 +127,7 @@ import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStarted
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
-import { machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -711,6 +711,16 @@ export const STANDIN_READ_MS = 10_000
 
 /** An error that no new try will mend: no reconnect after it (section 11). */
 class FinalError extends Error {}
+
+/** How a machine's launcher refusing to start the session helper reads
+ *  (scripts.ts EXISTING: ~/.aicc or the device folder is not as the app left
+ *  it), given the refusal's own sentence (machines.ts refusalText). A tab's
+ *  start (startHolder) and the bridge it attaches by (connectOnce) say it the
+ *  same way. It does not tell the tab's next step: the tab's note does
+ *  (direct). planning #527. */
+function launcherRefusedText(host: string, why: string): string {
+  return `${host} did not start the session helper: ${why}`
+}
 
 /** Why a tab's start starts nothing for its account: the machine's read of it
  *  (HostLaunchRefusal, which the renderer's notice reads), or, plan phase 4
@@ -1510,6 +1520,15 @@ export class RemoteDriver implements HelperPtyDriver {
 
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     const host = this.o.machine.host
+    // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+    // hash line) is named, as a Check names it (machines.ts launchFailure).
+    // None of these sentences says what to do next: the tab's note (direct)
+    // adds that, Press Check on the Machines page, after any reason.
+    const words: LaunchWords = {
+      hash: (state) => `the session helper file on ${host} did not pass its hash check (${state})`,
+      refused: (why) => launcherRefusedText(host, why),
+      noAnswer: `${host} did not answer the session helper (is it still added?)`,
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
       const nonce = newNonce()
@@ -1517,9 +1536,8 @@ export class RemoteDriver implements HelperPtyDriver {
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       if (failed) this.failWith(`${host} could not be reached: ${failed}`)
-      const hash = readHashLine(r.stdout, nonce)
-      if (!hash) this.failWith(`${host} did not answer the session helper (is it still added? press Check on the Machines page)`)
-      if (hash.state !== 'ok') this.failWith(`the session helper file on ${host} did not pass its hash check (${hash.state}); press Check on the Machines page`)
+      const launch = launchFailure(r.stdout, nonce, words)
+      if (launch) this.failWith(launch)
       if (r.code === 3) {
         const found = attempt === 0 && !abandoned() ? await this.leftover(sid) : null
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
@@ -1552,7 +1570,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // that would never end by itself) is ended at once, and nothing is launched.
       if (untilEnded(held) !== (this.o.kind === 'until-ended')) {
         await this.endHolder(held)
-        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for; press Check on the Machines page`)
+        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`)
       }
       return { record: held, attach: false }
     }
@@ -1705,8 +1723,12 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS)
     } catch (err) {
-      const e = err as Error & { final?: boolean; startError?: string }
+      const e = err as Error & { final?: boolean; startError?: string; refused?: string }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
+      // planning #527: the launcher on the machine refused to start (the folder
+      // changed since the hold, or a link came back to one that changed): named
+      // as a start names it, and final (openScriptStream).
+      if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
       throw e.final ? new FinalError(e.message) : e
     }
     this.linkPid = opened.pid
