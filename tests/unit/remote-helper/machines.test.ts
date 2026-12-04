@@ -1433,6 +1433,16 @@ describe('a machine where neither CLI is found', () => {
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
   })
 
+  // Review of L4 (round 2, NIT): an app build with no file for the machine's row (a record
+  // an app build that had the 32-bit ARM file added) keeps the record's own passing Check,
+  // yet route.ts sends its tabs the usual way ('noHelper'), so the line must not show.
+  it('a checked 32-bit ARM machine where this build carries no file for its row has no such line', async () => {
+    const { m } = await addedOn('armv7l', ARMV7)
+    expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
+    expect(m.views(() => null)[0].noCliNote).toBeUndefined()
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'today' })
+  })
+
   it('a 32-bit ARM machine holding another helper file than the app carries has no such line', async () => {
     const { m } = await addedOn('armv7l', ARMV7)
     expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)

@@ -734,11 +734,13 @@ export class RemoteMachines {
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
         reachable: m.check.unreachable !== true,
         ...(persistentNote(m) ? { persistentNote: persistentNote(m) } : {}),
-        // Only while its last Check passed: the line says its Terminal only tabs
-        // run through the helper, which route.ts does for a checked machine
-        // holding this build's file and no other (`lastCheck` is not ok for a
-        // failed Check, an unreachable machine or another file).
-        ...(lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
+        // Only while its last Check passed and this build holds a file for it:
+        // the line says its Terminal only tabs run through the helper, which
+        // route.ts does for a checked machine holding this build's file and no
+        // other (`lastCheck` is not ok for a failed Check, an unreachable machine
+        // or another file; `want` is null when this build carries no file for the
+        // row, and route.ts then sends its tabs the usual way, as 'noHelper').
+        ...(want !== null && lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
       }
     })
   }
