@@ -84,7 +84,7 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; each leg uploads its readings and the two programs'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job''s first part takes the keychain readings on its macos-arm64 entry; each leg uploads its readings'
         type: boolean
         required: false
         default: false
@@ -2588,6 +2588,338 @@ jobs:
           path: |
             helper/target/remote-helper-e2e
             ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  # 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519):
+  # the Mac host legs, beside the Linux ones above, on the same dispatch-only
+  # condition, none of the required checks and needed by no job. One entry so
+  # far, macos-arm64 on GitHub's own Apple silicon runner (its row of the
+  # helper table, darwin-arm64), and this is the job's first part, which
+  # needs nothing of the helper's own Mac build: the account's login shell set
+  # to zsh with the rc files a Mac account with Homebrew and Node has, and an
+  # sshd on the loopback address with a throwaway host key and client key
+  # (plan decision D11), started with the entry's sshd_prefix in front. It is
+  # tried with UsePAM yes (as a Mac runs its own), then UsePAM no (as the
+  # Linux job runs it), then the system's own Remote Login, and the kind that
+  # answered is recorded each time (plan fact F5). On the macos-arm64 entry
+  # only, Claude Code 2.1.332 and Codex 0.157.1 go into prefixes of their own
+  # as on Linux (fact F7), and the keychain readings of plan section 5.9 are
+  # taken (fact F9, for decision D12): a throwaway keychain whose password is
+  # made in the step, masked, and given to `security` on standard input only;
+  # made-up values that are not shaped like any real key; real Claude Code
+  # running one print-mode turn per reading over the job's own sshd against
+  # P11's model stand-in, through a front that records which credential each
+  # request carried, with every other address sent to a dead loopback port
+  # (tests/live/remote-keychain.live.ts, header); and K6, what Codex's sign-in
+  # status says over ssh from a made-up sign-in file in a throwaway home of
+  # its own. A step that always runs deletes the keychain and puts the
+  # account's search list back. Not on this job, each for its reason: the
+  # review check (unproven on a Mac by design, plan decision D14), the paste
+  # check (its stand-in is Linux only), the password check (the app's askpass
+  # is not built for macOS, #491), the sudo check (it needs Docker), the
+  # logind check (not a macOS thing) and the no-CLI check (both vendors ship
+  # macOS builds). The second part (the helper built for the entry's target
+  # and signed ad hoc, the fake CLI, the manifest, tmux, and the device,
+  # folder and restart checks) comes with plan steps L5.7 to L5.9.
+  remote-helper-e2e-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: macos-arm64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            helper_dir: helper-darwin-arm64
+            row: darwin-arm64
+            arch: arm64
+            sshd_prefix: ''
+    env:
+      # The leg, for the live files (tests/live/host-tools.ts, plan section
+      # 5.8), as on the Linux job; its rc file is zsh's.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      REMOTE_HELPER_RC_FILE: '~/.zshrc'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # What a Mac account with Homebrew and Node has: zsh as its login shell,
+      # ~/.zprofile (read by a login shell) putting Homebrew, Node's own folder
+      # and the CLI folder on PATH (the stand-in Codex and Codex's npm wrapper
+      # both start with `#!/usr/bin/env node`), and ~/.zshrc (read by an
+      # interactive shell only) printing a line on every start and setting the
+      # marker. The sshd step reads what an exec and an interactive login
+      # shell there each see.
+      - name: Give the account zsh as its login shell, and the rc files a Mac account has
+        shell: bash
+        run: |
+          set -euo pipefail
+          me=$(whoami)
+          was=$(dscl . -read "/Users/$me" UserShell | awk '{print $2}')
+          echo "login shell was: $was"
+          [ "$was" = /bin/zsh ] || { sudo dscl . -create "/Users/$me" UserShell /bin/zsh; sudo dscacheutil -flushcache; }
+          now=$(dscl . -read "/Users/$me" UserShell | awk '{print $2}')
+          [ "$now" = /bin/zsh ] || { echo "::error::the login shell is $now, not zsh"; exit 1; }
+          mkdir -p "$HOME/aicc-e2e-bin"
+          node_dir=$(dirname "$(command -v node)")
+          {
+            echo 'if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; elif [ -x /usr/local/bin/brew ]; then eval "$(/usr/local/bin/brew shellenv)"; fi'
+            printf 'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\n' "$node_dir"
+          } >> "$HOME/.zprofile"
+          {
+            echo 'echo "rc file: hello from ~/.zshrc"'
+            echo 'export AICC_RC_MARK=from-rc'
+          } >> "$HOME/.zshrc"
+
+      # Plan decision D11 and fact F5: UsePAM yes first, then UsePAM no, each
+      # on 127.0.0.1:2222 with the run's own host key, then the system's own
+      # Remote Login (port 22, key sign-in only, its listen address set to the
+      # loopback). The kind that answered, the session's manager, and what an
+      # exec and an interactive login shell see there are printed and kept.
+      - name: Provision an ephemeral key-auth sshd
+        id: sshd
+        shell: bash
+        env:
+          SSHD_PREFIX: ${{ matrix.sshd_prefix }}
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          me=$(whoami)
+          mkdir -p ~/.ssh "$OUT" && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          D="$RUNNER_TEMP/sshd"; mkdir -p "$D"
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          answers() { [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p "$1" "$me@127.0.0.1" 'echo SSHD_UP' 2>>"$D/client.log" | tail -n 1)" = SSHD_UP ]; }
+          try_sshd() {
+            printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $D/hostkey" "PidFile $D/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding no" "UsePAM $1" "StrictModes no" "LogLevel VERBOSE" > "$D/sshd_config"
+            sudo $SSHD_PREFIX /usr/sbin/sshd -t -f "$D/sshd_config" || return 1
+            sudo $SSHD_PREFIX /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd-usepam-$1.log" || return 1
+            for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+            answers 2222 && return 0
+            sudo kill "$(cat "$D/sshd.pid" 2>/dev/null)" 2>/dev/null || true
+            sleep 1
+            return 1
+          }
+          remote_login() {
+            printf '%s\n' "ListenAddress 127.0.0.1" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" | sudo tee /etc/ssh/sshd_config.d/000-aicc-e2e.conf >/dev/null
+            sudo launchctl enable system/com.openssh.sshd || true
+            sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || sudo launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || true
+            for i in $(seq 1 20); do nc -z 127.0.0.1 22 && break; sleep 0.5; done
+            answers 22
+          }
+          if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222
+          elif try_sshd no; then kind='sshd, UsePAM no'; port=2222
+          elif remote_login; then kind='Remote Login (the system sshd)'; port=22
+          else
+            echo "::error::no sshd answered: UsePAM yes, UsePAM no and Remote Login all failed"
+            for f in "$D"/sshd-usepam-*.log "$D/client.log"; do echo "== $f"; sudo cat "$f" 2>/dev/null || true; done
+            exit 1
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "port=$port" >> "$GITHUB_OUTPUT"
+          s() { ssh -o BatchMode=yes -p "$port" "$me@127.0.0.1" "$@"; }
+          manager=$(s 'launchctl managername' 2>&1 | tail -n 1)
+          shell_there=$(s 'echo "${ZSH_VERSION:+zsh}"' | tail -n 1)
+          exec_sees=$(s 'echo "${AICC_RC_MARK:-unset}"' | tail -n 1)
+          il_cmd='exec zsh -ilc '"'"'echo "${AICC_RC_MARK:-unset} $(command -v node >/dev/null 2>&1 && echo node || echo no-node)"'"'"
+          il_sees=$(s "$il_cmd" </dev/null 2>/dev/null | tail -n 1)
+          {
+            echo "F5 session kind: $kind (port $port)"
+            echo "launchctl managername over ssh: $manager"
+            echo "the exec's shell: ${shell_there:-not zsh}"
+            echo "an exec sees: $exec_sees"
+            echo "an interactive login shell sees: $il_sees"
+          } | tee "$OUT/sshd-session.txt"
+          [ "$shell_there" = zsh ] || { echo "::error::the account's login shell over ssh is not zsh"; exit 1; }
+          [ "$exec_sees" = unset ] || { echo "::error::the exec sees what only an interactive shell should"; exit 1; }
+          [ "$il_sees" = "from-rc node" ] || { echo "::error::zsh -il does not see the rc file's marker and Node"; exit 1; }
+
+      - name: Write the hosts file (no secret)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          mkdir -p "$OUT"
+          printf '{ "host": "127.0.0.1", "user": "%s", "port": %s }\n' "$(whoami)" "$PORT" > "$OUT/hosts.json"
+
+      # Plan fact F7 on a Mac: the real Claude Code and Codex, each from npm
+      # with scripts off into a prefix of its own, as the Linux job installs
+      # them. On the macos-arm64 entry only: the keychain readings run them.
+      - name: Resolve this runner's Claude Code package
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code 2.1.332 into its own prefix
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CLAUDE_VERSION: '2.1.332'
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/rh-claude
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-claude-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        id: claudebin
+        shell: bash
+        env:
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/rh-claude
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      - name: Install Codex 0.157.1 into its own prefix
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CODEX_VERSION: '0.157.1'
+          PREFIX: ${{ runner.temp }}/rh-codex
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-codex-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+
+      # Plan section 5.9's set-up: the keychain's password and the made-up
+      # values are made here, random hex none shaped like a real key, and
+      # masked before anything prints. The password reaches `security` on
+      # standard input only (`security -i`), never on a command line; the
+      # values go to the live file by a private file in this folder, which the
+      # clean-up step deletes, and to the machine on standard input only. The
+      # keychain joins the account's search list for the run, and is left
+      # locked: each reading unlocks it, or not, in its own session.
+      - name: Make the keychain readings' throwaway keychain and made-up values (macos-arm64 entry)
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-keychain
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$K"
+          pw=$(openssl rand -hex 24); echo "::add-mask::$pw"
+          env_key=$(openssl rand -hex 24); echo "::add-mask::$env_key"
+          file_token=$(openssl rand -hex 24); echo "::add-mask::$file_token"
+          keychain_token=$(openssl rand -hex 24); echo "::add-mask::$keychain_token"
+          refresh=$(openssl rand -hex 24); echo "::add-mask::$refresh"
+          printf '{ "password": "%s", "envKey": "%s", "fileToken": "%s", "keychainToken": "%s", "refresh": "%s" }\n' "$pw" "$env_key" "$file_token" "$keychain_token" "$refresh" > "$K/values.json"
+          security list-keychains -d user > "$K/search-list.before"
+          printf 'create-keychain -p "%s" "%s"\n' "$pw" "$K/readings.keychain-db" | security -i >/dev/null 2>&1
+          [ -f "$K/readings.keychain-db" ] || { echo "::error::the throwaway keychain was not made"; exit 1; }
+          security set-keychain-settings "$K/readings.keychain-db"
+          list=()
+          while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"
+          security list-keychains -d user -s "$K/readings.keychain-db" ${list[@]+"${list[@]}"}
+          security lock-keychain "$K/readings.keychain-db"
+          echo "the account's search list for the run:"
+          security list-keychains -d user
+
+      # The keychain readings K0 to K5 (plan section 5.9), each one exec over
+      # this job's sshd; F9's line comes out of the decision lines fixed in
+      # the live file before any run, and is printed and kept.
+      - name: Take the keychain readings K0 to K5 over the job's own sshd (macos-arm64 entry)
+        if: ${{ matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_KEYCHAIN_CLI: ${{ steps.claudebin.outputs.bin }}
+          # The start of the CLI's keychain item's name, as ADR-030's probe P13 read it from its binary.
+          REMOTE_KEYCHAIN_SERVICE: 'Claude Code-credentials'
+          REMOTE_KEYCHAIN_DIR: ${{ runner.temp }}/aicc-keychain
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-keychain.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-keychain.json"
+
+      - name: Fail the keychain readings when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-keychain.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # K6 (recorded only): Codex's own sign-in file, written by its login
+      # from a made-up key given on standard input, in a home of its own made
+      # for the run and removed after it, and what its sign-in status says
+      # over ssh. Every address but the loopback goes to a dead port.
+      - name: Read K6, what Codex's sign-in status says over ssh (macos-arm64 entry, recorded only)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          CODEX_BIN: ${{ runner.temp }}/rh-codex/bin/codex
+          PORT: ${{ steps.sshd.outputs.port }}
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          [ -x "$CODEX_BIN" ] || { echo "::error::Codex 0.157.1 was not installed"; exit 1; }
+          me=$(whoami)
+          node_dir=$(dirname "$(command -v node)")
+          s() { ssh -o BatchMode=yes -p "$PORT" "$me@127.0.0.1" "$@"; }
+          H=$(s 'umask 077; mktemp -d "$HOME/aicc-k6.XXXXXXXX"' | tail -n 1)
+          case "$H" in "$HOME"/aicc-k6.*) ;; *) echo "::error::the throwaway home was not made"; exit 1;; esac
+          trap 'rm -rf -- "${H:?}"' EXIT
+          key=$(openssl rand -hex 24); echo "::add-mask::$key"
+          guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'
+          run="PATH='$node_dir':\$PATH CODEX_HOME='$H' $guard '$CODEX_BIN'"
+          version=$(s "$run --version" 2>&1 | tail -n 1)
+          login=0; login_said=$(printf '%s\n' "$key" | s "$run login --with-api-key" 2>&1) || login=$?
+          status=0; said=$(s "$run login status" 2>&1) || status=$?
+          there=$(s "[ -f '$H/auth.json' ] && echo yes || echo no")
+          {
+            echo "codex --version over ssh: $version"
+            echo "login with a made-up key on standard input: exit $login"
+            printf '%s\n' "$login_said" | sed "s/$key/<made-up key>/g; s/^/  /"
+            echo "its sign-in file there: $there"
+            echo "codex login status over ssh: exit $status"
+            printf '%s\n' "$said" | sed "s/$key/<made-up key>/g; s/^/  /"
+          } | tee "$OUT/keychain-k6.txt"
+
+      - name: Delete the throwaway keychain and put the search list back (macos-arm64 entry, always)
+        if: ${{ always() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-keychain
+        run: |
+          set -uo pipefail
+          if [ -f "$K/search-list.before" ]; then
+            list=()
+            while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"
+            security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"
+          fi
+          if [ -f "$K/service-name" ]; then
+            svc=$(head -n 1 "$K/service-name")
+            security delete-generic-password -s "$svc" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 && echo "a copy in the login keychain was deleted" || true
+          fi
+          if [ -f "$K/readings.keychain-db" ]; then
+            security delete-keychain "$K/readings.keychain-db" || echo "::warning::the throwaway keychain was not deleted"
+          fi
+          rm -rf -- "${K:?}"
+          echo "the account's search list now:"
+          security list-keychains -d user
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-${{ matrix.leg }}
+          path: ${{ runner.temp }}/remote-helper-e2e
           if-no-files-found: warn
           retention-days: 14
 

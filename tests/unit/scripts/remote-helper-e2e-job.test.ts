@@ -79,7 +79,8 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     expect(legs().map((e) => e.leg)).toEqual(['linux-x64', 'linux-arm64'])
     // 2.1.3-beta.29 (plan section 5.7, step L5.4): arm64 Linux on GitHub's own arm64 runner, built natively.
     expect(legs().find((e) => e.leg === 'linux-arm64')).toMatchObject({ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-musl', arch: 'aarch64' })
-    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e'])
+    // From step L5.6 the Mac host legs are a job of their own beside it (its own pins below).
+    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e', 'remote-helper-e2e-macos'])
   })
 
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
@@ -758,5 +759,232 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
     expect(job['timeout-minutes']).toBe(40)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519): the
+// Mac host legs, a job of their own, and its first part: zsh, the sshd
+// cascade (fact F5), and on the macos-arm64 entry the two CLIs (fact F7) and
+// the keychain readings of plan section 5.9 (fact F9).
+const mac = ci.jobs['remote-helper-e2e-macos']
+const macStep = (start: string): Step => {
+  const s = mac.steps.find((x) => String(x.name ?? '').startsWith(start))
+  expect(s, `no step of the macOS job named "${start}..."`).toBeDefined()
+  return s as Step
+}
+const macNames = () => mac.steps.map((s) => String(s.name ?? s.uses))
+const macAt = (start: string) => macNames().findIndex((n) => n.startsWith(start))
+const macLegs = (): Entry[] => mac.strategy?.matrix?.include ?? []
+const KEYCHAIN = 'tests/live/remote-keychain.live.ts'
+const ARM64 = "${{ matrix.leg == 'macos-arm64' }}"
+const ARM64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-arm64' }}"
+const ARM64_ALWAYS = "${{ always() && matrix.leg == 'macos-arm64' }}"
+/** Another entry of the same job (the Intel one, plan step L5.10), for what runs on macos-arm64 only. */
+const OTHER: Entry = { leg: 'macos-x64', runner: 'macos-15-intel', target: 'x86_64-apple-darwin', helper_dir: 'helper-darwin-x64', row: 'darwin-x64', arch: 'x86_64', sshd_prefix: '' }
+
+describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 5.7, step L5.6)', () => {
+  it('starts exactly when the Linux job does, on a dispatch that names it, and is none of the required checks, needed by no job, nor in release.yml or the release gate', () => {
+    expect(mac, 'ci.yml has no `remote-helper-e2e-macos` job').toBeDefined()
+    expect(mac.if).toBe(job.if)
+    for (const action of ci.on.pull_request.types) expect(evalIf(mac.if, pr(action, action === 'labeled' || action === 'unlabeled' ? 'ci-run' : undefined)), `pull_request ${action}`).toBe(false)
+    expect(evalIf(mac.if, push())).toBe(false)
+    expect(evalIf(mac.if, dispatch({ remote_helper_e2e: true }))).toBe(true)
+    expect(evalIf(mac.if, dispatch({ remote_helper_e2e: false }))).toBe(false)
+    expect(evalIf(mac.if, dispatch({ helper: true }))).toBe(false)
+    expect(String(mac.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
+    expect(mac['runs-on']).toBe('${{ matrix.runner }}')
+    expect(mac.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(mac.strategy?.matrix ?? {})).toEqual(['include'])
+    for (const e of macLegs()) {
+      const leg = String(mac.name).replace('${{ matrix.leg }}', e.leg)
+      expect(REQUIRED_CHECKS).not.toContain(leg)
+      expect(leg.startsWith('Test (')).toBe(false)
+      expect(TEST_JOB_RE.test(leg)).toBe(false)
+    }
+    expect(mac.needs).toBeUndefined()
+    expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-macos'))).toBe(false)
+    expect(mac['continue-on-error']).toBeUndefined()
+    // Placed directly after the Linux job and before the Helper job (plan section 7.5).
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('remote-helper-e2e-macos')).toBe(ids.indexOf('remote-helper-e2e') + 1)
+    expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
+    expect(mac['timeout-minutes']).toBe(40)
+    for (const s of mac.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+  })
+
+  it('names, in each entry, a Mac runner, a Darwin target, the dev folder of its row of the helper table, that row, the host\'s own answer and the sshd prefix', () => {
+    expect(macLegs().map((e) => e.leg)).toEqual(['macos-arm64'])
+    expect(macLegs()[0]).toEqual({ leg: 'macos-arm64', runner: 'macos-latest', target: 'aarch64-apple-darwin', helper_dir: 'helper-darwin-arm64', row: 'darwin-arm64', arch: 'arm64', sshd_prefix: '' })
+    for (const e of macLegs()) {
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'row', 'runner', 'sshd_prefix', 'target'])
+      const row = hostHelperRowById(e.row)
+      expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
+      expect(row?.os, e.leg).toBe('Darwin')
+      expect(row?.arches, e.leg).toContain(e.arch)
+      expect(e.runner, e.leg).toMatch(/^macos-/)
+      expect(e.target, e.leg).toMatch(/^[a-z0-9_]+-apple-darwin$/)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(row?.dev)
+    }
+    expect(mac.env).toEqual({ REMOTE_HELPER_ROW: '${{ matrix.row }}', REMOTE_HELPER_ARCH: '${{ matrix.arch }}', REMOTE_HELPER_TARGET: '${{ matrix.target }}', REMOTE_HELPER_RC_FILE: '~/.zshrc' })
+  })
+
+  it('only reads: read permissions, no secret, a checkout that leaves no token, actions pinned by commit, no expression in a shell line', () => {
+    expect(mac.permissions).toEqual({ contents: 'read' })
+    expect(JSON.stringify(mac)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+    const checkout = mac.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+    expect(checkout?.with).toEqual({ 'persist-credentials': false })
+    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    for (const s of mac.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+    expect(JSON.stringify(mac.env ?? {})).not.toContain('runner.')
+  })
+
+  it('gives the account zsh as its login shell, then tries the sshd with UsePAM yes, then no, then the system\'s Remote Login, on the loopback with key sign-in only, and records the kind that answered (fact F5)', () => {
+    expect(macAt('Give the account zsh as its login shell')).toBeGreaterThan(macAt('Install dependencies'))
+    expect(macAt('Provision an ephemeral key-auth sshd')).toBeGreaterThan(macAt('Give the account zsh as its login shell'))
+    expect(macNames()[macAt('Provision an ephemeral key-auth sshd') + 1]).toBe('Write the hosts file (no secret)')
+    const zsh = String(macStep('Give the account zsh as its login shell').run)
+    expect(zsh).toContain('sudo dscl . -create "/Users/$me" UserShell /bin/zsh')
+    expect(zsh).toContain('>> "$HOME/.zprofile"')
+    expect(zsh).toContain('>> "$HOME/.zshrc"')
+    const sshd = macStep('Provision an ephemeral key-auth sshd')
+    expect((sshd as { id?: string }).id).toBe('sshd')
+    expect(sshd.env?.SSHD_PREFIX).toBe('${{ matrix.sshd_prefix }}')
+    const run = String(sshd.run)
+    const lines = run.split('\n').map((l) => l.trim())
+    // The cascade, in its order, each kind named.
+    expect(lines.indexOf("if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222")).toBeGreaterThan(0)
+    expect(lines.indexOf("elif try_sshd no; then kind='sshd, UsePAM no'; port=2222")).toBe(lines.indexOf("if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222") + 1)
+    expect(lines.indexOf("elif remote_login; then kind='Remote Login (the system sshd)'; port=22")).toBe(lines.indexOf("elif try_sshd no; then kind='sshd, UsePAM no'; port=2222") + 1)
+    // Started with the entry's prefix in front, on the loopback, with key sign-in only.
+    expect(run).toContain('sudo $SSHD_PREFIX /usr/sbin/sshd -f "$D/sshd_config"')
+    expect(run).toContain('"ListenAddress 127.0.0.1"')
+    expect(run.match(/"PasswordAuthentication no"/g)).toHaveLength(2)
+    expect(run.match(/"KbdInteractiveAuthentication no"/g)).toHaveLength(2)
+    // The kind, the session's manager and what an exec and an interactive login shell see, kept.
+    expect(run).toContain('echo "kind=$kind" >> "$GITHUB_OUTPUT"')
+    expect(run).toContain('echo "port=$port" >> "$GITHUB_OUTPUT"')
+    expect(run).toContain("manager=$(s 'launchctl managername' 2>&1 | tail -n 1)")
+    expect(run).toContain('tee "$OUT/sshd-session.txt"')
+    expect(run).toContain('[ "$il_sees" = "from-rc node" ]')
+    const hosts = macStep('Write the hosts file (no secret)')
+    expect(hosts.env?.PORT).toBe('${{ steps.sshd.outputs.port }}')
+  })
+
+  it('on the macos-arm64 entry only, installs the two CLIs into their own prefixes as the Linux job does', () => {
+    for (const name of ['Resolve this runner\'s Claude Code package', 'Install Claude Code 2.1.332 into its own prefix', 'Locate the installed Claude Code', 'Install Codex 0.157.1 into its own prefix']) {
+      const s = macStep(name)
+      expect(s.if, name).toBe(ARM64)
+      for (const e of macLegs()) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${name}`).toBe(e.leg === 'macos-arm64')
+      expect(evalIf(s.if, { matrix: OTHER }), name).toBe(false)
+      expect(s.run, name).toBe(step(name).run)
+      expect(s.env, name).toEqual(step(name).env)
+      expect(macAt(name), name).toBeGreaterThan(macAt('Write the hosts file (no secret)'))
+    }
+  })
+
+  it('makes the throwaway keychain on the macos-arm64 entry only, its password made in the step, masked, and given to security on standard input only', () => {
+    const make = macStep('Make the keychain readings\' throwaway keychain and made-up values')
+    expect(make.if).toBe(ARM64)
+    expect(evalIf(make.if, { matrix: OTHER })).toBe(false)
+    expect(make.env).toEqual({ K: '${{ runner.temp }}/aicc-keychain' })
+    expect(macAt('Make the keychain readings')).toBeGreaterThan(macAt('Install Codex 0.157.1 into its own prefix'))
+    const run = String(make.run)
+    const lines = run.split('\n').map((l) => l.trim())
+    expect(lines).toContain('umask 077')
+    // Each value made here and masked before anything prints; random hex, none shaped like a key.
+    for (const v of ['pw', 'env_key', 'file_token', 'keychain_token', 'refresh']) expect(lines).toContain(`${v}=$(openssl rand -hex 24); echo "::add-mask::$${v}"`)
+    // The password reaches security on standard input only: `security -i`, never a command line.
+    expect(lines).toContain('printf \'create-keychain -p "%s" "%s"\\n\' "$pw" "$K/readings.keychain-db" | security -i >/dev/null 2>&1')
+    expect(run).not.toMatch(/(^|[;&|(]\s*)security\s+(create|unlock)-keychain\s+-p/m)
+    for (const l of lines.filter((x) => x.includes('$pw'))) expect(l, l).toMatch(/^(pw=\$\(openssl rand -hex 24\); echo "::add-mask::\$pw"|printf .*\| security -i >\/dev\/null 2>&1|printf '\{ "password".*> "\$K\/values\.json")$/)
+    // The search list kept for the clean-up, the keychain added to it, and left locked.
+    expect(lines).toContain('security list-keychains -d user > "$K/search-list.before"')
+    expect(lines).toContain('security list-keychains -d user -s "$K/readings.keychain-db" ${list[@]+"${list[@]}"}')
+    expect(lines).toContain('security lock-keychain "$K/readings.keychain-db"')
+  })
+
+  it('takes the keychain readings on the macos-arm64 entry only: its own live file, retries off, the installed CLI, its own report that must show a pass', () => {
+    const run = macStep('Take the keychain readings K0 to K5')
+    expect(run.if).toBe(ARM64)
+    expect(evalIf(run.if, { matrix: OTHER })).toBe(false)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${KEYCHAIN} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-keychain.json"')
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_KEYCHAIN_CLI: '${{ steps.claudebin.outputs.bin }}',
+      REMOTE_KEYCHAIN_SERVICE: 'Claude Code-credentials',
+      REMOTE_KEYCHAIN_DIR: '${{ runner.temp }}/aicc-keychain',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    expect(macAt('Take the keychain readings')).toBe(macAt('Make the keychain readings') + 1)
+    const verdict = macStep('Fail the keychain readings when no test ran, or one did not pass')
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-keychain.json')
+    expect(macAt('Fail the keychain readings')).toBe(macAt('Take the keychain readings') + 1)
+  })
+
+  it('reads K6 on the macos-arm64 entry only, from a home of the run\'s own, its made-up key masked and on standard input, every other address sent to a dead port', () => {
+    const k6 = macStep('Read K6')
+    expect(k6.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(k6.if, { matrix: OTHER })).toBe(false)
+    const lines = String(k6.run).split('\n').map((l) => l.trim())
+    expect(lines).toContain('key=$(openssl rand -hex 24); echo "::add-mask::$key"')
+    expect(lines).toContain('login=0; login_said=$(printf \'%s\\n\' "$key" | s "$run login --with-api-key" 2>&1) || login=$?')
+    expect(lines.filter((l) => l.includes('$key') && !l.includes('sed "s/$key/<made-up key>/g')).length).toBe(2)
+    expect(lines).toContain("guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'")
+    expect(lines).toContain('trap \'rm -rf -- "${H:?}"\' EXIT')
+    expect(String(k6.run)).toContain('tee "$OUT/keychain-k6.txt"')
+  })
+
+  it('deletes the throwaway keychain and puts the search list back whatever happened, on the macos-arm64 entry, then uploads the readings', () => {
+    const clean = macStep('Delete the throwaway keychain and put the search list back')
+    expect(clean.if).toBe(ARM64_ALWAYS)
+    expect(evalIf(clean.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(clean.if, { matrix: OTHER })).toBe(false)
+    expect(clean.env).toEqual({ K: '${{ runner.temp }}/aicc-keychain' })
+    const run = String(clean.run)
+    expect(run).toContain('security list-keychains -d user -s ${list[@]+"${list[@]}"}')
+    expect(run).toContain('security delete-keychain "$K/readings.keychain-db"')
+    expect(run).toContain('rm -rf -- "${K:?}"')
+    expect(run.split('\n')[0]).toBe('set -uo pipefail')
+    // After every step that reads the keychain, before the upload.
+    for (const n of ['Take the keychain readings', 'Fail the keychain readings', 'Read K6']) expect(macAt('Delete the throwaway keychain'), n).toBeGreaterThan(macAt(n))
+    const upload = macStep('Upload the readings')
+    expect(macAt('Upload the readings')).toBe(macNames().length - 1)
+    expect(macAt('Upload the readings')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
+    expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+    expect(upload.if).toBe('always()')
+    expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
+    // The readings only: never the keychain's folder and its values.
+    expect(String(upload.with?.path)).toBe('${{ runner.temp }}/remote-helper-e2e')
+  })
+
+  it('runs no check a Mac host is not given here (each named in the job\'s comment), and none of the second part yet', () => {
+    const all = JSON.stringify(mac.steps)
+    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli', 'remote-helper-device', 'remote-restart']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    expect(all).not.toMatch(/cargo build/)
+  })
+
+  it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
+    const live = read(KEYCHAIN)
+    for (const k of ['REMOTE_HELPER_HOSTS', 'REMOTE_KEYCHAIN_CLI', 'REMOTE_KEYCHAIN_SERVICE', 'REMOTE_KEYCHAIN_DIR']) expect(live, k).toContain(`need('${k}')`)
+    expect(live).toContain("const F9_LINES = ['FILE', 'KEYCHAIN AFTER UNLOCK', 'FILE and KEYCHAIN AFTER UNLOCK', 'NEITHER', 'NOT RUN'] as const")
+    expect(live).toContain("if (!carried('K0', 'env-key')) return 'NOT RUN'")
+    expect(live).toContain("const afterUnlock = carried('K2', 'keychain-token') && !carried('K3', 'keychain-token')")
+    expect(live).toContain("if (!asked('K1') && !asked('K2') && !asked('K3')) return 'NOT RUN'")
+    expect(live).toContain("const DEAD = 'http://127.0.0.1:9'")
+    expect(live).toContain('`export HTTPS_PROXY=${DEAD} HTTP_PROXY=${DEAD} ALL_PROXY=${DEAD} https_proxy=${DEAD} http_proxy=${DEAD} all_proxy=${DEAD} NO_PROXY=${NO_PROXY} no_proxy=${NO_PROXY}`')
+    expect(live).toContain('fs.writeFileSync(path.join(OUT, \'keychain-readings.json\'), `${scrub(JSON.stringify(')
+    // The keychain's password and the item's text reach security on standard input only.
+    expect(live).not.toMatch(/security (create|unlock)-keychain -p/)
+    expect(live).not.toMatch(/add-generic-password[^\n]*-w/)
+    expect(live).toContain("if (target.host !== '127.0.0.1')")
+    expect(live).not.toMatch(/claude code/i)
+    expect(live).not.toMatch(/codex/i)
   })
 })
