@@ -211,8 +211,9 @@ export function applySessionHelperSettings(): void {
   }
 }
 
-/** The tabs the app saved (ids and names), for the Machines page. */
-export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string }> } | null | undefined): void {
+/** The tabs the app saved (ids, names and, planning #518, the account each
+ *  runs on), for the Machines page. */
+export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
 }
 

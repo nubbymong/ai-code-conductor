@@ -1451,8 +1451,9 @@ describe('agent sessions on the Machines page', () => {
     const s = await m.status()
     const byId = new Map(s.sessions.map((x) => [x.id, x]))
     expect(s.sessions).toHaveLength(2)
-    expect(byId.get(c)).toEqual({ id: c, kind: 'claude', label: 'Payments', startedAt: helper.holders.get(c)!.started, attached: true, tabOpen: true })
-    expect(byId.get(x)).toEqual({ id: x, kind: 'codex', label: 'Docs', startedAt: helper.holders.get(x)!.started, attached: true, tabOpen: true })
+    // Planning #518: each names the tab that shows it (its record's label).
+    expect(byId.get(c)).toEqual({ id: c, kind: 'claude', label: 'Payments', startedAt: helper.holders.get(c)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef80' })
+    expect(byId.get(x)).toEqual({ id: x, kind: 'codex', label: 'Docs', startedAt: helper.holders.get(x)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef81' })
     expect(m.serviceState().held).toBe(2)
     expect(await m.reattach(c)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached })
     const exits: number[] = []
@@ -1461,6 +1462,92 @@ describe('agent sessions on the Machines page', () => {
     expect(helper.holders.get(x)!.ended).toBe(true)
     expect(exits).toHaveLength(1)
     await until(() => m.serviceState().held === 1, 'one left')
+  })
+})
+
+// Planning #518 (section 10, items 1 and 4): main names, on each held
+// session, the tab that shows it (tabId, for the page's Go to tab) and, on an
+// agent session, the account its tab runs on (accountId, for the row). Both
+// are main's own: worked out from its holder records and the app's last save,
+// each only in its id's own shape. The page only reads them.
+describe('planning #518: the tab that shows a held session, and the account it runs on', () => {
+  const PLAIN = 'abcdef0123456789abcdef90'
+  const PARENT = 'abcdef0123456789abcdef91'
+  const CLAUDE = 'abcdef0123456789abcdef92'
+  const CODEX = 'abcdef0123456789abcdef93'
+  const WORK = 'work-profile'
+  const ACCT = 'acct-0123456789abcdef0123'
+
+  it('each kind: a plain terminal its tab, a partner terminal the tab beside it, an agent session its tab and its account (a profile for Claude Code, a registry account for Codex)', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
+    spawnPlainPty({ plain: true, sessionId: `${PARENT}-partner` }, SHELL, [], opts())
+    spawnAgentPty(claudeTab(CLAUDE), SHELL, [], agentOpts())
+    spawnAgentPty(codexTab(CODEX), 'C:\\Users\\someone\\bin\\codex.exe', [], agentOpts())
+    const sids = { plain: heldSessionId(PLAIN), partner: heldSessionId(`${PARENT}-partner`), claude: heldAgentSessionId(CLAUDE, 'claude'), codex: heldAgentSessionId(CODEX, 'codex') }
+    await until(() => Object.values(sids).every((sid) => !!helper.holders.get(sid)?.attached), 'all four to attach')
+    // Every tab saved with an account: a terminal names none whatever its
+    // save says, and a Codex tab names its registry account, not a profile.
+    m.noteSavedTabs([
+      { id: PLAIN, label: 'Build', profileId: WORK },
+      { id: PARENT, label: 'API', profileId: WORK },
+      { id: CLAUDE, label: 'Claude', profileId: WORK, providerAccountId: ACCT },
+      { id: CODEX, label: 'Codex', profileId: WORK, providerAccountId: ACCT },
+    ])
+    const byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
+    expect(byId.get(sids.plain)).toEqual({ id: sids.plain, kind: 'plain', label: 'Build', startedAt: helper.holders.get(sids.plain)!.started, attached: true, tabOpen: true, tabId: PLAIN })
+    expect(byId.get(sids.partner)).toEqual({ id: sids.partner, kind: 'partner', label: 'API, partner terminal', startedAt: helper.holders.get(sids.partner)!.started, attached: true, tabOpen: true, tabId: PARENT })
+    expect(byId.get(sids.claude)).toEqual({ id: sids.claude, kind: 'claude', label: 'Claude', startedAt: helper.holders.get(sids.claude)!.started, attached: true, tabOpen: true, tabId: CLAUDE, accountId: WORK })
+    expect(byId.get(sids.codex)).toEqual({ id: sids.codex, kind: 'codex', label: 'Codex', startedAt: helper.holders.get(sids.codex)!.started, attached: true, tabOpen: true, tabId: CODEX, accountId: ACCT })
+  })
+
+  it('an account id not in its own shape, or of the other provider, is not passed on; a tab saved with no account names none', async () => {
+    const m = await startedWith(makeManager(), ON_AGENTS)
+    setSessionHelper(m)
+    spawnAgentPty(claudeTab(CLAUDE), SHELL, [], agentOpts())
+    spawnAgentPty(codexTab(CODEX), 'C:\\Users\\someone\\bin\\codex.exe', [], agentOpts())
+    const c = heldAgentSessionId(CLAUDE, 'claude')
+    const x = heldAgentSessionId(CODEX, 'codex')
+    await until(() => !!helper.holders.get(c)?.attached && !!helper.holders.get(x)?.attached, 'both attached')
+    // A Claude Code tab with only a registry id, a Codex tab with only a profile id.
+    m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', providerAccountId: ACCT }, { id: CODEX, label: 'Codex', profileId: WORK }])
+    let byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
+    expect(byId.get(c)).not.toHaveProperty('accountId')
+    expect(byId.get(x)).not.toHaveProperty('accountId')
+    // Ids of the wrong shape: a name, a path, an id of another kind, a non-string.
+    const odd: ReadonlyArray<readonly [unknown, unknown]> = [['Work Account', 'acct-NOTHEX'], ['C:\\Users\\someone\\.claude', `conf-${'0'.repeat(16)}`], [42, { id: ACCT }]]
+    for (const [profileId, providerAccountId] of odd) {
+      m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', profileId }, { id: CODEX, label: 'Codex', providerAccountId }])
+      byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
+      expect(byId.get(c)).not.toHaveProperty('accountId')
+      expect(byId.get(x)).not.toHaveProperty('accountId')
+      // Its tab still shows it.
+      expect(byId.get(c)).toMatchObject({ tabOpen: true, tabId: CLAUDE })
+    }
+    m.noteSavedTabs([{ id: CLAUDE, label: 'Claude' }, { id: CODEX, label: 'Codex' }])
+    byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
+    expect(byId.get(c)).not.toHaveProperty('accountId')
+    expect(byId.get(x)).not.toHaveProperty('accountId')
+  })
+
+  it('no tab shows it: no tabId (a terminal a crash left, its tab not saved); a tab whose id is not of the app\'s shape gives none either', async () => {
+    const first = await started(makeManager())
+    setSessionHelper(first)
+    spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
+    const sid = heldSessionId(PLAIN)
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    crash(first)
+    const second = await started(makeManager())
+    setSessionHelper(second)
+    // A holder whose record names a tab by a string no app tab id has.
+    const odd = new FakeHolder(`pt${'1'.repeat(30)}`, 'not a tab id', join(root, 'store'))
+    helper.holders.set(odd.sid, odd)
+    second.noteSavedTabs([{ id: 'not a tab id', label: 'Odd' }])
+    const byId = new Map((await second.status()).sessions.map((s) => [s.id, s]))
+    expect(byId.get(sid)).toEqual({ id: sid, kind: 'plain', label: 'Terminal', startedAt: helper.holders.get(sid)!.started, attached: false, tabOpen: false })
+    expect(byId.get(odd.sid)).toMatchObject({ kind: 'plain', label: 'Odd', tabOpen: true })
+    expect(byId.get(odd.sid)).not.toHaveProperty('tabId')
   })
 })
 
