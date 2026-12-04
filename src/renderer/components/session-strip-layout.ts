@@ -32,7 +32,9 @@ export const STRIP_CLASS = 'min-h-7 shrink-0 flex items-center gap-3 px-3 text-x
  * first, down to nothing. The meters shrink ten times as much as
  * the row but only down to their labels, bars and percentages: their reset
  * texts give way (RATE_LIMIT_RESET_WRAP_CLASS). Then the row gives way, its
- * context track first and then its text, cut at its right end. Only once the
+ * context track first, then the window in brackets after an auto-compact
+ * level (planning #525, STRIP_CONTEXT_GIVE_CLASS), and then its text, cut at
+ * its right end. Only once the
  * row is at nothing does the telemetry's own clip reach the meters, at its
  * right end: without it, a strip too narrow for the account, the meters, the
  * note and the controls (the sidebar at its widest, or an account with
@@ -62,15 +64,42 @@ export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-
 
 /**
  * The context meter in the text row (PR 763 fix round 9): its wrapper draws
- * no box of its own (`contents`), so its track and its percentage are items
- * of the row. The track is the one item there that may shrink, from 64 px to
- * 48 px (`min-w-12`), before the row is cut; the percentage beside it, and
- * every other item, keeps its width. planning #525: the floor was 24 px; the
- * approved meter design keeps the bar at 48 px or more, so a share of the
- * auto-compact level still reads as a bar when the strip is tight.
+ * no box of its own (`contents`), so its give box (STRIP_CONTEXT_GIVE_CLASS)
+ * and its percentage are items of the row. The give box holds the track and
+ * is the one item there that may shrink before the row is cut; the
+ * percentage beside it, and every other item, keeps its width.
+ *
+ * planning #525: where a session has an auto-compact level, the figure before
+ * the meter reads "258k / 400k" and the window in brackets, " (1.0m)", is the
+ * give box's other item (STRIP_CONTEXT_WINDOW_CLASS), drawn where the figure
+ * ends, so the two read "258k / 400k (1.0m)". As the strip tightens, the
+ * track gives way first, from 64 px down to its 24 px floor; only then does
+ * the window drop, whole, and the strip reads "258k / 400k" (the figure's
+ * title keeps "258k / 400k (1.0m)"); only past that is the row cut. With no
+ * level the box holds the track alone, which gives way from 64 px to 24 px
+ * as before.
+ *
+ * How: the box is a wrapping flex row, reversed (`flex-row-reverse
+ * flex-wrap`), with the track first in its order (`order-first`). A flex line
+ * takes its items in that order, so the track always has the first line, and
+ * the window, the last item, is the one that moves to a second line once the
+ * two no longer fit. The box is one line high (`h-4`, its lines from the top:
+ * `content-start`) and clips up and down (`overflow-y-clip`, no scroll
+ * container), so a second line is never drawn. On its line the track counts
+ * as its 24 px floor (`basis-6`, held by `min-w-6`) and grows to 64 px with
+ * the room left (`grow max-w-16`): the window stays while the track at its
+ * floor fits beside it, and once it leaves, the room it held goes back to
+ * the track. Reversed, the line ends at the box's left (`justify-end`), so
+ * the window starts where the figure ends: the box's margin takes back the
+ * row's 8 px gap there (`-ml-2`) and the track's (`ml-2`) puts it before the
+ * track. In the row's own width the track counts 64 px (`w-16`), and the box
+ * never goes below the floor and that margin (`min-w-8`, 32 px). The track's
+ * margins (`my-1.25`) centre it on the 16 px line, with or without the window.
  */
 export const STRIP_CONTEXT_CLASS = 'contents'
-export const STRIP_CONTEXT_TRACK_CLASS = 'w-16 min-w-12 h-1.5 rounded-full overflow-hidden'
+export const STRIP_CONTEXT_GIVE_CLASS = 'flex flex-row-reverse flex-wrap justify-end content-start items-center h-4 overflow-y-clip -ml-2 min-w-8'
+export const STRIP_CONTEXT_WINDOW_CLASS = 'tabular-nums whitespace-pre shrink-0'
+export const STRIP_CONTEXT_TRACK_CLASS = 'order-first w-16 basis-6 grow max-w-16 min-w-6 ml-2 my-1.25 h-1.5 rounded-full overflow-hidden'
 export const STRIP_CONTEXT_PCT_CLASS = 'tabular-nums shrink-0'
 
 /**

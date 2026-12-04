@@ -254,8 +254,11 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * this pins the classes; tests/e2e/session-strip-1280.spec.ts measures
    * them in the real app at 1280x768. Red on 38e0edcb. Since PR 763 fix
    * round 10 the row is the text row inside the strip's telemetry, and the
-   * meters follow it there (the next case). planning #525: the track gives
-   * way only down to 48 px (`min-w-12`, the approved meter design), not 24.
+   * meters follow it there (the next case). planning #525 fix round 2: the
+   * track sits in the meter's give box, beside the window in brackets where
+   * a session has an auto-compact level, and still gives way down to its
+   * 24 px floor (`min-w-6`; round 1's 48 px floor, `min-w-12`, cut the row
+   * at 1280). The box is the row's one item that may shrink.
    */
   it('at 1280 px: the note keeps three characters, the row is gap-2, and only the context track may shrink in the row', () => {
     helperTab({ inputTokens: 500, contextWindowSize: 1_000_000, contextPercent: 0, costUsd: 0.5159, linesAdded: 0, totalDurationMs: 77_000, usageBuckets: [], remoteUsageNotShown: 'no-reading', modelName: 'Opus 5.5' })
@@ -272,13 +275,20 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(middle).not.toBeNull()
     expect(middle.classList.contains('gap-2')).toBe(true)
     expect(middle.classList.contains('gap-3')).toBe(false)
-    // The context meter draws no box of its own: its track and percentage are the row's items.
+    // The context meter draws no box of its own: its give box (the track's)
+    // and its percentage are the row's items.
     const ctx = middle.querySelector(':scope > [data-testid="strip-context"]') as HTMLElement
     expect(ctx).not.toBeNull()
     expect(ctx.classList.contains('contents')).toBe(true)
-    const [track, pct] = [...ctx.children] as HTMLElement[]
-    for (const c of ['w-16', 'min-w-12']) expect(track.classList.contains(c), c).toBe(true)
-    expect(track.classList.contains('min-w-6')).toBe(false)
+    const [give, pct] = [...ctx.children] as HTMLElement[]
+    expect(give.getAttribute('data-testid')).toBe('strip-context-give')
+    expect(give.classList.contains('shrink-0')).toBe(false)
+    expect(give.classList.contains('min-w-8'), 'the box holds the 24 px floor and the track\'s 8 px margin').toBe(true)
+    // No auto-compact level here, so the box holds the track alone.
+    expect(give.children).toHaveLength(1)
+    const track = give.children[0] as HTMLElement
+    for (const c of ['w-16', 'min-w-6', 'basis-6']) expect(track.classList.contains(c), c).toBe(true)
+    expect(track.classList.contains('min-w-12')).toBe(false)
     expect(track.classList.contains('shrink-0')).toBe(false)
     expect(pct.textContent).toBe('0%')
     expect(pct.classList.contains('shrink-0')).toBe(true)

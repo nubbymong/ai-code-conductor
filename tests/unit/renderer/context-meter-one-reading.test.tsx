@@ -221,19 +221,23 @@ function shown(): { stripTokens: string | null; stripPercent: string | null; car
       }),
     ))
   })
-  const tokenSpan = [...container.querySelectorAll('span.tabular-nums')].find((el) => / \/ /.test(el.textContent ?? ''))
-  const strip = container.querySelector('[data-testid="strip-context"]')
+  // The figure, and the window in brackets where the strip draws it as its
+  // own element in the meter's give box (planning #525 fix round 2): the two
+  // read as one figure, "258k / 400k (1.0m)".
+  const figure = container.querySelector('[data-testid="strip-context-figure"]')
+  const windowInBrackets = container.querySelector('[data-testid="strip-context-window"]')
+  const pct = container.querySelector('[data-testid="strip-context"] [data-testid="strip-context-pct"]')
   const line2 = container.querySelector('[data-testid="card-line2"]')
   return {
-    stripTokens: tokenSpan?.textContent ?? null,
-    stripPercent: strip?.textContent ?? null,
+    stripTokens: figure ? `${figure.textContent ?? ''}${windowInBrackets?.textContent ?? ''}` : null,
+    stripPercent: pct?.textContent ?? null,
     cardPercent: line2?.lastElementChild?.textContent ?? null,
   }
 }
 
 /** The colours of what shown() rendered: the strip bar's and the card meter's. */
 function shownColours(): { stripBar: string | null; cardMeter: string | null } {
-  const bar = container.querySelector('[data-testid="strip-context"] > span > span') as HTMLElement | null
+  const bar = container.querySelector('[data-testid="strip-context-track"] > span') as HTMLElement | null
   const fill = container.querySelector('[data-testid="context-meter-fill"]')
   return {
     stripBar: bar?.style.background ?? null,
@@ -243,7 +247,7 @@ function shownColours(): { stripBar: string | null; cardMeter: string | null } {
 
 /** The fill widths of what shown() rendered, in percent: the strip bar's and the card meter's. */
 function shownWidths(): { stripBar: number; cardMeter: number } {
-  const bar = container.querySelector('[data-testid="strip-context"] > span > span') as HTMLElement
+  const bar = container.querySelector('[data-testid="strip-context-track"] > span') as HTMLElement
   const fill = container.querySelector('[data-testid="context-meter-fill"]') as HTMLElement
   return { stripBar: parseFloat(bar.style.width), cardMeter: parseFloat(fill.style.width) }
 }
@@ -303,6 +307,68 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(widths.stripBar).toBeCloseTo(64.5, 1)
     expect(widths.cardMeter).toBeCloseTo(64.5, 1)
     expect(shownColours()).toEqual({ stripBar: 'var(--text-muted)', cardMeter: 'meter-neutral' })
+  })
+
+  // planning #525 fix round 2 (the lead's call under the owner's rule of 11
+  // Nov 2026): at 1280x768 on a helper tab the whole figure cut the row's
+  // right end. The window in brackets is now its own element, the last item
+  // of the meter's give box, after the track in that box's order: the track
+  // gives way first, down to its 24 px floor, then the window drops whole
+  // (session-strip-layout.ts says how; tests/e2e/session-strip-1280.spec.ts
+  // measures it). jsdom lays nothing out, so this pins the elements and the
+  // classes, and the figure's title, which names the window when it drops.
+  it('planning #525: the window in brackets is its own element in the meter\'s give box, after the track in its order; the figure\'s title keeps "258k / 400k (1.0m)"', () => {
+    mountHook()
+    tick(fableTick)
+    expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
+    const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+    expect(figure.textContent).toBe('258k / 400k')
+    expect(figure.getAttribute('title')).toBe('258k / 400k (1.0m)')
+    expect(figure.classList.contains('shrink-0')).toBe(true)
+    const give = container.querySelector('[data-testid="strip-context"] > [data-testid="strip-context-give"]') as HTMLElement
+    expect(give).not.toBeNull()
+    // The figure is the item right before the meter, so the window, drawn
+    // where the give box starts, follows it.
+    expect(figure.nextElementSibling?.getAttribute('data-testid')).toBe('strip-context')
+    const [win, track] = [...give.children] as HTMLElement[]
+    expect(give.children).toHaveLength(2)
+    expect(win.getAttribute('data-testid')).toBe('strip-context-window')
+    expect(win.textContent).toBe(' (1.0m)')
+    expect(track.getAttribute('data-testid')).toBe('strip-context-track')
+    for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-8']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
+    expect(give.classList.contains('shrink-0'), 'the give box may shrink').toBe(false)
+    for (const c of ['whitespace-pre', 'shrink-0']) expect(win.classList.contains(c), `window: ${c}`).toBe(true)
+    // The track first in the box's order, its line holding the 24 px floor.
+    for (const c of ['order-first', 'basis-6', 'grow', 'w-16', 'max-w-16', 'min-w-6', 'ml-2', 'my-1.25']) expect(track.classList.contains(c), `track: ${c}`).toBe(true)
+    expect(track.classList.contains('min-w-12'), 'the 48 px floor is gone').toBe(false)
+  })
+
+  it('planning #525: with no level nothing can drop: "150k / 1.0m" whole, no title, the give box holds the track alone', () => {
+    mountHook()
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
+    expect(shown().stripTokens).toBe('150k / 1.0m')
+    const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+    expect(figure.textContent).toBe('150k / 1.0m')
+    expect(figure.hasAttribute('title')).toBe(false)
+    expect(container.querySelector('[data-testid="strip-context-window"]')).toBeNull()
+    const give = container.querySelector('[data-testid="strip-context-give"]') as HTMLElement
+    expect([...give.children].map((el) => el.getAttribute('data-testid'))).toEqual(['strip-context-track'])
+  })
+
+  it('planning #525: with the context bar turned off the figure keeps its window in its own text: "258k / 400k (1.0m)", no title', () => {
+    mountHook()
+    tick(fableTick)
+    const statusLine = settingsState.settings.statusLine
+    settingsState.settings.statusLine = { ...statusLine, showContextBar: false }
+    try {
+      expect(shown()).toEqual({ stripTokens: '258k / 400k (1.0m)', stripPercent: null, cardPercent: '64%' })
+      const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+      expect(figure.textContent).toBe('258k / 400k (1.0m)')
+      expect(figure.hasAttribute('title')).toBe(false)
+      expect(container.querySelector('[data-testid="strip-context-window"]')).toBeNull()
+    } finally {
+      settingsState.settings.statusLine = statusLine
+    }
   })
 
   it('planning #525: a session with no level of its own shows "150k / 1.0m" and 15%, the card 15% with its meter at 15%', () => {
