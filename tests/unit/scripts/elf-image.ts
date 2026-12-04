@@ -6,6 +6,8 @@
  * program headers, and the dynamic section's entries).
  */
 
+import { FIXTURES, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS, elf32Arm } from '../../../scripts/ci/elf32-arm-fixture.mjs'
+
 export type ElfSpec = {
   /** EI_CLASS: 2 for 64-bit (the default), 1 for 32-bit. */
   cls?: number
@@ -57,3 +59,30 @@ export function buildElf({ cls = 2, machine = 62, interp = false, dynamic = true
   b.set(body, dynAt + dynSize)
   return b
 }
+
+export type Elf32ArmSpec = {
+  /** e_machine: 40 for ARM (the default). */
+  machine?: number
+  /** e_flags: EABI version 5 and hard-float (0x05000400, the default). */
+  flags?: number
+  /** A PT_INTERP header: a program that needs a loader. */
+  interp?: boolean
+  /** A PT_DYNAMIC header (the default: a static-pie program has one, with no NEEDED entry). */
+  dynamic?: boolean
+  /** A DT_NEEDED entry in the dynamic section: a program that needs a shared library. */
+  needed?: boolean
+  /** Bytes after the headers, so two programs can differ in their content. */
+  body?: number[]
+}
+
+/**
+ * A 32-bit ARM Linux program (ELF32), for the 32-bit ARM helper's checks
+ * (2.1.3-beta.29). Made by the one generator the CI job's negative controls
+ * come from (scripts/ci/elf32-arm-fixture.mjs), so the unit suite and the job
+ * read the same bytes.
+ */
+export function buildElf32Arm(spec: Elf32ArmSpec = {}): Buffer {
+  return elf32Arm(spec)
+}
+
+export { FIXTURES as ELF32_ARM_CONTROLS, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS }

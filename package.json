@@ -175,6 +175,27 @@
           ]
         },
         {
+          "from": "helper/target/helper-linux-musl-armv7",
+          "to": "helper/linux-armv7",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64",
+          "to": "helper/darwin-arm64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-darwin-x64",
+          "to": "helper/darwin-x64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
           "from": "helper/target/helper-manifest",
           "to": "helper",
           "filter": [
