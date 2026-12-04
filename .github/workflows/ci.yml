@@ -2876,6 +2876,8 @@ jobs:
           case "$H" in "$HOME"/aicc-k6.*) ;; *) echo "::error::the throwaway home was not made"; exit 1;; esac
           trap 'rm -rf -- "${H:?}"' EXIT
           key=$(openssl rand -hex 24); echo "::add-mask::$key"
+          # The other CLI shows part of a key when it says it is signed in with one: the first 8 and the last 5 characters, three stars between. GitHub masks the whole key only, so what is kept has the whole key and that shape taken out.
+          scrub() { sed "s/$key/<made-up key>/g; s/[0-9a-f]\{8\}\*\*\*[0-9a-f]\{5\}/<made-up key>/g; s/^/  /"; }
           guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'
           run="PATH='$node_dir':\$PATH CODEX_HOME='$H' $guard '$CODEX_BIN'"
           version=$(s "$run --version" 2>&1 | tail -n 1)
@@ -2885,10 +2887,10 @@ jobs:
           {
             echo "codex --version over ssh: $version"
             echo "login with a made-up key on standard input: exit $login"
-            printf '%s\n' "$login_said" | sed "s/$key/<made-up key>/g; s/^/  /"
+            printf '%s\n' "$login_said" | scrub
             echo "its sign-in file there: $there"
             echo "codex login status over ssh: exit $status"
-            printf '%s\n' "$said" | sed "s/$key/<made-up key>/g; s/^/  /"
+            printf '%s\n' "$said" | scrub
           } | tee "$OUT/keychain-k6.txt"
 
       - name: Delete the throwaway keychain and put the search list back (macos-arm64 entry, always)

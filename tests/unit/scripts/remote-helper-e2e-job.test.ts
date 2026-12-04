@@ -938,6 +938,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(lines.filter((l) => l.includes('$key') && !l.includes('sed "s/$key/<made-up key>/g')).length).toBe(2)
     expect(lines).toContain("guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'")
     expect(lines).toContain('trap \'rm -rf -- "${H:?}"\' EXIT')
+    // What the CLI said is kept only through scrub, which takes out the whole key and the part of it the CLI prints (its first 8 and last 5 characters with stars between): GitHub masks the whole key only.
+    expect(lines).toContain('scrub() { sed "s/$key/<made-up key>/g; s/[0-9a-f]\\{8\\}\\*\\*\\*[0-9a-f]\\{5\\}/<made-up key>/g; s/^/  /"; }')
+    expect(lines).toContain('printf \'%s\\n\' "$login_said" | scrub')
+    expect(lines).toContain('printf \'%s\\n\' "$said" | scrub')
+    expect(lines.filter((l) => /\$(login_said|said)\b/.test(l) && !/\| scrub$/.test(l) && !/^(login|status)=0; (login_said|said)=/.test(l))).toEqual([])
     expect(String(k6.run)).toContain('tee "$OUT/keychain-k6.txt"')
   })
 
