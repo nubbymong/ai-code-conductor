@@ -668,6 +668,14 @@ fails instead. Whether the real client's websocket honours them is not shown
 on it, that a run with them and no stand-in fails to connect rather than
 reach the vendor.
 
+The proxy names are upper case only. The environment reaches the host in the
+helper's `run` request, and the helper refuses a request that names a variable
+twice with the case ignored (`an environment name is given twice (case
+ignored)`, exit 1 with nothing started), so a lower-case copy of each would
+stop every run and a check that wants a run to fail to connect would pass on
+that refusal. The helper starts the program with exactly the request's
+environment, so no lower-case name is there to override them.
+
 ## Status
 
 Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see
