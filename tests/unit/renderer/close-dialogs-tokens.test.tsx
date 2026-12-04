@@ -76,7 +76,7 @@ describe('CloseDialog', () => {
 })
 
 describe('CloseDialog says what each choice does to the tabs open (aicc_planning#514)', () => {
-  type Tab = { id: string; sessionType: 'local' | 'ssh'; shellOnly?: boolean; transient?: boolean; sshConfig?: { detachable?: boolean } }
+  type Tab = { id: string; sessionType: 'local' | 'ssh'; shellOnly?: boolean; transient?: boolean; neverStarted?: boolean; sshConfig?: { detachable?: boolean } }
   const tabs: Tab[] = [
     { id: 'a1', sessionType: 'local' }, { id: 'a2', sessionType: 'local' }, { id: 'a3', sessionType: 'local' },
     { id: 't1', sessionType: 'local', shellOnly: true },
@@ -156,6 +156,31 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
       '1 terminal closes and opens again as a new terminal at the next launch.',
       '1 sign-in or install tab closes and does not come back.',
       'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
+    ])
+  })
+
+  it('a tab that has not started: main is not asked about it, and each dialog says it comes back as it is', async () => {
+    const open: Tab[] = [
+      { id: 'a1', sessionType: 'local' },
+      { id: 'n1', sessionType: 'local', neverStarted: true }, { id: 'n2', sessionType: 'local', neverStarted: true },
+    ]
+    sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    await show('update', open)
+    expect(sessionsKept).toHaveBeenCalledWith({ agents: ['a1'], terminals: [] })
+    expect(lines()).toEqual([
+      'With Save sessions:',
+      '1 restarts and picks up its conversation.',
+      '2 tabs that have not started come back as they are.',
+      'Close sessions ends 1 and closes every tab.',
+    ])
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await show('close', open)
+    expect(lines()).toEqual([
+      'With Save sessions:',
+      '1 stops now and picks up its conversation at the next launch.',
+      '2 tabs that have not started come back as they are at the next launch.',
+      'Close sessions ends 1 and closes every tab.',
     ])
   })
 

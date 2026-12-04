@@ -19,6 +19,14 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   Persistent tab, which a quit or an update detaches from, and the next
  *   start reattaches to. Close sessions leaves them running too: their tabs
  *   close, but nothing ends them on the host.
+ * - a tab that has not started (notStarted: an agent session tab, local
+ *   or over SSH, with neverStarted set): nothing runs in it, because its
+ *   provider cannot launch (session-persistence.ts marks it so at the
+ *   restore) or a start of it was refused (TerminalView markNeverStarted).
+ *   So an update or a quit stops nothing there and has no conversation to
+ *   pick up: it comes back as it is, still Not started while its provider
+ *   stays off. Close sessions has nothing to end in it. It is not asked
+ *   about at an update (updateKeepQuestion), so main never counts it kept.
  * - the rest of the local Claude Code and Codex tabs: they restart and pick
  *   up their conversations (the conversation the app saved for each: a
  *   Claude Code session's by session-resume-enrich.ts, a Codex session's by
@@ -74,13 +82,22 @@ export function sshKeepsRunning(t: CloseDialogTab): boolean {
   return persistentTab(t.sshConfig, t.shellOnly === true) && t.sshTmuxPersistent !== false
 }
 
+/** An agent session tab that started nothing (see the file's head). A
+ *  Terminal only tab is never this kind, and a sign-in or install tab is
+ *  counted as one before this is asked. */
+function startedNothing(t: CloseDialogTab): boolean {
+  return t.neverStarted === true && !t.shellOnly
+}
+
 /** The update dialog's question to main: the open local tabs that are saved
  *  (not a sign-in or install tab), split into agent sessions and Terminal
- *  only tabs. Only a local tab's session can be held by the helper here. */
+ *  only tabs. Only a local tab's session can be held by the helper here, and
+ *  a tab that has not started has no session to hold, so it is not asked
+ *  about: the agent ids named are exactly the tabs counted as resume. */
 export function updateKeepQuestion(tabs: ReadonlyArray<CloseDialogTab>): UpdateKeepTabs {
   const local = tabs.filter((t) => t.sessionType === 'local' && !t.transient)
   return {
-    agents: local.filter((t) => !t.shellOnly).map((t) => t.id),
+    agents: local.filter((t) => !t.shellOnly && !startedNothing(t)).map((t) => t.id),
     terminals: local.filter((t) => t.shellOnly).map((t) => t.id),
   }
 }
@@ -90,6 +107,7 @@ export interface CloseDialogCounts {
   total: number
   kept: number
   ssh: number
+  notStarted: number
   resume: number
   sshRestart: number
   fresh: number
@@ -104,12 +122,14 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
   const keptAgents = mode === 'update' ? Math.min(Math.max(0, kept.agents), question.agents.length) : 0
   const keptTerminals = mode === 'update' ? Math.min(Math.max(0, kept.terminals), question.terminals.length) : 0
   let ssh = 0
+  let notStarted = 0
   let agents = 0
   let sshRestart = 0
   let terminals = 0
   let oneOff = 0
   for (const t of tabs) {
     if (t.transient) oneOff++
+    else if (startedNothing(t)) notStarted++
     else if (sshKeepsRunning(t)) ssh++
     else if (t.shellOnly) terminals++
     else if (t.sessionType === 'ssh') sshRestart++
@@ -119,6 +139,7 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
     total: tabs.length,
     kept: keptAgents + keptTerminals,
     ssh,
+    notStarted,
     resume: agents - keptAgents,
     sshRestart,
     fresh: terminals - keptTerminals,
@@ -175,6 +196,12 @@ const UPDATE_LINES = {
     it: 'It restarts as a new terminal.',
     all: 'All {n} terminals restart as new terminals.',
   },
+  notStarted: {
+    one: '1 tab that has not started comes back as it is.',
+    many: '{n} tabs that have not started come back as they are.',
+    it: 'It has not started and comes back as it is.',
+    all: 'All {n} tabs have not started and come back as they are.',
+  },
 } satisfies Record<string, KindLine>
 
 const QUIT_LINES = {
@@ -201,6 +228,12 @@ const QUIT_LINES = {
     many: '{n} terminals close and open again as new terminals at the next launch.',
     it: 'It closes and opens again as a new terminal at the next launch.',
     all: 'All {n} terminals close and open again as new terminals at the next launch.',
+  },
+  notStarted: {
+    one: '1 tab that has not started comes back as it is at the next launch.',
+    many: '{n} tabs that have not started come back as they are at the next launch.',
+    it: 'It has not started and comes back as it is at the next launch.',
+    all: 'All {n} tabs have not started and come back as they are at the next launch.',
   },
 } satisfies Record<string, KindLine>
 
@@ -230,11 +263,13 @@ export function closeDialogText(mode: 'close' | 'update', tabs: ReadonlyArray<Cl
     say(c.resume, UPDATE_LINES.resume)
     say(c.sshRestart, UPDATE_LINES.sshRestart)
     say(c.fresh, UPDATE_LINES.fresh)
+    say(c.notStarted, UPDATE_LINES.notStarted)
   } else {
     say(c.ssh, QUIT_LINES.ssh)
     say(c.resume, QUIT_LINES.resume)
     say(c.sshRestart, QUIT_LINES.sshRestart)
     say(c.fresh, QUIT_LINES.fresh)
+    say(c.notStarted, QUIT_LINES.notStarted)
   }
   say(c.oneOff, ONE_OFF_LINE)
   return { lead: SAVE_SESSIONS_LEAD, lines, close: closeLine(c) }
@@ -244,11 +279,12 @@ export function closeDialogText(mode: 'close' | 'update', tabs: ReadonlyArray<Cl
  *  Persistent one: its tab closes and its session keeps running on its host
  *  (a quit's or an update's teardown detaches tmux, pty-manager.ts
  *  gracefulExitPty, and lets go of a kept remote, remote-helper/session.ts
- *  RemoteHelperPty.kill). */
+ *  RemoteHelperPty.kill). A tab that has not started has no session, so it
+ *  closes with nothing to end and is left out of the count of what ends. */
 function closeLine(c: CloseDialogCounts): string {
-  const ends = c.total - c.ssh
-  if (c.ssh === 0) return c.total === 1 ? 'Close sessions ends it and closes its tab.' : `Close sessions ends all ${c.total} and closes their tabs.`
-  const running = c.ssh === 1 ? 'the SSH session keeps running on its host' : `the ${c.ssh} SSH sessions keep running on their hosts`
-  if (ends > 0) return `Close sessions ends ${ends} and closes every tab; ${running}.`
-  return `Close sessions closes ${c.total === 1 ? 'its tab' : 'every tab'}; ${running}.`
+  const ends = c.total - c.ssh - c.notStarted
+  if (c.ssh === 0 && c.notStarted === 0) return c.total === 1 ? 'Close sessions ends it and closes its tab.' : `Close sessions ends all ${c.total} and closes their tabs.`
+  const running = c.ssh === 0 ? '' : c.ssh === 1 ? '; the SSH session keeps running on its host' : `; the ${c.ssh} SSH sessions keep running on their hosts`
+  if (ends > 0) return `Close sessions ends ${ends} and closes every tab${running}.`
+  return `Close sessions closes ${c.total === 1 ? 'its tab' : 'every tab'}${running}.`
 }
