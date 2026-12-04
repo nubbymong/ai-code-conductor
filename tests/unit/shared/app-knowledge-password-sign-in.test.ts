@@ -58,7 +58,9 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     const remote = section('machines')
     expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
     // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
-    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not), and macOS and Windows hosts.')
+    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not), and Windows hosts.')
+    // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
+    expect(remote).not.toContain('and macOS and Windows hosts.')
     expect(remote).not.toContain('not through the helper yet are password sign-in')
     // The live check of planning #487: a refused password holds the machine to key sign-in, asking nothing, until the user acts.
     expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')

@@ -233,9 +233,10 @@ describe('the surface sweep for the Machines page', () => {
     expect(section.title).toBe('The Machines page')
     // 2.1.3-beta.17 A2 (aicc_planning#411): Linux machines join This computer, on Windows; the remote switch decides whether a tab uses them.
     // 2.1.3-beta.23 (aicc_planning#464): the section is Other machines on the page.
-    expect(section.body).toContain('In this release it holds This computer and, on Windows, Other machines: the Linux machines you added for Remote sessions through the session helper (a preview, below).')
+    // 2.1.3-beta.29 (plan section 7.6, L6.2): Macs are added there too.
+    expect(section.body).toContain('In this release it holds This computer and, on Windows, Other machines: the Linux machines and Macs you added for Remote sessions through the session helper (a preview, below).')
     expect(section.body).not.toContain('on Windows with Remote sessions through the session helper on')
-    expect(section.body).toContain('On Windows the Machines page also lists the Linux machines you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
+    expect(section.body).toContain('On Windows the Machines page also lists the Linux machines and Macs you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
     expect(section.body).not.toContain('one machine, This computer')
     expect(section.body).toContain('off by default')
     // Where the settings are is said once, for both; then each setting by name.
@@ -266,7 +267,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
     expect(body).toContain('filter the list by name or address, by kind (Windows, macOS, Linux or Raspberry Pi) and by status (Reachable, Not reachable or Not added yet), and sort it by Last seen (the default), Name or Kind')
-    expect(body).toContain('Add a machine there (a Linux machine, x86-64 or arm64)')
+    expect(body).toContain('Add a machine there (a Linux machine or a Mac, x86-64 or arm64)')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a machine too.
     expect(body).toContain('Each machine\'s card lists your Claude Code accounts, then your Codex accounts, under Accounts, folded to one line until you open it.')
