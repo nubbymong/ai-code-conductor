@@ -11,8 +11,10 @@
 // newest reading wins. Before its sessions report, the card says it waits for
 // its session's first reading and keeps the last reading with its age. A
 // session on another machine (an SSH tab, no local profile) counts too, filed
-// by the account email its status line reports. The background checker never
-// queues an account in use.
+// by the account email its status line reports. Its report carries no
+// transcript path, as the real SSH shim sends none (nubbymong/aicc_planning#516;
+// ssh-shim-account-delivery.test.ts feeds the shim's own POST body through the
+// ingest to the sink). The background checker never queues an account in use.
 //
 // The page's read (accountUsageNow, allAccountsUsageNow,
 // streamAccountsUsageNow) sends NOTHING for any account. Only the background
@@ -95,6 +97,7 @@ vi.mock('https', () => {
   return { default: { request }, request }
 })
 
+const { logInfo } = await import('../../src/main/debug-logger')
 const {
   fetchAccountUsage, accountUsageNow, allAccountsUsageNow, streamAccountsUsageNow, recordLiveUsageForSession,
   setLiveUsageTranscriptProfile, setLiveUsageSessionReports, _resetLiveUsageForTest, _resetSnapshotsForTest,
@@ -110,8 +113,6 @@ const { bandOf, usageRowEntry } = await import('../../src/renderer/utils/account
 const transcriptOf = (sessionId: string, profileId = profileBySession.get(sessionId)) =>
   `/profiles/${profileId}/projects/p/00000000-0000-4000-8000-000000000000.jsonl`
 const fakeFolderRule = (transcriptPath: string) => /^\/profiles\/([^/]+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(transcriptPath)?.[1]
-/** A transcript path on another machine: no profile folder here holds it. */
-const REMOTE_TRANSCRIPT = '/home/someone/.claude/projects/p/00000000-0000-4000-8000-000000000001.jsonl'
 
 const USAGE_HOST = 'api.anthropic.com'
 
@@ -140,8 +141,9 @@ function sessionDelivered(profileId: string, buckets: unknown[], opts: { hasCred
   recordLiveUsageForSession(sessionId, buckets, !!opts.hasCredits, transcriptOf(sessionId), Date.now() - (opts.ageMs ?? 0))
 }
 
-/** A session on another machine (no local profile) whose status line names `email`. */
-function sshDelivered(sessionId: string, email: unknown, buckets: unknown[], transcript: unknown = REMOTE_TRANSCRIPT, ageMs = 0): void {
+/** A session on another machine (no local profile) whose status line names
+ *  `email`. By default with no transcript path: the SSH shim sends none (#516). */
+function sshDelivered(sessionId: string, email: unknown, buckets: unknown[], transcript: unknown = undefined, ageMs = 0): void {
   profileBySession.set(sessionId, undefined)
   recordLiveUsageForSession(sessionId, buckets, false, transcript, Date.now() - ageMs, email)
 }
@@ -158,6 +160,7 @@ beforeEach(() => {
   remoteProfile.clear()
   seededSnapshots = {}
   requestedHosts.length = 0
+  vi.mocked(logInfo).mockClear()
   _resetLiveUsageForTest()
   _resetSnapshotsForTest() // so each test's seededSnapshots is hydrated fresh
   _resetUsageCheckerForTest()
@@ -356,13 +359,32 @@ describe('a session on another machine (SSH) counts as open on the account its s
     expect(r.buckets.map((b) => b.percent)).toEqual([44])
   })
 
-  it('a frame with no transcript path (a tab through the session helper, this computer\'s own figure) is never filed', async () => {
-    sshDelivered('helper-1', 'x@example.com', [bucket({ percent: 44 })], null)
-    sshDelivered('helper-2', 'x@example.com', [bucket({ percent: 44 })], '')
+  // nubbymong/aicc_planning#516: the shape a real SSH shim sends. Its report
+  // carried no transcript path, and the sink dropped it for that alone, so
+  // an account in use only over SSH read Not in use at its last reading.
+  it('the report a real SSH tab sends, with no transcript path, is filed under the account, and the account is in use (#516)', async () => {
+    sshDelivered('ssh-1', 'x@example.com', [bucket({ percent: 13 })], undefined)
 
+    expect(remoteProfile.get('ssh-1')).toBe('profile-x-1')
     const r = await accountUsageNow('profile-x-1')
-    expect(r.inSession).toBeUndefined()
-    expect(remoteProfile.size).toBe(0)
+    expect(r).toMatchObject({ status: 'ok', inSession: true, sessionReading: true })
+    expect(r.buckets.map((b) => b.percent)).toEqual([13])
+    expect(requestedHosts).toEqual([])
+  })
+
+  it('a report that is not filed says why in the log, once per session, with neither the email nor a path (#516)', async () => {
+    sshDelivered('ssh-1', 'someone-else@example.com', [bucket()])
+    sshDelivered('ssh-1', 'someone-else@example.com', [bucket()])
+    sshDelivered('ssh-2', undefined, [bucket()])
+    sshDelivered('ssh-3', 'x@example.com', [bucket()]) // filed: no line
+
+    const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[account-usage]'))
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toContain('session ssh-1 ')
+    expect(lines[0]).toContain('no account profile on this computer has the email its status line names')
+    expect(lines[1]).toContain('session ssh-2 ')
+    expect(lines[1]).toContain('its status line names no account email')
+    for (const l of lines) expect(l).not.toMatch(/@|example|\//)
   })
 
   it('an email this computer holds no profile for, or none at all, files nothing', async () => {
@@ -384,7 +406,7 @@ describe('a session on another machine (SSH) counts as open on the account its s
 
   it('local and SSH sessions on one account: the newest reading wins', async () => {
     sessionDelivered('profile-x-1', [bucket({ percent: 10 })], { ageMs: 30_000 })
-    sshDelivered('ssh-1', 'x@example.com', [bucket({ percent: 15 })], REMOTE_TRANSCRIPT, 1_000)
+    sshDelivered('ssh-1', 'x@example.com', [bucket({ percent: 15 })], undefined, 1_000)
 
     expect((await accountUsageNow('profile-x-1')).buckets.map((b) => b.percent)).toEqual([15])
   })

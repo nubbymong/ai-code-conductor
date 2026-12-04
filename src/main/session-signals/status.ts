@@ -85,6 +85,17 @@ export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
+/** How the fan-out reads a payload's usage (nubbymong/aicc_planning#516). */
+export interface DeliverStatusOptions {
+  /** The bars are this computer's own reading of the account, not the
+   *  session's: a frame of a tab through the session helper, whose bars
+   *  statusline-watcher.ts joins from what main already holds. They go to the
+   *  strip, never to the usage sink, which would file main's own reading back
+   *  as the tab's live one. The tab's own windows reach its account through
+   *  noteHelperReading and recordHelperTabUsage instead. */
+  usageIsThisComputers?: boolean
+}
+
 /**
  * Common fan-out for any parsed StatuslineData payload — used by both the
  * file watcher and the SSH OSC sentinel dispatch path. Sends to the renderer
@@ -95,7 +106,7 @@ export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
  * rebuild on EVERY tick — the ~30s UI freeze). The tokenomics worker now
  * indexes from raw transcripts on its own fs-watch/timer.
  */
-export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWindow | null) | null): void {
+export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWindow | null) | null, opts: DeliverStatusOptions = {}): void {
   // Copilot review on PR #31 (p9.17): decorate with accountColour HERE,
   // at the renderer-send site, so the ContextBar sees accountColour. Decorate
   // once and forward the enriched object to every consumer.
@@ -137,16 +148,20 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // Plan P2: harvest the account-level usage this session just delivered so the
   // account-usage page can reuse an OPEN account's figure. Read from raw `data`
   // (account-level, so unaffected by the subagent model/effort strip on
-  // forDisplay). Best-effort and guarded: the sink resolves the session's profile
-  // and stores nothing for an SSH or default-home session, and must never break
-  // the fan-out.
+  // forDisplay). Best-effort and guarded: the sink resolves the session's
+  // profile, and must never break the fan-out.
   // nubbymong/aicc_planning#509: with Claude Code's own 5-hour and weekly
   // windows (statuslineUsageOf), so a reading reaches the account even when
   // the status line script read no usage of its own.
-  const usage = data.sessionId && statuslineUsageSink ? statuslineUsageOf(data) : []
+  // nubbymong/aicc_planning#516: a payload whose bars are this computer's own
+  // reading (a helper tab's frame) is never offered to the sink.
+  const usage = data.sessionId && statuslineUsageSink && !opts.usageIsThisComputers ? statuslineUsageOf(data) : []
   if (data.sessionId && usage.length > 0 && statuslineUsageSink) {
-    // The transcript path goes with it: the sink files the figure under a
-    // profile only when the transcript lies in that profile's folder.
+    // The transcript path and the account email go with it: a session on
+    // this computer is filed under its profile only when the transcript lies
+    // in that profile's folder; a session with no local profile (an SSH tab,
+    // whose shim sends no transcript path) under the profile that holds the
+    // email its status line names.
     try { statuslineUsageSink(data.sessionId, usage, data.rateLimitExtra != null, data.transcriptPath, data.accountEmail) } catch { /* sink must not break fan-out */ }
   }
   // Sentinel Trigger A: observe the raw model id (modelId preferred; fall back to

@@ -128,9 +128,10 @@ export function dispatchSSHStatuslineUpdate(json: string, fromSessionId?: string
  * this computer holds of that account (setHelperAccount), joined to each
  * frame here, each through its own gate. A frame of a tab whose account this
  * computer holds also asks for that reading again once it is due. The bars
- * joined here are that reading: the fan-out offers them to the usage sink as
- * any frame's, and the sink files nothing for them, since the frame carries
- * no transcript path (usage/account-usage.ts recordLiveUsageForSession).
+ * joined here are that reading, so the fan-out is told they are this
+ * computer's own (usageIsThisComputers) and offers them to no usage sink
+ * (nubbymong/aicc_planning#516: the sink no longer tells a helper frame by its
+ * missing transcript path, which a plain SSH tab's report lacks too).
  *
  * nubbymong/aicc_planning#509: the tab is a session open on that account, so
  * its 5-hour and weekly windows (the frame's rateLimitCurrent and
@@ -146,7 +147,7 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   } = line
   const data = sanitiseSentinelPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
-  deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, sshDispatchWindow)
+  deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, sshDispatchWindow, { usageIsThisComputers: true })
   // New windows from the tab: filed, then the strip's reading is read again.
   if (noteHelperReading(appPtyId, data)) return
   refreshHelperUsageIfDue(appPtyId)
@@ -249,10 +250,11 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   return out
 }
 
-/** The tab's account fields alone, at once (before its first status frame). */
+/** The tab's account fields alone, at once (before its first status frame).
+ *  Its bars are this computer's own reading, as a frame's are. */
 function deliverHelperAccount(appPtyId: string): void {
   if (!sshDispatchWindow || !helperAccounts.has(appPtyId)) return
-  deliverStatus({ sessionId: appPtyId, ...helperAccountFields(appPtyId) }, sshDispatchWindow)
+  deliverStatus({ sessionId: appPtyId, ...helperAccountFields(appPtyId) }, sshDispatchWindow, { usageIsThisComputers: true })
 }
 
 /** One usage reading of a held account's tab; delivered when it lands, if that start still stands. */
