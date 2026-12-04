@@ -76,7 +76,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 /** The other holds, as their modules time them (each stand-in on the fake clock):
  *  - the session folders' owner-only step: work that ends `ms` after it is
  *    set (then nothing is wanted), or never; one work for every caller (a
- *    call while it runs joins it, as the real one joins the same icacls runs
+ *    call while it runs joins it, as the real one joins the same folder-rights runs
  *    and the same rebuild), each call waiting at most the `waitMs` it is
  *    given and answering whether the work ended in time
  *    (spawn-folders-ahead.ts hardenSpawnFoldersAhead);
