@@ -60,3 +60,33 @@ Still open:
 - The e2e header and reset checks run only on a CI dispatch with snap_e2e.
 - The user-facing surface sweep (tips, tour, README) for the Resets column and the hot model line
   is for the release.
+
+Round 2 (one MINOR left by the recheck): the third line is out again.
+
+- The recheck of the round above left one MINOR: 6e9f6fe5 gave a hot per-model window ("Opus 92%
+  used", 90% or more) a line of its own, making that closed line 84 px, while LINE_HEIGHTS_PX
+  still said [64], the e2e width walk checks every closed line against it, and three file headers
+  and the beta.28 pin say 64 px. The line reversed the rule of the Accounts ledger the owner
+  approved on 3 Dec (planning #517): a closed line has one shape, 64 px, and a hot model takes no
+  line of its own. The orchestrator took the recheck's second branch, under the owner's standing
+  rules (no option rounds on wording or data; the agreed design first).
+- Every closed line is 64 px again; layout.ts's comment says one shape. The hot model is named on
+  the last account-wide line, as beta.28 does, but over that line's bar, in the bar's own track
+  (a 16 px caption in the warning colour over the 4 px bar, so the line keeps its 20 px), never
+  in the Resets track: every line keeps its own reset there and the column stays whole, which is
+  what the earlier "hot model took the reset cell" finding asked for. It also stays when the
+  weekly window is the used-up one (its "back" is in the Resets track). accounts-model-hot, -name
+  and -figure are back; the name is cut first (whole in the toggle's tooltip), the figure never.
+  The step 1 fragment's open point that the note "still takes the line's reset cell" is no longer
+  true.
+- The room: the bar's track is 96 px at the Usage floor (402 px). accounts-widths.test.ts measures
+  the caption in the page's Inter, en-US and en-GB: the figure is whole beside the name; Fable,
+  Opus and Sonnet fit with any figure to 99% used, Fable and Opus with 100% used. The decision
+  asked that the longest label plus "100% used" fit its tracks: it does not, by 4 px for a used-up
+  Sonnet and by most of the name for a Codex limit's "GPT-5.3-Codex-Spark Weekly" (the bar's
+  track is 96 of the 228 px that label, bar and figure share, and the line's own label and
+  figure keep theirs). Both are cut at the floor only; the tooltip says them whole. A wider bar
+  floor would take room from the Resets column or move the Usage floor, which the decision left
+  alone: for the owner.
+- Measured, not seen: how the caption sits over the bar (baseline 2 px above the line's other
+  words) is owed a look in the pre-stable review, with the light-theme marks.
