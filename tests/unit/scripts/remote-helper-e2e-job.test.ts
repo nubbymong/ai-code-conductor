@@ -287,6 +287,26 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(device).not.toMatch(/sha256sum|stat -c|pgrep -a/)
   })
 
+  // 2.1.3-beta.29 (plan section 5.8, step L5.3): a joined process command line cannot show argument boundaries.
+  it('reads the CLI\'s exact argv from the fake CLI\'s own argv answer, on every leg, and reads no process\'s command line for it', () => {
+    const device = read(LIVE)
+    expect(device).toContain("pty.write('argv\\r')")
+    expect(device).toContain('const ARGV_LINE = /argv (\\d+): ([0-9a-f,]*)\\r?\\n/')
+    expect(device).toContain("const argv = list.split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))")
+    expect(device).toContain('expect(argv.length).toBe(Number(count))')
+    expect(device).toContain('expect(argv).toEqual(plan.spec.argv.slice(8))')
+    // No read of /proc anywhere in the device check: the loose check goes through host-tools.ts.
+    expect(device).not.toMatch(/\/proc\/|base64 </)
+    // The fake CLI answers it (our program), and a Rust test beside the others that start it reads the answer back.
+    const cli = read('helper/src/bin/aicc-fake-cli.rs')
+    expect(cli).toContain('if text == "argv" {')
+    expect(cli).toContain('let all: Vec<String> = std::env::args_os().map(|a| hex(&os_bytes(&a))).collect();')
+    expect(cli).toContain('let _ = writeln!(out, "argv {}: {}", all.len(), all.join(","));')
+    const rust = read('helper/tests/fake_cli_argv.rs')
+    expect(rust).toContain('const FAKE: &str = env!("CARGO_BIN_EXE_aicc-fake-cli");')
+    expect(rust).toContain('run(args, "argv\\n")')
+  })
+
   // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a
   // review on the machine, after the device check, never beside it. Its
   // caller is real Claude Code 2.1.332 (plan 6.3's CI line), the one install

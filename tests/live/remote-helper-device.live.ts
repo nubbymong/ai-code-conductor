@@ -171,6 +171,9 @@ function memoryStore(): MachineStore {
  *  prints comes before it, and only what comes after it is read. */
 const OWN = 'AICC-E2E-OWN'
 
+/** The fake CLI's answer to `argv`: its count, then each argument in hex. */
+const ARGV_LINE = /argv (\d+): ([0-9a-f,]*)\r?\n/
+
 /** One plain ssh exec for the test's own steps (not the app's): the same
  *  fixed options. `out` is the command's own output, after OWN. */
 function sshRun(command: string, input?: Buffer): { code: number | null; out: string; err: string } {
@@ -1033,10 +1036,16 @@ describe('remote helper on a real Linux host', () => {
       await until('the setup script', () => out.includes('D8A:'))
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
       expect(out).toContain('D8A:0:none')
-      // Its program and arguments, read from the fake CLI's own command line there (NUL between them).
-      const line = sshRun(`p=$(pgrep -n -u "$(id -u)" -f -- "^${d}/aicc-fake-cli( |$)") && base64 < /proc/$p/cmdline | tr -d '\\n'`).out.trim()
-      const argv = Buffer.from(line, 'base64').toString('utf8').split('\0').slice(0, -1)
+      // Its program and arguments as it was handed them at its start, from the
+      // fake CLI's own `argv` answer: each in hex, so every boundary shows, on
+      // any host system (2.1.3-beta.29, plan section 5.8; a joined process
+      // command line cannot show where one argument ends).
+      pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => ARGV_LINE.test(out))
+      const [, count, list] = ARGV_LINE.exec(out)!
+      const argv = list.split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
       note('d8-4-cli-argv', argv)
+      expect(argv.length).toBe(Number(count))
       expect(argv).toEqual(plan.spec.argv.slice(8))
       const physical = sshRun(`cd -- "${d}" && pwd -P`).out.trim()
       pty.write('pwd\r')
