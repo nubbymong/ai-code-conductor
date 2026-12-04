@@ -16,12 +16,15 @@
 //    the regular weight and at the medium one a reset takes under the
 //    Resets soonest sort, fits RESETS_PX whole with 2 px to spare, and
 //    RESETS_PX is no wider than that (the rest is the bar's); its heading
-//    fits too; its words are the same in every locale (the exact day and
-//    time is its tooltip, which has no track);
+//    fits too; its words call no locale formatting, so they are the same
+//    in every locale (the test checks en-US against en-GB; the exact day
+//    and time is its tooltip, which has no track);
 //  - the header's wait, in the tracks before Resets at the Usage floor: under
 //    ten minutes it fits on one line beside "Usage"; an hour or more does
 //    not, so the header row must be able to grow with it, and it wraps to
-//    two lines there, never three;
+//    two lines there, never three. Between the two (ten minutes to an
+//    hour) it is within a pixel of one line and kerning decides, so only
+//    "no more than two lines" is held there;
 //  - the caption that names a per-model window at 90% or more over a closed
 //    line's bar ("Opus 92% used", in the bar's own track, so it never takes a
 //    reset's place): at the Usage floor every name Claude readings carry fits
@@ -77,9 +80,10 @@ const DAY = 24 * HOUR
 const NOW = new Date(2026, 11, 3, 14, 18, 0).getTime()
 
 /** Every Resets value the column can show in `locale`, counted from NOW:
- *  for every minute of the week ahead (half a minute in, so each whole
- *  minute is counted once) and every hour from then to 99 days ahead, when
- *  a window resets and when a used-up one is back; then, when one reset,
+ *  for every minute of the week ahead (half a minute short of it, which the
+ *  round-up makes that minute, so each is counted once) and every hour from
+ *  then to 99 days ahead, when a window resets and when a used-up one is
+ *  back; then, when one reset,
  *  for every minute of the hour before, every hour of the day before and
  *  every day to 999 days before. */
 function resetValues(locale: string): string[] {
@@ -89,8 +93,8 @@ function resetValues(locale: string): string[] {
       out.push(resetText(bucket(NOW + ms), NOW, false))
       out.push(resetText(bucket(NOW + ms, 100), NOW, true))
     }
-    for (let m = 0; m < 7 * 24 * 60; m++) ahead(m * MIN + 30_000)
-    for (let h = 7 * 24; h < 100 * 24; h++) ahead(h * HOUR + 30_000)
+    for (let m = 1; m <= 7 * 24 * 60; m++) ahead(m * MIN - 30_000)
+    for (let h = 7 * 24 + 1; h < 100 * 24; h++) ahead(h * HOUR - 30_000)
     const ago = (ms: number) => out.push(resetText(bucket(NOW - ms), NOW, false))
     for (let m = 0; m < 60; m++) ago(m * MIN + 30_000)
     for (let h = 1; h < 24; h++) ago(h * HOUR + 30_000)
@@ -105,10 +109,15 @@ describe('the Resets column, measured in the page\'s font (planning #518)', () =
     expect(tracks.resets).toBe(RESETS_PX)
   })
 
-  it('every value it can show fits RESETS_PX whole, and its words are the same in every locale', () => {
+  it('every value it can show fits RESETS_PX whole; its words call no locale formatting (en-US and en-GB give the same list)', () => {
     const values = resetValues('en-US')
-    // No date, time or number format of the reader's: the same words in another clock.
+    // The words call no date, time or number format of the reader's, so they
+    // cannot differ; this checks it against another locale and clock.
     expect(resetValues('en-GB')).toEqual(values)
+    // The sweep reaches both ends of what the column can show: a minute, a
+    // week, and 99 days 23 hours (the longest wait it measures).
+    for (const v of ['in 1m', 'in 7d', 'in 99d 23h', 'back in 1m', 'back in 7d', 'back in 99d 23h']) expect(values, v).toContain(v)
+    expect(values).not.toContain('in 100d')
     // Each kind of value is there, so the measure cannot pass on an empty list.
     for (const kind of [/^in \d+m$/, /^in \d+h \d+m$/, /^in \d+h$/, /^in \d+d \d+h$/, /^in \d+d$/, /^back in \d+m$/, /^back in \d+h \d+m$/, /^back in \d+d \d+h$/, /^reset just now$/, /^reset \d+m ago$/, /^reset \d+h ago$/, /^reset \d+d ago$/]) {
       expect(values.some((v) => kind.test(v)), String(kind)).toBe(true)
@@ -190,7 +199,7 @@ describe('the header\'s wait, measured in the page\'s font (planning #518)', () 
     }
   })
 
-  it('wraps to two lines there, never three; a wait of ten minutes to an hour is within a pixel of one line, and never more than two', () => {
+  it('wraps to two lines there, never three; a wait of ten minutes to an hour is never more than two lines either', () => {
     for (const ms of long) expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBe(2)
     for (const ms of [10 * 60_000, (3600 - 1) * 1000]) expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBeLessThanOrEqual(2)
   })
