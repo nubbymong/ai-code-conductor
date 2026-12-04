@@ -26,11 +26,11 @@ import yaml from 'js-yaml'
  * From 2.1.3-beta.19 (section 1.3) it also carries the arm64 static Linux
  * helper the arm64 job's artifact puts in helper/target/helper-linux-musl-arm64/,
  * as resources/helper/linux-arm64/aicc-helper, by a folder entry of its own.
- * From 2.1.3-beta.29 (plan section 5.3) it carries five host helpers, one per
- * row of the host table, each by a folder entry of its own: the 32-bit ARM
- * Linux helper (helper/target/helper-linux-musl-armv7/) and the two macOS
+ * From 2.1.3-beta.29 (plan section 5.3) it carries four host helpers, one per
+ * row of the host table, each by a folder entry of its own: the two macOS
  * helpers (helper/target/helper-darwin-arm64/, helper/target/helper-darwin-x64/)
- * join them, as resources/helper/<row id>/aicc-helper.
+ * join them, as resources/helper/<row id>/aicc-helper. The 32-bit ARM Linux row
+ * is on HOLD (plan step L5.11), so no 32-bit ARM helper is carried.
  */
 
 const ROOT = resolve(__dirname, '../../..')
@@ -144,10 +144,7 @@ const HELPER_FILES = [
   'helper/target/aarch64-unknown-linux-musl/release/aicc-helper',
   'helper/target/aarch64-unknown-linux-musl/release/aicc-helper.d',
   'helper/target/helper-linux-musl-arm64/aicc-fake-cli',
-  // The three builds 2.1.3-beta.29 adds, and anything else beside their files.
-  'helper/target/armv7-unknown-linux-musleabihf/release/aicc-helper',
-  'helper/target/armv7-unknown-linux-musleabihf/release/aicc-helper.d',
-  'helper/target/helper-linux-musl-armv7/aicc-fake-cli',
+  // The two builds 2.1.3-beta.29 adds, and anything else beside their files.
   'helper/target/aarch64-apple-darwin/release/aicc-helper',
   'helper/target/x86_64-apple-darwin/release/aicc-helper',
   'helper/target/helper-darwin-arm64/aicc-fake-cli',
@@ -173,15 +170,14 @@ const SHIPPED = {
 } as const
 
 /**
- * The six more files the Windows package carries: the static Linux helper
- * (x86-64, 2.1.3-beta.17), the arm64 one (2.1.3-beta.19), the 32-bit ARM one
- * and the two macOS ones (2.1.3-beta.29), in the host table's order, then the
- * manifest, each by a folder entry with a one-file filter.
+ * The five more files the Windows package carries: the static Linux helper
+ * (x86-64, 2.1.3-beta.17), the arm64 one (2.1.3-beta.19) and the two macOS
+ * ones (2.1.3-beta.29), in the host table's order, then the manifest, each by
+ * a folder entry with a one-file filter.
  */
 const WIN_LINUX = [
   { entry: { from: 'helper/target/helper-linux-musl', to: 'helper/linux-x64', filter: ['aicc-helper'] }, file: 'helper/target/helper-linux-musl/aicc-helper' },
   { entry: { from: 'helper/target/helper-linux-musl-arm64', to: 'helper/linux-arm64', filter: ['aicc-helper'] }, file: 'helper/target/helper-linux-musl-arm64/aicc-helper' },
-  { entry: { from: 'helper/target/helper-linux-musl-armv7', to: 'helper/linux-armv7', filter: ['aicc-helper'] }, file: 'helper/target/helper-linux-musl-armv7/aicc-helper' },
   { entry: { from: 'helper/target/helper-darwin-arm64', to: 'helper/darwin-arm64', filter: ['aicc-helper'] }, file: 'helper/target/helper-darwin-arm64/aicc-helper' },
   { entry: { from: 'helper/target/helper-darwin-x64', to: 'helper/darwin-x64', filter: ['aicc-helper'] }, file: 'helper/target/helper-darwin-x64/aicc-helper' },
   { entry: { from: 'helper/target/helper-manifest', to: 'helper', filter: ['manifest.json'] }, file: 'helper/target/helper-manifest/manifest.json' },
@@ -214,7 +210,7 @@ describe('the installer ships the release session helper and nothing else of hel
     for (const [platform, want] of Object.entries(SHIPPED)) {
       const section = packagingEntries(pkg.build[platform]).filter((e) => e.list !== 'files')
       const helperEntries = section.filter((e) => normPath(e.value).startsWith('helper'))
-      // Windows: the helper, then the five host helpers and their manifest.
+      // Windows: the helper, then the four host helpers and their manifest.
       expect(helperEntries, platform).toHaveLength(platform === 'win' ? 1 + WIN_LINUX.length : 1)
       const raw = ([] as unknown[]).concat(pkg.build[platform].extraResources ?? []).find((x) => !!x && typeof x === 'object' && (x as { from?: string }).from === want.entry.from)
       expect(raw, platform).toEqual(want.entry)
@@ -223,7 +219,7 @@ describe('the installer ships the release session helper and nothing else of hel
     }
   })
 
-  it('the Windows package carries the five host helpers and their manifest, each by a folder entry that takes its one file (2.1.3-beta.17; arm64 from 2.1.3-beta.19; 32-bit ARM and macOS from 2.1.3-beta.29)', () => {
+  it('the Windows package carries the four host helpers and their manifest, each by a folder entry that takes its one file (2.1.3-beta.17; arm64 from 2.1.3-beta.19; macOS from 2.1.3-beta.29)', () => {
     const raw = ([] as unknown[]).concat(pkg.build.win.extraResources ?? [])
     expect(raw).toEqual([SHIPPED.win.entry, ...WIN_LINUX.map((w) => w.entry)])
     for (const want of WIN_LINUX) {
@@ -239,18 +235,16 @@ describe('the installer ships the release session helper and nothing else of hel
     const src = readFileSync(resolve(ROOT, 'scripts/verify-bundled-helper.mjs'), 'utf-8')
     expect(src).toContain(`export const LINUX_HELPER_SOURCE = '${WIN_LINUX[0].file}'`)
     expect(src).toContain(`export const LINUX_ARM64_HELPER_SOURCE = '${WIN_LINUX[1].file}'`)
-    expect(src).toContain(`export const MANIFEST_SOURCE = '${WIN_LINUX[5].file}'`)
+    expect(src).toContain(`export const MANIFEST_SOURCE = '${WIN_LINUX[4].file}'`)
     expect(src).toContain("export const LINUX_HELPER = 'linux-x64/aicc-helper'")
     expect(src).toContain("export const LINUX_ARM64_HELPER = 'linux-arm64/aicc-helper'")
-    expect(src).toContain(`export const LINUX_ARMV7_HELPER_SOURCE = '${WIN_LINUX[2].file}'`)
-    expect(src).toContain(`export const DARWIN_ARM64_HELPER_SOURCE = '${WIN_LINUX[3].file}'`)
-    expect(src).toContain(`export const DARWIN_X64_HELPER_SOURCE = '${WIN_LINUX[4].file}'`)
-    expect(src).toContain("export const LINUX_ARMV7_HELPER = 'linux-armv7/aicc-helper'")
+    expect(src).toContain(`export const DARWIN_ARM64_HELPER_SOURCE = '${WIN_LINUX[2].file}'`)
+    expect(src).toContain(`export const DARWIN_X64_HELPER_SOURCE = '${WIN_LINUX[3].file}'`)
     expect(src).toContain("export const DARWIN_ARM64_HELPER = 'darwin-arm64/aicc-helper'")
     expect(src).toContain("export const DARWIN_X64_HELPER = 'darwin-x64/aicc-helper'")
     // Each host helper's entry copies its file to resources/helper/<row id>/, in the host table's order.
-    const rowIds = WIN_LINUX.slice(0, 5).map((w) => w.entry.to.slice('helper/'.length))
-    expect(rowIds).toEqual(['linux-x64', 'linux-arm64', 'linux-armv7', 'darwin-arm64', 'darwin-x64'])
+    const rowIds = WIN_LINUX.slice(0, 4).map((w) => w.entry.to.slice('helper/'.length))
+    expect(rowIds).toEqual(['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64'])
     for (const id of rowIds) expect(src).toContain(`id: '${id}'`)
   })
 
@@ -380,10 +374,10 @@ describe('the installer ships the release session helper and nothing else of hel
     const ci = yaml.load(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf-8')) as { jobs: Record<string, { if?: string; needs?: unknown; steps: Step[] }> }
     // Windows (from 2.1.3-beta.17): a job of its own, for a release/* source
     // branch only, that needs the jobs building the helpers it carries for
-    // other machines (the 32-bit ARM and macOS ones from 2.1.3-beta.29).
+    // other machines (the macOS ones from 2.1.3-beta.29).
     const win = ci.jobs['release-windows-installer']
     expect(win.if).toContain("startsWith(github.head_ref, 'release/')")
-    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-linux-armv7', 'release-helper-darwin'])
+    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
     for (const id of win.needs as string[]) expect(ci.jobs[id].if, id).toBe(win.if)
     const ws = win.steps
     const wat = (pred: (s: Step) => boolean, what: string) => {
@@ -398,12 +392,10 @@ describe('the installer ships the release session helper and nothing else of hel
     const armDownload = wat((s) => s.name === 'Download the static arm64 Linux helper', 'the arm64 Linux helper download')
     expect(ws[armDownload].with).toEqual({ name: 'helper-linux-musl-arm64-installer', path: 'helper/target/helper-linux-musl-arm64' })
     const newDownloads = [
-      wat((s) => s.name === 'Download the static 32-bit ARM Linux helper', 'the 32-bit ARM Linux helper download'),
       wat((s) => s.name === 'Download the arm64 macOS helper', 'the arm64 macOS helper download'),
       wat((s) => s.name === 'Download the x86-64 macOS helper', 'the x86-64 macOS helper download'),
     ]
     expect(newDownloads.map((i) => ws[i].with)).toEqual([
-      { name: 'helper-linux-musl-armv7-installer', path: 'helper/target/helper-linux-musl-armv7' },
       { name: 'helper-darwin-arm64-installer', path: 'helper/target/helper-darwin-arm64' },
       { name: 'helper-darwin-x64-installer', path: 'helper/target/helper-darwin-x64' },
     ])

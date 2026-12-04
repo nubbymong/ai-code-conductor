@@ -4,7 +4,7 @@ import { posix, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
-import { DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPER_SOURCE, LINUX_ARMV7_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
+import { DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 
 /**
  * 2.1.3-beta.17 (A1, remote step 1): the Windows installer carries the static
@@ -23,14 +23,13 @@ import { DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPE
  * helper-linux-arm64), and the Windows jobs need both Linux jobs and download
  * both files before the manifest is written.
  *
- * From 2.1.3-beta.29 (plan sections 5.5 and 5.6, aicc_planning#490) it also
- * carries the static 32-bit ARM Linux helper and the two macOS helpers. Each
- * release twin (release.yml helper-linux-armv7 and helper-darwin, and the
- * release/* test installer's release-helper-linux-armv7 and
- * release-helper-darwin) runs its Helper job's steps after the toolchain
- * step word for word, controls included, but for the macOS job's test run,
- * and the Windows jobs need all four jobs and download all five files before
- * the manifest is written.
+ * From 2.1.3-beta.29 (plan section 5.6, aicc_planning#490) it also carries
+ * the two macOS helpers. Each release twin (release.yml helper-darwin, and the
+ * release/* test installer's release-helper-darwin) runs the macOS Helper
+ * job's steps after the toolchain step word for word, controls included, but
+ * for its test run, and the Windows jobs need all three jobs and download all
+ * four files before the manifest is written. The 32-bit ARM Linux row is on
+ * HOLD (plan step L5.11), so neither workflow builds its helper.
  *
  * Not checked here: that the musl build links and that readelf prints what
  * the check looks for (only CI builds Rust; the check proves itself on the
@@ -51,21 +50,15 @@ const THREE = ['Build the static Linux helper', 'Check the Linux helper is stati
 /** The arm64 Helper job's four steps that make the arm64 static Linux helper (2.1.3-beta.19). */
 const ARM_FOUR = ['Build the static arm64 Linux helper', 'Check the arm64 Linux helper is static', 'Run the arm64 Linux helper once', 'Upload the static arm64 Linux helper']
 const DEBUG_BUILD = 'Build the glibc debug helper the static check compares against'
-/**
- * The 32-bit ARM Helper job's steps after its toolchain step (2.1.3-beta.29):
- * all of them, as that job runs nothing it built (facts F2 and F14).
- */
-const V7_STEPS = ['Build the static 32-bit ARM Linux helper', 'Make the negative controls of the 32-bit ARM check', 'Check the 32-bit ARM Linux helper is static', 'Write the manifest for the 32-bit ARM Linux helper', 'Upload the static 32-bit ARM Linux helper']
 /** The macOS Helper job's steps after its toolchain step, all but its test run (2.1.3-beta.29). */
 const MAC_STEPS = ['Build the arm64 macOS helper', 'Build the x86-64 macOS helper', 'Make the negative controls of the macOS checks', 'Check the macOS helpers', 'Run the macOS helpers once', 'Write the manifest for the macOS helpers', 'Upload the arm64 macOS helper', 'Upload the x86-64 macOS helper']
 const MAC_TEST = 'Test the helper on x86-64 macOS, under Rosetta'
 /**
- * The three files new in 2.1.3-beta.29, as the Windows jobs take them: the
+ * The two files new in 2.1.3-beta.29, as the Windows jobs take them: the
  * download step's name, the Helper job and upload step it comes from, and
  * the dev folder package.json copies (scripts/verify-bundled-helper.mjs).
  */
 const NEW_FILES = [
-  ['Download the static 32-bit ARM Linux helper', 'helper-linux-armv7', 'Upload the static 32-bit ARM Linux helper', LINUX_ARMV7_HELPER_SOURCE],
   ['Download the arm64 macOS helper', 'helper-darwin', 'Upload the arm64 macOS helper', DARWIN_ARM64_HELPER_SOURCE],
   ['Download the x86-64 macOS helper', 'helper-darwin', 'Upload the x86-64 macOS helper', DARWIN_X64_HELPER_SOURCE],
 ] as const
@@ -197,18 +190,10 @@ describe('release.yml: an arm64 job builds the arm64 static Linux helper with th
   })
 })
 
-describe('release.yml: a 32-bit ARM job and a macOS job build the new helpers with their Helper jobs\' steps (2.1.3-beta.29)', () => {
-  it('the 32-bit ARM job: on GitHub\'s arm64 runner, needs the gate, no condition (a dry run runs it too), the 32-bit ARM Helper job\'s steps word for word, controls included, and like that job it runs nothing it built', () => {
-    const v7 = release.jobs['helper-linux-armv7']
-    expect(v7, 'release.yml has no helper-linux-armv7 job').toBeDefined()
-    expect(v7.name).toBe('Static 32-bit ARM Linux helper')
-    expect(v7['runs-on']).toBe('ubuntu-24.04-arm')
-    expect(needsOf(v7)).toEqual(['gate'])
-    expect(v7.if).toBeUndefined()
-    expect(v7.env).toEqual(release.jobs['helper-linux'].env)
-    expectTwin(v7, ci.jobs['helper-linux-armv7'], V7_STEPS, (n) => n)
-    expect(step(v7, 'Upload the static 32-bit ARM Linux helper').with).toMatchObject({ name: 'helper-linux-musl-armv7', path: posix.dirname(LINUX_ARMV7_HELPER_SOURCE) })
-    expect(JSON.stringify(v7)).not.toMatch(/qemu|binfmt|setarch|apt-get|\bsudo\b|cargo (test|run)\b/)
+describe('release.yml: a macOS job builds the new helpers with the macOS Helper job\'s steps (2.1.3-beta.29)', () => {
+  // The 32-bit ARM Linux row is on HOLD (plan step L5.11): no job builds, checks or uploads its helper.
+  it('no job builds a 32-bit ARM helper while that row is on HOLD', () => {
+    for (const [id, j] of Object.entries(release.jobs)) expect(JSON.stringify(j), id).not.toMatch(/armv7|musleabihf|elf32-arm/)
   })
 
   it('the macOS job: on the macOS runner, needs the gate, no condition, the macOS Helper job\'s steps word for word (both builds and ad hoc signatures, the three checks and their controls, one run of each), all but its test run', () => {
@@ -227,8 +212,8 @@ describe('release.yml: a 32-bit ARM job and a macOS job build the new helpers wi
   })
 
   it('every helper job of release.yml uploads under a name of its own', () => {
-    const names = ['helper-linux', 'helper-linux-arm64', 'helper-linux-armv7', 'helper-darwin'].flatMap((id) => release.jobs[id].steps.filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')).map((s) => s.with!.name))
-    expect(names).toEqual(['helper-linux-musl', 'helper-linux-musl-arm64', 'helper-linux-musl-armv7', 'helper-darwin-arm64', 'helper-darwin-x64'])
+    const names = ['helper-linux', 'helper-linux-arm64', 'helper-darwin'].flatMap((id) => release.jobs[id].steps.filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')).map((s) => s.with!.name))
+    expect(names).toEqual(['helper-linux-musl', 'helper-linux-musl-arm64', 'helper-darwin-arm64', 'helper-darwin-x64'])
   })
 })
 
@@ -236,7 +221,7 @@ describe('release.yml: build-windows packages the static Linux helper and its ma
   const win = release.jobs['build-windows']
 
   it('needs every helper job, beside the gate and the green-run lookup', () => {
-    expect(needsOf(win)).toEqual(['gate', 'ci-reuse', 'helper-linux', 'helper-linux-arm64', 'helper-linux-armv7', 'helper-darwin'])
+    expect(needsOf(win)).toEqual(['gate', 'ci-reuse', 'helper-linux', 'helper-linux-arm64', 'helper-darwin'])
     // The release job and the other builds are wired as before.
     expect(needsOf(release.jobs.release)).toEqual(['build-windows', 'build-macos', 'build-linux'])
     expect(needsOf(release.jobs['build-linux'])).toEqual(['gate', 'ci-reuse'])
@@ -267,7 +252,7 @@ describe('release.yml: build-windows packages the static Linux helper and its ma
     expect(armDownload).toBeLessThan(manifest)
     const armUpload = step(release.jobs['helper-linux-arm64'], 'Upload the static arm64 Linux helper')
     expect(win.steps[armDownload].with).toEqual({ name: armUpload.with!.name, path: posix.dirname(LINUX_ARM64_HELPER_SOURCE) })
-    // The three files new in 2.1.3-beta.29 the same way, each from its job, before the manifest.
+    // The two files new in 2.1.3-beta.29 the same way, each from its job, before the manifest.
     for (const [name, jobId, uploadName, source] of NEW_FILES) {
       const at = indexOf(win, (s) => s.name === name, name)
       expect(win.steps[at].uses, name).toBe(win.steps[download].uses)
@@ -305,10 +290,9 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
 
   it('the Windows job needs every helper job, downloads their uploads to the folders package.json takes, and writes the manifest before packaging', () => {
     const arm = ci.jobs['release-helper-linux-arm64']
-    expect(needsOf(win)).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-linux-armv7', 'release-helper-darwin'])
+    expect(needsOf(win)).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
     expect(win.if).toBe(linux.if)
     expect(arm.if).toBe(linux.if)
-    expect(ci.jobs['release-helper-linux-armv7'].if).toBe(linux.if)
     expect(ci.jobs['release-helper-darwin'].if).toBe(linux.if)
     const download = indexOf(win, (s) => /^actions\/download-artifact@/.test(s.uses ?? ''), 'the download')
     expect(win.steps[download].with).toEqual({ name: step(linux, 'Upload the static Linux helper').with!.name, path: posix.dirname(LINUX_HELPER_SOURCE) })
@@ -320,7 +304,7 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
     expect(armDownload).toBeLessThan(manifest)
     expect(manifest).toBeLessThan(pack)
     expect(win.permissions).toEqual({ contents: 'read' })
-    // The three files new in 2.1.3-beta.29, each from its release/* twin, before the manifest.
+    // The two files new in 2.1.3-beta.29, each from its release/* twin, before the manifest.
     for (const [name, jobId, uploadName, source] of NEW_FILES) {
       const at = indexOf(win, (s) => s.name === name, name)
       expect(win.steps[at].uses, name).toBe(win.steps[download].uses)
@@ -330,25 +314,20 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
     }
   })
 
-  it('the 32-bit ARM and macOS jobs run their Helper jobs\' steps word for word on the same runners, the macOS one all but its test run, uploading under names those jobs do not use', () => {
-    const v7 = ci.jobs['release-helper-linux-armv7']
+  it('the macOS job runs the macOS Helper job\'s steps word for word on the same runner, all but its test run, uploading under names that job does not use', () => {
     const mac = ci.jobs['release-helper-darwin']
-    expect(v7.name).toBe('Static 32-bit ARM Linux helper (release/* test installer)')
     expect(mac.name).toBe('macOS helpers (release/* test installer)')
-    expect(v7.env).toEqual(linux.env)
     expect(mac.env).toEqual(linux.env)
-    expectTwin(v7, ci.jobs['helper-linux-armv7'], V7_STEPS, (n) => `${n}-installer`)
     expectTwin(mac, ci.jobs['helper-darwin'], MAC_STEPS, (n) => `${n}-installer`, [MAC_TEST])
-    expect(JSON.stringify(v7)).not.toMatch(/qemu|binfmt|setarch|apt-get|\bsudo\b|cargo (test|run)\b/)
     expect(JSON.stringify(mac)).not.toMatch(/cargo test\b/)
-    // The two jobs sit directly after the arm64 one, before the Windows job.
+    // The job sits directly after the arm64 one, before the Windows job.
     const ids = Object.keys(ci.jobs)
-    expect(ids.slice(ids.indexOf('release-helper-linux-arm64'), ids.indexOf('release-windows-installer') + 1)).toEqual(['release-helper-linux-arm64', 'release-helper-linux-armv7', 'release-helper-darwin', 'release-windows-installer'])
+    expect(ids.slice(ids.indexOf('release-helper-linux-arm64'), ids.indexOf('release-windows-installer') + 1)).toEqual(['release-helper-linux-arm64', 'release-helper-darwin', 'release-windows-installer'])
     // Every release/* upload has a name of its own, apart from the Helper jobs'.
     const upNames = (id: string) => ci.jobs[id].steps.filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')).map((s) => String(s.with!.name))
-    const twins = ['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-linux-armv7', 'release-helper-darwin'].flatMap(upNames)
-    expect(twins).toEqual(['helper-linux-musl-installer', 'helper-linux-musl-arm64-installer', 'helper-linux-musl-armv7-installer', 'helper-darwin-arm64-installer', 'helper-darwin-x64-installer'])
-    const helpers = ['helper', 'helper-linux-arm64', 'helper-linux-armv7', 'helper-darwin'].flatMap(upNames)
+    const twins = ['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'].flatMap(upNames)
+    expect(twins).toEqual(['helper-linux-musl-installer', 'helper-linux-musl-arm64-installer', 'helper-darwin-arm64-installer', 'helper-darwin-x64-installer'])
+    const helpers = ['helper', 'helper-linux-arm64', 'helper-darwin'].flatMap(upNames)
     for (const n of twins) expect(helpers, n).not.toContain(n)
   })
 

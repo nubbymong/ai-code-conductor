@@ -42,9 +42,10 @@ describe('helper-scope: what makes the Helper job build', () => {
       // The job's Windows leg runs it on the built helper, so a change to it is
       // checked against a real program, not only the unit test's in-memory ones.
       'scripts/check-pe-imports.mjs',
-      // 2.1.3-beta.29: the 32-bit ARM job makes its check's controls with the
-      // first and runs the manifest writer, with the app's file checks, on the
-      // built file, for the same reason.
+      // 2.1.3-beta.29: the macOS job runs the manifest writer, with the app's
+      // file checks, on its built files, for the same reason. The maker of the
+      // 32-bit ARM check's controls (the first) stays with that check while
+      // the 32-bit ARM Linux row is on HOLD (plan step L5.11).
       'scripts/ci/elf32-arm-fixture.mjs',
       'scripts/write-helper-manifest.mjs',
       'scripts/verify-bundled-helper.mjs',
