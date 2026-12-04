@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
@@ -8,7 +8,7 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
-import { DEV_LINUX_HELPER, DEV_MANIFEST, hostHelperRowById } from '../../../src/main/remote-helper/manifest'
+import { DEV_LINUX_HELPER, DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
 /**
@@ -314,14 +314,65 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // A host line that names no leg is read as the one before 2.1.3-beta.29: Linux x86-64, ~/.bashrc.
     const plain = legOf({})
     expect([plain.row.id, plain.os, plain.arch, plain.rcFile]).toEqual(['linux-x64', 'Linux', 'x86_64', '~/.bashrc'])
-    // A row with two answers needs the leg's own.
-    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-armv7' })).toThrow('REMOTE_HELPER_ARCH is not set')
+    // A row with two answers would need the leg's own (host-tools.ts legOf); no row of the table has two while
+    // the 32-bit ARM Linux row is on HOLD (plan step L5.11).
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x86' })).toThrow('no row of the helper table')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
-    // A Mac or a 32-bit ARM leg reads as its own row too: the host reader takes every row (plan step L5.7).
+    // A Mac leg reads as its own row too: the host reader takes every row (plan step L5.7).
     expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
-    expect(legOf({ REMOTE_HELPER_ROW: 'linux-armv7', REMOTE_HELPER_ARCH: 'armv8l' }).row).toBe(hostHelperRowById('linux-armv7'))
+  })
+
+  // legOf's two-answer rule (tests/live/host-tools.ts): a row that takes two `uname -m` answers is read only when the
+  // leg gives its own, and one of the row's, never guessed. No row of the shipped table takes two while the 32-bit ARM
+  // Linux row is on HOLD (plan step L5.11), so the rule is tested on a row of the tests' own (TWO_ANSWERS_ROW, never
+  // shipped) through a fresh host-tools.ts loaded against the table with that row added, and only here.
+  describe('a row that takes two answers', () => {
+    const MANIFEST = '../../../src/main/remote-helper/manifest'
+    const TWO_ANSWERS_ROW: HostHelperRow = Object.freeze({
+      id: 'test-two-answers' as string as HostRowId, os: 'Linux', arches: Object.freeze(['ppc64le', 'ppc64']), name: 'Linux test row',
+      path: 'test-two-answers/aicc-helper', dev: 'helper/target/test-two-answers/aicc-helper', check: Object.freeze({ kind: 'elf64', machine: 21 } as const), vendorCli: true,
+    })
+    let legOfTwo: typeof legOf
+    beforeAll(async () => {
+      vi.resetModules()
+      vi.doMock(MANIFEST, async (importOriginal) => {
+        const real = await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()
+        const rows: readonly HostHelperRow[] = Object.freeze([...real.HOST_HELPER_ROWS, TWO_ANSWERS_ROW])
+        return {
+          ...real,
+          HOST_HELPER_ROWS: rows,
+          hostHelperRow: (os: unknown, arch: unknown) => rows.find((r) => r.os === os && r.arches.some((a) => a === arch)) ?? null,
+          hostHelperRowById: (id: unknown) => rows.find((r) => r.id === id) ?? null,
+        }
+      })
+      legOfTwo = (await import('../../live/host-tools')).legOf
+    })
+    afterAll(() => {
+      vi.doUnmock(MANIFEST)
+      vi.resetModules()
+    })
+
+    it('is a row of the tests\' own, not of the shipped table, and no shipped row takes two answers', () => {
+      expect(hostHelperRowById(TWO_ANSWERS_ROW.id)).toBeNull()
+      for (const row of HOST_HELPER_ROWS) expect(row.arches, row.id).toHaveLength(1)
+    })
+
+    it('needs the leg to give its own answer, in CI or not, and takes only one of the row\'s', () => {
+      const row = { REMOTE_HELPER_ROW: TWO_ANSWERS_ROW.id }
+      expect(() => legOfTwo(row)).toThrow('REMOTE_HELPER_ARCH is not set')
+      expect(() => legOfTwo({ ...row, GITHUB_ACTIONS: 'true', REMOTE_HELPER_RC_FILE: '~/.bashrc' })).toThrow('REMOTE_HELPER_ARCH is not set')
+      expect(() => legOfTwo({ ...row, REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
+      for (const arch of TWO_ANSWERS_ROW.arches) {
+        const leg = legOfTwo({ ...row, REMOTE_HELPER_ARCH: arch })
+        expect([leg.row, leg.os, leg.arch], arch).toEqual([TWO_ANSWERS_ROW, 'Linux', arch])
+      }
+    })
+
+    it('leaves a row with one answer to the plain default, as before', () => {
+      expect(legOfTwo({ REMOTE_HELPER_ROW: 'linux-arm64' }).arch).toBe('aarch64')
+      expect(() => legOfTwo({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-arm64' })).toThrow('REMOTE_HELPER_ARCH is not set')
+    })
   })
 
   // 2.1.3-beta.29 (plan sections 5.2 and 5.8, step L5.7): a helper and a review proof are found by the host's row, never by its architecture alone.

@@ -189,19 +189,20 @@ describe('the manifest entry a machine is compared with: its own architecture\'s
 })
 
 // The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490):
-// five rows, each found by BOTH of the host's answers (`uname -s`, `uname -m`)
-// by equality, and by its id. The Linux-only names above keep working.
-describe('the host helper table: five rows, each found by its own system and architecture', () => {
+// four rows, each found by BOTH of the host's answers (`uname -s`, `uname -m`)
+// by equality, and by its id. The Linux-only names above keep working. The
+// 32-bit ARM Linux row is on HOLD (plan step L5.11), so armv7l and armv8l find
+// none.
+describe('the host helper table: four rows, each found by its own system and architecture', () => {
   /** Every system and architecture answer a pair is made from: each row's own, the ones a
    *  careless lookup would mix up, and ones no row takes. */
   const SYSTEMS = ['Linux', 'Darwin', 'FreeBSD', 'OpenBSD', 'NetBSD', 'SunOS', 'Windows_NT', 'linux', 'darwin', 'LINUX', ' Linux', 'Linux ', '']
-  const ARCHES = [...new Set([...HOST_HELPER_ROWS.flatMap((r) => r.arches), 'arm64', 'aarch64', 'x86_64', 'amd64', 'i686', 'i386', 'armv6l', 'armv7', 'armhf', 'arm', 'riscv64', 'ppc64le', 's390x', 'X86_64', 'ARM64', ' x86_64', 'x86_64 ', ''])]
+  const ARCHES = [...new Set([...HOST_HELPER_ROWS.flatMap((r) => r.arches), 'arm64', 'aarch64', 'x86_64', 'amd64', 'i686', 'i386', 'armv6l', 'armv7l', 'armv8l', 'armv7', 'armhf', 'arm', 'riscv64', 'ppc64le', 's390x', 'X86_64', 'ARM64', ' x86_64', 'x86_64 ', ''])]
 
   it('the rows, in their fixed order: id, system, architecture answers, name, path, dev place, file check, vendor CLI', () => {
     expect(HOST_HELPER_ROWS.map((r) => ({ ...r, arches: [...r.arches], check: { ...r.check } }))).toEqual([
       { id: 'linux-x64', os: 'Linux', arches: ['x86_64'], name: 'Linux x86-64', path: 'linux-x64/aicc-helper', dev: 'helper/target/helper-linux-musl/aicc-helper', check: { kind: 'elf64', machine: 62 }, vendorCli: true },
       { id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', path: 'linux-arm64/aicc-helper', dev: 'helper/target/helper-linux-musl-arm64/aicc-helper', check: { kind: 'elf64', machine: 183 }, vendorCli: true },
-      { id: 'linux-armv7', os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', path: 'linux-armv7/aicc-helper', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: { kind: 'elf32-arm-hard-float', machine: 40 }, vendorCli: false },
       { id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', path: 'darwin-arm64/aicc-helper', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true },
       { id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', path: 'darwin-x64/aicc-helper', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true },
     ])
@@ -233,15 +234,12 @@ describe('the host helper table: five rows, each found by its own system and arc
     expect(hostHelperRow('Darwin', 'arm64')?.id).toBe('darwin-arm64')
     expect(hostHelperRow('Linux', 'arm64')).toBeNull()
     expect(hostHelperRow('Darwin', 'aarch64')).toBeNull()
-    // A 32-bit ARM Linux takes the ARMv7 row by either answer (armv8l: a 32-bit userland on a 64-bit processor).
-    expect(hostHelperRow('Linux', 'armv7l')?.id).toBe('linux-armv7')
-    expect(hostHelperRow('Linux', 'armv8l')?.id).toBe('linux-armv7')
-    expect(hostHelperRow('Darwin', 'armv7l')).toBeNull()
   })
 
-  it('armv6l, a BSD, an empty answer, and anything that is not the exact text find none', () => {
+  it('armv6l, armv7l, armv8l, a BSD, an empty answer, and anything that is not the exact text find none', () => {
     for (const [os, arch] of [
-      ['Linux', 'armv6l'], ['FreeBSD', 'amd64'], ['FreeBSD', 'x86_64'], ['OpenBSD', 'arm64'], ['NetBSD', 'aarch64'],
+      // The 32-bit ARM Linux row is on HOLD (plan step L5.11): no row takes armv7l, or armv8l (a 32-bit userland on a 64-bit processor).
+      ['Linux', 'armv6l'], ['Linux', 'armv7l'], ['Linux', 'armv8l'], ['Darwin', 'armv7l'], ['FreeBSD', 'amd64'], ['FreeBSD', 'x86_64'], ['OpenBSD', 'arm64'], ['NetBSD', 'aarch64'],
       ['', ''], ['Linux', ''], ['', 'x86_64'], ['', 'arm64'],
       ['linux', 'x86_64'], ['Linux', 'X86_64'], ['Linux ', 'x86_64'], ['Linux', 'x86_64\n'],
       ['Linux', 'linux-x64'], ['Linux', 'linux-x64/aicc-helper'], ['Linux', '../linux-x64'],
@@ -258,8 +256,10 @@ describe('the host helper table: five rows, each found by its own system and arc
     }
   })
 
-  it('only the 32-bit ARM Linux row has no vendor CLI build', () => {
-    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual(['linux-armv7'])
+  // The one row with no vendor CLI build was the 32-bit ARM Linux row, on HOLD (plan step L5.11). The no-CLI rule
+  // (machines.ts) stays, reached by no row of the table, and its tests (machines.test.ts) use a row of their own.
+  it('no row of the table lacks a vendor CLI build while the 32-bit ARM Linux row is on HOLD', () => {
+    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual([])
   })
 
   it('the first two rows are the Linux rows the old names give (same paths, same dev places), and the old names still work unchanged', () => {
@@ -275,22 +275,20 @@ describe('the host helper table: five rows, each found by its own system and arc
   })
 
   it('the manifest entry a host is compared with is its own row\'s, found by both answers', () => {
-    const files = HOST_HELPER_ROWS.map((r, i) => ({ path: r.path, version: '0.1.0', sha256: 'abcde'[i].repeat(64) }))
+    const files = HOST_HELPER_ROWS.map((r, i) => ({ path: r.path, version: '0.1.0', sha256: 'abcd'[i].repeat(64) }))
     const json = { v: 1, files }
     const host = (os: string, arch: string): HostPair => ({ os, arch })
     expect(manifestSha256ForHost(json, host('Linux', 'x86_64'))).toBe('a'.repeat(64))
     expect(manifestSha256ForHost(json, host('Linux', 'aarch64'))).toBe('b'.repeat(64))
-    expect(manifestSha256ForHost(json, host('Linux', 'armv7l'))).toBe('c'.repeat(64))
-    expect(manifestSha256ForHost(json, host('Linux', 'armv8l'))).toBe('c'.repeat(64))
-    expect(manifestSha256ForHost(json, host('Darwin', 'arm64'))).toBe('d'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Darwin', 'arm64'))).toBe('c'.repeat(64))
     // A Mac on x86_64 is compared with the macOS x86-64 entry, never the Linux one.
-    expect(manifestSha256ForHost(json, host('Darwin', 'x86_64'))).toBe('e'.repeat(64))
-    for (const [os, arch] of [['Linux', 'arm64'], ['Darwin', 'aarch64'], ['Linux', 'armv6l'], ['FreeBSD', 'x86_64'], ['', '']]) {
+    expect(manifestSha256ForHost(json, host('Darwin', 'x86_64'))).toBe('d'.repeat(64))
+    for (const [os, arch] of [['Linux', 'arm64'], ['Darwin', 'aarch64'], ['Linux', 'armv6l'], ['Linux', 'armv7l'], ['Linux', 'armv8l'], ['FreeBSD', 'x86_64'], ['', '']]) {
       expect(manifestSha256ForHost(json, host(os, arch)), `${os}/${arch}`).toBeNull()
     }
     // A record satisfies the pair: it keeps the host's own answers beside its other fields.
     const record = { did: 'd'.repeat(32), host: 'mac.lan', os: 'Darwin', arch: 'x86_64', home: '/Users/dev' }
-    expect(manifestSha256ForHost(json, record)).toBe('e'.repeat(64))
+    expect(manifestSha256ForHost(json, record)).toBe('d'.repeat(64))
     // A manifest without the row's entry (a dev run with the x86-64 helper only) has none for it.
     expect(manifestSha256ForHost({ v: 1, files: [files[0]] }, host('Darwin', 'x86_64'))).toBeNull()
     expect(manifestSha256ForHost(null, host('Linux', 'x86_64'))).toBeNull()
@@ -306,10 +304,15 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   const FILES: Partial<Record<HostRowId, Buffer>> = {
     'linux-x64': buildElf({ body: [1, 1] }),
     'linux-arm64': buildElf({ machine: 183, body: [2, 2] }),
-    'linux-armv7': buildElf32Arm({ body: [3, 3] }),
     'darwin-arm64': buildMacho({ body: [4, 4] }),
     'darwin-x64': buildMacho({ cpu: MACHO_CPU_X86_64, body: [5, 5] }),
   }
+  /** The 32-bit ARM Linux row as it was before its HOLD (2.1.3-beta.29, plan step L5.11: no CI leg could run its file). It
+   *  is not in the table, but its file check stays in the app (hostHelperFileFits) and in the packaging check
+   *  (hostFileProblems), so the row's return is one row; the check is tested here on this row of its own. */
+  const ARMV7_CHECK = { kind: 'elf32-arm-hard-float', machine: 40 } as const
+  const ARMV7: HostHelperRow = { id: 'linux-armv7' as string as HostRowId, os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', path: 'linux-armv7/aicc-helper', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: ARMV7_CHECK, vendorCli: false }
+  const ARMV7_FILE = buildElf32Arm({ body: [3, 3] })
   const row = (id: HostRowId): HostHelperRow => hostHelperRowById(id)!
   /** The manifest for `files` (by row id), in the table's order, as the writer lays it out. */
   const manifestOf = (files: Partial<Record<HostRowId, Buffer>>) => manifestText({ v: 1, files: HOST_HELPER_ROWS.filter((r) => files[r.id]).map((r) => ({ path: r.path, version: VERSION, sha256: sha(files[r.id]!) })) })
@@ -319,7 +322,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     put(bundledHostHelperPaths(where, HOST_HELPER_ROWS[0]).manifest, manifest)
   }
 
-  it('the app\'s table and the packaging script\'s table are the same five rows, in the same order', () => {
+  it('the app\'s table and the packaging script\'s table are the same four rows, in the same order', () => {
     expect(HOST_HELPER_ROWS.map((r) => ({ id: r.id, os: r.os, path: r.path, source: r.dev, check: { ...r.check } }))).toEqual(HOST_HELPERS.map((h: { id: string; os: string; path: string; source: string; check: object }) => ({ id: h.id, os: h.os, path: h.path, source: h.source, check: h.check })))
   })
 
@@ -329,6 +332,10 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     }
     // A plain Uint8Array reads the same as a Buffer.
     expect(hostHelperFileFits(new Uint8Array(FILES['darwin-arm64']!), row('darwin-arm64'))).toBe(true)
+    // The held 32-bit ARM row (its own, above): it takes its file and no table row's file, and no table row takes its file.
+    expect(hostHelperFileFits(ARMV7_FILE, ARMV7)).toBe(true)
+    for (const r of HOST_HELPER_ROWS) expect(hostHelperFileFits(ARMV7_FILE, r), `the 32-bit ARM file on the ${r.id} row`).toBe(false)
+    for (const [id, bytes] of Object.entries(FILES)) expect(hostHelperFileFits(bytes!, ARMV7), `${id} file on the 32-bit ARM row`).toBe(false)
   })
 
   it('a universal Mach-O, an unsigned one, one whose command sizes run past the stated total, and an ELF64 file on the 32-bit ARM row are refused', () => {
@@ -346,12 +353,12 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       expect(hostHelperFileFits(buildMacho({ cpu, fileType: 6 }), row(id)), `a dylib on ${id}`).toBe(false)
       expect(hostHelperFileFits(buildMacho({ cpu }).subarray(0, 31), row(id)), `a cut header on ${id}`).toBe(false)
     }
-    for (const elf64 of [buildElf(), buildElf({ machine: 183 }), buildElf({ machine: 40 })]) expect(hostHelperFileFits(elf64, row('linux-armv7'))).toBe(false)
+    for (const elf64 of [buildElf(), buildElf({ machine: 183 }), buildElf({ machine: 40 })]) expect(hostHelperFileFits(elf64, ARMV7)).toBe(false)
   })
 
   it('the 32-bit ARM row takes only an ARM ELF32 file whose flags say EABI version 5 and hard-float', () => {
-    expect(hostHelperFileFits(buildElf32Arm(), row('linux-armv7'))).toBe(true)
-    expect(hostHelperFileFits(buildElf32Arm({ flags: 0x05000600 }), row('linux-armv7'))).toBe(true)
+    expect(hostHelperFileFits(buildElf32Arm(), ARMV7)).toBe(true)
+    expect(hostHelperFileFits(buildElf32Arm({ flags: 0x05000600 }), ARMV7)).toBe(true)
     for (const [why, bytes] of [
       ['soft-float', buildElf32Arm({ flags: SOFT_FLOAT_FLAGS })],
       ['the job\'s soft-float control', ELF32_ARM_CONTROLS['soft-float']()],
@@ -360,19 +367,19 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       ['another machine', buildElf32Arm({ machine: 3 })],
       ['a header cut short', buildElf32Arm().subarray(0, 51)],
     ] as Array<[string, Buffer]>) {
-      expect(hostHelperFileFits(bytes, row('linux-armv7')), why).toBe(false)
+      expect(hostHelperFileFits(bytes, ARMV7), why).toBe(false)
     }
     const big = buildElf32Arm()
     big[5] = 2
-    expect(hostHelperFileFits(big, row('linux-armv7')), 'big-endian').toBe(false)
-    // An ELF32 file on any other row.
-    for (const r of HOST_HELPER_ROWS.filter((x) => x.id !== 'linux-armv7')) expect(hostHelperFileFits(buildElf32Arm(), r), r.id).toBe(false)
+    expect(hostHelperFileFits(big, ARMV7), 'big-endian').toBe(false)
+    // An ELF32 file on any row of the table.
+    for (const r of HOST_HELPER_ROWS) expect(hostHelperFileFits(buildElf32Arm(), r), r.id).toBe(false)
   })
 
   it('a dynamic 32-bit ARM file: the app reads the header (as for the 64-bit rows), and the packaging check refuses it before anything is packaged', () => {
     const dynamic = ELF32_ARM_CONTROLS.dynamic()
-    expect(hostHelperFileFits(dynamic, row('linux-armv7'))).toBe(true)
-    expect(hostFileProblems(dynamic, HOST_HELPERS[2].check)).toEqual(['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static'])
+    expect(hostHelperFileFits(dynamic, ARMV7)).toBe(true)
+    expect(hostFileProblems(dynamic, ARMV7_CHECK)).toEqual(['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static'])
     // The same split as the 64-bit rows have had since 2.1.3-beta.17.
     expect(hostHelperFileFits(buildElf({ needed: true }), row('linux-x64'))).toBe(true)
     expect(hostFileProblems(buildElf({ needed: true }), HOST_HELPERS[0].check)).toEqual(['names a shared library (a NEEDED entry), so it is not static'])
@@ -393,6 +400,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     }
     const shared: Array<[string, Buffer]> = [
       ...(Object.entries(FILES) as Array<[HostRowId, Buffer]>).map(([id, b]): [string, Buffer] => [`the good ${id} file`, b]),
+      [`the good ${ARMV7.id} file`, ARMV7_FILE],
       ['an x86-64 ELF with an INTERP header and a NEEDED entry', buildElf({ interp: true, needed: true })],
       ['an AArch64 ELF with a NEEDED entry', buildElf({ machine: 183, needed: true })],
       ['a 32-bit ARM ELF with an INTERP header and a NEEDED entry', ELF32_ARM_CONTROLS.dynamic()],
@@ -436,7 +444,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       )
     }
     // What both sides take, by row: the good file, and the files the app does not read the static rule of.
-    const TAKEN: Record<HostRowId, string[]> = {
+    const TAKEN: Record<string, string[]> = {
       'linux-x64': ['the good linux-x64 file', 'an x86-64 ELF with an INTERP header and a NEEDED entry'],
       'linux-arm64': ['the good linux-arm64 file', 'an AArch64 ELF with a NEEDED entry'],
       'linux-armv7': ['the good linux-armv7 file', 'a 32-bit ARM ELF with an INTERP header and a NEEDED entry', 'a 32-bit ARM ELF with the double-float bit set as well'],
@@ -444,8 +452,10 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       'darwin-x64': ['the good darwin-x64 file', 'an x86-64 Mach-O whose signature comes first', 'an x86-64 Mach-O whose one command is an 8-byte signature'],
     }
     expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(HOST_HELPERS.map((h: { id: string }) => h.id))
-    for (const r of HOST_HELPER_ROWS) {
-      const check = HOST_HELPERS.find((h: { id: string }) => h.id === r.id)!.check
+    // Each row of the table with the packaging check's check for it, and the held 32-bit ARM row's check on both sides.
+    const checks: Array<[HostHelperRow, object]> = [...HOST_HELPER_ROWS.map((r): [HostHelperRow, object] => [r, HOST_HELPERS.find((h: { id: string }) => h.id === r.id)!.check]), [ARMV7, ARMV7_CHECK]]
+    expect(checks.map(([r]) => r.id).sort()).toEqual(Object.keys(TAKEN).sort())
+    for (const [r, check] of checks) {
       const taken: string[] = []
       for (const [label, bytes] of shared) {
         const app = hostHelperFileFits(bytes, r)
@@ -477,7 +487,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   }
 
   for (const isPackaged of [false, true]) {
-    it(`reads the manifest the writer makes for all five, each file by its own hash (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
+    it(`reads the manifest the writer makes for all four, each file by its own hash (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
       const where = { isPackaged, resourcesPath: tempRoot(), appPath: '' }
       if (!isPackaged) where.appPath = where.resourcesPath
       const bySource = Object.fromEntries(HOST_HELPER_ROWS.map((r) => [r.dev, FILES[r.id]!]))

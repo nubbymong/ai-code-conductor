@@ -202,12 +202,17 @@ export async function readBundledLinuxHelpers(opts: { isPackaged: boolean; resou
  *
  * One row per system and architecture a machine can be added on, each with
  * the one helper file for it, in this fixed order: linux-x64, linux-arm64,
- * linux-armv7, darwin-arm64, darwin-x64. A row is found by BOTH of the host's
+ * darwin-arm64, darwin-x64. A row is found by BOTH of the host's
  * answers, `uname -s` and `uname -m`, each compared by equality: Linux never
  * reports `arm64` and Darwin never reports `aarch64`, and `x86_64` is two rows
  * told apart only by the system. The answers select a row and never form a
  * path. A row's id is also its folder under resources/helper, so its manifest
  * path is `<id>/aicc-helper`.
+ *
+ * The 32-bit ARM Linux row is on HOLD in 2.1.3-beta.29 (plan step L5.11: no
+ * CI leg could run its file), so it is not in the table and no build carries
+ * its file. Its file check (`elf32-arm-hard-float`) stays, with its tests, so
+ * the row's return is one row here.
  *
  * These names are additive. The Linux-only names above (LINUX_HELPER_ROWS,
  * linuxHelperRow, manifestSha256For, bundledHelperPaths,
@@ -216,7 +221,7 @@ export async function readBundledLinuxHelpers(opts: { isPackaged: boolean; resou
  * ------------------------------------------------------------------------- */
 
 /** A row's id: its folder under resources/helper (`<id>/aicc-helper`). */
-export type HostRowId = 'linux-x64' | 'linux-arm64' | 'linux-armv7' | 'darwin-arm64' | 'darwin-x64'
+export type HostRowId = 'linux-x64' | 'linux-arm64' | 'darwin-arm64' | 'darwin-x64'
 
 /** A system a row is for, as `uname -s` names it. */
 export type HostSystem = 'Linux' | 'Darwin'
@@ -257,9 +262,10 @@ export interface HostHelperRow {
   readonly dev: string
   /** What its file must be. */
   readonly check: HostFileCheck
-  /** A vendor ships its assistant CLI for this system. False only for 32-bit
-   *  ARM Linux, which no vendor builds for: a machine there runs plain
-   *  terminals through the helper (plan D7). */
+  /** A vendor ships its assistant CLI for this system. False for a system no
+   *  vendor builds for: a machine there runs plain terminals through the
+   *  helper (plan D7). No row of the table is false while the 32-bit ARM
+   *  Linux row, the one such row, is on HOLD (plan step L5.11). */
   readonly vendorCli: boolean
 }
 
@@ -272,15 +278,14 @@ function hostRow(row: Omit<HostHelperRow, 'path'>): HostHelperRow {
 export const HOST_HELPER_ROWS: readonly HostHelperRow[] = Object.freeze([
   hostRow({ id: 'linux-x64', os: 'Linux', arches: ['x86_64'], name: 'Linux x86-64', dev: DEV_LINUX_HELPER, check: { kind: 'elf64', machine: 62 }, vendorCli: true }),
   hostRow({ id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', dev: DEV_LINUX_ARM64_HELPER, check: { kind: 'elf64', machine: 183 }, vendorCli: true }),
-  hostRow({ id: 'linux-armv7', os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: { kind: 'elf32-arm-hard-float', machine: 40 }, vendorCli: false }),
   hostRow({ id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true }),
   hostRow({ id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true }),
 ])
 
 /** The row of a host's system and architecture, as the host gave them, or
- *  null when the table has none (`armv6l`, a BSD, an empty answer). Both are
- *  compared by equality only: the host's text selects a row and never forms a
- *  path. */
+ *  null when the table has none (`armv6l`, `armv7l`, a BSD, an empty
+ *  answer). Both are compared by equality only: the host's text selects a row
+ *  and never forms a path. */
 export function hostHelperRow(os: unknown, arch: unknown): HostHelperRow | null {
   for (const row of HOST_HELPER_ROWS) if (row.os === os && row.arches.some((a) => a === arch)) return row
   return null
@@ -426,7 +431,7 @@ export async function readBundledHostHelper(paths: BundledHelperPaths, row: Host
 
 /**
  * Every host helper this build carries, each checked as readBundledHostHelper
- * checks one, in the table's order. A package carries all five (the packaging
+ * checks one, in the table's order. A package carries all four (the packaging
  * check fails one without any of them); a dev run lists the ones it has. None,
  * or any one there that is not its manifest's file: none is offered, with the
  * plain sentence why.

@@ -51,8 +51,8 @@ describe('the Settings switch text (planning #488 review)', () => {
     expect(parts[2]).not.toContain('unless its config saves a sudo password for it')
   })
 
-  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac and a 32-bit ARM Linux machine, so the switch
-  // text names the machines by system only.
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac, so the switch text names the machines by system
+  // only (the 32-bit ARM Linux row is on HOLD: plan step L5.11).
   it('a tab goes through the helper on a Linux or Mac machine', () => {
     expect(parts[0]).toContain('with no container, to a Linux or Mac machine you added and checked on the Machines page,')
     expect(REMOTE_SWITCH_TEXT).not.toContain('x86-64 or arm64')

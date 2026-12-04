@@ -23,7 +23,6 @@ const SHA = 'a'.repeat(64)
 const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const ARM: BundledHostHelper = { id: 'linux-arm64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
 const MAC: BundledHostHelper = { id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper', version: '0.1.0', sha256: 'c'.repeat(64), size: 4096, folder: `0.1.0-${'c'.repeat(12)}` }
-const ARMV7: BundledHostHelper = { id: 'linux-armv7', path: 'linux-armv7/aicc-helper', file: '/x/linux-armv7/aicc-helper', version: '0.1.0', sha256: 'd'.repeat(64), size: 4096, folder: `0.1.0-${'d'.repeat(12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Build box', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev' } }]
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 
@@ -121,10 +120,15 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(other.views(() => MAC.sha256)[0]).toMatchObject({ kind: 'macos', os: 'macOS', arch: 'arm64' })
   })
 
-  it('a 32-bit ARM Linux machine reads 32-bit ARM, from armv7l or armv8l', async () => {
+  // Plan step L5.11: the 32-bit ARM Linux row is on HOLD, so no such machine is added and no card of this build
+  // reads 32-bit ARM (machine-kinds.ts still names armv7l and armv8l so, for the row's return).
+  it('a 32-bit ARM Linux machine (armv7l or armv8l) is refused while that row is on HOLD, naming the rows this build carries, and nothing is kept', async () => {
     for (const arch of ['armv7l', 'armv8l']) {
-      const { m } = await added(probeOf(ROCKY, arch), { helpers: [HELPER, ARMV7], sha: ARMV7.sha256 })
-      expect(m.views(() => ARMV7.sha256)[0], arch).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: '32-bit ARM', checked: true })
+      const m = machinesOn(new FakeSsh(host(probeOf(ROCKY, arch))), memoryStore(), { t: 1_750_000_000_000 }, [HELPER, ARM])
+      const q = await m.prepare(CONFIGS, 'cfg-key')
+      if (!q.ok) throw new Error(q.message)
+      expect(await m.add(q.token), arch).toEqual({ ok: false, message: `It is Linux on ${arch}. This build of the app adds only these machines: Linux x86-64; Linux arm64.` })
+      expect(m.list(), arch).toEqual([])
     }
   })
 
