@@ -242,6 +242,25 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(l.style.color).toBe('')
   })
 
+  // The readings hold block paragraphs (a quiet note, the rate limit), and a
+  // paragraph is not phrasing content: its container is a div, never a span.
+  it('the Usage read row\'s readings sit in a div, so no paragraph is inside a span', () => {
+    const s = ownerSeed()
+    const hobby = s.profiles.usage[pid('h0bby')]
+    const failed: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...hobby, status: 'error', detail: 'timeout', buckets: [] } } } }
+    for (const seed of [s, failed]) {
+      draw(props(itemOf(seed, 'Hobby'), { expanded: true }))
+      const row = one('accounts-readings-row')!
+      const para = inMore('accounts-rate-limited')!
+      expect(para.tagName).toBe('P')
+      expect(row.contains(para)).toBe(true)
+      // The paragraph's nearest ancestor inside the row's value box is the
+      // readings container, and it is a div.
+      expect(para.parentElement!.tagName).toBe('DIV')
+      for (const p of one('more')!.querySelectorAll('p')) expect(p.closest('span'), p.textContent ?? '').toBeNull()
+    }
+  })
+
   it('the open line is "Usage read", after Credits', () => {
     draw(props(itemOf(ownerSeed(), 'Work'), { expanded: true }))
     const labelsOf = [...one('more')!.querySelectorAll('[data-testid="accounts-form-label"]')].map((e) => e.textContent)

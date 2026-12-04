@@ -377,7 +377,7 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
     rows.push({
       key: 'readings',
       label: 'Usage read',
-      value: <span className="flex flex-col min-w-0" style={{ color: 'var(--text-secondary)' }}>{readings}</span>,
+      value: <div className="flex flex-col min-w-0" style={{ color: 'var(--text-secondary)' }}>{readings}</div>,
       testId: 'accounts-readings-row',
     })
   }
