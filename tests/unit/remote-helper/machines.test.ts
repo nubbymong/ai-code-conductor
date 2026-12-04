@@ -681,12 +681,13 @@ describe('remote machines: Add', () => {
     expect(route).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
   })
 
-  it('a machine that is not Linux on x86-64 or arm64 is not used, and nothing is uploaded to it', async () => {
+  // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now; a build that carries no file for it refuses it.
+  it('a machine whose row this build carries no file for is not used, and nothing is uploaded to it', async () => {
     const ssh = new FakeSsh(linuxHost({ probe: (c) => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/n', shell: '/bin/zsh', path: '/usr/bin' }) }) }))
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.notLinux('Darwin', 'arm64') })
+    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noArchHelper('Mac, Apple silicon') })
     expect(ssh.scripts()).toEqual(['probe'])
   })
 

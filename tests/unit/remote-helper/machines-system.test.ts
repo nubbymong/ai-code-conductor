@@ -132,6 +132,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(v2()).toMatchObject({ kind: 'linux', os: 'Linux' })
   })
 
+  // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now, so a build without its file is what refuses it here.
   it('an Add the machine refuses answers with its sentence only, and keeps nothing', async () => {
     const ssh = new FakeSsh(host((n) => ({ stdout: result(n, { os: 'Darwin', arch: 'arm64', 'os-release': '' }) })))
     const store = memoryStore()
@@ -139,7 +140,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
-    expect(r).toEqual({ ok: false, message: 'It is Darwin on arm64. This preview adds Linux x86-64 or arm64 machines only.' })
+    expect(r).toEqual({ ok: false, message: 'This build of the app carries no session helper for Mac, Apple silicon machines, so nothing was installed on it.' })
     expect(m.list()).toEqual([])
   })
 })

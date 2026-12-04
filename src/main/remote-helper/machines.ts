@@ -1,6 +1,8 @@
 /**
- * The Linux machines added on the Machines page (2.1.3-beta.17, plan section
- * A2; ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half).
+ * The machines added on the Machines page (2.1.3-beta.17, plan section A2;
+ * ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half): Linux
+ * machines, and from 2.1.3-beta.29 (aicc_planning#490) Macs and 32-bit ARM
+ * Linux machines too, one row of the fixed host table each.
  *
  * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
  * planning #487, with its saved password through the app's askpass, where
@@ -8,11 +10,12 @@
  * the one before it passed:
  *   1. prepare: nothing reaches the machine. The app checks its own host
  *      helpers against the installer's manifest and hands the renderer the
- *      question to ask (each file it may send, x86-64 and arm64, with its
- *      size and SHA-256, and where it goes) with a one-time token that holds
- *      those hashes, by row. No token, no upload: Add takes only a token
- *      prepare made, once, within ten minutes.
- *   2. probe: what the host is (Linux on x86-64 or arm64 only), its home and
+ *      question to ask (each file it may send, one per row it carries, with
+ *      its size and SHA-256, and where it goes) with a one-time token that
+ *      holds those hashes, by row. No token, no upload: Add takes only a
+ *      token prepare made, once, within ten minutes.
+ *   2. probe: what the host is (its system and architecture, which must be a
+ *      row of the table), its home and
  *      login shell, and where `claude` is, through one `-il` lookup (P6's
  *      fallback). Its `uname -s` and `uname -m` answers together only select
  *      a row of the fixed table (manifest.ts HOST_HELPER_ROWS; 2.1.3-beta.29,
@@ -69,7 +72,7 @@ import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
-import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostHelperRow, type HostPair, type HostRowId } from './manifest'
+import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
@@ -381,9 +384,16 @@ export interface SavedConfigLike {
 export const MACHINE_TEXT = {
   noConsent: 'Nothing was sent: the question was not answered, or it was asked more than ten minutes ago. Press Add again.',
   notFound: 'That machine is not on this computer\'s list.',
-  notLinux: (os: string, arch: string) => `It is ${os} on ${arch}. This preview adds Linux x86-64 or arm64 machines only.`,
-  noArchHelper: (name: string) => `This build of the app carries no session helper for Linux ${name} machines, so nothing was installed on it.`,
-  changed: 'The app\'s Linux helper changed after the question was asked, so nothing was sent. Press Add again.',
+  // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
+  // of the fixed table, then the rows this build carries a helper for, by
+  // their names (a semicolon between two, as a name may hold a comma).
+  noRow: (os: string, arch: string, carried: readonly string[]) => `It is ${os} on ${arch}. This build of the app adds only these machines: ${carried.join('; ')}.`,
+  // 2.1.3-beta.29 (plan section 5.1, D4): no row takes armv6l; the 32-bit ARM
+  // helper is built for ARMv7 and later.
+  armv6: 'It is Linux on armv6l. The 32-bit ARM helper needs ARMv7 or later.',
+  // `name`: the row's whole name (manifest.ts HostHelperRow.name).
+  noArchHelper: (name: string) => `This build of the app carries no session helper for ${name} machines, so nothing was installed on it.`,
+  changed: 'The app\'s session helper changed after the question was asked, so nothing was sent. Press Add again.',
   noHashTool: 'The machine has no sha256sum, shasum or openssl, so the helper file cannot be checked there. Nothing was left on it.',
   hashMismatch: (hex: string) => `The file on the machine did not match the installer's (SHA-256 ${hex.slice(0, 12)}), so it was removed and nothing was left on it.`,
   inUse: (n: number) => `${n === 1 ? 'A tab runs' : `${n} tabs run`} through the session helper on this machine. Close ${n === 1 ? 'it' : 'them'} first.`,
@@ -395,45 +405,26 @@ export const MACHINE_TEXT = {
   // 2.1.3-beta.25 (aicc_planning#475): the folders of sessions that ended
   // there (a quit or a dropped connection left them), after a space.
   endedRemoved: (n: number, size: string) => ` Removed the files of ${n === 1 ? 'an ended session' : `${n} ended sessions`} there (${size}).`,
-  // 2.1.3-beta.29 (plan section 5.2): a build with no usable host helper, and
-  // one whose helper is not its manifest's, in the words this build has
-  // always used while Add takes Linux x86-64 and arm64 machines only
-  // (manifest.ts says them without "Linux"). L4.1, which lets other machines
-  // in, takes these two out with bundledHelpersToday, and readBuildHelpers
-  // then answers manifest.ts's sentences as they are: no other file changes.
-  noBuildHelper: 'This build of the app carries no Linux session helper, so no machine can be added from it.',
-  changedBuildHelper: 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.',
 }
 
 /** This build's host helpers, each checked against its manifest
  *  (manifest.ts readBundledHostHelpers), or why there is none. */
 export type BundledHelpers = { ok: true; helpers: BundledHostHelper[] } | { ok: false; why: string }
 
-/** `b` with manifest.ts's two sentences said as this build has always said
- *  them (MACHINE_TEXT noBuildHelper and changedBuildHelper): any other answer
- *  is `b` as it is. Until L4.1 (plan section 7.4). */
-export function bundledHelpersToday(b: BundledHelpers): BundledHelpers {
-  if (b.ok) return b
-  if (b.why === NO_HOST_HELPER) return { ok: false, why: MACHINE_TEXT.noBuildHelper }
-  if (b.why === CHANGED_HOST_HELPER) return { ok: false, why: MACHINE_TEXT.changedBuildHelper }
-  return b
-}
-
 /** This build's host helpers as Add and the Machines state read them: the
- *  manifest reader's answer (manifest.ts readBundledHostHelpers) with its two
- *  build-level sentences said as today (bundledHelpersToday). The handlers
- *  ask only this, so L4.1 changes this file alone to say them as they are. */
+ *  manifest reader's answer (manifest.ts readBundledHostHelpers), its
+ *  sentences as it says them (2.1.3-beta.29: a build with no usable helper,
+ *  or a changed one, is named without a system, as Add takes more than
+ *  Linux machines). */
 export async function readBuildHelpers(where: Parameters<typeof readBundledHostHelpers>[0]): Promise<BundledHelpers> {
-  return bundledHelpersToday(await readBundledHostHelpers(where))
+  return readBundledHostHelpers(where)
 }
 
-/** A row as Add's sentences and its question name it while Add takes Linux
- *  x86-64 and arm64 machines only: a Linux row by its name without the word
- *  Linux, which those sentences say themselves or leave out (x86-64, arm64),
- *  any other row by its whole name. Found by the row, never by an
- *  architecture. L4.1 rewrites those sentences around the whole name. */
-function rowWord(row: HostHelperRow): string {
-  return row.os === 'Linux' && row.name.startsWith('Linux ') ? row.name.slice('Linux '.length) : row.name
+/** A helper's row as Add's sentences and its question name it: the row's
+ *  whole name ("Linux x86-64", "Mac, Apple silicon"), found by its id, never
+ *  by an architecture. */
+function rowName(h: BundledHostHelper): string {
+  return hostHelperRowById(h.id)?.name ?? h.id
 }
 
 /** What a Check's sweep did with one kind of folder on a machine: each folder
@@ -635,18 +626,14 @@ interface Pending {
  *  build may send, with its size and the first 12 of its SHA-256; the
  *  machine's own answer picks one. */
 export function consentDetails(helpers: readonly BundledHostHelper[]): string[] {
-  const name = (h: BundledHostHelper) => {
-    const row = hostHelperRowById(h.id)
-    return row ? rowWord(row) : h.id
-  }
-  const size = (h: BundledHostHelper) => `${name(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
+  const size = (h: BundledHostHelper) => `${rowName(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
   const which = helpers.length > 1
     ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
-    : `${size(helpers[0])}; this build carries no other, so only a Linux ${name(helpers[0])} machine can be added`
+    : `${size(helpers[0])}; this build carries no other, so only a ${rowName(helpers[0])} machine can be added`
   return [
     `One file into ~/.aicc in your account there: ${which}.`,
     'No root, no service: nothing runs when no session uses it. Remove takes it away.',
-    `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${name(h)})`).join(' · ')}`,
+    `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${rowName(h)})`).join(' · ')}`,
   ]
 }
 
@@ -972,14 +959,12 @@ export class RemoteMachines {
     // The host's two answers only select a row of the fixed table, each by
     // equality; the file is the row's (by its id), never a path made from an
     // answer.
-    const found = hostHelperRow(os, arch)
-    // L3's marked condition (2.1.3-beta.29, plan section 5.2): Add still takes
-    // Linux x86-64 and arm64 machines only, as before the host table. L4.1
-    // removes this condition, so Add takes every row.
-    const row = found && (found.id === 'linux-x64' || found.id === 'linux-arm64') ? found : null
-    if (!row) return no(MACHINE_TEXT.notLinux(os, arch))
+    // 2.1.3-beta.29 (plan step L4.1): every row of the table is taken; a host
+    // with no row is refused, armv6l with its own reason.
+    const row = hostHelperRow(os, arch)
+    if (!row) return no(os === 'Linux' && arch === 'armv6l' ? MACHINE_TEXT.armv6 : MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
-    if (!helper) return no(MACHINE_TEXT.noArchHelper(rowWord(row)))
+    if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     if (a.offered && a.offered[row.id] !== helper.sha256) return no(MACHINE_TEXT.changed)
     const home = hostPath(probe.values.get('home'))
     const shell = hostPath(probe.values.get('shell'), 4096)
@@ -1010,7 +995,7 @@ export class RemoteMachines {
     if (!inPlace) {
       nonce = newNonce()
       const bytes = await (this.deps.readFile ?? fs.promises.readFile)(helper.file)
-      if (bytes.length !== helper.size) return no('The app\'s Linux helper changed while it was being read. Try again.')
+      if (bytes.length !== helper.size) return no('The app\'s session helper changed while it was being read. Try again.')
       const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(helper.size)], { stdin: bytes, timeoutMs: 180_000 })
       const uf = this.sshFailed(target.host, up)
       if (uf) return fail(`${target.host} could not be reached: ${uf}.`, a.first)

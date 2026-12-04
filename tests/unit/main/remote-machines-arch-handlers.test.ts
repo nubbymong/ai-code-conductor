@@ -20,7 +20,7 @@ import { helperManifest, hostHelperManifest } from '../../../scripts/write-helpe
 import { DARWIN_X64_HELPER_SOURCE, LINUX_ARM64_HELPER_SOURCE, LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildElf } from '../scripts/elf-image'
 import { MACHO_CPU_X86_64, buildMacho } from '../scripts/macho-image'
-import type { HostPair } from '../../../src/main/remote-helper/manifest'
+import { CHANGED_HOST_HELPER, NO_HOST_HELPER, type HostPair } from '../../../src/main/remote-helper/manifest'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { ROUTE_WHY, routeSshTab } from '../../../src/main/remote-helper/route'
 import { FakeSsh } from '../remote-helper/fake-ssh'
@@ -129,8 +129,8 @@ describe('two Linux helpers: each machine is compared with its own architecture\
 // x86-64 does. A row is both of the host's answers, so a Mac Intel record is
 // compared with the darwin-x64 entry and never the linux-x64 one, by its card
 // and by its tabs' routing alike; a build with no darwin-x64 file has no
-// helper for it. Add does not take such a machine yet (L4.1): the record is
-// made by hand, as a later build's would be.
+// helper for it. The record is made by hand here (Add takes such a machine
+// from plan step L4.1: machines-arch.test.ts).
 describe('a Mac Intel record is compared with its own row\'s entry, never the Linux x86-64 one', () => {
   const MAC = buildMacho({ cpu: MACHO_CPU_X86_64, body: [9, 10, 11, 12] })
   const MAC_DID = 'c'.repeat(32)
@@ -198,12 +198,14 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
 })
 
 // 2.1.3-beta.29 (plan section 5.2): manifest.ts says a build with no usable
-// helper, or a changed one, without the word Linux; until L4.1 Add's question
-// and the Machines state say them as this build always has. Through the real
-// wiring (readBuildHelpers), from the files a dev run reads.
-describe('a build with no usable helper says so in the words it always has, in the state and in Add\'s question', () => {
-  const NO = 'This build of the app carries no Linux session helper, so no machine can be added from it.'
-  const CHANGED = 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.'
+// helper, or a changed one, without the word Linux. Until plan step L4.1 Add's
+// question and the Machines state said them in the Linux words this build had
+// always used; from L4.1, which lets Macs in, they say manifest.ts's sentences
+// as they are. Through the real wiring (readBuildHelpers), from the files a
+// dev run reads.
+describe('a build with no usable helper says so without naming a system, in the state and in Add\'s question', () => {
+  const NO = NO_HOST_HELPER
+  const CHANGED = CHANGED_HOST_HELPER
   const NEW_CONFIG = { id: 'cfg-new', label: 'New', sessionType: 'ssh', sshConfig: { host: 'new.lan', port: 22, username: 'dev' } }
 
   const readBoth = async () => {
