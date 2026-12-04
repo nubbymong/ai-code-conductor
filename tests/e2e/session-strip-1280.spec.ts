@@ -72,10 +72,23 @@
  * 62 px, the residue no give-way item asked for here can take. That row was
  * cut before planning #525 too: 73 px with the classes of 619eb1dbd and its
  * "250.3k / 1.0m". So the first and fifth cases assert nothing in the row is
- * cut; the sixth asserts the window dropped and the track is at its floor,
- * and that the row is cut no more than it was before planning #525, and
- * notes the residue it measured (an annotation), so a run reports the real
- * width.
+ * cut; the sixth asserted the window dropped and the track is at its floor,
+ * and that the row was cut no more than it was before planning #525 (planning
+ * #526, below, replaced that ratchet).
+ *
+ * planning #526: that residue was the row's last figures, all shrink-0. On
+ * the working session the duration was gone and the lines removed part cut:
+ * 62 px short with a level, 73 px with none, the same 73 px as with the
+ * classes of released 2.1.3-beta.28 (those of 619eb1dbd here). The lead's call
+ * (under the owner's rule; open to the owner's override): once the track is
+ * at its floor and the window has dropped, the duration drops, whole, then
+ * the lines changed, + and - together, then the cost, from a give box of
+ * their own whose title names all three. The sixth case now asserts nothing
+ * in the row is cut, the seventh the same with no level, and both sweep the
+ * width for that order. With room the row is drawn as with the classes of
+ * 5dc34ccfe, each item where it was, which the second, fifth, sixth and
+ * seventh cases compare; the first compares the fresh tab at the release
+ * smoke's width too.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -89,6 +102,10 @@ import {
   STRIP_CONTEXT_WINDOW_CLASS,
   STRIP_CONTEXT_TRACK_CLASS,
   STRIP_CONTEXT_PCT_CLASS,
+  STRIP_FIGURES_GIVE_CLASS,
+  STRIP_FIGURES_HOLD_CLASS,
+  STRIP_FIGURE_CLASS,
+  STRIP_LINES_CLASS,
   STRIP_METERS_CLASS,
   STRIP_TAIL_CLASS,
   RATE_LIMIT_RESET_WRAP_CLASS,
@@ -119,6 +136,13 @@ interface Classes {
    * text.
    */
   give: string | null; win: string | null
+  /**
+   * The give box of the row's last figures (planning #526), its empty first
+   * item, each figure's classes and the lines changed's (+ and - in one
+   * item); all null where the cost, the lines and the duration were items of
+   * the row.
+   */
+  figs: string | null; hold: string | null; fig: string | null; lines: string | null
   /** The tail around the Copilot meter, after the meters (fix round 11); null where the meter was an item of the telemetry, or of the row before fix round 10. */
   tail: string | null
   /** A meter with a reading as RateLimitBar draws it: 'old' before fix round 10, 'now' with its parts kept whole and its reset in a grid. */
@@ -135,6 +159,7 @@ const BEFORE: Classes = {
   pct: 'tabular-nums',
   meters: 'flex items-center gap-3 shrink-0',
   give: null, win: null,
+  figs: null, hold: null, fig: null, lines: null,
   tail: null,
   bar: 'old',
 }
@@ -148,6 +173,7 @@ const ROUND_9: Classes = {
   pct: 'tabular-nums shrink-0',
   meters: 'flex items-center gap-3 shrink-0',
   give: null, win: null,
+  figs: null, hold: null, fig: null, lines: null,
   tail: null,
   bar: 'old',
 }
@@ -161,11 +187,20 @@ const NOW: Classes = {
   pct: STRIP_CONTEXT_PCT_CLASS,
   meters: STRIP_METERS_CLASS,
   give: STRIP_CONTEXT_GIVE_CLASS, win: STRIP_CONTEXT_WINDOW_CLASS,
+  figs: STRIP_FIGURES_GIVE_CLASS, hold: STRIP_FIGURES_HOLD_CLASS, fig: STRIP_FIGURE_CLASS, lines: STRIP_LINES_CLASS,
   tail: STRIP_TAIL_CLASS,
   bar: 'now',
 }
+/** No give box for the row's last figures: the cost, the lines and the duration items of the row, each shrink-0, as before planning #526. */
+const NO_FIGURES_BOX = { figs: null, hold: null, fig: null, lines: null }
+/**
+ * The classes the strip drew with on 5dc34ccfe, before planning #526:
+ * today's, with the context meter's give box shrinking from its content down
+ * to its floor, and the row's last figures shrink-0 items of the row.
+ */
+const BEFORE_526: Classes = { ...NOW, give: 'flex flex-row-reverse flex-wrap justify-end content-start items-center h-4 overflow-y-clip -ml-2 min-w-8', ...NO_FIGURES_BOX }
 /** The classes the strip drew with on 619eb1dbd, before planning #525: today's, with the context track an item of the row, from 64 px down to 24 px (`min-w-6`). */
-const BEFORE_525: Classes = { ...NOW, track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden', give: null, win: null }
+const BEFORE_525: Classes = { ...NOW, track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden', give: null, win: null, ...NO_FIGURES_BOX }
 /** The classes the strip drew with on 4798802, fix round 10: those of 619eb1dbd, with the Copilot meter a shrink-0 item of the telemetry, after the meters, and the telemetry's clip `overflow-hidden` (fix round 12 made it `overflow-x-clip`). */
 const ROUND_10: Classes = { ...BEFORE_525, telemetry: 'flex items-center gap-2 flex-auto min-w-0 overflow-hidden', tail: null }
 /** The classes of planning #525's round 1 (0f655c4f2): the track's floor at 48 px (`min-w-12`), and the figure drawn whole, its window in its own text. */
@@ -218,7 +253,18 @@ interface Reading {
   resets: Array<{ client: number; scroll: number }>
   /** How far the telemetry scrolled once the chip's button took the focus (0 where it has no chip, and where it cannot scroll). */
   zoneScrollOnFocus: number
+  /**
+   * The row's last figures (planning #526): each drawn whole in the row
+   * ('shown'), wholly on its give box's clipped second line ('dropped'), or
+   * neither ('cut': part drawn, or past the row's end); the lines removed is
+   * null where the row has none.
+   */
+  figures: { cost: Seen; added: Seen; removed: Seen | null; duration: Seen }
+  /** Where each item of the row is drawn, its left, right and top, by name, to compare one row with another. */
+  edges: Record<string, [number, number, number]>
 }
+/** How one of the row's last figures is drawn (Reading.figures). */
+type Seen = 'shown' | 'dropped' | 'cut'
 
 async function measure(c: Classes, shape: Shape, stripWidth: number, controls: number, parts: Parts = HELPER_TAB): Promise<Reading> {
   return page.evaluate(({ c, shape, strip, stripWidth, account, controls, resetWrap, reset, parts }) => {
@@ -244,7 +290,20 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
           `<span class="inline-block bg-surface1 rounded-sm overflow-hidden shrink-0" style="width:64px;height:6px"></span>` +
           `<span class="text-subtext0 tabular-nums shrink-0"${weeklyPct(label)}>${pct}</span>` +
           `<span class="${resetWrap}"><span class="${reset}" data-probe-reset>resets ${at}</span></span></span>`
-    const item = (text: string) => `<span class="tabular-nums shrink-0">${text}</span>`
+    // The cost, the lines changed and the duration as SessionStatusStrip
+    // draws them: in their give box (planning #526), after its empty first
+    // item, + and - in one item; without one (before planning #526), items
+    // of the row.
+    const figures = (cost: string, added: string, removed: string | null, duration: string) => {
+      const plus = `<span class="tabular-nums shrink-0" data-probe-added>${added}</span>`
+      const minus = removed === null ? '' : `<span class="tabular-nums shrink-0" data-probe-removed>${removed}</span>`
+      if (c.figs === null) {
+        return `<span class="tabular-nums shrink-0" data-probe-cost>${cost}</span>${plus}${minus}<span class="tabular-nums shrink-0" data-probe-duration>${duration}</span>`
+      }
+      return `<div class="${c.figs}" data-probe-figs><span class="${c.hold}"></span>` +
+        `<span class="${c.fig}" data-probe-cost>${cost}</span><span class="${c.lines}">${plus}${minus}</span>` +
+        `<span class="${c.fig}" data-probe-duration>${duration}</span></div>`
+    }
     // The token figure and the context meter as SessionStatusStrip draws
     // them: with a give box, the window in brackets is its own element
     // there, before the track, and the figure's title is the whole figure;
@@ -263,12 +322,12 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
       return `${figure}<span class="${c.ctx}">${meter}<span class="${c.pct}" data-probe-ctx-pct>${pct}</span></span>`
     }
     const rowItems = shape === 'smoke'
-      ? figureAndContext('500 / 1.0m', null, '0%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
+      ? figureAndContext('500 / 1.0m', null, '0%') + figures('API eq $0.5159', '+0', null, '1m 17s')
       : shape === 'level'
-        ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
+        ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + figures('API eq $0.5159', '+0', null, '1m 17s')
         : shape === 'working-level'
-          ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
-          : figureAndContext('250.3k / 1.0m', null, '25%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
+          ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + figures('API eq $12.5159', '+152', '-38', '2h 14m')
+          : figureAndContext('250.3k / 1.0m', null, '25%') + figures('API eq $12.5159', '+152', '-38', '2h 14m')
     const meters = `<span class="${c.meters}">${shape === 'working' || shape === 'working-level'
       ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
       : waiting('5h') + waiting('Weekly')}</span>`
@@ -309,6 +368,24 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     const figureEl = host.querySelector('[data-probe-figure]') as HTMLElement
     const windowEl = host.querySelector('[data-probe-window]') as HTMLElement | null
     const win = windowEl && give ? windowEl.getBoundingClientRect() : null
+    // The row's last figures (planning #526): drawn whole in the row (and in
+    // their give box, where there is one), or wholly past the bottom of that
+    // box, which clips (dropped: moved to its second line).
+    const figsEl = host.querySelector('[data-probe-figs]') as HTMLElement | null
+    const figs = figsEl ? figsEl.getBoundingClientRect() : null
+    const seen = (sel: string): 'shown' | 'dropped' | 'cut' | null => {
+      const el = host.querySelector(sel) as HTMLElement | null
+      if (!el) return null
+      const b = el.getBoundingClientRect()
+      if (figs && figsEl && b.top >= figs.bottom - 0.5 && getComputedStyle(figsEl).overflowY === 'clip') return 'dropped'
+      const inBox = !figs || (b.top >= figs.top - 0.5 && b.bottom <= figs.bottom + 0.5 && b.right <= figs.right + 0.5)
+      return inBox && b.left >= r.left - 0.5 && b.right <= r.right + 0.5 ? 'shown' : 'cut'
+    }
+    const edges: Record<string, [number, number, number]> = {}
+    for (const [name, sel] of [['figure', '[data-probe-figure]'], ['window', '[data-probe-window]'], ['track', '[data-probe-track]'], ['pct', '[data-probe-ctx-pct]'], ['cost', '[data-probe-cost]'], ['added', '[data-probe-added]'], ['removed', '[data-probe-removed]'], ['duration', '[data-probe-duration]']]) {
+      const el = host.querySelector(sel)
+      if (el) { const b = el.getBoundingClientRect(); edges[name] = [b.left, b.right, b.top] }
+    }
     const reading = {
       content: kids[kids.length - 1].getBoundingClientRect().right - kids[0].getBoundingClientRect().left,
       rowRight: r.right,
@@ -342,6 +419,8 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
         ? { shown: win.top >= give.top - 0.5 && win.bottom <= give.bottom + 0.5 && win.right <= give.right + 0.5, hidden: win.top >= give.bottom - 0.5 && getComputedStyle(giveEl as HTMLElement).overflowY === 'clip', left: win.left }
         : null,
       resets: [...host.querySelectorAll('[data-probe-reset]')].map((el) => ({ client: (el as HTMLElement).clientWidth, scroll: (el as HTMLElement).scrollWidth })),
+      figures: { cost: seen('[data-probe-cost]')!, added: seen('[data-probe-added]')!, removed: seen('[data-probe-removed]'), duration: seen('[data-probe-duration]')! },
+      edges,
     }
     // Last, as it may scroll: keyboard focus on the chip's button, as a Tab would give it.
     const button = chipEl ? chipEl.querySelector('button') : null
@@ -369,11 +448,96 @@ async function smokeControls(): Promise<number> {
  * whole in the box the row gives it (a floor the box cannot hold would push
  * it out there, over the percentage, not past the row's end), and the
  * context reading ends inside the row.
+ *
+ * The row's scroll width measures the cut only while the cost is not dropped
+ * (planning #526). Once it has, the cost sits on its give box's clipped second
+ * line with its overflow-x still visible, so where the box is narrower than the
+ * cost (a strip of about 964 px and less with no level, 954 px with one) its
+ * width counts toward the scroll width though nothing drawn is cut: the
+ * context reading is whole and blank room follows it (the probe, no level: 3 px
+ * of "cut" at 963 px and 93 px at 873 px). There the last item drawn is the
+ * context reading, and its right edge against the row's (the last check) is
+ * the measure.
  */
 function expectNothingCut(r: Reading, what: string): void {
-  expect(r.rowScroll, `${what}: nothing in the row is cut`).toBeLessThanOrEqual(r.rowClient + 1)
+  if (r.figures.cost !== 'dropped') expect(r.rowScroll, `${what}: nothing in the row is cut`).toBeLessThanOrEqual(r.rowClient + 1)
   expect(r.trackRight, `${what}: the track is drawn whole in its box`).toBeLessThanOrEqual(r.trackBoxRight + 0.5)
   expect(r.ctxPctRight, `${what}: the context reading is whole`).toBeLessThanOrEqual(r.rowRight + 0.5)
+}
+
+/**
+ * The row drawn as another (planning #526: with room, and wherever the
+ * figures' give box keeps its whole width, the row is drawn as with the
+ * classes of 5dc34ccfe): the same items, each at the same left, right and
+ * top, to 0.05 px.
+ */
+function expectSameRow(r: Reading, was: Reading, what: string): void {
+  expect(Object.keys(r.edges).sort(), `${what}: the same items`).toEqual(Object.keys(was.edges).sort())
+  for (const [name, edge] of Object.entries(was.edges)) {
+    edge.forEach((v, i) => expect(r.edges[name][i], `${what}: ${name}'s ${['left', 'right', 'top'][i]}`).toBeCloseTo(v, 1))
+  }
+}
+
+/** Every one of the row's last figures drawn whole (a row with + and -). */
+const ALL_SHOWN = { cost: 'shown', added: 'shown', removed: 'shown', duration: 'shown' }
+
+/**
+ * The order the row's last figures give way in (planning #526), by a width
+ * sweep, for a working session (its row has + and -), at the release smoke's
+ * controls. For each figure the narrowest strip that still shows it is found
+ * to a quarter pixel (it shows on a 4000 px strip and not on a 600 px one).
+ * At the last width with the duration the context track is at its floor and
+ * the window in brackets, where the row has one, has dropped; a quarter pixel
+ * narrower the duration has dropped, whole, and the lines changed and the
+ * cost are shown. Then the lines changed drop, + and - together, the cost
+ * shown; then the cost. Nothing in the row is cut at any of those widths.
+ * Returns the three widths, for the run's annotations.
+ */
+async function expectGiveWayOrder(shape: Shape, controls: number): Promise<{ duration: number; lines: number; cost: number }> {
+  const lastShowing = async (shows: (r: Reading) => boolean, what: string): Promise<[Reading, Reading, number]> => {
+    let shown = 4000
+    let gone = 600
+    expect(shows(await measure(NOW, shape, shown, controls)), `${what}: shown on a ${shown} px strip`).toBe(true)
+    expect(shows(await measure(NOW, shape, gone, controls)), `${what}: not shown on a ${gone} px strip`).toBe(false)
+    while (shown - gone > 0.25) {
+      const mid = (shown + gone) / 2
+      if (shows(await measure(NOW, shape, mid, controls))) shown = mid
+      else gone = mid
+    }
+    return [await measure(NOW, shape, shown, controls), await measure(NOW, shape, gone, controls), shown]
+  }
+
+  const [withDuration, withoutDuration, duration] = await lastShowing((r) => r.figures.duration === 'shown', 'the duration')
+  expect(withDuration.trackWidth, 'the track was at its floor before the duration dropped').toBeLessThanOrEqual(TRACK_FLOOR + 0.5)
+  if (withDuration.window) expect(withDuration.window.hidden, 'the window in brackets dropped before the duration').toBe(true)
+  expect(withDuration.figures, 'the last width with the duration').toEqual(ALL_SHOWN)
+  expectNothingCut(withDuration, 'the last width with the duration')
+  expect(withoutDuration.figures, 'the duration dropped first, whole').toEqual({ ...ALL_SHOWN, duration: 'dropped' })
+  expectNothingCut(withoutDuration, 'the first width without the duration')
+
+  const [withLines, withoutLines, lines] = await lastShowing((r) => r.figures.added === 'shown', 'the lines changed')
+  expect(withLines.figures, 'the last width with the lines changed: + and - both shown').toEqual({ ...ALL_SHOWN, duration: 'dropped' })
+  expectNothingCut(withLines, 'the last width with the lines changed')
+  expect(withoutLines.figures, 'then the lines changed dropped, + and - together, whole').toEqual({ cost: 'shown', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+  expectNothingCut(withoutLines, 'the first width without the lines changed')
+
+  const [withCost, withoutCost, cost] = await lastShowing((r) => r.figures.cost === 'shown', 'the cost')
+  expect(withCost.figures, 'the last width with the cost').toEqual({ cost: 'shown', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+  expectNothingCut(withCost, 'the last width with the cost')
+  expect(withoutCost.figures, 'the cost dropped last, whole').toEqual({ cost: 'dropped', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+  expectNothingCut(withoutCost, 'the first width without the cost')
+
+  // Well under the cost's last width: nothing further gives way, nothing drawn
+  // is cut (the context reading is whole), and the room the figures held is
+  // still blank at the row's end, a box their title can be hovered on.
+  const beyond = await measure(NOW, shape, cost - 40, controls)
+  expect(beyond.figures, 'forty px under the last width with the cost: all dropped').toEqual({ cost: 'dropped', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+  expectNothingCut(beyond, 'forty px under the last width with the cost')
+  expect(beyond.rowRight - beyond.ctxPctRight, 'blank room remains after the context reading').toBeGreaterThan(0.5)
+
+  expect(duration, 'the duration drops on a wider strip than the lines changed').toBeGreaterThan(lines)
+  expect(lines, 'the lines changed drop on a wider strip than the cost').toBeGreaterThan(cost)
+  return { duration, lines, cost }
 }
 
 test.describe('the status strip of a helper tab at 1280x768', () => {
@@ -402,6 +566,11 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     // by that much (the probe: 4 px, the end of "1m 17s"); noted, not
     // asserted, as it is that small.
     expectNothingCut(now, 'the release smoke row')
+    // planning #526: the fresh tab's last figures are all shown, and its row
+    // is drawn as with the classes of 5dc34ccfe: the context track gave way
+    // as before, and the figures' give box kept its whole width.
+    expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
+    expectSameRow(now, await measure(BEFORE_526, 'smoke', STRIP_WIDTH, controls), 'the release smoke row')
     const round1 = await measure(ROUND_1_525, 'smoke', STRIP_WIDTH, controls)
     test.info().annotations.push({ type: 'planning #525: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
   })
@@ -414,6 +583,9 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     const whole = await measure(NOW, 'smoke', 4000, 0)
     expect(now.noteWidth).toBeGreaterThan(100)
     expect(now.noteWidth).toBeCloseTo(whole.noteWidth, 0)
+    // planning #526: with room the row is drawn as with the classes of 5dc34ccfe.
+    expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
+    expectSameRow(now, await measure(BEFORE_526, 'smoke', 1600, 200), 'with room')
   })
 
   test('a working session whose meters have readings: the Weekly "%" ends before the note, the reset texts give way first', async () => {
@@ -492,6 +664,8 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expectNothingCut(roomy, 'with room')
     const roomyWhole = await measure(ROUND_1_525, 'level', 4000, 0)
     expect(roomy.content, 'the row reads as with the figure drawn whole').toBeCloseTo(roomyWhole.content, 0)
+    // planning #526: and as with the classes of 5dc34ccfe.
+    expectSameRow(roomy, await measure(BEFORE_526, 'level', 4000, 0), 'with room')
 
     // The fault, with round 1's classes (the figure whole, the 48 px floor):
     // the row's right end cut (the probe: 61 px, "1m 17s" gone, "+0" cut).
@@ -506,6 +680,10 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.figureTitle, 'the figure\'s title keeps the window').toBe('258k / 400k (1.0m)')
     expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR - 0.5)
     expectNothingCut(now, 'the level row')
+    // planning #526: the row's last figures all shown, the row as with the
+    // classes of 5dc34ccfe: the window was all it needed to give.
+    expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
+    expectSameRow(now, await measure(BEFORE_526, 'level', STRIP_WIDTH, controls), 'the level row')
     expect(now.weeklyRight, 'the Weekly meter ends within the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
@@ -532,43 +710,89 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expectNothingCut(first, 'the first width without the window')
   })
 
-  test('planning #525: a working session with an auto-compact level: the window in brackets drops and the track is at its floor; the row is cut no more than before planning #525', async () => {
+  test('planning #526: a working session with an auto-compact level: the window drops, then the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
 
-    // With room: the window shown, nothing cut.
+    // With room: the window and every figure shown, nothing cut, and the row
+    // drawn as with the classes of 5dc34ccfe.
     const roomy = await measure(NOW, 'working-level', 4000, 0)
     expect(roomy.window?.shown, 'with room the window in brackets is shown').toBe(true)
     expect(roomy.trackWidth).toBe(64)
+    expect(roomy.figures).toEqual(ALL_SHOWN)
     expectNothingCut(roomy, 'with room')
+    expectSameRow(roomy, await measure(BEFORE_526, 'working-level', 4000, 0), 'with room')
 
-    // The fault, with round 1's classes: the row cut (the probe: 128 px).
+    // The fault, with the classes of 5dc34ccfe: the window dropped and the
+    // track at its floor, and still the row's right end cut (the probe:
+    // 62 px, "2h 14m" past the row's end, "-38" part cut). Round 1's classes
+    // cut it further (the probe: 128 px).
+    const base = await measure(BEFORE_526, 'working-level', STRIP_WIDTH, controls)
+    const baseCut = base.rowScroll - base.rowClient
+    expect(base.window?.hidden).toBe(true)
+    expect(baseCut, 'the base row was cut').toBeGreaterThan(1)
+    expect(base.figures.duration, 'the base row\'s duration was cut').toBe('cut')
     const round1 = await measure(ROUND_1_525, 'working-level', STRIP_WIDTH, controls)
     const round1Cut = round1.rowScroll - round1.rowClient
-    expect(round1Cut, 'round 1 cut the working row').toBeGreaterThan(1)
-    // Before planning #525 (619eb1dbd) this working session's row, "250.3k /
-    // 1.0m", was cut too (the probe: 73 px), its reset texts given way and
-    // its track at its 24 px floor.
-    const before525 = await measure(BEFORE_525, 'working', STRIP_WIDTH, controls)
-    const before525Cut = before525.rowScroll - before525.rowClient
 
-    // Now: the reset texts, the track and then the window gave way, and the
-    // context reading is whole. What the row still lacks (the probe: 62 px)
-    // no give-way item asked for here takes, so its right end is still cut
-    // (an open point for the owner), but by no more than before planning #525.
+    // Now, at the same width: the window dropped, the track at its floor,
+    // then the duration and the lines changed dropped, whole; the cost and the
+    // context reading shown, and nothing in the row cut.
     const now = await measure(NOW, 'working-level', STRIP_WIDTH, controls)
     expect(now.window?.hidden, 'the window in brackets gave way').toBe(true)
     expect(now.figureTitle, 'the figure\'s title keeps the window').toBe('258k / 400k (1.0m)')
     expect(now.trackWidth, 'the track is at its floor').toBeCloseTo(TRACK_FLOOR, 0)
-    expect(now.trackRight, 'the track is drawn whole in its box').toBeLessThanOrEqual(now.trackBoxRight + 0.5)
-    expect(now.ctxPctRight, 'the context reading is whole').toBeLessThanOrEqual(now.rowRight + 0.5)
+    expect(now.figures).toEqual({ cost: 'shown', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+    expectNothingCut(now, 'the working row with a level')
     expect(now.weeklyPctRight, 'the Weekly "%" ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
     expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     expect(now.resets).toHaveLength(2)
     for (const r of now.resets) expect(r.scroll, 'a reset text gave way').toBeGreaterThan(r.client + 1)
-    const cut = now.rowScroll - now.rowClient
-    test.info().annotations.push({ type: 'planning #525: row cut', description: `working row with a level: ${cut} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px; before planning #525, "250.3k / 1.0m": ${before525Cut} px)` })
-    expect(cut, 'the row is cut no more than it was before planning #525').toBeLessThanOrEqual(before525Cut + 1)
+
+    // The order, by a width sweep: the window, then the duration, the lines
+    // changed and the cost.
+    const order = await expectGiveWayOrder('working-level', controls)
+    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row with a level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; round 1's: ${round1Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+  })
+
+  test('planning #526: a working session with no level: the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
+    test.setTimeout(60_000)
+    const controls = await smokeControls()
+    expect(controls).toBeGreaterThan(0)
+
+    // With room: every figure shown, nothing cut, the row as with the classes
+    // of 5dc34ccfe.
+    const roomy = await measure(NOW, 'working', 4000, 0)
+    expect(roomy.window, 'no level, no window in brackets').toBeNull()
+    expect(roomy.trackWidth).toBe(64)
+    expect(roomy.figures).toEqual(ALL_SHOWN)
+    expectNothingCut(roomy, 'with room')
+    expectSameRow(roomy, await measure(BEFORE_526, 'working', 4000, 0), 'with room')
+
+    // The fault, with the classes of 5dc34ccfe and with those of released
+    // 2.1.3-beta.28 (619eb1dbd's): the track at its floor, and the row's
+    // right end cut (the probe: 73 px on both, "2h 14m" past the row's end,
+    // "-38" part cut).
+    const base = await measure(BEFORE_526, 'working', STRIP_WIDTH, controls)
+    const baseCut = base.rowScroll - base.rowClient
+    expect(baseCut, 'the base row was cut').toBeGreaterThan(1)
+    expect(base.figures.duration, 'the base row\'s duration was cut').toBe('cut')
+    const beta28 = await measure(BEFORE_525, 'working', STRIP_WIDTH, controls)
+    const beta28Cut = beta28.rowScroll - beta28.rowClient
+    expect(beta28Cut, 'the beta.28 row was cut').toBeGreaterThan(1)
+    expect(beta28.figures.duration, 'the beta.28 row\'s duration was cut').toBe('cut')
+
+    // Now, at the same width: the track at its floor, then the duration and
+    // the lines changed dropped, whole; the cost shown, and nothing cut.
+    const now = await measure(NOW, 'working', STRIP_WIDTH, controls)
+    expect(now.trackWidth, 'the track is at its floor').toBeCloseTo(TRACK_FLOOR, 0)
+    expect(now.figures).toEqual({ cost: 'shown', added: 'dropped', removed: 'dropped', duration: 'dropped' })
+    expectNothingCut(now, 'the working row')
+    expect(now.weeklyPctRight, 'the Weekly "%" ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
+    expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
+
+    const order = await expectGiveWayOrder('working', controls)
+    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
   })
 })

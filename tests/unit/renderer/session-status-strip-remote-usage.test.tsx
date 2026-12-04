@@ -258,9 +258,13 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * track sits in the meter's give box, beside the window in brackets where
    * a session has an auto-compact level, and still gives way down to its
    * 24 px floor (`min-w-6`; round 1's 48 px floor, `min-w-12`, cut the row
-   * at 1280). The box is the row's one item that may shrink.
+   * at 1280). planning #526: the box counts its floor and grows with the
+   * room left, and the cost, the lines changed and the duration sit in a
+   * give box of their own after it (the next describe), which gives way only
+   * once the context box is at its floor; every other item of the row keeps
+   * its width.
    */
-  it('at 1280 px: the note keeps three characters, the row is gap-2, and only the context track may shrink in the row', () => {
+  it('at 1280 px: the note keeps three characters, the row is gap-2, and in the row only the context box and the figures\' box give way', () => {
     helperTab({ inputTokens: 500, contextWindowSize: 1_000_000, contextPercent: 0, costUsd: 0.5159, linesAdded: 0, totalDurationMs: 77_000, usageBuckets: [], remoteUsageNotShown: 'no-reading', modelName: 'Opus 5.5' })
     settingsState.settings.statusLine = { font: 'sans', fontSize: 11, showRateLimits: true, showTokens: true, showContextBar: true, showCost: true, showLinesChanged: true, showDuration: true }
     draw()
@@ -292,9 +296,20 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(track.classList.contains('shrink-0')).toBe(false)
     expect(pct.textContent).toBe('0%')
     expect(pct.classList.contains('shrink-0')).toBe(true)
+    // planning #526: in the row the box counts its floor and grows with the
+    // room left, up to its whole content, so it gives way before the figures.
+    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), c).toBe(true)
+    // The cost, the lines changed and the duration: in their own give box,
+    // the row's last item, each whole in it (planning #526).
+    const figures = middle.querySelector(':scope > [data-testid="strip-figures"]') as HTMLElement
+    expect(figures).not.toBeNull()
+    expect(middle.lastElementChild).toBe(figures)
+    expect(figures.classList.contains('shrink-0')).toBe(false)
+    expect([...figures.children].map((el) => el.textContent)).toEqual(['', 'API eq $0.5159', '+0', '1m 17s'])
+    for (const el of [...figures.children]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
     // Every other item of the row keeps its width.
-    const items = [...middle.children].filter((el) => el !== ctx) as HTMLElement[]
-    expect(items.length).toBeGreaterThanOrEqual(4)
+    const items = [...middle.children].filter((el) => el !== ctx && el !== figures) as HTMLElement[]
+    expect(items.length).toBeGreaterThanOrEqual(1)
     for (const el of items) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
     // The waiting meters follow the row, outside its cut.
     const pending = container.querySelector('[data-testid="statusline-pending"]') as HTMLElement
@@ -364,6 +379,138 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
       expect(m.getAttribute('title')).toContain(text.textContent!)
     }
     expect(meterEls.map((m) => m.children[2].textContent)).toEqual(['12%', '34%'])
+  })
+})
+
+/**
+ * planning #526: at 1280x768 on a helper tab a working session's text row was
+ * cut at its right end, "2h 14m" past it and "-38" part cut: 73 px short in
+ * the headless probe of tests/e2e/session-strip-1280.spec.ts, on released
+ * 2.1.3-beta.28 as on the integration branch, and 62 px with an auto-compact
+ * level. The lead's call (under the owner's rule; open to the owner's
+ * override): once the context meter's give box is at its floor, the duration
+ * drops, whole, then the lines changed, + and - together, then the cost, from
+ * a give box of their own whose title names all three
+ * (session-strip-layout.ts, STRIP_FIGURES_GIVE_CLASS). jsdom lays nothing
+ * out, so this pins the elements, their order, the classes and the title;
+ * the sixth and seventh cases of the e2e spec measure them.
+ */
+describe('planning #526: the duration, then the lines changed, then the cost give way, each whole', () => {
+  /** A helper tab with a working session's figures and readings, every item of the status line on. */
+  const working = (extra: Record<string, unknown> = {}, statusLine: Record<string, unknown> = {}) => {
+    helperTab({
+      inputTokens: 250_300, contextWindowSize: 1_000_000, contextPercent: 25, costUsd: 12.5159, linesAdded: 152, linesRemoved: 38, totalDurationMs: 8_040_000,
+      rateLimitCurrent: 12, rateLimitCurrentResets: '2026-11-26T19:00:00Z', rateLimitWeekly: 34, rateLimitWeeklyResets: '2026-11-30T10:00:00Z',
+      usageBuckets: [], remoteUsageNotShown: 'no-reading', modelName: 'Opus 5.5', ...extra,
+    })
+    settingsState.settings.statusLine = { font: 'sans', fontSize: 11, showRateLimits: true, showResetTime: true, showTokens: true, showContextBar: true, showCost: true, showLinesChanged: true, showDuration: true, ...statusLine }
+    draw()
+  }
+  const figures = () => container.querySelector('[data-testid="strip-figures"]') as HTMLElement | null
+  const linesShown = () => [...figures()!.querySelector('[data-testid="strip-lines"]')!.children].map((el) => el.textContent)
+
+  it('the give box: the text row\'s last item, after the context meter\'s, a wrapping row one line high that clips up and down and may shrink to nothing', () => {
+    working()
+    const box = figures()!
+    expect(box).not.toBeNull()
+    const row = box.parentElement as HTMLElement
+    for (const c of ['flex-initial', 'overflow-hidden', 'min-w-0']) expect(row.classList.contains(c), `the text row: ${c}`).toBe(true)
+    expect(row.lastElementChild).toBe(box)
+    // In the strip's order, one 16 px line high, its lines from the top,
+    // clipping up and down with no scroll container, the row's gap before it
+    // taken back and its own 8 px between its items.
+    for (const c of ['flex', 'flex-wrap', 'content-start', 'items-center', 'gap-x-2', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-0']) expect(box.classList.contains(c), `give box: ${c}`).toBe(true)
+    for (const c of ['flex-row-reverse', 'flex-wrap-reverse', 'shrink-0', 'overflow-hidden', 'overflow-clip', 'truncate']) expect(box.classList.contains(c), `give box: no ${c}`).toBe(false)
+    // A div, so the first span whose text starts "API eq" is the cost.
+    expect(box.tagName).toBe('DIV')
+    const costSpan = [...container.querySelectorAll('span')].find((s) => (s.textContent ?? '').startsWith('API eq'))
+    expect(costSpan?.getAttribute('data-testid')).toBe('strip-cost')
+    // The context meter's give box comes before it, counts its floor and
+    // grows with the room left: it gives way first.
+    const give = container.querySelector('[data-testid="strip-context-give"]') as HTMLElement
+    for (const c of ['basis-8', 'grow', 'max-w-max', 'min-w-8']) expect(give.classList.contains(c), `context give box: ${c}`).toBe(true)
+    expect(give.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('the order: an empty first item that holds the line, then the cost, the lines changed and the duration, each whole, each in its own colour, the cost with its own title', () => {
+    working()
+    const box = figures()!
+    expect(box.children).toHaveLength(4)
+    const [hold, cost, lines, duration] = [...box.children] as HTMLElement[]
+    // The first item: no text, no width, the line's 16 px height, hidden from screen readers.
+    expect(hold.textContent).toBe('')
+    expect(hold.getAttribute('aria-hidden')).toBe('true')
+    for (const c of ['w-0', 'h-4', 'shrink-0']) expect(hold.classList.contains(c), `first item: ${c}`).toBe(true)
+    expect([cost, lines, duration].map((el) => el.getAttribute('data-testid'))).toEqual(['strip-cost', 'strip-lines', 'strip-duration'])
+    expect(cost.textContent).toBe('API eq $12.5159')
+    // Its own title first (unchanged), then the figures beside it, so hovering the cost shows them.
+    expect(cost.getAttribute('title')).toBe('API equivalent cost (not billed on Max plan)\nLines changed +152 -38\nDuration 2h 14m')
+    expect(duration.textContent).toBe('2h 14m')
+    expect(duration.getAttribute('style')).toContain('var(--text-muted)')
+    for (const el of [cost, lines, duration]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
+    for (const el of [cost, duration]) expect(el.classList.contains('tabular-nums'), el.className).toBe(true)
+  })
+
+  it('the lines changed are one item, so + and - drop together: neither is an item of the give box or of the row', () => {
+    working()
+    const box = figures()!
+    const lines = box.querySelector('[data-testid="strip-lines"]') as HTMLElement
+    expect(lines.parentElement).toBe(box)
+    for (const c of ['flex', 'items-center', 'gap-2', 'shrink-0']) expect(lines.classList.contains(c), `lines: ${c}`).toBe(true)
+    expect(lines.classList.contains('contents'), 'the pair draws a box of its own').toBe(false)
+    expect(lines.children).toHaveLength(2)
+    const [plus, minus] = [...lines.children] as HTMLElement[]
+    expect(plus.textContent).toBe('+152')
+    expect(minus.textContent).toBe('-38')
+    expect(plus.getAttribute('style')).toContain('--status-success')
+    expect(minus.getAttribute('style')).toContain('--status-danger')
+    const row = box.parentElement as HTMLElement
+    for (const el of [...box.children, ...row.children]) expect(['+152', '-38'], el.className).not.toContain(el.textContent)
+    // With no lines removed the item holds the + alone; with no count of lines added, the - alone.
+    working({ linesRemoved: 0 })
+    expect(linesShown()).toEqual(['+152'])
+    working({ linesAdded: undefined, linesRemoved: 5 })
+    expect(linesShown()).toEqual(['-5'])
+  })
+
+  it('the give box\'s title names every figure it holds, one to a line, so one that dropped is one hover away', () => {
+    working()
+    expect(figures()!.getAttribute('title')).toBe('API eq $12.5159\nLines changed +152 -38\nDuration 2h 14m')
+    // A figure turned off is in neither the box nor its title.
+    working({}, { showDuration: false })
+    expect(figures()!.getAttribute('title')).toBe('API eq $12.5159\nLines changed +152 -38')
+    expect(figures()!.querySelector('[data-testid="strip-duration"]')).toBeNull()
+    working({ linesRemoved: 0 }, { showCost: false })
+    expect(figures()!.getAttribute('title')).toBe('Lines changed +152\nDuration 2h 14m')
+    expect(figures()!.querySelector('[data-testid="strip-cost"]')).toBeNull()
+    // With none of the three there is no box: the row ends with the context meter.
+    working({}, { showCost: false, showLinesChanged: false, showDuration: false })
+    expect(figures()).toBeNull()
+    const row = container.querySelector('[data-testid="strip-context"]')!.parentElement as HTMLElement
+    expect(row.lastElementChild?.getAttribute('data-testid')).toBe('strip-context')
+  })
+
+  it('the cost, the figure that stays on screen longest, keeps its own title as the first line and names the figures beside it, so hovering it shows what dropped', () => {
+    const OWN = 'API equivalent cost (not billed on Max plan)'
+    const costTitle = () => (container.querySelector('[data-testid="strip-cost"]') as HTMLElement).getAttribute('title')
+    working()
+    expect(costTitle()).toBe(OWN + '\nLines changed +152 -38\nDuration 2h 14m')
+    // The cost itself is on screen, so its own line is not repeated; the box's title still names all three.
+    expect(costTitle()).not.toContain('API eq $')
+    expect(figures()!.getAttribute('title')).toBe('API eq $12.5159\nLines changed +152 -38\nDuration 2h 14m')
+    // A figure turned off, or without a reading, is in neither title.
+    working({}, { showDuration: false })
+    expect(costTitle()).toBe(OWN + '\nLines changed +152 -38')
+    working({ linesRemoved: 0 }, { showLinesChanged: false })
+    expect(costTitle()).toBe(OWN + '\nDuration 2h 14m')
+    working({ linesRemoved: 0 })
+    expect(costTitle()).toBe(OWN + '\nLines changed +152\nDuration 2h 14m')
+    // Alone, the cost's title is exactly as it was before planning #526.
+    working({}, { showLinesChanged: false, showDuration: false })
+    expect(costTitle()).toBe(OWN)
+    // The same first line for a session that is not a Claude Code one (its wording is the cost's own).
+    working({ provider: 'codex' })
+    expect(costTitle()).toBe('API-equivalent estimate\nLines changed +152 -38\nDuration 2h 14m')
   })
 })
 
