@@ -32,8 +32,8 @@ import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../.
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
-import { RemoteMachines, bundledHelpersToday, fileStore } from '../remote-helper/machines'
-import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, readBundledHostHelpers, type HostPair } from '../remote-helper/manifest'
+import { RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
+import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
@@ -187,7 +187,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // Asked after this returns, and never able to fail the doors' registration.
     if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
-      runner, store: fileStore(recordsFile), bundled: async () => bundledHelpersToday(await readBundledHostHelpers(where)), inUse: remoteTabsOn, log: logInfo,
+      runner, store: fileStore(recordsFile), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText, forgotten: forgetHostAccounts,
       // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
@@ -276,7 +276,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return none
     return answer('remote state', REMOTE_STATE_TIMEOUT_MS, async (): Promise<RemoteMachinesState> => {
-      const b = bundledHelpersToday(await readBundledHostHelpers(where))
+      const b = await readBuildHelpers(where)
       const shaFor = (host: HostPair): string | null => {
         const row = hostHelperRow(host.os, host.arch)
         return b.ok && row ? (b.helpers.find((h) => h.id === row.id)?.sha256 ?? null) : null

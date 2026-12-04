@@ -69,7 +69,7 @@ import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
-import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostPair, type HostRowId } from './manifest'
+import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostHelperRow, type HostPair, type HostRowId } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
@@ -399,7 +399,8 @@ export const MACHINE_TEXT = {
   // one whose helper is not its manifest's, in the words this build has
   // always used while Add takes Linux x86-64 and arm64 machines only
   // (manifest.ts says them without "Linux"). L4.1, which lets other machines
-  // in, takes these two out with bundledHelpersToday.
+  // in, takes these two out with bundledHelpersToday, and readBuildHelpers
+  // then answers manifest.ts's sentences as they are: no other file changes.
   noBuildHelper: 'This build of the app carries no Linux session helper, so no machine can be added from it.',
   changedBuildHelper: 'The Linux session helper in this install is not the one its manifest names, so it is not uploaded anywhere. Reinstall the app.',
 }
@@ -416,6 +417,14 @@ export function bundledHelpersToday(b: BundledHelpers): BundledHelpers {
   if (b.why === NO_HOST_HELPER) return { ok: false, why: MACHINE_TEXT.noBuildHelper }
   if (b.why === CHANGED_HOST_HELPER) return { ok: false, why: MACHINE_TEXT.changedBuildHelper }
   return b
+}
+
+/** This build's host helpers as Add and the Machines state read them: the
+ *  manifest reader's answer (manifest.ts readBundledHostHelpers) with its two
+ *  build-level sentences said as today (bundledHelpersToday). The handlers
+ *  ask only this, so L4.1 changes this file alone to say them as they are. */
+export async function readBuildHelpers(where: Parameters<typeof readBundledHostHelpers>[0]): Promise<BundledHelpers> {
+  return bundledHelpersToday(await readBundledHostHelpers(where))
 }
 
 /** A row as Add's sentences and its question name it while Add takes Linux
