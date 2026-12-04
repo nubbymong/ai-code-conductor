@@ -659,6 +659,15 @@ Every other check of that leg passed. So the leg runs `stand-in`, the arm64
 review proof stays closed, and the mode and the job's swap and restore steps
 stay for a later leg.
 
+That run also sent the made-up key to the vendor's own address. The mode's run
+environment now sends every address but the loopback to a dead port
+(`HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY`, with `NO_PROXY` naming the
+loopback), as the keychain readings do, so a connection that honours them
+fails instead. Whether the real client's websocket honours them is not shown
+(no leg runs the mode): the first leg to turn it on must show, before relying
+on it, that a run with them and no stand-in fails to connect rather than
+reach the vendor.
+
 ## Status
 
 Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see

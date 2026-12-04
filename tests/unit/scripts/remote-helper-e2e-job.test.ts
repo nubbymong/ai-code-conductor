@@ -456,6 +456,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const live = read('tests/live/remote-review.live.ts')
     expect(live).toContain("if (kind !== 'stand-in' && kind !== 'real' && kind !== 'real-ci')")
     expect(live).toContain('OPENAI_BASE_URL: standInBase')
+    // The mode's run environment fails closed: every address but the loopback goes to a dead port (its first run, 47323438162, let the made-up key reach the vendor's address), and only the real-ci branch has it.
+    expect(live).toContain("if (codexKind !== 'real-ci') return hostRunEnv(m)")
+    expect(live).toContain('return { ...hostRunEnv(m), ...FAIL_CLOSED_ENV, ')
+    expect(live).toContain("const DEAD_PROXY = 'http://127.0.0.1:9'")
+    expect(live).toContain("const LOOPBACK_ONLY = '127.0.0.1,localhost'")
+    for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) expect(live, k).toContain(`${k}: DEAD_PROXY`)
+    for (const k of ['NO_PROXY', 'no_proxy']) expect(live, k).toContain(`${k}: LOOPBACK_ONLY`)
     expect(live).toContain('env: codexRunEnv,')
     expect(live).toContain('login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`sk-e2e-${randomBytes(16).toString(\'hex\')}\\n`))')
     expect(live).toContain("const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')")

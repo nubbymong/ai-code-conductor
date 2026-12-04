@@ -25,7 +25,15 @@
  *     take its endpoint from OPENAI_BASE_URL; its Responses connection went
  *     to the vendor's own address, which refused the made-up key (401), and
  *     PV1's run exited 1. The arm64 leg runs `stand-in`, and the mode stays
- *     here for a later leg. It is meant to answer probe P11's model
+ *     here for a later leg. That run also sent its made-up key to the
+ *     vendor's own address, so the mode's run environment now sends every
+ *     address but the loopback to a dead port (HTTPS_PROXY, HTTP_PROXY and
+ *     ALL_PROXY, NO_PROXY naming the loopback), as the keychain check does:
+ *     a connection that honours them fails instead. Whether the real
+ *     client's websocket honours them is not shown (no leg runs the mode):
+ *     the first leg to turn it on must show, before relying on it, that a run
+ *     with them and no stand-in fails to connect rather than reach the vendor.
+ *     It is meant to answer probe P11's model
  *     stand-in on this runner's loopback: its run environment is the
  *     machine's (hostRunEnv) plus CODEX_HOME, a Codex home of the run's own
  *     in the run's host folder signed in with a made-up key on standard
@@ -307,12 +315,25 @@ function standInEnv(port: number): Record<string, string> {
   }
 }
 let envFileWritten = false
+/** Where every address but the loopback goes on a `real-ci` leg: a port
+ *  nothing listens on (below 1024, only root may listen), as the keychain
+ *  check does. The mode's first run (47323438162) let the real client send its
+ *  made-up key to the vendor's own address (a 401); with these set, a
+ *  connection that honours them fails to connect instead. The model stand-in
+ *  is on the loopback, which the second value keeps direct. */
+const DEAD_PROXY = 'http://127.0.0.1:9'
+const LOOPBACK_ONLY = '127.0.0.1,localhost'
+const FAIL_CLOSED_ENV: Record<string, string> = {
+  HTTPS_PROXY: DEAD_PROXY, https_proxy: DEAD_PROXY, HTTP_PROXY: DEAD_PROXY, http_proxy: DEAD_PROXY, ALL_PROXY: DEAD_PROXY, all_proxy: DEAD_PROXY,
+  NO_PROXY: LOOPBACK_ONLY, no_proxy: LOOPBACK_ONLY,
+}
 /** Every Codex run's environment: the machine's (hostRunEnv); on a `real-ci`
- *  leg, plus the run's own Codex home and the model stand-in as the endpoint
- *  (no key in it: the home is signed in on standard input). */
+ *  leg, plus the dead-port guard above, the run's own Codex home and the model
+ *  stand-in as the endpoint (no key in it: the home is signed in on standard
+ *  input). */
 function codexRunEnv(m: RemoteMachineRecord): Record<string, string> {
   if (codexKind !== 'real-ci') return hostRunEnv(m)
-  return { ...hostRunEnv(m), CODEX_HOME: codexHome, OPENAI_BASE_URL: standInBase }
+  return { ...hostRunEnv(m), ...FAIL_CLOSED_ENV, CODEX_HOME: codexHome, OPENAI_BASE_URL: standInBase }
 }
 /** The model stand-in's requests on Codex's API (the Responses API) since event `from`. */
 const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')
