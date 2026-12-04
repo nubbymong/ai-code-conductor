@@ -6,7 +6,7 @@
  * program headers, and the dynamic section's entries).
  */
 
-import { EF_ARM_ABI_FLOAT_HARD, EF_ARM_ABI_FLOAT_SOFT, EF_ARM_EABI_VER5, FIXTURES, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS, elf32Arm } from '../../../scripts/ci/elf32-arm-fixture.mjs'
+import { FIXTURES, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS, elf32Arm } from '../../../scripts/ci/elf32-arm-fixture.mjs'
 
 export type ElfSpec = {
   /** EI_CLASS: 2 for 64-bit (the default), 1 for 32-bit. */
@@ -85,4 +85,4 @@ export function buildElf32Arm(spec: Elf32ArmSpec = {}): Buffer {
   return elf32Arm(spec)
 }
 
-export { EF_ARM_ABI_FLOAT_HARD, EF_ARM_ABI_FLOAT_SOFT, EF_ARM_EABI_VER5, FIXTURES as ELF32_ARM_CONTROLS, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS }
+export { FIXTURES as ELF32_ARM_CONTROLS, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS }
