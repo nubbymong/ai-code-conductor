@@ -529,7 +529,19 @@ jobs:
           refused "the one-architecture check (arm64)" one_arch "$RUNNER_TEMP/macho-controls/fat" arm64
           refused "the one-architecture check (x86_64)" one_arch "$RUNNER_TEMP/macho-controls/fat" x86_64
           refused "the signature check" signed "$RUNNER_TEMP/macho-controls/unsigned"
-          refused "the library check" system_libs_only /usr/bin/security
+          # The library check's control is the system's own /usr/bin/security, which
+          # links frameworks outside /usr/lib. It must be refused for that (status 1),
+          # not because otool could not read the file (status 2): a control the
+          # check cannot read would prove nothing.
+          rc=0
+          system_libs_only /usr/bin/security || rc=$?
+          if [ "$rc" != 1 ]; then
+            echo "::error::the library check gave /usr/bin/security status $rc, not 1, so it proves nothing"
+            exit 1
+          fi
+          control_libs=$(otool -L /usr/bin/security | awk '/^[[:space:]]/ { printf "%s ", $1 }')
+          echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs"
+          echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run the macOS helpers once
         shell: bash

@@ -811,8 +811,14 @@ describe('ci.yml: the macOS Helper job', () => {
       ['one_arch', '"$RUNNER_TEMP/macho-controls/fat"', 'arm64'],
       ['one_arch', '"$RUNNER_TEMP/macho-controls/fat"', 'x86_64'],
       ['signed', '"$RUNNER_TEMP/macho-controls/unsigned"', undefined],
-      ['system_libs_only', '/usr/bin/security', undefined],
     ])
+    // The library control is the system's own /usr/bin/security, which refused() would accept for any
+    // non-zero status, so it is held to one: status 1 (a library outside /usr/lib), not 2 (otool read
+    // nothing). A control the check cannot read proves nothing, and the step fails on it.
+    expect(run).not.toMatch(/refused "[^"]*" system_libs_only/)
+    expect(run).toMatch(/^\s*rc=0\n\s*system_libs_only \/usr\/bin\/security \|\| rc=\$\?\n\s*if \[ "\$rc" != 1 \]; then\n\s*echo "::error::[^\n]*\$rc[^\n]*proves nothing"\n\s*exit 1\n\s*fi$/m)
+    expect(run).toContain('control_libs=$(otool -L /usr/bin/security | awk ')
+    expect(run).toContain('echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs" >> "$GITHUB_STEP_SUMMARY"')
     // It only reads: no expression, no file written but the step summary.
     expect(run).not.toMatch(/\$\{\{/)
     expect(run).not.toMatch(/(^|[\s;&|])(rm|mv|cp|chmod|chown|ln|tee|dd|install|strip)\s/m)
