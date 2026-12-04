@@ -336,7 +336,11 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(win.textContent).toBe(' (1.0m)')
     expect(track.getAttribute('data-testid')).toBe('strip-context-track')
     for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-8']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
-    expect(give.classList.contains('shrink-0'), 'the give box may shrink').toBe(false)
+    // planning #526: in the row the box counts its 32 px floor and grows with
+    // the room left, up to its whole content, so it gives way before the
+    // row's last figures do.
+    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
+    expect(give.classList.contains('shrink-0'), 'the give box is not held at its width').toBe(false)
     for (const c of ['whitespace-pre', 'shrink-0']) expect(win.classList.contains(c), `window: ${c}`).toBe(true)
     // The track first in the box's order, its line holding the 24 px floor.
     for (const c of ['order-first', 'basis-6', 'grow', 'w-16', 'max-w-16', 'min-w-6', 'ml-2', 'my-1.25']) expect(track.classList.contains(c), `track: ${c}`).toBe(true)
