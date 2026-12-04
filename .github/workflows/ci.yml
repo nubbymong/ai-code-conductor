@@ -2893,13 +2893,16 @@ jobs:
             printf '%s\n' "$said" | scrub
           } | tee "$OUT/keychain-k6.txt"
 
+      # The runner starts bash with -e on, which `set -u` leaves on: `set +e`
+      # comes first, so one line that fails (a command with no guard, added
+      # later) cannot stop this clean-up before the keychain is deleted.
       - name: Delete the throwaway keychain and put the search list back (macos-arm64 entry, always)
         if: ${{ always() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
           K: ${{ runner.temp }}/aicc-keychain
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           if [ -f "$K/search-list.before" ]; then
             list=()
             while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"

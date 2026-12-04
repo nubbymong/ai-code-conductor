@@ -956,7 +956,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(run).toContain('security list-keychains -d user -s ${list[@]+"${list[@]}"}')
     expect(run).toContain('security delete-keychain "$K/readings.keychain-db"')
     expect(run).toContain('rm -rf -- "${K:?}"')
-    expect(run.split('\n')[0]).toBe('set -uo pipefail')
+    // The runner starts bash with -e on: this step turns it off first, so a line that fails cannot stop it before the keychain is deleted.
+    expect(run.split('\n')[0]).toBe('set +e -uo pipefail')
     // After every step that reads the keychain, before the upload.
     for (const n of ['Take the keychain readings', 'Fail the keychain readings', 'Read K6']) expect(macAt('Delete the throwaway keychain'), n).toBeGreaterThan(macAt(n))
     const upload = macStep('Upload the readings')
