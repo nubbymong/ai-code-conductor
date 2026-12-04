@@ -300,7 +300,7 @@ function profileParts(p: UsageCellProps): UsageParts {
   if (meaning) {
     notes.push({
       id: 'meaning',
-      draw: (lead) => (lead ? <span className="block truncate" data-testid="accounts-note">{meaning}</span> : <Quiet text={meaning} testId="accounts-note" />),
+      draw: (lead) => (lead ? <span className="block truncate" onMouseEnter={titleWhenCut(meaning)} data-testid="accounts-note">{meaning}</span> : <Quiet text={meaning} testId="accounts-note" />),
     })
   }
   if (limitedUntil !== null) notes.push({ id: 'rate-limited', draw: (lead) => <RateLimitedLine until={limitedUntil} now={now} value={lead} /> })
@@ -372,7 +372,7 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
   // With no source line, the first note is the row's value, in its style.
   u.notes.forEach((n, i) => readings.push(<React.Fragment key={n.id}>{n.draw(!u.source && i === 0)}</React.Fragment>))
   const ages = keptWindowAges(u.buckets, props.now)
-  if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
+  if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(ages.join(' · '))} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
   if (readings.length) {
     rows.push({
       key: 'readings',

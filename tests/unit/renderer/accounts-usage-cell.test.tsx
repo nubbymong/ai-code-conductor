@@ -56,6 +56,13 @@ function draw(p: UsageCellProps) {
 const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
 const one = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const labels = () => all('accounts-window-label').map((e) => e.textContent)
+// The pointer rests on an element whose text is (or is not) cut: jsdom has no
+// layout, so the element's two widths are set, then the hover is dispatched.
+function hoverCut(el: HTMLElement, scrollWidth: number, clientWidth: number) {
+  Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scrollWidth })
+  Object.defineProperty(el, 'clientWidth', { configurable: true, value: clientWidth })
+  act(() => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
+}
 // The figures are shown in the reader's own locale (usage-parts.tsx fmtMoney, the
 // Account usage page's behaviour), so a test builds its expected text from the same
 // Intl call: "US$37.60" here, "$37.60" on another locale, never a pasted literal.
@@ -227,6 +234,15 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(inMore('accounts-note')!.textContent).toBe('Waiting for its session’s first reading · last reading 14 min ago')
     expect(inMore('accounts-source')).toBeNull()
     expect(inMore('accounts-note')!.className).toBe('block truncate')
+    // With no source line the sentence is the row's value, a plain truncating
+    // span: it takes its whole words as a title while it is cut (as the same
+    // sentence drawn as a quiet line does), and none while it fits.
+    const note = inMore('accounts-note')!
+    expect(note.getAttribute('title')).toBeNull()
+    hoverCut(note, 300, 120)
+    expect(note.getAttribute('title')).toBe('Waiting for its session’s first reading · last reading 14 min ago')
+    hoverCut(note, 120, 120)
+    expect(note.getAttribute('title')).toBeNull()
   })
 
   it('a rate limit with no source line before it is the row\'s value, in the row\'s own style', () => {
@@ -273,6 +289,14 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(one('accounts-usage')!.querySelector('[data-testid="accounts-note"]')).toBeNull()
     expect(one('accounts-source')!.textContent).toBe('Live from its open session')
     expect(one('accounts-window-age')!.textContent).toBe('Sonnet as of 3 h ago')
+    // The ages are cut at the end of a narrow value box: their whole words
+    // as a title while cut, none while they fit.
+    const age = one('accounts-window-age')!
+    expect(age.getAttribute('title')).toBeNull()
+    hoverCut(age, 260, 90)
+    expect(age.getAttribute('title')).toBe('Sonnet as of 3 h ago')
+    hoverCut(age, 90, 90)
+    expect(age.getAttribute('title')).toBeNull()
     expect(keptWindowAges(ownerSeed().profiles.usage[pid('w0rk')].buckets, NOW)).toEqual(['Sonnet as of 3 h ago'])
   })
 
