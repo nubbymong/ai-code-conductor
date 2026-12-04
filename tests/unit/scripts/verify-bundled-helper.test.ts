@@ -422,7 +422,7 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     expect(hostHelperManifest(all, '[dependencies]\n')).toEqual({ problems: ['helper/Cargo.toml names no package version'] })
   })
 
-  it('a dev run, the remote helper device check (x86-64 only) and a build job list what they have: --only-present', () => {
+  it('a dev run, each leg of the remote helper device check (the helper of its own row) and a build job list what they have: --only-present', () => {
     const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
     const x64Only = hostHelperManifest({ [LINUX_HELPER_SOURCE]: LINUX_STATIC }, cargo, { onlyPresent: true })
     expect(x64Only).toEqual({ problems: [], text: manifestText({ v: 1, files: [{ path: LINUX_HELPER, version: '0.1.0', sha256: sha256Hex(LINUX_STATIC) }] }) })

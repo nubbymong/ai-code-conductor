@@ -29,9 +29,10 @@
 // listed.
 //
 // A package needs all four, so by default all must be there. A dev run of the
-// app, the remote helper device check (remote-helper-e2e, x86-64 only) and
-// each build job (on its own files) list what they have: with --only-present
-// the manifest lists each helper that is there, and at least one must be.
+// app, each leg of the remote helper device check (remote-helper-e2e builds
+// its own row's helper only) and each build job (on its own files) list what
+// they have: with --only-present the manifest lists each helper that is
+// there, and at least one must be.
 //
 //   node scripts/write-helper-manifest.mjs [--only-present]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -40,13 +41,19 @@ import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from './check-pe-imports.mjs'
 import { cargoVersion, HOST_HELPERS, hostFileProblems, MANIFEST_SOURCE, makeManifest, manifestText, sha256Hex } from './verify-bundled-helper.mjs'
 
-/** The manifest's text for `rows` (rows of HOST_HELPERS), or the problems that stop it. */
-function manifestFor(rows, files, cargoToml, onlyPresent, noneThere) {
+/**
+ * The manifest's text for the host helpers' bytes (`files`, by each one's
+ * source path in HOST_HELPERS; null or empty: not there) and
+ * helper/Cargo.toml's text, or the problems that stop it. Every helper must be
+ * there unless `onlyPresent`, and then at least one; each one there must be
+ * its row's kind of file. Pure, so the unit test drives it.
+ */
+export function hostHelperManifest(files, cargoToml, { onlyPresent = false } = {}) {
   const version = cargoVersion(cargoToml)
   if (!version) return { problems: ['helper/Cargo.toml names no package version'] }
   const problems = []
   const sha256 = {}
-  for (const h of rows) {
+  for (const h of HOST_HELPERS) {
     const bytes = files?.[h.source]
     if (!bytes || bytes.length === 0) {
       if (!onlyPresent) problems.push(`${h.source} is missing or empty`)
@@ -57,19 +64,8 @@ function manifestFor(rows, files, cargoToml, onlyPresent, noneThere) {
     else sha256[h.path] = sha256Hex(bytes)
   }
   if (problems.length > 0) return { problems }
-  if (Object.keys(sha256).length === 0) return { problems: [`${noneThere}: ${rows.map((h) => h.source).join(', ')}`] }
+  if (Object.keys(sha256).length === 0) return { problems: [`no host helper is there: ${HOST_HELPERS.map((h) => h.source).join(', ')}`] }
   return { problems: [], text: manifestText(makeManifest({ version, sha256 })) }
-}
-
-/**
- * The manifest's text for the host helpers' bytes (`files`, by each one's
- * source path in HOST_HELPERS; null or empty: not there) and
- * helper/Cargo.toml's text, or the problems that stop it. Every helper must be
- * there unless `onlyPresent`, and then at least one; each one there must be
- * its row's kind of file. Pure, so the unit test drives it.
- */
-export function hostHelperManifest(files, cargoToml, { onlyPresent = false } = {}) {
-  return manifestFor(HOST_HELPERS, files, cargoToml, onlyPresent, 'no host helper is there')
 }
 
 function main(argv = process.argv) {
