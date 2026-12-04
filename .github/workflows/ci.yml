@@ -84,7 +84,7 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job''s first part takes the keychain readings on its macos-arm64 entry; each leg uploads its readings'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job runs the device and folder checks on each entry, and takes the keychain readings and runs the restart check on its macos-arm64 entry; each leg uploads its readings'
         type: boolean
         required: false
         default: false
@@ -2892,10 +2892,12 @@ jobs:
 
   # 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519):
   # the Mac host legs, beside the Linux ones above, on the same dispatch-only
-  # condition, none of the required checks and needed by no job. One entry so
-  # far, macos-arm64 on GitHub's own Apple silicon runner (its row of the
-  # helper table, darwin-arm64), and this is the job's first part, which
-  # needs nothing of the helper's own Mac build: the account's login shell set
+  # condition, none of the required checks and needed by no job. Two entries,
+  # each run natively: macos-arm64 on GitHub's own Apple silicon runner (its
+  # row of the helper table, darwin-arm64), and macos-x64 on its Intel
+  # runner, macos-15-intel (darwin-x64; plan step L5.10, fact F4). The job's
+  # first part needs nothing of the helper's own Mac build: the account's
+  # login shell set
   # to zsh with the rc files a Mac account with Homebrew and Node has, and an
   # sshd on the loopback address with a throwaway host key and client key
   # (plan decision D11), started with the entry's sshd_prefix in front. It is
@@ -2954,6 +2956,13 @@ jobs:
             helper_dir: helper-darwin-arm64
             row: darwin-arm64
             arch: arm64
+            sshd_prefix: ''
+          - leg: macos-x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            helper_dir: helper-darwin-x64
+            row: darwin-x64
+            arch: x86_64
             sshd_prefix: ''
     env:
       # The leg, for the live files (tests/live/host-tools.ts, plan section

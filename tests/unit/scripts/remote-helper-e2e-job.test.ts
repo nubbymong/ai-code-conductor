@@ -879,7 +879,7 @@ const RESTART = 'tests/live/remote-restart.live.ts'
 const ARM64 = "${{ matrix.leg == 'macos-arm64' }}"
 const ARM64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-arm64' }}"
 const ARM64_ALWAYS = "${{ always() && matrix.leg == 'macos-arm64' }}"
-/** Another entry of the same job (the Intel one, plan step L5.10), for what runs on macos-arm64 only. */
+/** The job's Intel entry (plan step L5.10, fact F4), for what runs on macos-arm64 only. */
 const OTHER: Entry = { leg: 'macos-x64', runner: 'macos-15-intel', target: 'x86_64-apple-darwin', helper_dir: 'helper-darwin-x64', row: 'darwin-x64', arch: 'x86_64', sshd_prefix: '' }
 
 describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 5.7, step L5.6)', () => {
@@ -913,8 +913,13 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
   })
 
   it('names, in each entry, a Mac runner, a Darwin target, the dev folder of its row of the helper table, that row, the host\'s own answer and the sshd prefix', () => {
-    expect(macLegs().map((e) => e.leg)).toEqual(['macos-arm64'])
+    expect(macLegs().map((e) => e.leg)).toEqual(['macos-arm64', 'macos-x64'])
     expect(macLegs()[0]).toEqual({ leg: 'macos-arm64', runner: 'macos-latest', target: 'aarch64-apple-darwin', helper_dir: 'helper-darwin-arm64', row: 'darwin-arm64', arch: 'arm64', sshd_prefix: '' })
+    // Plan step L5.10: GitHub's Intel runner, so the entry runs natively, with no sshd prefix (fact F4; the Rosetta route of fact F13 is not taken).
+    expect(macLegs()[1]).toEqual(OTHER)
+    expect(OTHER.runner).toBe('macos-15-intel')
+    expect(macLegs().map((e) => e.sshd_prefix)).toEqual(['', ''])
+    expect(new Set(macLegs().map((e) => e.row)).size).toBe(macLegs().length)
     for (const e of macLegs()) {
       expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'row', 'runner', 'sshd_prefix', 'target'])
       const row = hostHelperRowById(e.row)
