@@ -1,8 +1,9 @@
 /**
  * The Accounts page's layout (nubbymong/aicc_planning#499, the neatness pass
- * of the approved design), measured on the real page in the built app with
- * its real stylesheet. It replaces account-usage-grid.spec.ts, which measured
- * the Account usage page's card grid.
+ * of the approved design; one shape for every closed line, #517), measured
+ * on the real page in the built app with its real stylesheet. It replaces
+ * account-usage-grid.spec.ts, which measured the Account usage page's card
+ * grid.
  *
  * jsdom lays nothing out: the unit tests pin that the page draws with the
  * layout constants (accounts-page.test.tsx), and this measures what they give.
@@ -13,9 +14,10 @@
  * itself is at least 1280 px wide, src/main/index.ts, so the body's own width
  * stands in for a narrower page), and at each width:
  *  - the layout is wide from WIDE_FROM_PX, folded below it;
- *  - the Account heading's text, every name, every email, every roles line
- *    and every group title share one left edge (the 34 px gutter);
- *  - every closed line is 64 or 84 px high;
+ *  - the Account heading's text, every name, every email and every group
+ *    title share one left edge (the 34 px gutter; an account's roles follow
+ *    its email on the same line, so they have no edge of their own);
+ *  - every closed line is 64 px high (LINE_HEIGHTS_PX);
  *  - each sign-in layer is one 28 px line (nothing wraps under its label;
  *    the seed has no claude.ai session, whose "Signed in as" line would make
  *    that layer two lines by design);
@@ -70,9 +72,8 @@ interface Reading {
   /** The left edge of the Account heading's text, each name's and each group title's, px. */
   headingX: number
   nameXs: number[]
-  /** The left edge of each email's text, and of each roles line's. */
+  /** The left edge of each email's text. */
   emailXs: number[]
-  rolesXs: number[]
   bandXs: number[]
   /** Each closed line's height, px. */
   lineHeights: number[]
@@ -107,7 +108,6 @@ async function measure(width: number, namePad?: string): Promise<Reading> {
       headingX: textLeft(heading),
       nameXs: q('accounts-name').map(textLeft),
       emailXs: q('accounts-email').map(textLeft),
-      rolesXs: q('accounts-roles').map(textLeft),
       bandXs: q('accounts-band-title').map(textLeft),
       lineHeights: q('accounts-row').filter((r) => r.dataset.open !== 'true').map((r) => (r.querySelector('[data-testid="accounts-line"]') as HTMLElement).getBoundingClientRect().height),
       layerHeights: [...q('accounts-layer-cli'), ...q('accounts-layer-web')].map((l) => l.getBoundingClientRect().height),
@@ -129,16 +129,15 @@ test.describe('the Accounts page\'s layout (aicc_planning#499)', () => {
     expect(Math.abs(r.nameXs[0] - r.headingX)).toBeLessThanOrEqual(0.5)
   })
 
-  test(`at every width from 860 to 1600 px: one left edge, 64 or 84 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {
+  test(`at every width from 860 to 1600 px: one left edge, 64 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {
     for (const width of WIDTHS) {
       const r = await measure(width)
       const at = `at ${width} px`
       expect(r.layout, at).toBe(width >= WIDE_FROM_PX ? 'wide' : 'narrow')
       expect(r.nameXs.length, at).toBe(3)
-      // Every line has an email; the primary's roles are a line of their own.
+      // Every line has an email (the primary's roles follow it on line 2).
       expect(r.emailXs.length, at).toBe(3)
-      expect(r.rolesXs.length, at).toBeGreaterThan(0)
-      for (const x of [...r.nameXs, ...r.emailXs, ...r.rolesXs, ...r.bandXs]) expect(Math.abs(x - r.headingX), at).toBeLessThanOrEqual(0.5)
+      for (const x of [...r.nameXs, ...r.emailXs, ...r.bandXs]) expect(Math.abs(x - r.headingX), at).toBeLessThanOrEqual(0.5)
       expect(r.lineHeights.length, at).toBe(2)
       for (const h of r.lineHeights) expect(LINE_HEIGHTS_PX.some((want) => Math.abs(h - want) <= 0.5), `${at}: a ${h} px line`).toBe(true)
       expect(r.layerHeights.length, at).toBe(2)
