@@ -1478,7 +1478,7 @@ describe('planning #518: the tab that shows a held session, and the account it r
   const WORK = 'work-profile'
   const ACCT = 'acct-0123456789abcdef0123'
 
-  it('each kind: a plain terminal its tab, a partner terminal the tab beside it, an agent session its tab and its account (a profile for Claude Code, a registry account for Codex)', async () => {
+  it('each kind: a plain terminal its tab, a partner terminal the tab beside it, an agent session its tab and its account (its registry account when its save names one, else its profile)', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     setSessionHelper(m)
     spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
@@ -1488,11 +1488,12 @@ describe('planning #518: the tab that shows a held session, and the account it r
     const sids = { plain: heldSessionId(PLAIN), partner: heldSessionId(`${PARENT}-partner`), claudeTab: heldAgentSessionId(CLAUDE, 'claude'), codexTab: heldAgentSessionId(CODEX, 'codex') }
     await until(() => Object.values(sids).every((sid) => !!helper.holders.get(sid)?.attached), 'all four to attach')
     // Every tab saved with an account: a terminal names none whatever its
-    // save says, and a Codex tab names its registry account, not a profile.
+    // save says; a Claude Code tab its profile (its launch takes no registry
+    // account); a tab saved with both its registry account, not the profile.
     m.noteSavedTabs([
       { id: PLAIN, label: 'Build', profileId: WORK },
       { id: PARENT, label: 'API', profileId: WORK },
-      { id: CLAUDE, label: 'Claude', profileId: WORK, providerAccountId: ACCT },
+      { id: CLAUDE, label: 'Claude', profileId: WORK },
       { id: CODEX, label: 'Codex', profileId: WORK, providerAccountId: ACCT },
     ])
     const byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
@@ -1502,7 +1503,7 @@ describe('planning #518: the tab that shows a held session, and the account it r
     expect(byId.get(sids.codexTab)).toEqual({ id: sids.codexTab, kind: 'codex', label: 'Codex', startedAt: helper.holders.get(sids.codexTab)!.started, attached: true, tabOpen: true, tabId: CODEX, accountId: ACCT })
   })
 
-  it('an account id not in its own shape, or of the other provider, is not passed on; a tab saved with no account names none', async () => {
+  it('an account id not in its own shape is not passed on (a registry id of the wrong shape leaves the profile); no provider is asked: an id is passed as saved; a tab saved with no account names none', async () => {
     const m = await startedWith(makeManager(), ON_AGENTS)
     setSessionHelper(m)
     spawnAgentPty(claudeTab(CLAUDE), SHELL, [], agentOpts())
@@ -1510,15 +1511,23 @@ describe('planning #518: the tab that shows a held session, and the account it r
     const c = heldAgentSessionId(CLAUDE, 'claude')
     const x = heldAgentSessionId(CODEX, 'codex')
     await until(() => !!helper.holders.get(c)?.attached && !!helper.holders.get(x)?.attached, 'both attached')
-    // A Claude Code tab with only a registry id, a Codex tab with only a profile id.
+    // Main compares no provider name: each tab's id goes as its save names
+    // it, and the page looks it up under the session's own provider, where
+    // an id of the other provider's accounts names nothing (the renderer's
+    // machines-page-518.test.tsx holds that side).
     m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', providerAccountId: ACCT }, { id: CODEX, label: 'Codex', profileId: WORK }])
     let byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
-    expect(byId.get(c)).not.toHaveProperty('accountId')
+    expect(byId.get(c)).toMatchObject({ accountId: ACCT })
+    expect(byId.get(x)).toMatchObject({ accountId: WORK })
+    // A registry id of the wrong shape is dropped, and the profile stands.
+    m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', profileId: WORK, providerAccountId: 'acct-NOTHEX' }, { id: CODEX, label: 'Codex' }])
+    byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
+    expect(byId.get(c)).toMatchObject({ accountId: WORK })
     expect(byId.get(x)).not.toHaveProperty('accountId')
     // Ids of the wrong shape: a name, a path, an id of another kind, a non-string.
     const odd: ReadonlyArray<readonly [unknown, unknown]> = [['Work Account', 'acct-NOTHEX'], ['C:\\Users\\someone\\.claude', `conf-${'0'.repeat(16)}`], [42, { id: ACCT }]]
     for (const [profileId, providerAccountId] of odd) {
-      m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', profileId }, { id: CODEX, label: 'Codex', providerAccountId }])
+      m.noteSavedTabs([{ id: CLAUDE, label: 'Claude', profileId, providerAccountId }, { id: CODEX, label: 'Codex', profileId, providerAccountId }])
       byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
       expect(byId.get(c)).not.toHaveProperty('accountId')
       expect(byId.get(x)).not.toHaveProperty('accountId')

@@ -42,9 +42,12 @@ export interface HeldSession {
    *  report (`run`). The page only reads it: no door takes it back. */
   tabId?: string
   /** Planning #518: the account an agent session's tab runs on, as the
-   *  app's last save of its tabs names it (a Claude Code tab's profileId, a
-   *  Codex tab's providerAccountId), for the row to name it. Absent for a
-   *  plain or partner terminal, a report, and a tab the save did not name. */
+   *  app's last save of its tabs names it (its registry account id,
+   *  providerAccountId, when it has one, else its profileId), for the row
+   *  to name it. The page looks it up under the session's own provider
+   *  (`kind`): an id of another provider's accounts names nothing. Absent
+   *  for a plain or partner terminal, a report, and a tab the save did not
+   *  name. */
   accountId?: string
 }
 

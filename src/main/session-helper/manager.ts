@@ -2719,11 +2719,14 @@ export class SessionHelperManager implements MachinesSource {
       const run = runName(r.label)
       const tabOpen = !!own || forTab
       // Planning #518: the tab that shows it is its label (the tab's app id),
-      // and its account the one the app's save names for that tab (a Claude
-      // Code tab's profile, a Codex tab's registry account). A report has
-      // neither: no tab shows it.
+      // and its account the one the app's save names for that tab: its
+      // registry account when it names one (only a registry provider's
+      // launch takes one), else its profile. No provider name is compared
+      // here: the page looks the id up under the session's own provider, so
+      // an id of another provider's accounts names nothing there. A report
+      // has neither: no tab shows it.
       const saved = run === null ? this.savedTabAccounts.get(r.label) : undefined
-      const accountId = provider === 'claude' ? saved?.profileId : saved?.providerAccountId
+      const accountId = saved?.providerAccountId ?? saved?.profileId
       return {
         id: r.session,
         kind: provider,

@@ -182,17 +182,28 @@ describe('each row names the account it runs on (section 10 item 1)', () => {
     expect(heldRow('h-plain')!.querySelector('.rounded-\\[3px\\]')).toBeNull()
   })
 
-  it('a session of the other provider: its registry account by the page\'s name while that provider is on; none once it is off', async () => {
+  it('a session of the other provider: its registry account by the page\'s name while that provider is on, none once it is off; an id of the other provider\'s accounts names nothing', async () => {
     const settings = useSettingsStore.getState().settings
     const snapshot = useProviderAccountsStore.getState().snapshot
     try {
       // The registry's account in use is "Build" (rid(1)), as on the Accounts page.
       useProviderAccountsStore.setState({ snapshot: ownerSeed().accounts ?? null })
       useSettingsStore.setState({ settings: { ...settings, codexEnabled: true } })
-      await openPage([held({ id: 'h-reg', kind: 'codex', label: 'Review', accountId: rid(1) })])
+      useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'w@example.test', active: true, createdAt: 1, colourKey: 'pink' }] as never })
+      await openPage([
+        held({ id: 'h-reg', kind: 'codex', label: 'Review', accountId: rid(1) }),
+        // Main passes an id as the tab's save names it (it compares no
+        // provider name); each is looked up under the session's own provider,
+        // so the other provider's account names nothing.
+        held({ id: 'h-cross-1', kind: 'claude', label: 'Cross one', accountId: rid(1) }),
+        held({ id: 'h-cross-2', kind: 'codex', label: 'Cross two', accountId: 'p1' }),
+      ])
       const line = () => q('[data-testid="machines-session-kind"]', heldRow('h-reg')!)!
       expect(line().textContent).toMatch(/^Build · Codex · \S/)
       expect(heldRow('h-reg')!.querySelector('.rounded-\\[3px\\]')).not.toBeNull()
+      expect(q('[data-testid="machines-session-kind"]', heldRow('h-cross-1')!)!.textContent).toMatch(/^Claude Code · \S/)
+      expect(q('[data-testid="machines-session-kind"]', heldRow('h-cross-2')!)!.textContent).toMatch(/^Codex · \S/)
+      for (const id of ['h-cross-1', 'h-cross-2']) expect(heldRow(id)!.querySelector('.rounded-\\[3px\\]')).toBeNull()
       await act(async () => { useSettingsStore.setState({ settings: { ...settings, codexEnabled: false } }) })
       expect(line().textContent).toMatch(/^Codex · \S/)
       expect(heldRow('h-reg')!.querySelector('.rounded-\\[3px\\]')).toBeNull()
