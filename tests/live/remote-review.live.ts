@@ -320,12 +320,22 @@ let envFileWritten = false
  *  check does. The mode's first run (47323438162) let the real client send its
  *  made-up key to the vendor's own address (a 401); with these set, a
  *  connection that honours them fails to connect instead. The model stand-in
- *  is on the loopback, which the second value keeps direct. */
+ *  is on the loopback, which the second value keeps direct.
+ *
+ *  Upper-case names only. This environment reaches the host in the helper's
+ *  `run` request, and the helper refuses a request that names a variable twice
+ *  with the case ignored (helper/src/run.rs parse_request: "an environment name
+ *  is given twice (case ignored)", exit EXIT_NOT_RUN), so a lower-case copy of
+ *  each would stop every run before it starts, and a check that wants a run to
+ *  fail to connect would be satisfied by that refusal. The helper starts the
+ *  program with exactly this environment and nothing it inherits (env_clear),
+ *  so no lower-case name is there to override these. (The keychain check sets
+ *  both cases with a shell `export` over ssh, where pairs are allowed.) */
 const DEAD_PROXY = 'http://127.0.0.1:9'
 const LOOPBACK_ONLY = '127.0.0.1,localhost'
 const FAIL_CLOSED_ENV: Record<string, string> = {
-  HTTPS_PROXY: DEAD_PROXY, https_proxy: DEAD_PROXY, HTTP_PROXY: DEAD_PROXY, http_proxy: DEAD_PROXY, ALL_PROXY: DEAD_PROXY, all_proxy: DEAD_PROXY,
-  NO_PROXY: LOOPBACK_ONLY, no_proxy: LOOPBACK_ONLY,
+  HTTPS_PROXY: DEAD_PROXY, HTTP_PROXY: DEAD_PROXY, ALL_PROXY: DEAD_PROXY,
+  NO_PROXY: LOOPBACK_ONLY,
 }
 /** Every Codex run's environment: the machine's (hostRunEnv); on a `real-ci`
  *  leg, plus the dead-port guard above, the run's own Codex home and the model

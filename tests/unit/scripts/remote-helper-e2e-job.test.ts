@@ -38,6 +38,29 @@ const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
 /** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
 const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+
+// The helper's `run` request refuses an environment that names one variable
+// twice with the case ignored (helper/src/run.rs parse_request: "an environment
+// name is given twice (case ignored)", exit EXIT_NOT_RUN), and the review
+// check's run environment reaches the host only in that request. So the names
+// a real-ci run sends must stay distinct once upper-cased. They are read from
+// the sources, so no name is repeated here.
+/** The names written as `NAME:` in `text`. */
+const keysOf = (text: string): string[] => [...text.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:/g)].map((m) => m[1])
+/** The names of the review check's dead-port guard (FAIL_CLOSED_ENV), in the live file's order. */
+const guardNames = (live: string): string[] => keysOf(/const FAIL_CLOSED_ENV[^=]*=\s*\{([^}]*)\}/.exec(live)?.[1] ?? '')
+/** Every name a real-ci run of the review check sends: the host account's and LANG (session.ts), the guard's, and the entry's own after it. */
+function realCiEnvNames(live: string, session: string): string[] {
+  const account = keysOf(/const hostAccountEnv = [^{]*\(\{([^}]*)\}\)/.exec(session)?.[1] ?? '')
+  const lang = keysOf(/export function hostRunEnv[\s\S]*?\{ \.\.\.hostAccountEnv\(m\), ([^}]*)\}/.exec(session)?.[1] ?? '')
+  const own = keysOf(/return \{ \.\.\.hostRunEnv\(m\), \.\.\.FAIL_CLOSED_ENV, ([^}]*)\}/.exec(live)?.[1] ?? '')
+  return [...account, ...lang, ...guardNames(live), ...own]
+}
+/** The names among `names` that another one repeats once the case is ignored. */
+const foldedRepeats = (names: string[]): string[] => {
+  const up = names.map((n) => n.toUpperCase())
+  return [...new Set(up.filter((n, i) => up.indexOf(n) !== i))]
+}
 /** The no-CLI check (plan decision D7, section 5.7, step L5.5). */
 const NO_CLI = 'tests/live/remote-no-cli.live.ts'
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
@@ -461,12 +484,36 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain('return { ...hostRunEnv(m), ...FAIL_CLOSED_ENV, ')
     expect(live).toContain("const DEAD_PROXY = 'http://127.0.0.1:9'")
     expect(live).toContain("const LOOPBACK_ONLY = '127.0.0.1,localhost'")
-    for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) expect(live, k).toContain(`${k}: DEAD_PROXY`)
-    for (const k of ['NO_PROXY', 'no_proxy']) expect(live, k).toContain(`${k}: LOOPBACK_ONLY`)
+    // Upper-case names, each once: the run request that carries them refuses names that differ only in case (the next case).
+    for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']) expect(live, k).toContain(`${k}: DEAD_PROXY`)
+    expect(live).toContain('NO_PROXY: LOOPBACK_ONLY')
+    expect(guardNames(live)).toEqual(['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'])
     expect(live).toContain('env: codexRunEnv,')
     expect(live).toContain('login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`sk-e2e-${randomBytes(16).toString(\'hex\')}\\n`))')
     expect(live).toContain("const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')")
     expect(live).toContain("if (codexKind !== 'stand-in') fakeCli = need('REMOTE_HELPER_FAKE_CLI')")
+  })
+
+  // 2.1.3-beta.29 (plan section 5.7): the helper refuses a run request whose
+  // environment names a variable twice with the case ignored, so a real-ci run
+  // that sent http_proxy beside HTTP_PROXY would be refused before it started
+  // (and a check that wants a run to fail to connect would pass on the refusal).
+  it('a real-ci run of the review check sends no environment name twice with the case ignored (the helper\'s run request refuses that)', () => {
+    const live = read('tests/live/remote-review.live.ts')
+    const session = read('src/main/remote-helper/session.ts')
+    const names = realCiEnvNames(live, session)
+    expect(foldedRepeats(names), names.join(',')).toEqual([])
+    // The sources were read: the account's five names, LANG, the guard's four, the entry's two.
+    expect(names.length, names.join(',')).toBe(12)
+    // The rule is the helper's own: pinned at its source, so a change to it shows here.
+    expect(read('helper/src/run.rs')).toContain('an environment name is given twice (case ignored)')
+    // Proved reachable: a lower-case copy of a guard name, or of one the host account or the entry sends, is found.
+    const withLower = live.replace('NO_PROXY: LOOPBACK_ONLY,', 'NO_PROXY: LOOPBACK_ONLY, no_proxy: LOOPBACK_ONLY,')
+    expect(withLower, 'the mutant changed nothing').not.toBe(live)
+    expect(foldedRepeats(realCiEnvNames(withLower, session))).toEqual(['NO_PROXY'])
+    const withHome = live.replace('...FAIL_CLOSED_ENV, ', '...FAIL_CLOSED_ENV, home: m.home, ')
+    expect(withHome, 'the mutant changed nothing').not.toBe(live)
+    expect(foldedRepeats(realCiEnvNames(withHome, session))).toEqual(['HOME'])
   })
 
   // 2.1.3-beta.21 (plan block 5.3's CI line, ADR-032): a picture into a
