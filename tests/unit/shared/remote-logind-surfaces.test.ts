@@ -29,7 +29,7 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     const m = body('machines')
     expect(m).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
     expect(m).toContain('On a machine whose logind ends your processes when you log out, it is not kept (no re-attach; the machine\'s card says so, and so do the tab\'s SSH pill in its header and its config\'s SSH Persistent chip when you point at them): its session ends when you close the tab, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder (see Known issues).')
-    expect(m).toContain('On a machine whose logind gave the Check no answer (no loginctl there, or no logind), it keeps the usual SSH path, where tmux keeps it, and a Codex session there, which has no usual SSH path, goes through the helper not kept.')
+    expect(m).toContain('On a Linux machine whose logind gave the Check no answer (no loginctl there, or no logind), it keeps the usual SSH path, where tmux keeps it, and a Codex session there, which has no usual SSH path, goes through the helper not kept.')
     expect(m).toContain('A machine last checked by an older version of the app, which did not read logind, keeps such tabs on the usual SSH path until you press Check.')
     expect(m).not.toContain('goes through the helper only on a machine whose last Check read that logind does not end your processes')
   })
@@ -64,7 +64,7 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     expect(guide).toContain('**SSH Persistent where logind ends your processes at logout.**')
     expect(guide).toContain('the machine\'s card says SSH Persistent tabs are not kept (no re-attach), as do the tab\'s SSH pill and its config\'s SSH Persistent chip when you point at them: the tab\'s session ends when you close it, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder.')
     expect(guide).toContain('ask the machine\'s administrator to set `KillUserProcesses=no` in its logind settings, or to add your user to `KillExcludeUsers`, then press Check.')
-    expect(guide).toContain('Where the Check got no answer from logind (no loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps them, and a Codex session, which has no usual SSH path, goes through the helper not kept; the Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer.')
+    expect(guide).toContain('On a Linux machine where the Check got no answer from logind (no loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps them, and a Codex session, which has no usual SSH path, goes through the helper not kept; the Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer.')
   })
 
   // planning #489's review (MAJOR): the Check reads the logind manager's own

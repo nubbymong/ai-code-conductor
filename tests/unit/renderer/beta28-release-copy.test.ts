@@ -42,10 +42,11 @@ const warning = (start: string): string => warnings.find((w) => w.startsWith(sta
 const section = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
 
 describe('the 2.1.3-beta.28 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.27', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is in the changelog once, dated, with highlights and warnings, just above beta.27', () => {
+    // It was the top entry when it shipped; beta29-release-copy.test.ts holds the top entry now.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.28')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog.indexOf(previous)).toBe(changelog.indexOf(entry) + 1)
     expect(entry.date).toBe('2026-12-04')
     expect(entry.highlights).toContain('The close and update dialogs now say what Save sessions and Close sessions do to each kind of tab you have open, with a count for each.')
     expect(entry.highlights).toContain('starting with the update you make from this version')

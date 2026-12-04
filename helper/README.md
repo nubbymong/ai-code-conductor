@@ -12,10 +12,12 @@ below it is on (`agentSessionsThroughHelper`). Both are off by default; the
 app side is `src/main/session-helper/`. From 2.1.3-beta.17 the Windows
 installer also carries the static Linux build (`resources/helper/linux-x64/aicc-helper`),
 from 2.1.3-beta.19 the arm64 one too (`resources/helper/linux-arm64/aicc-helper`),
+from 2.1.3-beta.29 the two macOS builds (`resources/helper/darwin-arm64/aicc-helper`
+for Apple silicon and `resources/helper/darwin-x64/aicc-helper` for Intel),
 and a manifest of their versions and SHA-256s (`resources/helper/manifest.json`),
-for the app to upload to a Linux machine (remote step 1). Nothing else here
-ships. It is a top-level folder on purpose, not under `src/` or `resources/`,
-so no packaging glob picks it up (`tests/unit/scripts/helper-packaging.test.ts`
+for the app to upload to a Linux machine or a Mac (remote step 1). Nothing
+else here ships. It is a top-level folder on purpose, not under `src/` or
+`resources/`, so no packaging glob picks it up (`tests/unit/scripts/helper-packaging.test.ts`
 fails if anything but those files would, and
 `scripts/verify-bundled-helper.mjs` checks the packaged copies).
 
@@ -201,19 +203,44 @@ linker), checks it the same way for the AArch64 machine, runs it once
 puts them at `target/helper-linux-musl/aicc-helper` and
 `target/helper-linux-musl-arm64/aicc-helper`, and
 `node scripts/write-helper-manifest.mjs` writes
-`target/helper-manifest/manifest.json` before packaging. The manifest lists
-the Linux files only, the x86-64 one first, as
-`{"v":1,"files":[{"path":"linux-x64/aicc-helper","version":"<this crate's>","sha256":"<64 hex>"},{"path":"linux-arm64/aicc-helper","version":"<this crate's>","sha256":"<64 hex>"}]}`
+`target/helper-manifest/manifest.json` before packaging.
+
+From 2.1.3-beta.29 a third job, `Helper (macos-latest, macOS builds)`, builds
+the release helper for `aarch64-apple-darwin` and, on the same runner, for
+`x86_64-apple-darwin`, and gives each an ad hoc signature
+(`codesign --force --sign -`): the Rust toolchain links a Mac program against
+the system's own libraries, so a macOS build is not static, and an Apple
+silicon Mac runs no unsigned arm64 program. It then checks each file with
+`lipo -archs` (one architecture, the right one), `codesign --verify --strict`
+and `otool -L` (every library under `/usr/lib`), each check first shown to
+fail on a control (a universal file, an unsigned copy, a system program that
+links a framework), runs each once (`version`, then `selftest`; the Intel one
+under Rosetta), tests the crate on x86-64 macOS under Rosetta, and uploads
+them as the `helper-darwin-arm64` and `helper-darwin-x64` artifacts.
+`release.yml`'s `helper-darwin` job does the same, all but the test run, and
+`build-windows` puts them at `target/helper-darwin-arm64/aicc-helper` and
+`target/helper-darwin-x64/aicc-helper` beside the Linux files. Only Windows
+programs are signed in packaging, so the macOS files keep the ad hoc
+signature their job gave them, and their hash in the manifest still holds.
+
+The manifest lists the host files only, in the host table's order (Linux
+x86-64, Linux arm64, Mac Apple silicon, Mac Intel), as
+`{"v":1,"files":[{"path":"linux-x64/aicc-helper","version":"<this crate's>","sha256":"<64 hex>"},{"path":"linux-arm64/aicc-helper",...},{"path":"darwin-arm64/aicc-helper",...},{"path":"darwin-x64/aicc-helper",...}]}`
 with each path relative to `resources/helper/`: electron-builder signs
 `aicc-helper.exe` in the package, which changes its bytes after any hash
 written before. A Windows package made on a VM or a dev PC takes the files
-from the head's `helper-linux-musl` and `helper-linux-musl-arm64` artifacts
-the same way; without either, the manifest step and `npm run verify:helper`
-fail. A dev run of the app that has only one of them writes its manifest with
+from the head's `helper-linux-musl`, `helper-linux-musl-arm64`,
+`helper-darwin-arm64` and `helper-darwin-x64` artifacts the same way; without
+any of them, the manifest step and `npm run verify:helper` fail. A dev run of
+the app that has only some of them writes its manifest with
 `node scripts/write-helper-manifest.mjs --only-present`, and can then add only
-that kind of machine. The app picks the file by the machine's `uname -m`
-through a fixed table (`x86_64` and `aarch64`); any other is refused, and the
-host's answer never forms a path.
+those kinds of machine. The app picks the file by the machine's `uname -s` and
+`uname -m`, each compared by equality, through a fixed table (`Linux` with
+`x86_64` or `aarch64`, `Darwin` with `arm64` or `x86_64`); any other pair is
+refused, and the host's answer never forms a path. Before it hands a file out
+it checks the file against the manifest's hash and reads its header: a 64-bit
+ELF program for the row's machine, or a thin 64-bit Mach-O executable for the
+row's CPU that carries a code signature (a universal file is refused).
 
 ## Dependencies
 

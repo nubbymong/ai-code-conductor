@@ -400,7 +400,9 @@ slice's adversarial pass.
    keeps the home move on Windows and Linux, so two binding methods remain.
 2. ~~Codex over SSH stays in the feature queue.~~ **Reopened by ADR-032 (2026-11-28):** Codex over SSH is in 2.1.3 (the owner's answer to Q7); Codex remote sessions are planned for 2.1.3-beta.24. **Built in 2.1.3-beta.25 (2026-12-02):** Codex sessions run on a
    Linux machine through the helper ("Codex sessions as built"). Still outside it: Windows and macOS
-   hosts, Codex on arm64 (PR3, PV1 and PV2 are owed) and a reviewer account per tab.
+   hosts, Codex on arm64 (PR3, PV1 and PV2 are owed) and a reviewer account per tab. **2.1.3-beta.29
+   (2026-12-04):** a Codex config to a Mac is taken and not tried ("Mac hosts as built"); Windows hosts
+   are still outside it.
 3. Canvas rendering of a remote machine's project files waits for a canvas
    source seam. Remote canvas content is inline only. **Reopened by ADR-032 (2026-11-28):** remote canvas files are in 2.1.3, planned for 2.1.3-beta.28; until then this holds.
 4. The remote hook payload is cut down, so a permission answer from the app
@@ -1343,6 +1345,47 @@ review argv, behind the same REMOTE_REVIEW_PROVEN gate as the Codex review from 
 arm64 is refused until PV1 and PV2 have run. Not built: a reviewer account for either direction, Lend
 for Codex (P14), Windows and macOS hosts, and remote canvas files (2.1.3-beta.28). Not tried: Codex on
 arm64 (PR3 owed); a whole Codex session on a real host belongs to the host lines of plan phase 7.
+
+Mac hosts as built (2.1.3-beta.29, 2026-12-04; aicc_planning#490). Add takes a Mac, Apple silicon
+or Intel, through the same host table as Linux: `uname -s` and `uname -m` select one row together,
+each by equality (Darwin with `arm64`: darwin-arm64; Darwin with `x86_64`: darwin-x64), and the
+Windows installer carries both files in the manifest after the Linux ones. Each is built on GitHub's
+macOS runner and signed ad hoc, and the app hands out only a thin 64-bit Mach-O executable for its
+row's CPU that carries a code signature (threat model 3.1, "Mac hosts"). The shipped Intel file is
+cross-built on the Apple silicon runner and run there once under Rosetta, and the crate's tests run
+under Rosetta; the macos-x64 end-to-end leg builds the same target natively on `macos-15-intel` and
+runs every check on that build (fact F4, run 47357668646). The 32-bit ARM Linux row is
+held and out of the table: its helper ran on that job neither natively nor emulated (facts F2 and
+F14, run 47358355166). Routing refuses only a Windows host, so Claude Code tabs, Terminal only tabs,
+partner terminals and Codex configs to a Mac go through the helper. The card names macOS and its
+version from `sw_vers` with a plain laptop outline, and a launch on a Mac sets `LANG` to
+en_US.UTF-8. Logout (plan D8): a Mac has no logind, and its record reads logout clean-up `off` on the
+strength of P3 on macOS (above), so an SSH Persistent tab there is kept until the user ends
+it. CLI lookup (plan D9, option 1): no new lookup;
+a CLI that the login zsh cannot find is not found, and the Known issues entry names the `.zprofile`
+line, the shape the macOS legs use. Private folders (plan D13, option 2): `pv` takes `@` only when
+`ls -lde` prints one line, so an access list that `@` hides is still refused; fact F11 was true on
+both macOS runners (runs 47351715855, 47353534871 and 47357668646), so no folder is cleared of its
+attributes, and a refused folder now gives the private-folder sentence rather than a failed hash
+check (L4.10). Claude Code sign-in (plan D12, option 3): the macOS leg took the keychain readings
+with no account (run 47328573078, macos-arm64, over the job's own sshd with `UsePAM yes`,
+`launchctl managername` Background, macOS 26.7.2) and its line was FILE and KEYCHAIN AFTER UNLOCK:
+K0, the control, reached the stand-in with the environment key; K1, a sign-in kept as a file in the
+config folder and no keychain item, was read and sent; K2, an item and no file in a keychain
+unlocked in that same session, was read; K3, the same keychain locked, gave "Not logged in" and no
+request; K4, both, sent the keychain's token, so the item wins over the file; K5, the runner's login
+keychain read over ssh, answered "User interaction is not allowed" (exit 36), as P13 did on a macOS
+test machine; K6, a Codex sign-in by API key, left auth.json in place and `codex login status` over ssh read
+it. FILE holds, so no refusal was added and the existing flow (sign in from the machine's card, the
+sign-in read from the account's own folder) stands; the app adds no keychain code. Limits: a
+throwaway keychain on a runner is not a user's login keychain, FILE shows the read side only, and
+whether Claude Code's own sign-in over SSH writes that file when the keychain turns it away needs a
+real account, which no leg has; the Known issues entry says so and offers no workaround. Not built:
+image paste on a Mac (the clipboard stand-in and the Wayland socket are Linux only, so a paste or
+Snap there says image paste is not available), and reviews on a Mac (REMOTE_REVIEW_PROVEN has no
+Darwin entry, so a review there is refused as arm64 is). Not proven: the first run of the ad hoc
+signed helper on a user's own Mac, a Claude Code sign-in with a real account on a Mac, and a whole
+Codex session on a Mac.
 
 ## Parked questions
 
