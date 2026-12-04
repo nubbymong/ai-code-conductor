@@ -1485,7 +1485,7 @@ describe('planning #518: the tab that shows a held session, and the account it r
     spawnPlainPty({ plain: true, sessionId: `${PARENT}-partner` }, SHELL, [], opts())
     spawnAgentPty(claudeTab(CLAUDE), SHELL, [], agentOpts())
     spawnAgentPty(codexTab(CODEX), 'C:\\Users\\someone\\bin\\codex.exe', [], agentOpts())
-    const sids = { plain: heldSessionId(PLAIN), partner: heldSessionId(`${PARENT}-partner`), claude: heldAgentSessionId(CLAUDE, 'claude'), codex: heldAgentSessionId(CODEX, 'codex') }
+    const sids = { plain: heldSessionId(PLAIN), partner: heldSessionId(`${PARENT}-partner`), claudeTab: heldAgentSessionId(CLAUDE, 'claude'), codexTab: heldAgentSessionId(CODEX, 'codex') }
     await until(() => Object.values(sids).every((sid) => !!helper.holders.get(sid)?.attached), 'all four to attach')
     // Every tab saved with an account: a terminal names none whatever its
     // save says, and a Codex tab names its registry account, not a profile.
@@ -1498,8 +1498,8 @@ describe('planning #518: the tab that shows a held session, and the account it r
     const byId = new Map((await m.status()).sessions.map((s) => [s.id, s]))
     expect(byId.get(sids.plain)).toEqual({ id: sids.plain, kind: 'plain', label: 'Build', startedAt: helper.holders.get(sids.plain)!.started, attached: true, tabOpen: true, tabId: PLAIN })
     expect(byId.get(sids.partner)).toEqual({ id: sids.partner, kind: 'partner', label: 'API, partner terminal', startedAt: helper.holders.get(sids.partner)!.started, attached: true, tabOpen: true, tabId: PARENT })
-    expect(byId.get(sids.claude)).toEqual({ id: sids.claude, kind: 'claude', label: 'Claude', startedAt: helper.holders.get(sids.claude)!.started, attached: true, tabOpen: true, tabId: CLAUDE, accountId: WORK })
-    expect(byId.get(sids.codex)).toEqual({ id: sids.codex, kind: 'codex', label: 'Codex', startedAt: helper.holders.get(sids.codex)!.started, attached: true, tabOpen: true, tabId: CODEX, accountId: ACCT })
+    expect(byId.get(sids.claudeTab)).toEqual({ id: sids.claudeTab, kind: 'claude', label: 'Claude', startedAt: helper.holders.get(sids.claudeTab)!.started, attached: true, tabOpen: true, tabId: CLAUDE, accountId: WORK })
+    expect(byId.get(sids.codexTab)).toEqual({ id: sids.codexTab, kind: 'codex', label: 'Codex', startedAt: helper.holders.get(sids.codexTab)!.started, attached: true, tabOpen: true, tabId: CODEX, accountId: ACCT })
   })
 
   it('an account id not in its own shape, or of the other provider, is not passed on; a tab saved with no account names none', async () => {

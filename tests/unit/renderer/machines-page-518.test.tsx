@@ -28,6 +28,9 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { ownerSeed, rid } = await import('./fixtures/accounts-page-seeds')
 
 // Tab ids in the shape main gives them (24 lowercase hex).
 const TAB_A = 'abcdef0123456789abcdef01'
@@ -177,6 +180,26 @@ describe('each row names the account it runs on (section 10 item 1)', () => {
     expect(heldRow('h-unknown')!.querySelector('.rounded-\\[3px\\]')).toBeNull()
     expect(line('h-plain').textContent).toMatch(/^Terminal · \S/)
     expect(heldRow('h-plain')!.querySelector('.rounded-\\[3px\\]')).toBeNull()
+  })
+
+  it('a session of the other provider: its registry account by the page\'s name while that provider is on; none once it is off', async () => {
+    const settings = useSettingsStore.getState().settings
+    const snapshot = useProviderAccountsStore.getState().snapshot
+    try {
+      // The registry's account in use is "Build" (rid(1)), as on the Accounts page.
+      useProviderAccountsStore.setState({ snapshot: ownerSeed().accounts ?? null })
+      useSettingsStore.setState({ settings: { ...settings, codexEnabled: true } })
+      await openPage([held({ id: 'h-reg', kind: 'codex', label: 'Review', accountId: rid(1) })])
+      const line = () => q('[data-testid="machines-session-kind"]', heldRow('h-reg')!)!
+      expect(line().textContent).toMatch(/^Build · Codex · \S/)
+      expect(heldRow('h-reg')!.querySelector('.rounded-\\[3px\\]')).not.toBeNull()
+      await act(async () => { useSettingsStore.setState({ settings: { ...settings, codexEnabled: false } }) })
+      expect(line().textContent).toMatch(/^Codex · \S/)
+      expect(heldRow('h-reg')!.querySelector('.rounded-\\[3px\\]')).toBeNull()
+    } finally {
+      useSettingsStore.setState({ settings })
+      useProviderAccountsStore.setState({ snapshot })
+    }
   })
 })
 
