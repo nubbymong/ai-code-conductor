@@ -29,8 +29,9 @@ import {
   HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair,
   CHANGED_HOST_HELPER, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperFileFits, readBundledHostHelper, readBundledHostHelpers, type HostHelperRow, type HostRowId,
 } from '../../../src/main/remote-helper/manifest'
-import { HOST_HELPERS } from '../../../scripts/verify-bundled-helper.mjs'
+import { HOST_HELPERS, hostFileProblems } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, MACHO_CPU_X86_64 } from '../scripts/macho-image'
+import { buildElf32Arm, ELF32_ARM_CONTROLS, SOFT_FLOAT_FLAGS } from '../scripts/elf-image'
 
 const CARGO = readFileSync(resolve(__dirname, '../../../helper/Cargo.toml'), 'utf8')
 const VERSION = /^version = "([^"]+)"/m.exec(CARGO)![1]
@@ -305,6 +306,7 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   const FILES: Partial<Record<HostRowId, Buffer>> = {
     'linux-x64': buildElf({ body: [1, 1] }),
     'linux-arm64': buildElf({ machine: 183, body: [2, 2] }),
+    'linux-armv7': buildElf32Arm({ body: [3, 3] }),
     'darwin-arm64': buildMacho({ body: [4, 4] }),
     'darwin-x64': buildMacho({ cpu: MACHO_CPU_X86_64, body: [5, 5] }),
   }
@@ -343,6 +345,35 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       expect(hostHelperFileFits(buildMacho({ cpu }).subarray(0, 31), row(id)), `a cut header on ${id}`).toBe(false)
     }
     for (const elf64 of [buildElf(), buildElf({ machine: 183 }), buildElf({ machine: 40 })]) expect(hostHelperFileFits(elf64, row('linux-armv7'))).toBe(false)
+  })
+
+  it('the 32-bit ARM row takes only an ARM ELF32 file whose flags say EABI version 5 and hard-float', () => {
+    expect(hostHelperFileFits(buildElf32Arm(), row('linux-armv7'))).toBe(true)
+    expect(hostHelperFileFits(buildElf32Arm({ flags: 0x05000600 }), row('linux-armv7'))).toBe(true)
+    for (const [why, bytes] of [
+      ['soft-float', buildElf32Arm({ flags: SOFT_FLOAT_FLAGS })],
+      ['the job\'s soft-float control', ELF32_ARM_CONTROLS['soft-float']()],
+      ['EABI version 4', buildElf32Arm({ flags: 0x04000400 })],
+      ['no flags', buildElf32Arm({ flags: 0 })],
+      ['another machine', buildElf32Arm({ machine: 3 })],
+      ['a header cut short', buildElf32Arm().subarray(0, 51)],
+    ] as Array<[string, Buffer]>) {
+      expect(hostHelperFileFits(bytes, row('linux-armv7')), why).toBe(false)
+    }
+    const big = buildElf32Arm()
+    big[5] = 2
+    expect(hostHelperFileFits(big, row('linux-armv7')), 'big-endian').toBe(false)
+    // An ELF32 file on any other row.
+    for (const r of HOST_HELPER_ROWS.filter((x) => x.id !== 'linux-armv7')) expect(hostHelperFileFits(buildElf32Arm(), r), r.id).toBe(false)
+  })
+
+  it('a dynamic 32-bit ARM file: the app reads the header (as for the 64-bit rows), and the packaging check refuses it before anything is packaged', () => {
+    const dynamic = ELF32_ARM_CONTROLS.dynamic()
+    expect(hostHelperFileFits(dynamic, row('linux-armv7'))).toBe(true)
+    expect(hostFileProblems(dynamic, HOST_HELPERS[2].check)).toEqual(['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static'])
+    // The same split as the 64-bit rows have had since 2.1.3-beta.17.
+    expect(hostHelperFileFits(buildElf({ needed: true }), row('linux-x64'))).toBe(true)
+    expect(hostFileProblems(buildElf({ needed: true }), HOST_HELPERS[0].check)).toEqual(['names a shared library (a NEEDED entry), so it is not static'])
   })
 
   for (const isPackaged of [false, true]) {

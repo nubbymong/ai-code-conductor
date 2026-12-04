@@ -24,11 +24,12 @@ import {
 } from '../../../scripts/verify-bundled-helper.mjs'
 import { helperManifest } from '../../../scripts/write-helper-manifest.mjs'
 import {
-  DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, HOST_HELPERS, hostFileProblems, LINUX_ARMV7_HELPER, LINUX_ARMV7_HELPER_SOURCE, machoProblems,
+  DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, elf32ArmStaticProblems, HOST_HELPERS, hostFileProblems, LINUX_ARMV7_HELPER, LINUX_ARMV7_HELPER_SOURCE, machoProblems,
 } from '../../../scripts/verify-bundled-helper.mjs'
+import { main as fixtureMain } from '../../../scripts/ci/elf32-arm-fixture.mjs'
 import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, LC_SEGMENT_64, MACHO_CPU_ARM64, MACHO_CPU_X86_64 } from './macho-image'
 import { buildPe, STATIC_HELPER, TODAYS_HELPER } from './pe-image'
-import { buildElf } from './elf-image'
+import { buildElf, buildElf32Arm, ELF32_ARM_CONTROLS, HARD_FLOAT_FLAGS, SOFT_FLOAT_FLAGS } from './elf-image'
 import { escapeRegExp } from '../../helpers/escape-regexp'
 
 // The packaging check that the installer carries the session helper
@@ -477,5 +478,123 @@ describe('verify-bundled-helper: the host helpers\' file checks (2.1.3-beta.29)'
     expect(hostFileProblems(ARM_STATIC, checkOf('linux-x64'))).toEqual(['is built for ELF machine 183, not x86-64 (62)'])
     for (const id of ['linux-x64', 'linux-arm64']) expect(hostFileProblems(MAC_ARM, checkOf(id)), id).toEqual(['is not an ELF file'])
     expect(hostFileProblems(LINUX_STATIC, { kind: 'pe' })).toEqual(['has no file check of kind "pe"'])
+  })
+})
+
+// The 32-bit ARM helper's file (2.1.3-beta.29, plan sections 5.1 and 5.5): a
+// static ARMv7 program built for EABI version 5 and the hard-float ABI, read in
+// the 32-bit ELF layout. Its fixtures come from the one generator the CI job's
+// negative controls come from (scripts/ci/elf32-arm-fixture.mjs).
+describe('verify-bundled-helper: the 32-bit ARM helper\'s check, and the generator of its controls (2.1.3-beta.29)', () => {
+  const ARMV7 = HOST_HELPERS.find((h: { id: string }) => h.id === 'linux-armv7')!.check
+  const NOT_HARD = (flags: number) => `is not built for the hard-float ABI (its flags are 0x${flags.toString(16).padStart(8, '0')}, without 0x400)`
+
+  it('a static ARMv7 hard-float program passes, a static-pie one or a fully static one', () => {
+    expect(HARD_FLOAT_FLAGS).toBe(0x05000400)
+    expect(elf32ArmStaticProblems(buildElf32Arm())).toEqual([])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ dynamic: false }))).toEqual([])
+    expect(hostFileProblems(buildElf32Arm({ body: [1, 2] }), ARMV7)).toEqual([])
+  })
+
+  it('the flags word must say EABI version 5 and hard-float: a soft-float file, another EABI version or no flags fail', () => {
+    expect(SOFT_FLOAT_FLAGS).toBe(0x05000200)
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: SOFT_FLOAT_FLAGS }))).toEqual([NOT_HARD(SOFT_FLOAT_FLAGS)])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: 0x04000400 }))).toEqual(['is built for ARM EABI version 4, not 5 (its flags are 0x04000400)'])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: 0 }))).toEqual(['is built for ARM EABI version 0, not 5 (its flags are 0x00000000)', NOT_HARD(0)])
+    // The hard-float bit beside a soft-float one is still hard-float; the version is the whole top byte.
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: 0x05000600 }))).toEqual([])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: 0x15000400 }))).toEqual(['is built for ARM EABI version 21, not 5 (its flags are 0x15000400)'])
+    // The flags come before the static rule, as the job's readelf statuses do (3 before 1).
+    expect(elf32ArmStaticProblems(buildElf32Arm({ flags: SOFT_FLOAT_FLAGS, interp: true, needed: true }))).toEqual([NOT_HARD(SOFT_FLOAT_FLAGS)])
+  })
+
+  it('a dynamic 32-bit ARM program fails: an INTERP header, a NEEDED entry, or both', () => {
+    expect(elf32ArmStaticProblems(buildElf32Arm({ interp: true }))).toEqual(['names a program interpreter (an INTERP header), so it is not static'])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ needed: true }))).toEqual(['names a shared library (a NEEDED entry), so it is not static'])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ interp: true, needed: true }))).toEqual(['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static'])
+  })
+
+  it('anything that is not a 32-bit little-endian ARM ELF file fails, and headers that cannot be read fail', () => {
+    // A 64-bit file of any machine (the ARMv7 row takes no ELF64 file), another machine in 32 bits, a big-endian file.
+    expect(elf32ArmStaticProblems(buildElf({ machine: 40 }))).toEqual(['is not a 32-bit ELF file'])
+    expect(elf32ArmStaticProblems(ARM_STATIC)).toEqual(['is not a 32-bit ELF file'])
+    expect(elf32ArmStaticProblems(buildElf32Arm({ machine: 3 }))).toEqual(['is built for ELF machine 3, not ARM (40)'])
+    const big = buildElf32Arm()
+    big[5] = 2
+    expect(elf32ArmStaticProblems(big)).toEqual(['is not a little-endian ELF file'])
+    expect(elf32ArmStaticProblems(buildElf32Arm().subarray(0, 51))).toEqual(['is not an ELF file'])
+    expect(elf32ArmStaticProblems(buildMacho())).toEqual(['is not an ELF file'])
+    // Program headers that run past the end of the file, or entries smaller than the 32-bit layout's 32 bytes.
+    expect(elf32ArmStaticProblems(buildElf32Arm().subarray(0, 100))).toEqual(['has no program headers that can be read'])
+    const small = buildElf32Arm()
+    small.writeUInt16LE(28, 42)
+    expect(elf32ArmStaticProblems(small)).toEqual(['has no program headers that can be read'])
+    const none = buildElf32Arm()
+    none.writeUInt16LE(0, 44)
+    expect(elf32ArmStaticProblems(none)).toEqual(['has no program headers that can be read'])
+    // A DYNAMIC header whose section runs past the end of the file.
+    const cut = buildElf32Arm({ needed: true })
+    expect(elf32ArmStaticProblems(cut.subarray(0, cut.length - 4))).toEqual(['has a dynamic section that cannot be read'])
+    // The 32-bit check reads 32-bit headers: the 64-bit one finds no 64-bit file in them.
+    expect(elfStaticProblems(buildElf32Arm(), 40)).toEqual(['is not a 64-bit ELF file'])
+  })
+
+  it('the job\'s two controls are refused by this check as the job\'s statuses say: dynamic is "not static" (1), soft-float is "not hard-float" (3)', () => {
+    expect(Object.keys(ELF32_ARM_CONTROLS)).toEqual(['dynamic', 'soft-float'])
+    const dynamic = ELF32_ARM_CONTROLS.dynamic()
+    const soft = ELF32_ARM_CONTROLS['soft-float']()
+    expect(hostFileProblems(dynamic, ARMV7)).toEqual(['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static'])
+    expect(hostFileProblems(soft, ARMV7)).toEqual([NOT_HARD(SOFT_FLOAT_FLAGS)])
+    // Each control is otherwise a good file: the dynamic one is hard-float ARM, the soft-float one static.
+    expect(dynamic.readUInt32LE(36)).toBe(HARD_FLOAT_FLAGS)
+    expect(elf32ArmStaticProblems(Buffer.concat([soft.subarray(0, 36), Buffer.from([0x00, 0x04, 0x00, 0x05]), soft.subarray(40)]))).toEqual([])
+    // The same bytes every time, and the generator is the one elf-image.ts uses.
+    expect(ELF32_ARM_CONTROLS.dynamic().equals(dynamic)).toBe(true)
+    expect(buildElf32Arm({ interp: true, needed: true }).equals(dynamic)).toBe(true)
+  })
+
+  it('a control is a whole ELF file readelf reads like a real one: the interpreter\'s path, and a NEEDED entry naming libc through a string table the LOAD header maps', () => {
+    const b = ELF32_ARM_CONTROLS.dynamic()
+    const phoff = b.readUInt32LE(28)
+    const headers = Array.from({ length: b.readUInt16LE(44) }, (_, i) => {
+      const at = phoff + i * b.readUInt16LE(42)
+      return { type: b.readUInt32LE(at), offset: b.readUInt32LE(at + 4), vaddr: b.readUInt32LE(at + 8), size: b.readUInt32LE(at + 16) }
+    })
+    expect(headers.map((h) => h.type)).toEqual([1, 3, 2])
+    expect([b.readUInt16LE(40), b.readUInt16LE(42), b.readUInt32LE(32), b.readUInt16LE(48)]).toEqual([52, 32, 0, 0])
+    const [load, interp, dyn] = headers
+    expect({ offset: load.offset, size: load.size }).toEqual({ offset: 0, size: b.length })
+    expect(b.subarray(interp.offset, interp.offset + interp.size).toString('latin1')).toBe('/lib/ld-linux-armhf.so.3\0')
+    const tags = new Map<number, number>()
+    for (let e = dyn.offset; e + 8 <= dyn.offset + dyn.size; e += 8) tags.set(b.readInt32LE(e), b.readUInt32LE(e + 4))
+    const strtab = tags.get(5)! - load.vaddr
+    expect(b.subarray(strtab + tags.get(1)!, strtab + tags.get(10)!).toString('latin1')).toBe('libc.so.6\0')
+    expect(tags.get(0)).toBe(0)
+  })
+
+  it('the generator writes the control it is asked for, to the file it is given, and refuses anything else', () => {
+    const wrote: Array<[string, Buffer]> = []
+    const write = (file: string, bytes: Buffer) => { wrote.push([file, bytes]) }
+    const said: string[] = []
+    for (const name of ['dynamic', 'soft-float'] as const) {
+      expect(fixtureMain(['node', 'elf32-arm-fixture.mjs', name, `out/${name}`], write, (s: string) => said.push(s), (s: string) => said.push(s))).toBe(0)
+    }
+    expect(wrote.map(([file, bytes]) => [file, bytes.equals(ELF32_ARM_CONTROLS[file.slice(4) as 'dynamic' | 'soft-float']())])).toEqual([['out/dynamic', true], ['out/soft-float', true]])
+    expect(said[0]).toMatch(/^\[elf32-arm-fixture\] out\/dynamic: the dynamic control, \d+ bytes$/)
+    for (const args of [[], ['dynamic'], ['static', 'out/x'], ['__proto__', 'out/x'], ['toString', 'out/x'], ['dynamic', ''], ['dynamic', 'out/x', 'more']]) {
+      const errors: string[] = []
+      expect(fixtureMain(['node', 'elf32-arm-fixture.mjs', ...args], write, () => {}, (s: string) => errors.push(s)), JSON.stringify(args)).toBe(2)
+      expect(errors[0], JSON.stringify(args)).toMatch(/^\[elf32-arm-fixture\] FAIL: it takes one of dynamic, soft-float and a file to write/)
+    }
+    expect(wrote).toHaveLength(2)
+  })
+
+  it('the generator runs main() whenever node is started with it, and needs nothing but Node\'s own modules', () => {
+    const src = readFileSync(join(ROOT, 'scripts', 'ci', 'elf32-arm-fixture.mjs'), 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toMatch(/\nif \(isEntryPoint\(process\.argv\[1\], import\.meta\.url\)\) process\.exitCode = main\(\)\n?$/)
+    const imports = [...src.matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1])
+    expect(imports).toEqual(['node:fs', '../check-pe-imports.mjs'])
+    const peImports = [...readFileSync(join(ROOT, 'scripts', 'check-pe-imports.mjs'), 'utf8').matchAll(/^import .* from '([^']+)'\r?$/gm)].map((m) => m[1])
+    expect(peImports.every((m) => m.startsWith('node:')), peImports.join(', ')).toBe(true)
   })
 })
