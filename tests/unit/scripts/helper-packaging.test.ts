@@ -379,12 +379,12 @@ describe('the installer ships the release session helper and nothing else of hel
     type Step = { name?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown>; 'working-directory'?: string }
     const ci = yaml.load(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf-8')) as { jobs: Record<string, { if?: string; needs?: unknown; steps: Step[] }> }
     // Windows (from 2.1.3-beta.17): a job of its own, for a release/* source
-    // branch only, that needs the Linux job building the static Linux helper.
+    // branch only, that needs the jobs building the helpers it carries for
+    // other machines (the 32-bit ARM and macOS ones from 2.1.3-beta.29).
     const win = ci.jobs['release-windows-installer']
     expect(win.if).toContain("startsWith(github.head_ref, 'release/')")
-    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64'])
-    expect(ci.jobs['release-helper-linux'].if).toBe(win.if)
-    expect(ci.jobs['release-helper-linux-arm64'].if).toBe(win.if)
+    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-linux-armv7', 'release-helper-darwin'])
+    for (const id of win.needs as string[]) expect(ci.jobs[id].if, id).toBe(win.if)
     const ws = win.steps
     const wat = (pred: (s: Step) => boolean, what: string) => {
       const i = ws.findIndex(pred)
@@ -397,7 +397,18 @@ describe('the installer ships the release session helper and nothing else of hel
     expect(ws[download].with).toEqual({ name: 'helper-linux-musl-installer', path: 'helper/target/helper-linux-musl' })
     const armDownload = wat((s) => s.name === 'Download the static arm64 Linux helper', 'the arm64 Linux helper download')
     expect(ws[armDownload].with).toEqual({ name: 'helper-linux-musl-arm64-installer', path: 'helper/target/helper-linux-musl-arm64' })
+    const newDownloads = [
+      wat((s) => s.name === 'Download the static 32-bit ARM Linux helper', 'the 32-bit ARM Linux helper download'),
+      wat((s) => s.name === 'Download the arm64 macOS helper', 'the arm64 macOS helper download'),
+      wat((s) => s.name === 'Download the x86-64 macOS helper', 'the x86-64 macOS helper download'),
+    ]
+    expect(newDownloads.map((i) => ws[i].with)).toEqual([
+      { name: 'helper-linux-musl-armv7-installer', path: 'helper/target/helper-linux-musl-armv7' },
+      { name: 'helper-darwin-arm64-installer', path: 'helper/target/helper-darwin-arm64' },
+      { name: 'helper-darwin-x64-installer', path: 'helper/target/helper-darwin-x64' },
+    ])
     const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs', 'the manifest')
+    for (const i of newDownloads) expect(i, ws[i].name).toBeLessThan(manifest)
     const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
     const wverify = wat((s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
     expect(wbuild).toBeLessThan(wpack)
