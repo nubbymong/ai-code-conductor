@@ -108,8 +108,9 @@ export function TerminalBadge({ title }: { title: string }) {
 // Planning #518: a machine's card.
 
 /** A machine's card (section 3): the surface an open Accounts line has, its
- *  own stacking context for the mark behind its text (MachineMark), 16 px
- *  padding, radius 10. Cards stack full width, 10 px apart. */
+ *  own stacking context for the mark (MachineMark: in its 44 px box at the
+ *  padding corner, beside the text and 12 px before its edge, with nothing
+ *  over it), 16 px padding, radius 10. Cards stack full width, 10 px apart. */
 export const MACHINE_CARD_CLASS = 'relative isolate block min-w-0 p-4 rounded-[10px]'
 
 /** The card's fill and border; the machine being added has a dashed one. */
