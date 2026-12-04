@@ -315,13 +315,34 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shownWidths()).toEqual({ stripBar: 15, cardMeter: 15 })
   })
 
-  it('planning #525: another model starts the level again: from "258k / 400k (1.0m)" to "150k / 1.0m"', () => {
+  // 150,000 tokens at 15 put the level from 967,742 to 1,034,483, which does
+  // not meet Fable's 399,935 to 406,233: the empty overlap alone starts the
+  // level again, whatever the model.
+  it('planning #525: an update outside the level\'s range starts it again: from "258k / 400k (1.0m)" to "150k / 1.0m"', () => {
     mountHook()
     tick(fableTick)
     expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
     tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
     expect(session().autoCompactLevel).toBeUndefined()
     expect(shown()).toEqual({ stripTokens: '150k / 1.0m', stripPercent: '15%', cardPercent: '15%' })
+  })
+
+  // Another model whose level is 500k: its first update, 8,000 tokens at 2,
+  // puts the level from 320,000 to 533,333, which meets Fable's 399,935 to
+  // 406,233. Kept, that overlap would name Fable's 400k (8k at 2%). The model
+  // rule starts the level again from the update's own range, which is too
+  // wide to name one (400k and 500k both fit), so the meter reads against the
+  // window until a later update narrows it to 500k.
+  it('planning #525: another model starts the level again even where its range meets the old one: "8k / 1.0m" and 1%, then "300k / 500k (1.0m)" and 60%', () => {
+    mountHook()
+    tick(fableTick)
+    expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 8_000, 500_000))
+    expect(session().autoCompactLevel).toBeUndefined()
+    expect(shown()).toEqual({ stripTokens: '8k / 1.0m', stripPercent: '1%', cardPercent: '1%' })
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 300_000, 500_000))
+    expect(session().autoCompactLevel).toBe(500_000)
+    expect(shown()).toEqual({ stripTokens: '300k / 500k (1.0m)', stripPercent: '60%', cardPercent: '60%' })
   })
 
   it('planning #525: the colour steps on the share of the level: 290k of 400k is 73% in the 70% colour, 345k is 86% in the 85% colour', () => {
