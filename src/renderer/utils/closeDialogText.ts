@@ -21,8 +21,8 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   close, but nothing ends them on the host.
  * - the rest of the local Claude Code and Codex tabs: they restart and pick
  *   up their conversations (the conversation the app saved for each: a
- *   Claude Code tab's by session-resume-enrich.ts, a Codex tab's by its kept
- *   conversation, pty-manager.ts keptCodexConversations).
+ *   Claude Code session's by session-resume-enrich.ts, a Codex session's by
+ *   its kept conversation, pty-manager.ts keptCodexConversations).
  * - the rest of the SSH tabs that are not Terminal only: they restart, and
  *   nothing is promised of their conversation: on the usual SSH path the
  *   first start after a relaunch is not a reconnect, so its launch carries
