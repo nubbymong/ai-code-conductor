@@ -7,8 +7,9 @@
 //    "~"), then the Resets column, 164 (item 4; #517; planning #518: the
 //    reset is a column of its own, a day and a time in the line's 12 px);
 //  - closed, every line has one shape (nubbymong/aicc_planning#517): the
-//    account-wide windows and nothing under them; a per-model window at 90%
-//    or more is named on the last of them ("Opus 92% used"), an estimate's
+//    account-wide windows and nothing under them, but for a per-model window
+//    at 90% or more, which has a line of its own with its own reset
+//    (planning #518: no line gives its reset up to name it); an estimate's
 //    figures are marked "~"; open, every window, and every note on the
 //    Usage read row;
 //  - only a used-up window's "back" is coloured; a rate limit is quiet
@@ -77,40 +78,51 @@ describe('the windows a line shows', () => {
     expect(labels()).toEqual(['5h', 'Weekly'])
   })
 
-  it('closed: a per-model window at 90% or more takes no line; the last account-wide line names it, in the warning colour (#517)', () => {
+  // Planning #518: every line keeps its reset in the Resets column, so a
+  // per-model window at 90% or more is no longer named over the last line's
+  // reset (#517 put it there); it takes a line of its own, as the open line
+  // draws it, with its own figure and its own reset.
+  it('closed: a per-model window at 90% or more takes a line of its own, with its own reset; no line gives its reset up', () => {
     draw(props(itemOf(ownerSeed(), 'Lab')))
-    expect(labels()).toEqual(['5h', 'Weekly'])
-    const hot = all('accounts-model-hot')
-    expect(hot).toHaveLength(1)
-    expect(hot[0].textContent).toBe('Opus 92% used')
-    expect(hot[0].style.color).toBe('var(--status-warning)')
-    // The name gives way, never the figure (#517 UX review): a flex pair in
-    // the reset's track, the name cut at its end, the figure whole.
-    expect(hot[0].className).toBe('flex min-w-0 text-[11px] leading-5 tabular-nums whitespace-nowrap')
-    expect([...hot[0].children].map((c) => [c.className, c.textContent])).toEqual([
-      ['truncate min-w-0', 'Opus'],
-      ['shrink-0 whitespace-pre', ' 92% used'],
-    ])
-    // In place of the last line's reset time: the 5h line keeps its own.
+    expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
     const meters = one('accounts-meters')!
-    expect(meters.children).toHaveLength(8)
-    expect(meters.children[7]).toBe(hot[0])
-    expect(all('accounts-reset')).toHaveLength(1)
-    expect(hot[0].getAttribute('title')).toBeNull()
-    // Open: every window on a line of its own, and no phrase.
+    // Four tracks a line (label, bar, figure, reset): each line's fourth cell is its reset.
+    expect(meters.children).toHaveLength(12)
+    const resets = all('accounts-reset')
+    expect(resets).toHaveLength(3)
+    resets.forEach((r, i) => expect(meters.children[4 * i + 3]).toBe(r))
+    const lab = ownerSeed().profiles.usage[pid('l4b')].buckets
+    expect(resets.map((r) => r.textContent)).toEqual(['5h', 'Weekly', 'Opus'].map((l) => resetText(lab.find((b) => b.label === l)!, NOW, false)))
+    for (const r of resets) {
+      expect(r.textContent).toMatch(/\d{1,2}:\d{2}/)
+      expect(r.style.color).toBe('var(--text-secondary)')
+    }
+    // The per-model line as the open line draws it: 11 px label, a 3 px bar, its figure.
+    expect(all('accounts-window-label')[2].className).toContain('text-[11px]')
+    expect(all('accounts-bar')[2].className).toContain('h-[3px]')
+    expect(all('accounts-bar')[2].getAttribute('aria-valuenow')).toBe('92')
+    expect(all('accounts-used')[2].textContent).toBe('92% used')
+    // Nothing is named in a reset's place.
+    expect(one('accounts-model-hot')).toBeNull()
+    // Open: every window on a line of its own.
     draw(props(itemOf(ownerSeed(), 'Lab'), { expanded: true }))
     expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
-    expect(one('accounts-model-hot')).toBeNull()
   })
 
-  it('the per-model window a closed line names, and the windows it shows', () => {
+  it('the per-model window a closed line shows, and the windows it shows', () => {
     expect(MODEL_SHOWN_FROM).toBe(90)
     const b = [model('Opus', 95, on(DEC, 5)), model('Sonnet', 91, on(DEC, 5)), model('Haiku', 89, on(DEC, 5))]
     expect(hotModel(b, NOW)!.label).toBe('Opus')
     expect(hotModel([model('Haiku', 89, on(DEC, 5))], NOW)).toBeNull()
     const lab = ownerSeed().profiles.usage[pid('l4b')].buckets
-    expect(shownBuckets(lab, NOW, false).map((x) => x.label)).toEqual(['5h', 'Weekly'])
+    expect(shownBuckets(lab, NOW, false).map((x) => x.label)).toEqual(['5h', 'Weekly', 'Opus'])
     expect(shownBuckets(lab, NOW, true).map((x) => x.label)).toEqual(['5h', 'Weekly', 'Opus'])
+    // Under 90%: the account-wide windows alone.
+    const cool = lab.map((x) => (x.label === 'Opus' ? { ...x, percent: 89 } : x))
+    expect(shownBuckets(cool, NOW, false).map((x) => x.label)).toEqual(['5h', 'Weekly'])
+    // Two at 90% or more: the one used most, once.
+    const wide = lab.filter((x) => x.label !== 'Opus')
+    expect(shownBuckets([...wide, ...b], NOW, false).map((x) => x.label)).toEqual(['5h', 'Weekly', 'Opus'])
     // A reading with no account-wide window: its one per-model window used
     // most, so the cell is never empty.
     expect(shownBuckets(b, NOW, false).map((x) => x.label)).toEqual(['Opus'])
@@ -118,27 +130,33 @@ describe('the windows a line shows', () => {
     expect(shownBuckets(b, NOW, true).map((x) => x.label)).toEqual(['Opus', 'Sonnet', 'Haiku'])
   })
 
-  it('a long per-model name is cut, its figure never: Codex\'s "GPT-5.3-Codex-Spark Weekly"', () => {
+  it('a long per-model name is cut in its label track, never its figure or its reset: Codex\'s "GPT-5.3-Codex-Spark Weekly"', () => {
     const s = ownerSeed()
     const lab = s.profiles.usage[pid('l4b')]
     const long: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, buckets: lab.buckets.map((b) => (b.label === 'Opus' ? { ...b, label: 'GPT-5.3-Codex-Spark Weekly' } : b)) } } } }
     draw(props(itemOf(long, 'Lab')))
-    const hot = one('accounts-model-hot')!
-    expect(hot.textContent).toBe('GPT-5.3-Codex-Spark Weekly 92% used')
-    expect(one('accounts-model-hot-name')!.className).toContain('truncate')
-    expect(one('accounts-model-hot-name')!.textContent).toBe('GPT-5.3-Codex-Spark Weekly')
-    expect(one('accounts-model-hot-figure')!.className).toContain('shrink-0')
-    expect(one('accounts-model-hot-figure')!.className).not.toContain('truncate')
-    expect(one('accounts-model-hot-figure')!.textContent).toBe(' 92% used')
+    const label = all('accounts-window-label')[2]
+    expect(label.textContent).toBe('GPT-5.3-Codex-Spark Weekly')
+    expect(label.className).toContain('truncate')
+    expect(label.dataset.cut).toBe('GPT-5.3-Codex-Spark Weekly')
+    const used = all('accounts-used')[2]
+    expect(used.textContent).toBe('92% used')
+    expect(used.className).toContain('whitespace-nowrap')
+    expect(used.className).not.toContain('truncate')
+    expect(all('accounts-reset')[2].textContent).toMatch(/\d{1,2}:\d{2}/)
   })
 
-  it('the last line used up: its "back" stays, and the per-model window is not named over it', () => {
+  it('the weekly window used up: its "back" stays on its line, and the per-model window keeps its own line and reset', () => {
     const s = ownerSeed()
     const lab = s.profiles.usage[pid('l4b')]
     const out: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, buckets: lab.buckets.map((b) => (b.key === 'weekly_all:' ? { ...b, percent: 100 } : b)) } } } }
     draw(props(itemOf(out, 'Lab')))
-    expect(one('accounts-model-hot')).toBeNull()
-    expect(all('accounts-reset').map((e) => e.textContent)[1]).toMatch(/^back /)
+    expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
+    const resets = all('accounts-reset')
+    expect(resets[1].textContent).toMatch(/^back /)
+    expect(resets[1].style.color).toBe('var(--status-danger)')
+    expect(resets[2].textContent).not.toMatch(/^back /)
+    expect(resets[2].style.color).toBe('var(--text-secondary)')
   })
 
   it('open: every window', () => {
@@ -283,16 +301,16 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['42% used', '27% used'])
   })
 
-  it('a per-model window named on an estimate\'s line reads "~" too', () => {
+  it('a per-model window\'s own line on an estimate reads "~" too', () => {
     const s = ownerSeed()
     const lab = s.profiles.usage[pid('l4b')]
     const old: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, estimate: true, fetchedAt: NOW - 2 * HOUR } } } }
     draw(props(itemOf(old, 'Lab')))
-    expect(one('accounts-model-hot')!.textContent).toBe('Opus ~92% used')
-    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['~23% used', '~59% used'])
+    expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['~23% used', '~59% used', '~92% used'])
     const limited: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('l4b')]: { ...lab, rateLimitedUntil: NOW + 5 * MIN } } } }
     draw(props(itemOf(limited, 'Lab')))
-    expect(one('accounts-model-hot')!.textContent).toBe('Opus 92% used')
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['23% used', '59% used', '92% used'])
     expect(inLine('accounts-rate-limited')).toBeNull()
     expect(inMore('accounts-rate-limited')).not.toBeNull()
   })

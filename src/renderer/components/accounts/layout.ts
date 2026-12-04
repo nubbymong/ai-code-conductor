@@ -74,9 +74,11 @@ export const COLUMNS_ROW_HEIGHT = 'min-h-6 py-px'
 export const FORM_LABEL_TRACK = 'grid-cols-[96px_minmax(0,1fr)]'
 
 /** A closed line's height (nubbymong/aicc_planning#517): one shape, 64 px,
- *  two 20 px lines with 12 px above and below, whatever the account says.
- *  The refused or unchecked launch box under a line is the one exception,
- *  and is not part of the line. */
+ *  two 20 px lines with 12 px above and below, whatever the account says,
+ *  but for one case: while a per-model window is at 90% or more it has a
+ *  20 px line of its own, with its own reset (84 px; planning #518, so no
+ *  line's reset is given up to name it). The refused or unchecked launch box
+ *  under a line is not part of the line. */
 export const LINE_HEIGHTS_PX: readonly number[] = [64]
 /** A sign-in layer (and every one-line row of the open part): 28 px. */
 export const FORM_ROW_PX = 28
