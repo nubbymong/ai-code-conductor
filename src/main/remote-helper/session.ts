@@ -1522,12 +1522,12 @@ export class RemoteDriver implements HelperPtyDriver {
     const host = this.o.machine.host
     // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
-    // The tab's note (direct) adds its next step, Press Check on the Machines
-    // page, so the refusal's sentence does not say it as well.
+    // None of these sentences says what to do next: the tab's note (direct)
+    // adds that, Press Check on the Machines page, after any reason.
     const words: LaunchWords = {
-      hash: (state) => `the session helper file on ${host} did not pass its hash check (${state}); press Check on the Machines page`,
+      hash: (state) => `the session helper file on ${host} did not pass its hash check (${state})`,
       refused: (why) => launcherRefusedText(host, why),
-      noAnswer: `${host} did not answer the session helper (is it still added? press Check on the Machines page)`,
+      noAnswer: `${host} did not answer the session helper (is it still added?)`,
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
@@ -1570,7 +1570,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // that would never end by itself) is ended at once, and nothing is launched.
       if (untilEnded(held) !== (this.o.kind === 'until-ended')) {
         await this.endHolder(held)
-        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for; press Check on the Machines page`)
+        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`)
       }
       return { record: held, attach: false }
     }
