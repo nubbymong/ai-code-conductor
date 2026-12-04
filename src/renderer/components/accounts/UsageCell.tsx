@@ -83,12 +83,12 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
-/** When a window resets, as the Resets column says it (planning #518): a
- *  day and a time, always. "Today 8:50 am", "Tomorrow 8:50 am", else the
- *  page's short date, "10 Dec 8:00 am"; the time in the locale's own 12- or
- *  24-hour clock, as the old reset words had it. `after`: it follows a word
- *  ("reset", "back"), so its day is in lower case ("reset today 1:05 pm").
- *  '' for a time that cannot be read. */
+/** When a window resets, as a day and a time: "Today 8:50 am", "Tomorrow
+ *  8:50 am", else the page's short date, "10 Dec 8:00 am"; the time in the
+ *  locale's own 12- or 24-hour clock, as the old reset words had it. The
+ *  Resets cell's tooltip says it (resetTitle). `after`: it follows a word,
+ *  so its day is in lower case ("reset today 1:05 pm"). '' for a time that
+ *  cannot be read. */
 export function resetDayTime(iso: string, now: number, after = false): string {
   const at = new Date(iso).getTime()
   if (!Number.isFinite(at)) return ''
@@ -100,17 +100,60 @@ export function resetDayTime(iso: string, now: number, after = false): string {
   } catch { return '' }
 }
 
-/** What a line says in the Resets column: when it resets ("Tomorrow 8:50
- *  am"; the heading says "Resets", so the word does not), when it reset
- *  ("reset today 1:05 pm": projected past its reset, so 0% used), or when a
- *  used-up window is back ("back tomorrow 2:00 am", "back 10 Dec 8:00 am":
- *  the day leads its time, so no "at" before it). */
-export function resetText(bucket: UsageBucket, now: number, usedUp: boolean): string {
-  if (!bucket.resetsAt) return ''
-  const lead = bucketPastReset(bucket, now) ? 'reset' : usedUp ? 'back' : ''
-  const when = resetDayTime(bucket.resetsAt, now, lead !== '')
+const MINUTE_MS = 60_000
+
+/** The time still to wait, as the Resets column counts it down, in whole
+ *  units rounded down, so it never says a reset is sooner than it is: "42m"
+ *  under an hour ("1m" under a minute, never "0m"), "2h 14m" under a day
+ *  ("2h" on the hour), else "3d 4h" ("3d" on the day): a weekly window is up
+ *  to 7 days away, and hours alone stop reading well past a day. */
+function waitText(ms: number): string {
+  const minutes = Math.max(1, Math.floor(ms / MINUTE_MS))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
+  const days = Math.floor(hours / 24)
+  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
+}
+
+/** The time since, in one whole unit rounded down: "just now" under a
+ *  minute, "12m ago", "3h ago", "2d ago". */
+function agoText(ms: number): string {
+  const minutes = Math.floor(ms / MINUTE_MS)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
+}
+
+/** A window's reset time, or NaN when it cannot be read. */
+function resetAt(bucket: Pick<UsageBucket, 'resetsAt'>): number {
+  return bucket.resetsAt ? Date.parse(bucket.resetsAt) : NaN
+}
+
+/** What a line says in the Resets column (planning #518; the owner, 4 Dec
+ *  2026: resets "represented in a number of hours from now"): the time from
+ *  now, "in 2h 14m", "in 42m", "in 3d 4h" (the heading says "Resets", so
+ *  the cell does not); a used-up window's, when it is back, "back in 2h
+ *  14m"; one projected past its reset (0% used), how long ago it reset,
+ *  "reset 12m ago", "reset just now". At its reset time exactly, a window
+ *  has reset (bucketPastReset). The day and time are its tooltip
+ *  (resetTitle). '' for a time that cannot be read. */
+export function resetText(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
+  const at = resetAt(bucket)
+  if (!Number.isFinite(at)) return ''
+  if (at <= now) return `reset ${agoText(now - at)}`
+  return `${usedUp ? 'back ' : ''}in ${waitText(at - now)}`
+}
+
+/** The Resets cell's tooltip: the exact day and time it counts to, "Resets
+ *  Tomorrow 8:50 am", "Back Tomorrow 8:50 am" for a used-up window, "Reset
+ *  Today 1:05 pm" for one past its reset. '' for a time that cannot be read. */
+export function resetTitle(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
+  const at = resetAt(bucket)
+  const when = Number.isFinite(at) ? resetDayTime(bucket.resetsAt, now) : ''
   if (!when) return ''
-  return lead ? `${lead} ${when}` : when
+  return `${at <= now ? 'Reset' : usedUp ? 'Back' : 'Resets'} ${when}`
 }
 
 /** A share used, as a line words it: "36% used", or "~36% used" when the
@@ -120,10 +163,11 @@ export function usedText(used: number, approx: boolean): string {
 }
 
 /** One window: its label, a 4 px bar that fills with use, "N% used", and in
- *  the Resets column when it resets ("Today 4:10 pm"), reset ("reset today
- *  1:05 pm": projected past its reset, so 0% used) or comes back ("back
- *  today 6:40 pm": used up, the one coloured phrase, since a used-up window
- *  stops a session starting), in the line's own 12 px and colour.
+ *  the Resets column the time from now to its reset ("in 1h 52m"), since it
+ *  reset ("reset 1h ago": projected past its reset, so 0% used) or until it
+ *  comes back ("back in 4h 22m": used up, the one coloured phrase, since a
+ *  used-up window stops a session starting), in the line's own 12 px and
+ *  colour, with the exact day and time as its tooltip (resetTitle).
  *  `approx`: the figure is an estimate, "~36% used". `hot`: a per-model
  *  window at 90% or more, which this line names (planning #518): a caption
  *  over the line's bar, in the warning colour ("Opus 92% used"), in the
@@ -133,11 +177,13 @@ export function usedText(used: number, approx: boolean): string {
  *  "back" is in the Resets track, the caption is not.
  *
  *  The line sits under its toggle, so its words that can be cut are marked
- *  `data-cut` for the toggle's tooltip (usage-parts titleOfCutUnder). */
+ *  `data-cut` for the toggle's tooltip, and the reset's title is the
+ *  toggle's tooltip over it (usage-parts titleOfCutUnder). */
 function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean; hot: UsageBucket | null }) {
   const small = isModelBucket(bucket)
   const used = usedNow(bucket, now)
   const resets = resetText(bucket, now, usedUp)
+  const exact = resetTitle(bucket, now, usedUp)
   const bar = (
     <span
       className={`block ${small ? 'h-[3px]' : 'h-1'} rounded-full bg-surface2 overflow-hidden`}
@@ -183,6 +229,7 @@ function MeterLine({ bucket, now, bold, usedUp, approx, hot }: { bucket: UsageBu
       <span
         className="text-[12px] leading-5 tabular-nums whitespace-nowrap truncate"
         style={{ color: usedUp ? 'var(--status-danger)' : 'var(--text-secondary)' }}
+        title={exact || undefined}
         data-cut={resets}
         data-testid="accounts-reset"
       >

@@ -45,7 +45,9 @@ import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
 import { ACCOUNT_GUTTER, COLUMNS_ROW_HEIGHT, LEDGER_INSET, LEDGER_TRACKS, METER_COLS, RESETS_HEADING, WIDE_FROM_PX, type LedgerLayout } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 
-/** Lines' ages move on while the page stays open. */
+/** Lines' ages and the Resets column's countdown (whole minutes, planning
+ *  #518) move on while the page is on screen: one page-level tick, at least
+ *  once a minute. */
 const AGE_TICK_MS = 30_000
 export { WIDE_FROM_PX } from './layout'
 
@@ -201,14 +203,18 @@ function PendingRow({ layout }: { layout: LedgerLayout }) {
 }
 
 export function AccountsPage({ data: input, actions, onClose, theme = 'dark', initialOpen, slots }: AccountsPageProps) {
-  // The countdown moves every second while one shows; ages every 30 s.
+  // The page's one clock: the rate limit countdown moves every second while
+  // one shows; ages and the Resets countdown every 30 s. Only while the page
+  // can be seen: kept open behind another tab (TabOnScreen) or closed, it
+  // has no timer, and it draws afresh, at the clock, once it is shown again.
+  const onScreen = useSurfaceOnScreen()
   const counting = Object.values(input.profiles.usage).some((u) => typeof u.rateLimitedUntil === 'number' && u.rateLimitedUntil > Date.now())
-  useRenderEvery(counting ? COUNTDOWN_TICK_MS : AGE_TICK_MS)
+  useRenderEvery(onScreen ? (counting ? COUNTDOWN_TICK_MS : AGE_TICK_MS) : null)
   // A window reads 0% used the moment its reset passes, not at the next tick.
   const resets: string[] = []
   for (const u of Object.values(input.profiles.usage)) for (const b of u.buckets ?? []) if (b.resetsAt) resets.push(b.resetsAt)
   for (const v of Object.values(input.registry.usage)) for (const b of v.buckets ?? []) if (b.resetsAt) resets.push(b.resetsAt)
-  useRenderAtNextReset(resets)
+  useRenderAtNextReset(onScreen ? resets : [])
   const now = Date.now()
   const data: AccountsPageData = { ...input, now }
   const items = ledgerItems(data)
@@ -258,7 +264,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   // Escape closes the open line that holds the keyboard focus, after any
   // menu, editor or dialog has taken its own Escape (they mark it handled),
   // then focuses that line's toggle. Focus anywhere else: nothing closes.
-  const onScreen = useSurfaceOnScreen()
   const anyOpen = openKeys.length > 0
   useEffect(() => {
     if (!anyOpen || !onScreen) return

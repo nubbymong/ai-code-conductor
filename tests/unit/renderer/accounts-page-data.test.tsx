@@ -993,7 +993,7 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   })
 
   // #509: a window whose reset passes while the page is open reads 0% used.
-  it('a window that resets while the page is open turns to 0% used, with the time it reset', async () => {
+  it('a window that resets while the page is open turns to 0% used, and says how long ago it reset', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
@@ -1005,7 +1005,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     await act(async () => { vi.advanceTimersByTime(61_000) })
     expect(container.textContent).not.toContain('18% used')
     expect(one('accounts-used')?.textContent).toBe('0% used')
-    expect(one('accounts-reset')?.textContent).toMatch(/^reset /)
+    // A second after it (planning #518: the Resets column counts from now).
+    expect(one('accounts-reset')?.textContent).toBe('reset just now')
   })
 })
 

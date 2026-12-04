@@ -3473,6 +3473,12 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain("A per-model weekly limit at 90% or more is named over the bar of the line's last limit, for example Opus 92% used")
     expect(a).not.toContain('in place of a reset time')
     expect(a).not.toContain('a line of its own under them')
+    // Planning #518 (the owner, 4 Dec 2026): the Resets column counts down from now, with the exact day and time on hover.
+    expect(a).toContain("The Resets column counts down to each limit's reset while the page is on screen, for example in 2h 14m, or in 3d 4h when it is a day or more away; a used-up limit says when it is back, for example back in 2h 14m, and a limit whose reset time has passed says how long ago it reset, for example reset 12m ago. Hover over it for the exact day and time.")
+    expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
+    expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
+    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
     expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
     expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
     expect(body('settings-scope')).not.toContain("open the account's line.")

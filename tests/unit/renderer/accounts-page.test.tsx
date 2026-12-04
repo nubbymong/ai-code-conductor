@@ -567,6 +567,46 @@ describe("the Account cell's lines", () => {
     }
   })
 
+  // Planning #518 (the owner, 4 Dec 2026): the Resets column counts down
+  // ("in 1h 52m"), and the exact day and time it counts to is its tooltip,
+  // shown by the toggle over it whether or not its words are cut.
+  it("over a reset, the toggle's tooltip is the exact day and time, cut or not", async () => {
+    await draw(ownerSeed(), fakeActions(), { wide: true })
+    const work = rowOf(profileKey('w0rk'))
+    const toggle = one('accounts-row-toggle', work)!
+    const [fiveHour, week] = all('accounts-reset', work)
+    expect(fiveHour.textContent).toBe('in 1h 52m')
+    expect(fiveHour.title).toMatch(/^Resets Today \d{1,2}:10/)
+    expect(week.textContent).toBe('in 3d 16h')
+    expect(week.title).toMatch(/^Resets \S+ \S+ \d{1,2}:00/)
+    let under: Element[] = []
+    const doc = document as unknown as { elementsFromPoint?: (x: number, y: number) => Element[] }
+    const had = doc.elementsFromPoint
+    doc.elementsFromPoint = () => under
+    const move = () => act(() => { toggle.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 400, clientY: 20 })) })
+    try {
+      // The words fit (jsdom: no width at all is no cut).
+      under = [toggle, fiveHour, one('accounts-meters', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe(fiveHour.title)
+      under = [toggle, week, one('accounts-meters', work)!, work]
+      move()
+      expect(toggle.getAttribute('title')).toBe(week.title)
+      // Cut, the tooltip is still the day and time, which says more.
+      Object.defineProperty(week, 'scrollWidth', { configurable: true, value: 400 })
+      Object.defineProperty(week, 'clientWidth', { configurable: true, value: 40 })
+      move()
+      expect(toggle.getAttribute('title')).toBe(week.title)
+      // Off the reset, over a bar, no tooltip.
+      under = [toggle, all('accounts-bar', work)[0], work]
+      move()
+      expect(toggle.getAttribute('title')).toBeNull()
+    } finally {
+      if (had === undefined) delete doc.elementsFromPoint
+      else doc.elementsFromPoint = had
+    }
+  })
+
   it('no roles: the email alone', async () => {
     await draw(ownerSeed())
     const research = rowOf(profileKey('res3arch'))
@@ -856,5 +896,59 @@ describe('the header strip: one height with any number of accounts', () => {
       expect(one('accounts-sort') !== null, seed.name).toBe(sort)
       if (sort) expect(box.contains(one('accounts-sort')), seed.name).toBe(true)
     }
+  })
+})
+
+// Planning #518 (the owner, 4 Dec 2026): the Resets column counts down from
+// now, so it moves on while the page is open, on the page's one clock (at
+// least once a minute, no timer of its own per line), and on no clock at all
+// while the page is kept open behind another tab, or closed.
+describe('the Resets countdown is live while the page can be seen', () => {
+  /** The owner seed with no rate limit counting down (its 1 s clock), and
+   *  no line open (an open part eases in on an animation frame). */
+  const calm = (): Seed => {
+    const s = ownerSeed()
+    const { rateLimitedUntil: _r, ...hobby } = s.profiles.usage[pid('h0bby')]
+    return { ...s, initialOpen: null, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: hobby } } }
+  }
+  const workFiveHour = () => all('accounts-reset', rowOf(profileKey('w0rk')))[0].textContent
+  const clock = () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+  }
+
+  it('on screen: the values move on within a minute, on one page-level clock for every line', async () => {
+    clock()
+    await draw(calm())
+    // 4:10 pm from 2:18 pm.
+    expect(workFiveHour()).toBe('in 1h 52m')
+    // Eleven lines, and two timers: the page's tick and its drawing at the
+    // next reset (useRenderAtNextReset), never a timer per line.
+    expect(all('accounts-row')).toHaveLength(11)
+    expect(vi.getTimerCount()).toBe(2)
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(workFiveHour()).toBe('in 1h 51m')
+  })
+
+  it('kept open behind another tab: no timer, and the values are the clock\'s again once it is shown', async () => {
+    clock()
+    await draw(calm(), fakeActions(), { shown: false })
+    expect(workFiveHour()).toBe('in 1h 52m')
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => { vi.advanceTimersByTime(120_000) })
+    expect(workFiveHour()).toBe('in 1h 52m')
+    await draw(calm(), fakeActions(), { shown: true })
+    expect(workFiveHour()).toBe('in 1h 50m')
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('closed: no timer left behind', async () => {
+    clock()
+    await draw(calm())
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    act(() => root.unmount())
+    expect(vi.getTimerCount()).toBe(0)
+    root = createRoot(container)
   })
 })

@@ -9,10 +9,12 @@
 // against the layout constants:
 //  - the meters' four tracks at their floors add up to the Usage column's
 //    floor, USAGE_FLOOR_PX;
-//  - every value the Resets column can show (when a window resets, that it
-//    reset, when a used-up window is back), in a 12- and a 24-hour English
-//    clock, on every day it can name (today, tomorrow, a date in each month),
-//    fits RESETS_PX whole, as does its heading;
+//  - every value the Resets column can show (the time from now to a reset,
+//    a used-up window's time until it is back, how long ago a window reset:
+//    planning #518, the owner, 4 Dec 2026), for every minute of the week
+//    ahead, every hour to 99 days ahead and every day to 999 days ago, fits
+//    RESETS_PX whole, as does its heading; its words are the same in every
+//    locale (the exact day and time is its tooltip, which has no track);
 //  - the header's wait does not fit on one line beside "Usage" in the tracks
 //    before Resets at the Usage floor, so the header row must be able to
 //    grow with it; and it wraps to two lines there, never three.
@@ -65,28 +67,30 @@ const bucket = (resetsAt: number, percent = 40): UsageBucket => ({
   key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent, severity: 'normal', resetsAt: new Date(resetsAt).toISOString(),
 })
 
-/** Every Resets value the column can show in `locale`: for each month, each
- *  hour (at :59, its widest minutes), when a window resets today, tomorrow
- *  and on a date; when a used-up one is back on each; and when one reset,
- *  earlier today and on an earlier date. */
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const NOW = new Date(2026, 11, 3, 14, 18, 0).getTime()
+
+/** Every Resets value the column can show in `locale`, counted from NOW:
+ *  for every minute of the week ahead (half a minute in, so each whole
+ *  minute is counted once) and every hour from then to 99 days ahead, when
+ *  a window resets and when a used-up one is back; then, when one reset,
+ *  for every minute of the hour before, every hour of the day before and
+ *  every day to 999 days before. */
 function resetValues(locale: string): string[] {
   return inLocale(locale, () => {
     const out: string[] = []
-    for (let month = 0; month < 12; month++) {
-      for (let hour = 0; hour < 24; hour++) {
-        const at = (day: number) => new Date(2026, month, day, hour, 59).getTime()
-        const morning = new Date(2026, month, 20, 0, 1).getTime()
-        const lateNight = new Date(2026, month, 20, 23, 59, 59).getTime()
-        for (const resets of [at(20), at(21), at(27)]) {
-          if (resets <= morning) continue
-          out.push(resetText(bucket(resets), morning, false))
-          out.push(resetText(bucket(resets, 100), morning, true))
-        }
-        // Past: earlier today (at 23:59:59 every hour of the day is past), and a day before.
-        out.push(resetText(bucket(at(20)), lateNight + 1, false))
-        out.push(resetText(bucket(at(13)), lateNight, false))
-      }
+    const ahead = (ms: number) => {
+      out.push(resetText(bucket(NOW + ms), NOW, false))
+      out.push(resetText(bucket(NOW + ms, 100), NOW, true))
     }
+    for (let m = 0; m < 7 * 24 * 60; m++) ahead(m * MIN + 30_000)
+    for (let h = 7 * 24; h < 100 * 24; h++) ahead(h * HOUR + 30_000)
+    const ago = (ms: number) => out.push(resetText(bucket(NOW - ms), NOW, false))
+    for (let m = 0; m < 60; m++) ago(m * MIN + 30_000)
+    for (let h = 1; h < 24; h++) ago(h * HOUR + 30_000)
+    for (let d = 1; d < 1000; d++) ago(d * DAY + 30_000)
     return out
   })
 }
@@ -97,25 +101,25 @@ describe('the Resets column, measured in the page\'s font (planning #518)', () =
     expect(tracks.resets).toBe(RESETS_PX)
   })
 
-  for (const locale of ['en-US', 'en-GB']) {
-    it(`every value it can show fits RESETS_PX whole, in ${locale}'s clock and dates`, () => {
-      const values = resetValues(locale)
-      // Each kind of value is there, so the measure cannot pass on an empty list.
-      // A date is "27 Dec" or "Dec 27", as the locale orders it.
-      const day = String.raw`(\d{1,2} [A-Z][a-z]+|[A-Z][a-z]+ \d{1,2})`
-      for (const kind of [/^Today /, /^Tomorrow /, new RegExp(`^${day} \\d`), /^back today /, /^back tomorrow /, new RegExp(`^back ${day} \\d`), /^reset today /, new RegExp(`^reset ${day} \\d`)]) {
-        expect(values.some((v) => kind.test(v)), String(kind)).toBe(true)
-      }
-      let widest = { text: '', px: 0 }
-      for (const v of values) {
-        expect(font.missing(v), v).toEqual([])
-        // The column's 12 px, tabular figures (UsageCell's reset span).
-        const px = font.width(v, 12, true)
-        if (px > widest.px) widest = { text: v, px }
-      }
-      expect(widest.px, `"${widest.text}" is ${widest.px.toFixed(1)} px`).toBeLessThanOrEqual(RESETS_PX - 2)
-    })
-  }
+  it('every value it can show fits RESETS_PX whole, and its words are the same in every locale', () => {
+    const values = resetValues('en-US')
+    // No date, time or number format of the reader's: the same words in another clock.
+    expect(resetValues('en-GB')).toEqual(values)
+    // Each kind of value is there, so the measure cannot pass on an empty list.
+    for (const kind of [/^in \d+m$/, /^in \d+h \d+m$/, /^in \d+h$/, /^in \d+d \d+h$/, /^in \d+d$/, /^back in \d+m$/, /^back in \d+h \d+m$/, /^back in \d+d \d+h$/, /^reset just now$/, /^reset \d+m ago$/, /^reset \d+h ago$/, /^reset \d+d ago$/]) {
+      expect(values.some((v) => kind.test(v)), String(kind)).toBe(true)
+    }
+    // And nothing else (no empty value, no "0m").
+    for (const v of values) expect(v).toMatch(/^((back )?in [1-9]\d*[dhm]( \d+[hm])?|reset (just now|[1-9]\d*[dhm] ago))$/)
+    let widest = { text: '', px: 0 }
+    for (const v of values) {
+      expect(font.missing(v), v).toEqual([])
+      // The column's 12 px, tabular figures (UsageCell's reset span).
+      const px = font.width(v, 12, true)
+      if (px > widest.px) widest = { text: v, px }
+    }
+    expect(widest.px, `"${widest.text}" is ${widest.px.toFixed(1)} px`).toBeLessThanOrEqual(RESETS_PX - 2)
+  })
 
   it('its heading fits its track', () => {
     expect(font.width(RESETS_HEADING, 11)).toBeLessThanOrEqual(RESETS_PX)
