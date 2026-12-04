@@ -52,6 +52,25 @@
  * container: with `overflow-hidden`, focus on the hidden chip at 1024 px
  * scrolled the telemetry 166 px (the probe), so the fourth case focuses the
  * chip and asserts the telemetry did not scroll.
+ *
+ * planning #525: the approved context meter keeps the track at 48 px or more
+ * (it was 24 px), and a session with an auto-compact level shows its figure
+ * as "258k / 400k (1.0m)" with the share of that level. Neither fits the
+ * release smoke's strip. The headless probe (as above) at the same 1024 px
+ * and controls: with the 24 px floor the track gave down to 44.3 px and
+ * nothing in the row was cut; with the 48 px floor the row is cut by 4 px at
+ * its right end (the end of "1m 17s"). The level row ("258k / 400k (1.0m)"
+ * and "64%" in the release smoke's row) is 56.9 px longer and is cut by 61 px
+ * ("1m 17s" gone, "+0" cut; 37 px with the 24 px floor, 13 px with no bar at
+ * all). Whether that cut stands, or another floor or another item gives way,
+ * is the owner's call (planning #525).
+ * Until it is made, the first case asserts what is decided, not what the old
+ * floor gave: the track gives way first and only down to its floor; past
+ * that, the row is cut at its right end by what the floor holds back and no
+ * more, and the context reading (its figure, bar and percentage) stays whole.
+ * The fifth case measures the level row: the same holds, and its cut is the
+ * release smoke's plus the level figure's extra width. Each case notes the
+ * cut it measured (an annotation), so a run reports the real width.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -129,14 +148,23 @@ const NOW: Classes = {
 }
 /** The classes the strip drew with on 4798802, fix round 10: today's, with the Copilot meter a shrink-0 item of the telemetry, after the meters, and the telemetry's clip `overflow-hidden` (fix round 12 made it `overflow-x-clip`). */
 const ROUND_10: Classes = { ...NOW, telemetry: 'flex items-center gap-2 flex-auto min-w-0 overflow-hidden', tail: null }
+/** Today's classes with the context track's floor before planning #525: 24 px (`min-w-6`). */
+const FLOOR_24: Classes = { ...NOW, track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden' }
+/** The context track's floor, in px: `min-w-12` in STRIP_CONTEXT_TRACK_CLASS (planning #525, the approved meter design). */
+const TRACK_FLOOR = 48
 
 /** What the strip shows beside the shape's row and meters: a helper tab's note, the Copilot meter. */
 interface Parts { note: boolean; copilot: boolean }
 const HELPER_TAB: Parts = { note: true, copilot: false }
 const LOCAL_TAB_WITH_COPILOT: Parts = { note: false, copilot: true }
 
-/** The release smoke's fresh tab (meters waiting), or a working session with readings and reset times. */
-type Shape = 'smoke' | 'working'
+/**
+ * The release smoke's fresh tab (meters waiting); a working session with
+ * readings and reset times; or the release smoke's row with a Fable 5.2
+ * session's auto-compact level in it, "258k / 400k (1.0m)" and "64%"
+ * (planning #525), its meters waiting as the smoke's were.
+ */
+type Shape = 'smoke' | 'working' | 'level'
 
 /** The strip at 1280x768 in the release smoke: 1280 less the 256 px sidebar. */
 const STRIP_WIDTH = 1024
@@ -148,6 +176,8 @@ interface Reading {
   content: number; rowRight: number; rowClient: number; rowScroll: number; rowWidth: number
   zoneRight: number; zoneClient: number; zoneScroll: number
   weeklyRight: number; weeklyPctRight: number; trackWidth: number
+  /** The right edge of the context meter's percentage, the last part of the context reading (its figure, bar and percentage). */
+  ctxPctRight: number
   /** The note's left edge and width; NaN where the strip has no note. */
   noteLeft: number; noteWidth: number
   /** The Copilot chip's edges and width; NaN where the strip has no chip. */
@@ -189,13 +219,15 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
           `<span class="${resetWrap}"><span class="${reset}" data-probe-reset>resets ${at}</span></span></span>`
     const item = (text: string) => `<span class="tabular-nums shrink-0">${text}</span>`
     const context = (pct: string) =>
-      `<span class="${c.ctx}"><span class="${c.track}" data-probe-track style="background:var(--surface-sunken)"></span><span class="${c.pct}">${pct}</span></span>`
+      `<span class="${c.ctx}"><span class="${c.track}" data-probe-track style="background:var(--surface-sunken)"></span><span class="${c.pct}" data-probe-ctx-pct>${pct}</span></span>`
     const rowItems = shape === 'smoke'
       ? item('500 / 1.0m') + context('0%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
-      : item('250.3k / 1.0m') + context('25%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
-    const meters = `<span class="${c.meters}">${shape === 'smoke'
-      ? waiting('5h') + waiting('Weekly')
-      : live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')}</span>`
+      : shape === 'level'
+        ? item('258k / 400k (1.0m)') + context('64%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
+        : item('250.3k / 1.0m') + context('25%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
+    const meters = `<span class="${c.meters}">${shape === 'working'
+      ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
+      : waiting('5h') + waiting('Weekly')}</span>`
     // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set.
     const copilot = parts.copilot
       ? `<span class="w-px self-stretch my-1.5 mx-0.5 shrink-0" style="background:var(--border-subtle)"></span>` +
@@ -238,6 +270,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
       zoneScroll: zone.scrollWidth,
       weeklyRight: (host.querySelector('[data-probe-weekly]') as HTMLElement).getBoundingClientRect().right,
       weeklyPctRight: (host.querySelector('[data-probe-weekly-pct]') as HTMLElement).getBoundingClientRect().right,
+      ctxPctRight: (host.querySelector('[data-probe-ctx-pct]') as HTMLElement).getBoundingClientRect().right,
       noteLeft: note ? note.left : Number.NaN,
       noteWidth: note ? note.width : Number.NaN,
       chipLeft: chip ? chip.left : Number.NaN,
@@ -287,13 +320,28 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     const now = await measure(NOW, 'smoke', STRIP_WIDTH, controls)
     expect(now.weeklyRight, 'the Weekly meter ends within the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
-    expect(now.rowScroll, 'nothing in the row is cut').toBeLessThanOrEqual(now.rowClient + 1)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
     expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
     // It is the context track that gave way, and only down to its floor:
     // 48 px since planning #525 (the approved meter design), 24 px before.
     expect(now.trackWidth).toBeLessThan(64)
-    expect(now.trackWidth).toBeGreaterThanOrEqual(48)
+    expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR)
+
+    // planning #525. With the 24 px floor the track gave all the row needed,
+    // and nothing in the row was cut (fix round 9).
+    const floor24 = await measure(FLOOR_24, 'smoke', STRIP_WIDTH, controls)
+    expect(floor24.rowScroll, 'with the 24 px floor nothing in the row was cut').toBeLessThanOrEqual(floor24.rowClient + 1)
+    // The 48 px floor holds back what the track gave below 48 px, and the
+    // row is cut at its right end by that much and no more (the probe: 4 px,
+    // the end of "1m 17s"). The context reading stays whole. Whether this
+    // cut stands is the owner's call (planning #525); this asserts the floor
+    // as approved and measures what it costs.
+    const heldBack = Math.max(0, TRACK_FLOOR - floor24.trackWidth)
+    const cut = now.rowScroll - now.rowClient
+    test.info().annotations.push({ type: 'planning #525: row cut', description: `release smoke row: ${cut} px (the track gave down to ${floor24.trackWidth.toFixed(1)} px with the 24 px floor)` })
+    expect(cut, 'the row is cut by what the floor holds back, no more').toBeLessThanOrEqual(heldBack + 1)
+    expect(cut, 'the row is cut by what the floor holds back').toBeGreaterThanOrEqual(heldBack - 1)
+    expect(now.ctxPctRight, 'the context reading is whole').toBeLessThanOrEqual(now.rowRight + 0.5)
   })
 
   test('with room to spare nothing gives way: the context track at 64 px, the note whole', async () => {
@@ -365,5 +413,39 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     // Keyboard focus on the hidden chip does not scroll the row out of view.
     expect(now.zoneScrollOnFocus, 'the telemetry did not scroll to the focused chip').toBe(0)
+  })
+
+  test('planning #525: a session with an auto-compact level, "258k / 400k (1.0m)": the context reading is whole, and the row is cut at its right end by the level figure\'s extra width', async () => {
+    test.setTimeout(60_000)
+    const controls = await smokeControls()
+    expect(controls).toBeGreaterThan(0)
+
+    // The level row is longer than the release smoke's by its figure and
+    // percentage ("258k / 400k (1.0m)" and "64%" for "500 / 1.0m" and "0%").
+    const roomySmoke = await measure(NOW, 'smoke', 4000, 0)
+    const roomyLevel = await measure(NOW, 'level', 4000, 0)
+    expect(roomyLevel.trackWidth).toBe(64)
+    expect(roomyLevel.rowScroll, 'with room nothing in the level row is cut').toBeLessThanOrEqual(roomyLevel.rowClient + 1)
+    const extra = roomyLevel.content - roomySmoke.content
+    expect(extra, 'the level figure is longer').toBeGreaterThan(0)
+
+    const smoke = await measure(NOW, 'smoke', STRIP_WIDTH, controls)
+    const level = await measure(NOW, 'level', STRIP_WIDTH, controls)
+    expect(level.weeklyRight, 'the Weekly meter ends within the telemetry').toBeLessThanOrEqual(level.zoneRight + 0.5)
+    expect(level.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(level.noteLeft + 0.5)
+    expect(level.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(level.zoneClient + 1)
+    expect(level.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
+    // The track is at its floor and the context reading, its figure, bar
+    // and percentage, is whole: the cut is past it, at the row's right end.
+    expect(level.trackWidth).toBeCloseTo(TRACK_FLOOR, 0)
+    expect(level.ctxPctRight, 'the context reading is whole').toBeLessThanOrEqual(level.rowRight + 0.5)
+    // With the track already at its floor in both rows, the level figure's
+    // whole extra width comes off the row's right end (the probe: 61 px, the
+    // release smoke's 4 px and 56.9 px more: "1m 17s" gone, "+0" cut).
+    const cut = level.rowScroll - level.rowClient
+    const smokeCut = smoke.rowScroll - smoke.rowClient
+    test.info().annotations.push({ type: 'planning #525: row cut', description: `level row: ${cut} px (the release smoke row: ${smokeCut} px; the level figure is ${extra.toFixed(1)} px longer)` })
+    expect(cut - smokeCut, 'the level row is cut by its extra width, no more').toBeLessThanOrEqual(extra + 1.5)
+    expect(cut - smokeCut, 'the level row is cut by its extra width').toBeGreaterThanOrEqual(extra - 1.5)
   })
 })
