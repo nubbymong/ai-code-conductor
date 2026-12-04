@@ -1728,6 +1728,37 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     crash(m)
   })
 
+  it('aicc_planning#514: the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    const ptys = await fourHeld(m)
+    const s = sids()
+    // A partner terminal is beside its tab, not the tab's own session; the
+    // Claude session's routes are not kept here (it ends at the update below);
+    // the unsaved tab counts once it is asked about, as Save sessions saves it.
+    expect([...m.tabsKeptThroughUpdate(new Set([PLAIN, PARENT, UNSAVED, AGENT]))].sort()).toEqual([PLAIN, UNSAVED].sort())
+    expect([...m.tabsKeptThroughUpdate(new Set([PLAIN]))]).toEqual([PLAIN])
+    expect([...m.tabsKeptThroughUpdate(new Set([PARENT, AGENT]))]).toEqual([])
+    expect([...m.tabsKeptThroughUpdate(new Set())]).toEqual([])
+    // Nothing was let go of, ended or marked: the update itself still does all of it.
+    for (const sid of Object.values(s)) {
+      expect(helper.holders.get(sid)!.endsAsked).toBe(0)
+      expect(helper.holders.get(sid)!.attached).not.toBeNull()
+    }
+    expect(liveOf(m).size).toBe(4)
+    expect(m.releaseForUpdate(SAVED)).toBe(2)
+    // The ones the update let go of are not counted again.
+    expect([...m.tabsKeptThroughUpdate(new Set([PLAIN, PARENT]))]).toEqual([])
+    killAll(ptys)
+  })
+
+  it('aicc_planning#514: a quit keeps none, so the count is none once quitting', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    await fourHeld(m)
+    ;(m as unknown as { quitting: boolean }).quitting = true
+    expect([...m.tabsKeptThroughUpdate(new Set([PLAIN, PARENT, UNSAVED, AGENT]))]).toEqual([])
+    ;(m as unknown as { quitting: boolean }).quitting = false
+  })
+
   it('the installer could not start: reclaim keeps them for their tabs and lists them on the Machines page; the mark is the usual one again, and a tab started again takes its terminal over', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     const ptys = await fourHeld(m)

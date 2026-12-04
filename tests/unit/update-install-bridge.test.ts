@@ -50,3 +50,24 @@ describe('update.installAndRestart bridge (section B3)', () => {
     await expect(api.update.installAndRestart()).resolves.toBe(true)
   })
 })
+
+describe('update.sessionsKept bridge (aicc_planning#514)', () => {
+  it('sends only the two id lists on the typed channel, and nothing else it was given', async () => {
+    el.ipcRenderer.invoke.mockClear()
+    await api.update.sessionsKept({ agents: ['a1'], terminals: ['t1'], cwd: 'C:/somewhere', label: 'x' })
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledWith(IPC.UPDATE_SESSIONS_KEPT, { agents: ['a1'], terminals: ['t1'] })
+    expect(IPC.UPDATE_SESSIONS_KEPT).toBe('update:sessionsKept')
+  })
+
+  it('a call with no question still goes as the two lists (main reads them as none)', async () => {
+    el.ipcRenderer.invoke.mockClear()
+    await api.update.sessionsKept(undefined)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledWith(IPC.UPDATE_SESSIONS_KEPT, { agents: undefined, terminals: undefined })
+  })
+
+  it('hands back what main answers', async () => {
+    el.ipcRenderer.invoke.mockResolvedValueOnce({ agents: 2, terminals: 1 })
+    await expect(api.update.sessionsKept({ agents: [], terminals: [] })).resolves.toEqual({ agents: 2, terminals: 1 })
+  })
+})

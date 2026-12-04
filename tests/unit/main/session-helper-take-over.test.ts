@@ -237,6 +237,45 @@ async function updated(): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: numb
   return { hc, ho, stream }
 }
 
+describe('the count of agent sessions the update dialog shows (aicc_planning#514): only one a restored tab takes over is counted as kept', () => {
+  async function bothHeld(m: SessionHelperManager): Promise<void> {
+    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
+    spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
+    await until(() => freshAttached(claudeSid, undefined) && freshAttached(otherSid, undefined), 'both sessions to attach')
+  }
+  const BOTH = new Set([CLAUDE_TAB, OTHER_TAB])
+  const count = (m: SessionHelperManager) => [...m.tabsKeptThroughUpdate(BOTH)].sort()
+
+  it('a take-over wired for Claude Code only: the Claude Code tab counts, the Codex tab does not (the next start would end its session)', async () => {
+    const m = await startedWith(makeManager())
+    await bothHeld(m)
+    expect(count(m)).toEqual([CLAUDE_TAB])
+    // A count lets go of nothing and records nothing.
+    expect(keptOnDisk()).toEqual([])
+    expect(helper.holders.get(claudeSid)!.attached).not.toBeNull()
+    expect(helper.holders.get(otherSid)!.attached).not.toBeNull()
+  })
+
+  it('a take-over wired for both: both count', async () => {
+    const m = await startedWith(makeManager({ takeOver: 'both' }))
+    await bothHeld(m)
+    expect(count(m)).toEqual([CLAUDE_TAB, OTHER_TAB].sort())
+  })
+
+  it('no take-over wired: neither counts', async () => {
+    const m = await startedWith(makeManager({ takeOver: false }))
+    await bothHeld(m)
+    expect(count(m)).toEqual([])
+  })
+
+  it('the agent sessions setting off: neither counts', async () => {
+    const m = await startedWith(makeManager({ takeOver: 'both' }), { atStartup: true, plain: true, agents: false })
+    spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
+    await tick(30)
+    expect(count(m)).toEqual([])
+  })
+})
+
 describe('the next start after an update: a restored tab takes its kept session over (S16 steps 5 and 6)', () => {
   it('keeps the Claude Code session for its tab and ends the other provider\'s; the tab takes it over with no launch: the same holder attached, its replay shown, the queued hook event delivered, the kept tool stream given back and served with toolsChanged; the record goes, the files stay', async () => {
     const beforeRelease = Date.now()
