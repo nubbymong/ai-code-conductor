@@ -77,7 +77,7 @@ import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -226,6 +226,12 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 
   if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
   if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
+}
+
+/** 2.1.3-beta.29 (plan decision D7): whether a machine's row of the host
+ *  table is one with no vendor CLI build (the 32-bit ARM Linux row). */
+function noCliRow(m: Pick<RemoteMachineRecord, 'os' | 'arch'>): boolean {
+  return hostHelperRow(m.os, m.arch)?.vendorCli === false
 }
 
 /** A machine as its card names it (2.1.3-beta.19 release smoke): its label,
@@ -383,6 +389,12 @@ export interface SavedConfigLike {
     remoteOs?: unknown
   }
 }
+
+/** A Check's sentence for a machine where neither CLI was found (2.1.3-beta.25
+ *  phase 2), exported so a live test compares against it (2.1.3-beta.29, plan
+ *  steps L4.4 and L5.10). A machine of a host table row with no vendor CLI
+ *  build (D7) is never told it. */
+export const NO_CLI_FOUND = 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)'
 
 /** Plain sentences of the flow. */
 export const MACHINE_TEXT = {
@@ -721,6 +733,7 @@ export class RemoteMachines {
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
         reachable: m.check.unreachable !== true,
         ...(persistentNote(m) ? { persistentNote: persistentNote(m) } : {}),
+        ...(noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
       }
     })
   }
@@ -1050,7 +1063,9 @@ export class RemoteMachines {
     // machine with Codex alone runs Codex tabs through the helper; a tab of
     // the assistant its Check did not find is refused by that assistant's
     // own launch, saying to install it there (providers/*/remote-launch.ts).
-    if (checked.ok && !claudePath && !codexPath) record.check = { at: record.check.at, ok: false, detail: 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)' }
+    // 2.1.3-beta.29 (plan decision D7): a row with no vendor CLI build passes
+    // on the helper's self-test alone, and its card says what runs there.
+    if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
     return { ok: true, record, installed: !inPlace, swept }
   }
 

@@ -56,6 +56,13 @@ export const REMOTE_ROUTE_POINTS: readonly string[] = [
  *  says another version (nor a newer one: an older app can carry it too). */
 export const REMOTE_OTHER_HELPER = 'this build of the app carries a different session helper file; press Check to install it; until then a new tab there takes the usual SSH path, and a tab whose session the helper keeps there opens again after that Check and a Restart'
 
+/** 2.1.3-beta.29 (plan decision D7): the card's line for a machine of a host
+ *  table row with no vendor CLI build (the 32-bit ARM Linux row) where its
+ *  Check found neither CLI. Such a machine passes its Check on the helper's
+ *  self-test; only plain terminals run through the helper there, and none is
+ *  kept (machines.ts views). */
+export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
+
 /** One added machine, for its card. */
 export interface RemoteMachineView {
   /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
@@ -107,6 +114,10 @@ export interface RemoteMachineView {
    *  last check did not read logind); absent where they are kept until
    *  ended. */
   persistentNote?: string
+  /** 2.1.3-beta.29 (plan decision D7): REMOTE_NO_CLI_NOTE, on a machine of a
+   *  row with no vendor CLI build where its Check found neither CLI; absent
+   *  anywhere else. */
+  noCliNote?: string
 }
 
 /** planning #498: the CLIs' versions a machine's last Check found there, one

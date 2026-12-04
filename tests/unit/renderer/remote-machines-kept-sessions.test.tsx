@@ -21,6 +21,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { RemoteMachinesState, RemoteSessionsState } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE } from '../../../src/shared/remote-machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -183,5 +184,27 @@ describe('a machine card\'s kept sessions', () => {
     install(state({ machines: [{ ...machine, persistentNote: 'SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes, Linger no).' }] }))
     await mount()
     expect(container.querySelector('[data-testid="remote-machine-persistent"]')?.textContent).toContain('KillUserProcesses yes')
+  })
+
+  // 2.1.3-beta.29 (plan decision D7, step L4.4): a machine of a row with no vendor CLI build, where its
+  // Check found neither CLI, says what runs through the helper there; only while the switch is on.
+  const noCli = { ...machine, arch: '32-bit ARM', noCliNote: REMOTE_NO_CLI_NOTE }
+  it('the no-CLI line shows on the card while the switch is on', async () => {
+    install(state({ machines: [noCli] }))
+    await mount()
+    expect(container.querySelector('[data-testid="remote-machine-no-cli"]')?.textContent).toBe(REMOTE_NO_CLI_NOTE)
+  })
+
+  it('the no-CLI line does not show with the switch off, and a card without one shows none', async () => {
+    install(state({ switchOn: false, machines: [noCli, { ...machine, did: 'e'.repeat(32), label: 'Other' }] }))
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine"]')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-cli"]')).toHaveLength(0)
+  })
+
+  it('a card without the line shows none while the switch is on', async () => {
+    install(state())
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-cli"]')).toHaveLength(0)
   })
 })

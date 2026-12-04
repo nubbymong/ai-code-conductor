@@ -13,13 +13,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -1353,5 +1353,60 @@ describe('remote machines: no ssh on this computer', () => {
     expect(logged()).toHaveLength(2)
     expect(ssh.calls).toHaveLength(0)
     expect(m.list()).toHaveLength(1)
+  })
+})
+
+// 2.1.3-beta.29 (plan decision D7, step L4.4): a machine where neither CLI is
+// found fails its Check, except on a host table row with no vendor CLI build
+// (the 32-bit ARM Linux row): such a machine passes on the helper's self-test,
+// its plain terminals run through the helper, and its card says so. A CLI
+// found there anyway takes the usual rules.
+describe('a machine where neither CLI is found', () => {
+  const ARMV7: BundledHostHelper = { ...HELPER, id: 'linux-armv7', path: 'linux-armv7/aicc-helper', file: '/x/linux-armv7/aicc-helper' }
+  const probe = (arch: string, found: Record<string, string> = {}) => (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Linux', arch, home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', ...found }) })
+  async function addedOn(arch: string, helper: BundledHostHelper, found: Record<string, string> = {}) {
+    const ssh = new FakeSsh(linuxHost({ probe: probe(arch, found) }))
+    const m = machines(ssh, memoryStore(), () => helper)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    const r = await m.add(q.token)
+    return { m, r }
+  }
+  const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
+
+  for (const arch of ['armv7l', 'armv8l']) {
+    it(`a 32-bit ARM machine (${arch}) is checked on the helper's self-test; its card says what runs there, and a Terminal only tab goes through the helper`, async () => {
+      const { m, r } = await addedOn(arch, ARMV7)
+      expect(r.ok, r.message).toBe(true)
+      const rec = m.list()[0]
+      expect(rec.check.ok).toBe(true)
+      expect(rec.check.detail).toBeUndefined()
+      expect(rec.claudePath).toBeNull()
+      expect(rec.codex).toBeUndefined()
+      expect((await m.check(rec.did)).ok).toBe(true)
+      expect(m.views(() => SHA)[0]).toMatchObject({ checked: true, arch: '32-bit ARM', noCliNote: REMOTE_NO_CLI_NOTE })
+      expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper', kind: 'away' })
+    })
+  }
+
+  it('an x86-64 machine (a row with a vendor CLI build) is not checked, with the exported sentence, and its card has no such line', async () => {
+    const { m } = await addedOn('x86_64', HELPER)
+    const rec = m.list()[0]
+    expect(rec.check).toEqual({ at: rec.check.at, ok: false, detail: NO_CLI_FOUND })
+    expect(await m.check(rec.did)).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  it('a 32-bit ARM machine where a CLI is found has no such line', async () => {
+    const { m } = await addedOn('armv7l', ARMV7, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
+    expect(m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+  })
+
+  it('the card line names what runs there and that none of it is kept', () => {
+    expect(REMOTE_NO_CLI_NOTE).toMatch(/^Claude Code and \S+ have no build for this system\. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes\.$/)
+    expect(REMOTE_NO_CLI_NOTE).not.toContain(String.fromCharCode(0x2014))
   })
 })
