@@ -92,6 +92,32 @@ const step = (start: string): Step => {
 const names = () => job.steps.map((s) => String(s.name ?? s.uses))
 /** The matrix's legs, each a runner, a Rust target, a dev folder and a row of the helper table (plan section 5.7). */
 const legs = (): Entry[] => job.strategy?.matrix?.include ?? []
+/** The helper-linux-armv7 job's "Register the qemu-arm binfmt entry" step's
+ *  script, as it was at e78865808 (plan section 5.5, revision 4; fact F14
+ *  took the step out of that job at ee58a9d01): the emulated entry repeats
+ *  it word for word (step L5.10). */
+const REGISTER_QEMU_ARM = [
+  "sudo apt-get update",
+  "sudo apt-get install --yes --no-install-recommends qemu-user-static",
+  "entry=/proc/sys/fs/binfmt_misc/qemu-arm",
+  "if [ ! -r \"$entry\" ]; then",
+  "  echo \"::error::installing qemu-user-static made no qemu-arm binfmt entry ($entry), so the 32-bit ARM helper cannot run here (fact F14)\"",
+  "  exit 1",
+  "fi",
+  "cat \"$entry\"",
+  "flags=$(sed -n 's/^flags: *//p' \"$entry\")",
+  "echo \"qemu-arm binfmt entry: $(tr '\\n' ' ' < \"$entry\")\" >> \"$GITHUB_STEP_SUMMARY\"",
+  "echo \"Emulator: $(qemu-arm-static --version | head -n 1)\" >> \"$GITHUB_STEP_SUMMARY\"",
+  "if [ \"$(head -n 1 \"$entry\")\" != enabled ]; then",
+  "  echo \"::error::the qemu-arm binfmt entry is not enabled (fact F14)\"",
+  "  exit 1",
+  "fi",
+  "case \"$flags\" in",
+  "  *F*) ;;",
+  "  *) echo \"::error::the qemu-arm binfmt entry's flags ($flags) do not carry F (fact F14)\"; exit 1 ;;",
+  "esac",
+  "echo \"registered: qemu-arm, enabled, flags $flags\"",
+].join('\n') + '\n'
 /** Where each check step is told the helper is: the leg's own dev folder. */
 const BIN = 'helper/target/${{ matrix.helper_dir }}/aicc-helper'
 /** A step's `run` with the leg's values put in for its TARGET and HELPER_DIR and the quotes taken out, as the runner's shell reads it. */
@@ -105,7 +131,9 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     expect(job['runs-on']).toBe('${{ matrix.runner }}')
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(Object.keys(job.strategy?.matrix ?? {})).toEqual(['include'])
-    expect(legs().map((e) => e.leg)).toEqual(['linux-x64', 'linux-arm64'])
+    expect(legs().map((e) => e.leg)).toEqual(['linux-x64', 'linux-arm64', 'linux-armv7'])
+    // Step L5.10: 32-bit ARM Linux on the arm64 runner, emulated (fact F2 is false), its row with no vendor CLI build.
+    expect(legs().find((e) => e.leg === 'linux-armv7')).toEqual({ leg: 'linux-armv7', runner: 'ubuntu-24.04-arm', target: 'armv7-unknown-linux-musleabihf', helper_dir: 'helper-linux-musl-armv7', row: 'linux-armv7', arch: 'armv7l', review_codex: 'stand-in', no_cli: 'checked', sshd_prefix: '' })
     // 2.1.3-beta.29 (plan section 5.7, step L5.4): arm64 Linux on GitHub's own arm64 runner, built natively.
     expect(legs().find((e) => e.leg === 'linux-arm64')).toMatchObject({ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-musl', arch: 'aarch64' })
     // From step L5.6 the Mac host legs are a job of their own beside it (its own pins below).
@@ -120,7 +148,7 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
       expect(['stand-in', 'real-ci'], e.leg).toContain(e.review_codex)
       // What its row gives a machine with no CLI (plan decision D7): not checked, or checked.
       expect(['not-checked', 'checked'], e.leg).toContain(e.no_cli)
-      // What goes in front of the sshd a step starts: empty on both Linux legs, and no step reads it yet (the linux-armv7 entry, step L5.10, is the first to need one).
+      // What goes in front of the sshd a step starts: empty on every entry, and no step reads it (F2 is false, so the linux-armv7 entry is emulated, not under `setarch linux32`).
       expect(e.sshd_prefix, e.leg).toBe('')
       expect(JSON.stringify(job.steps), e.leg).not.toContain('matrix.sshd_prefix')
       const row = hostHelperRowById(e.row)
@@ -135,6 +163,24 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
       expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(row?.dev)
     }
     expect(new Set(legs().map((e) => e.leg)).size).toBe(legs().length)
+  })
+
+  // Step L5.10 (plan section 5.5, revision 4): the emulated entry's
+  // registration step is the one the helper-linux-armv7 job had (at
+  // e78865808, before fact F14 took it out of that job), word for word but
+  // for its condition, after the build and the manifest and before any
+  // host is started.
+  it('registers the qemu-arm binfmt entry on the linux-armv7 entry only, with the helper-linux-armv7 job\'s step word for word, before any host starts', () => {
+    const reg = step('Register the qemu-arm binfmt entry')
+    expect(job.steps.filter((s) => s.name === 'Register the qemu-arm binfmt entry')).toHaveLength(1)
+    expect(Object.keys(reg).sort()).toEqual(['if', 'name', 'run', 'shell'])
+    expect(reg.shell).toBe('bash')
+    expect(String(reg.run)).toBe(REGISTER_QEMU_ARM)
+    expect(reg.if).toBe("${{ matrix.leg == 'linux-armv7' }}")
+    for (const e of legs()) expect(evalIf(reg.if, { matrix: e }), e.leg).toBe(e.leg === 'linux-armv7')
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    expect(at('Register the qemu-arm binfmt entry')).toBe(at("Write the helper's manifest as for the installer") + 1)
+    expect(at('Provision an ephemeral key-auth sshd')).toBe(at('Register the qemu-arm binfmt entry') + 1)
   })
 
   it('never starts on a pull request, whatever the action or the labels, nor on a push', () => {
@@ -399,8 +445,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-no-cli.json')
-    // Both Linux legs' rows have a vendor CLI build: not checked, today's rule, the control.
-    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_NO_CLI_EXPECT, { matrix: e })]))).toEqual({ 'linux-x64': 'not-checked', 'linux-arm64': 'not-checked' })
+    // x86-64 and arm64 rows have a vendor CLI build: not checked, the control; the 32-bit ARM row has none: checked (plan decision D7).
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_NO_CLI_EXPECT, { matrix: e })]))).toEqual({ 'linux-x64': 'not-checked', 'linux-arm64': 'not-checked', 'linux-armv7': 'checked' })
+    for (const e of legs()) expect(e.no_cli, e.leg).toBe(hostHelperRowById(e.row)?.vendorCli === false ? 'checked' : 'not-checked')
     // Before any CLI is on the login PATH: before the rc step and before the device check.
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     expect(at('Run the no-CLI check on the machine')).toBeGreaterThan(at('Write the hosts file (no secret)'))
@@ -441,7 +488,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     // 2.1.3-beta.29 (plan section 5.7): the entry's mode. real-ci did not hold on linux-arm64 (plan fact F12, run 47323438162), so every entry runs the stand-in.
     expect(run.env?.REMOTE_REVIEW_CODEX).toBe('${{ matrix.review_codex }}')
-    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'stand-in' })
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'stand-in', 'linux-armv7': 'stand-in' })
     expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the review check when no test ran')
