@@ -33,3 +33,6 @@ Known and expected: until L2's build jobs exist, a Windows installer cannot be b
 branch (the package check wants five files and only two are built), as plan section 5.3 records.
 The ELF32 controls were read by `file` here; whether `readelf` reads them as the job's check needs
 (fact F10) is answered in CI by L2.
+
+The review's four NITs are fixed: no default Mach-O CPU, named ELF32 tags, no dead re-exports, and
+one parity test that runs the app's and the script's file checks over one shared set of files.
