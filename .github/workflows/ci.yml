@@ -2616,7 +2616,7 @@ jobs:
       # a Codex tab's restart there (unit tested by the "Restart Codex on its
       # machine" case of restart-program.test.ts), the renderer's menu and
       # one-click offer (unit tested, remote-restart-control.test.tsx), and
-      # a macOS or Windows machine.
+      # a Windows machine (a Mac host: the macOS job's macos-arm64 entry).
       - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
         if: ${{ !cancelled() }}
         shell: bash
@@ -2921,14 +2921,20 @@ jobs:
   # and signed ad hoc (the helper as the Helper job's macOS build makes it,
   # its signature read with codesign -dv and kept, the last reading of K5), the
   # manifest as for the installer, tmux from Homebrew, and a `claude` (the fake
-  # CLI) on the login PATH, as the Linux job's rc step puts it; then the
+  # CLI) and the stand-in Codex on the login PATH, with ~/.zshrc reading the
+  # env file a check writes, as the Linux job's rc step puts them; then the
   # device check (tests/live/remote-helper-device.live.ts,
   # #519's list: add and check, a session, a dropped connection back, kept
   # through a quit, a post-connect command, the partner terminal, remove, and
   # nothing left) and the folder check (tests/live/remote-mac-folder.live.ts,
   # plan decision D13: an extended attribute on ~/.aicc, and an access list it
   # could hide; fact F11). Each runs whenever the job was not cancelled, also
-  # after a red keychain reading, and each has its own verdict step.
+  # after a red keychain reading, and each has its own verdict step. Then, on
+  # the macos-arm64 entry only (the one that installs Claude Code 2.1.332),
+  # the restart check (plan step L5.9; tests/live/remote-restart.live.ts,
+  # planning #498): a real Claude Code tab there, restarted on its machine
+  # keeping its conversation, against P11's model stand-in with a made-up
+  # key (no keychain), with its own verdict step.
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -3288,11 +3294,14 @@ jobs:
           tmux -V
 
       # What the Linux job's rc step gives the account, on a Mac: the fake CLI
-      # as `claude` in the folder the first part's ~/.zprofile puts on a login
-      # shell's PATH (P6's fallback, ADR-030). An exec over the job's sshd sees
+      # as `claude` and the stand-in Codex (the restart check's Check reads its
+      # version) in the folder the first part's ~/.zprofile puts on a login
+      # shell's PATH (P6's fallback, ADR-030), and ~/.zshrc, which only an
+      # interactive zsh reads, reading the env file a check writes (the
+      # restart check's model stand-in). An exec over the job's sshd sees
       # neither the rc file's marker nor `claude`, an interactive login shell
-      # there sees both, or the step fails.
-      - name: Give the account's login PATH a claude (the fake CLI)
+      # there sees both and runs the stand-in, or the step fails.
+      - name: Give the account's login PATH a claude (the fake CLI) and the stand-in Codex
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3300,6 +3309,9 @@ jobs:
         run: |
           set -euo pipefail
           cp helper/target/remote-helper-e2e/aicc-fake-cli "$HOME/aicc-e2e-bin/claude"
+          cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"
+          chmod 755 "$HOME/aicc-e2e-bin/codex"
+          echo '[ -f "$HOME/.aicc-e2e-paste-env" ] && . "$HOME/.aicc-e2e-paste-env"' >> "$HOME/.zshrc"
           me=$(whoami)
           s() { ssh -o BatchMode=yes -p "$PORT" "$me@127.0.0.1" "$@"; }
           exec_sees=$(s 'echo "${AICC_RC_MARK:-unset} $(command -v claude || echo none)"' | tail -n 1)
@@ -3309,6 +3321,10 @@ jobs:
           echo "an interactive login shell sees: $il_sees"
           [ "$exec_sees" = "unset none" ] || { echo "::error::the exec sees what only a login shell should"; exit 1; }
           [ "$il_sees" = "from-rc $HOME/aicc-e2e-bin/claude" ] || { echo "::error::zsh -il does not see the rc file's marker and claude"; exit 1; }
+          codex_cmd='exec zsh -ilc '"'"'command -v codex && codex --version'"'"
+          codex_sees=$(s "$codex_cmd" </dev/null 2>/dev/null | tail -n 2 | tr '\n' ' ')
+          echo "an interactive login shell's codex: $codex_sees"
+          [ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::zsh -il does not run the stand-in Codex"; exit 1; }
 
       # #519's list on a Mac host, as the Linux job runs it (its header says
       # what each part covers), with the entry's helper and fake CLI.
@@ -3351,6 +3367,30 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # The restart check (plan step L5.9; planning #498) on a Mac host, as the
+      # Linux job runs it, on the macos-arm64 entry only (the one that
+      # installs Claude Code 2.1.332): a real Claude Code tab kept until it is
+      # ended, restarted on its machine keeping its conversation, against
+      # P11's model stand-in with a made-up key (no keychain). After the
+      # folder check (never beside it: both use the account's ~/.aicc).
+      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-restart.json"
+
+      - name: Fail the restart check when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       - name: Upload the two programs, the manifest and the readings

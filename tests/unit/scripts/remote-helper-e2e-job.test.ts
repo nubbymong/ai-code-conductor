@@ -868,6 +868,8 @@ const macLegs = (): Entry[] => mac.strategy?.matrix?.include ?? []
 const KEYCHAIN = 'tests/live/remote-keychain.live.ts'
 /** The folder check, on a Mac host only (plan decision D13, fact F11; step L5.8). */
 const MAC_FOLDER = 'tests/live/remote-mac-folder.live.ts'
+/** The restart check, on the Linux job and the macOS job's macos-arm64 entry (plan step L5.9). */
+const RESTART = 'tests/live/remote-restart.live.ts'
 const ARM64 = "${{ matrix.leg == 'macos-arm64' }}"
 const ARM64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-arm64' }}"
 const ARM64_ALWAYS = "${{ always() && matrix.leg == 'macos-arm64' }}"
@@ -1063,9 +1065,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(String(upload.with?.path)).not.toContain('aicc-keychain')
   })
 
-  it('runs no check a Mac host is not given here (each named in the job\'s comment), and not yet the restart check (plan step L5.9)', () => {
+  it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
     const all = JSON.stringify(mac.steps)
-    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli', 'remote-restart']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
   })
 
   it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
@@ -1100,7 +1102,7 @@ const SECOND_PART = [
   'Build the helper and the fake CLI for the entry\'s target, signed ad hoc',
   'Write the helper\'s manifest as for the installer',
   'Install tmux from Homebrew',
-  'Give the account\'s login PATH a claude (the fake CLI)',
+  'Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex',
   'Run the remote helper device check',
   'Fail a run in which no test ran, or one did not pass',
   'Run the folder check on the machine (an extended attribute on ~/.aicc, and an access list it hides)',
@@ -1108,11 +1110,11 @@ const SECOND_PART = [
 ]
 
 describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section 5.7, step L5.8)', () => {
-  it('runs on every entry whenever the job was not cancelled, in its order, after the keychain\'s clean-up and before the upload', () => {
+  it('runs on every entry whenever the job was not cancelled, in its order, after the keychain\'s clean-up and before the restart check and the upload', () => {
     const at = SECOND_PART.map((n) => macNames().indexOf(n))
     expect(at.every((i) => i >= 0), JSON.stringify(macNames())).toBe(true)
     expect(at).toEqual(SECOND_PART.map((_, k) => macAt('Delete the throwaway keychain') + 1 + k))
-    expect(macAt('Upload the two programs')).toBe(at[at.length - 1] + 1)
+    expect(macAt('Run the restart check on the machine')).toBe(at[at.length - 1] + 1)
     for (const n of SECOND_PART) {
       const s = macStep(n)
       expect(s.if, n).toBe('${{ !cancelled() }}')
@@ -1147,12 +1149,12 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     }
   })
 
-  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts the fake CLI on the login PATH as `claude`, checked over the job\'s sshd', () => {
+  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
     expect(macStep('Write the helper\'s manifest as for the installer').run).toBe(step('Write the helper\'s manifest as for the installer').run)
     const tmux = macStep('Install tmux from Homebrew')
     expect(tmux.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
     expect(String(tmux.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
-    const claude = macStep('Give the account\'s login PATH a claude (the fake CLI)')
+    const claude = macStep('Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex')
     expect(claude.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
     const lines = String(claude.run).trim().split('\n').map((l) => l.trim())
     expect(lines).toContain('cp helper/target/remote-helper-e2e/aicc-fake-cli "$HOME/aicc-e2e-bin/claude"')
@@ -1160,6 +1162,43 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(lines).toContain('[ "$il_sees" = "from-rc $HOME/aicc-e2e-bin/claude" ] || { echo "::error::zsh -il does not see the rc file\'s marker and claude"; exit 1; }')
     // The folder is the one the first part's ~/.zprofile puts on a login shell's PATH.
     expect(String(macStep('Give the account zsh as its login shell').run)).toContain('export PATH="$HOME/aicc-e2e-bin:%s:$PATH"')
+    // Every program the Linux rc step puts in that folder, put there the same way (plan step L5.9), and the other answer it checks, from zsh -il.
+    const linuxRc = String(step('Give the account rc files').run).split('\n').map((l) => l.trim())
+    const puts = linuxRc.filter((l) => /^(cp|chmod) .*"\$HOME\/aicc-e2e-bin\/[a-z]+"$/.test(l))
+    expect(puts).toHaveLength(3)
+    for (const l of puts) expect(lines, l).toContain(l)
+    const others = linuxRc.filter((l) => /^\[ "\$[a-z]+_sees" = /.test(l) && !/^\[ "\$(exec|il)_sees" = /.test(l))
+    expect(others).toHaveLength(1)
+    for (const l of others) expect(lines, l).toContain(l.replace('::error::bash -il ', '::error::zsh -il '))
+    // ~/.zshrc (an interactive zsh's only) reads the env file the restart check writes.
+    const envFile = /const ENV_FILE = '([^']+)'/.exec(read(RESTART))?.[1]
+    expect(envFile).toBe('.aicc-e2e-paste-env')
+    expect(lines).toContain(`echo '[ -f "$HOME/${envFile}" ] && . "$HOME/${envFile}"' >> "$HOME/.zshrc"`)
+  })
+
+  it('runs the restart check on the macos-arm64 entry only, as the Linux job runs it: the Claude Code the entry installed, after the folder check, its own report that must show a pass, then the upload (plan step L5.9)', () => {
+    const restart = macStep('Run the restart check on the machine')
+    expect(restart.name).toBe(step('Run the restart check on the machine').name)
+    expect(restart.run).toBe(step('Run the restart check on the machine').run)
+    expect(restart.env).toEqual(step('Run the restart check on the machine').env)
+    expect(String(restart.run)).toContain(`tests/live/remote-restart.live.ts`)
+    expect(restart.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(restart.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(restart.if, { matrix: OTHER })).toBe(false)
+    const verdict = mac.steps[macAt('Run the restart check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the restart check when no test ran, or one did not pass')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
+    expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 1)
+    // The CLI it runs is the one that entry installed, before it, on the same entry.
+    expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
+    expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
+    // The live file says where it runs, and no longer that a Mac is out of its reach.
+    const live = read(RESTART)
+    expect(live).toContain(" * `remote-helper-e2e-macos` job's macos-arm64 entry, a Mac host, after its")
+    expect(live).not.toMatch(/a macOS or Windows machine/)
+    expect(String(read('.github/workflows/ci.yml'))).not.toContain('      # a macOS or Windows machine.\n')
   })
 
   it('runs the device check as the Linux job runs it, with the entry\'s helper and fake CLI and the account\'s rc files expected, then its own verdict', () => {
@@ -1267,9 +1306,9 @@ function vitestProblems(steps: Step[]): string[] {
 describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries off and its own verdict step after it', () => {
   it('holds for each step of the Linux job and the macOS job, found by what it runs, not by its name', () => {
     const count = (steps: Step[]) => steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).length
-    // The eight Linux checks; on a Mac the keychain readings, the device check and the folder check: the sweep must not match nothing.
+    // The eight Linux checks; on a Mac the keychain readings, the device check, the folder check and the restart check: the sweep must not match nothing.
     expect(count(job.steps)).toBeGreaterThanOrEqual(8)
-    expect(count(mac.steps)).toBeGreaterThanOrEqual(3)
+    expect(count(mac.steps)).toBeGreaterThanOrEqual(4)
     expect(vitestProblems(job.steps)).toEqual([])
     expect(vitestProblems(mac.steps)).toEqual([])
   })

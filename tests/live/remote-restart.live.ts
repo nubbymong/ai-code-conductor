@@ -8,15 +8,19 @@
  * the paste check (never beside it: both use the account's ~/.aicc and the
  * env file the rc step reads), against the key sshd on 127.0.0.1 (UsePAM no,
  * before the logind check changes logind: SSH Persistent tabs are kept
- * there). It is not part of any other suite (vitest.config.ts does not
- * include tests/live), and it fails, never skips, when what it needs is not
- * given:
+ * there); and from 2.1.3-beta.29 (plan step L5.9) the dispatch-only
+ * `remote-helper-e2e-macos` job's macos-arm64 entry, a Mac host, after its
+ * folder check, against its own sshd on 127.0.0.1, whose ~/.zshrc reads the
+ * env file (a Mac keeps an SSH Persistent tab until it is ended: no logind,
+ * machines.ts logoutCleanUp). It is not part of any other suite
+ * (vitest.config.ts does not include tests/live), and it fails, never skips,
+ * when what it needs is not given:
  *   npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0
  *
  * What it takes, from the environment (no secret anywhere):
  *   REMOTE_HELPER_HOSTS     the job's hosts file (the key sshd)
  *   REMOTE_RESTART_CLAUDE   the absolute path of the real Claude Code 2.1.332 the job installed
- *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
+ *   REMOTE_HELPER_BIN       the leg's helper (the static Linux one, or a Mac one), which Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_HELPER_NEVER     hosts to refuse, beside the hosts file's "never" (./never-hosts.ts)
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
@@ -55,7 +59,7 @@
  * renderer's menu and one-click offer (unit tested,
  * remote-restart-control.test.tsx), a machine whose logind ends a
  * login's processes (its tabs are not kept, and their Restart already
- * launched the CLI again: the logind check), and a macOS or Windows machine.
+ * launched the CLI again: the logind check), and a Windows machine.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
