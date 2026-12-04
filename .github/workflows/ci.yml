@@ -1934,14 +1934,17 @@ jobs:
   # is the one leg's as before, with the target and the folder taken from the
   # entry, and each leg uploads as remote-helper-e2e-<leg>. The entry's
   # review_codex says how its review check runs: `stand-in` as above, or
-  # `real-ci` (linux-arm64): the real Codex 0.157.1 the job installed, put on
-  # the login PATH by a step after the device check's verdict and taken off
-  # by one after the review check's verdict, whatever it was, so the paste
-  # check and every later check see the stand-in there as on linux-x64; it
-  # answers probe P11's model stand-in on this runner's loopback, from a
-  # Codex home of the run's own signed in with a made-up key on standard
-  # input (tests/live/remote-review.live.ts, header). A pass there opens the
-  # row's review proof on that basis (helper/probes/README.md).
+  # `real-ci`: the real Codex 0.157.1 the job installed, put on the login
+  # PATH by a step after the device check's verdict and taken off by one
+  # after the review check's verdict, whatever it was, so the paste check and
+  # every later check see the stand-in there as on linux-x64, meant to answer
+  # probe P11's model stand-in on this runner's loopback from a Codex home of
+  # the run's own signed in with a made-up key on standard input
+  # (tests/live/remote-review.live.ts, header). No entry runs it: on its
+  # first run (47323438162, linux-arm64) Codex 0.157.1 did not take its
+  # endpoint from OPENAI_BASE_URL (plan fact F12), so every entry runs the
+  # stand-in, the arm64 review proof stays closed, and the mode and its two
+  # steps stay for a later leg (helper/probes/README.md).
   remote-helper-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -1962,15 +1965,16 @@ jobs:
             arch: x86_64
             review_codex: stand-in
           # 2.1.3-beta.29 (plan section 5.7): arm64 Linux, built natively on
-          # its own runner, whose review check runs the real Codex against the
-          # model stand-in (real-ci; the swap and restore steps below).
+          # its own runner. Its review check runs the stand-in Codex: real-ci
+          # did not hold there (plan fact F12, run 47323438162), so the arm64
+          # review proof stays closed.
           - leg: linux-arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             helper_dir: helper-linux-musl-arm64
             row: linux-arm64
             arch: aarch64
-            review_codex: real-ci
+            review_codex: stand-in
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'

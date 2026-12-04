@@ -623,9 +623,9 @@ names), that the review started under that sshd by the helper's run mode and
 never under the check's own process (the runner's app side).
 
 From 2.1.3-beta.29 (plan section 5.7) the job is a matrix with one leg per
-Linux host system, and the `linux-arm64` leg (`ubuntu-24.04-arm`) runs this
-file with `REMOTE_REVIEW_CODEX=real-ci`: the REAL Codex 0.157.1 the job
-installed, against P11's model stand-in on the runner's loopback. A step after
+Linux host system. This file has a third mode for a CI leg,
+`REMOTE_REVIEW_CODEX=real-ci`: the REAL Codex 0.157.1 the job installed,
+meant to answer P11's model stand-in on the runner's loopback. A step after
 the device check's verdict puts that Codex on the login PATH where the rc step
 put the stand-in, and a step after the review check's verdict, whatever it
 was, puts the stand-in back, so the paste check and every later check see
@@ -650,6 +650,15 @@ answering a review there. The entry is recorded on that basis, and says so
 where it is recorded. If the run cannot be set up (plan fact F12), the leg
 runs with `stand-in` as `linux-x64` does, and the arm64 proof stays closed.
 
+That is where it stands. The `linux-arm64` leg's first `real-ci` run (CI run
+47323438162, 4 Dec 2026, `ubuntu-24.04-arm`) did not hold F12: Codex 0.157.1,
+with `OPENAI_BASE_URL` set to the stand-in, opened its Responses connection to
+the vendor's own address (`wss://api.openai.com/v1/responses`), which refused
+the made-up key with 401, and PV1's run exited 1; the stand-in saw no request.
+Every other check of that leg passed. So the leg runs `stand-in`, the arm64
+review proof stays closed, and the mode and the job's swap and restore steps
+stay for a later leg.
+
 ## Status
 
 Written for 2.1.3-beta.21. The Rocky host line passed on 28 Nov 2026 (see
@@ -669,9 +678,9 @@ readings are in the header of `tests/live/remote-review.live.ts`). The one
 recorded change from that CI line is the stand-in Codex: the plan names real
 Codex 0.157.1 against P11, and the review's argv passes
 `--ignore-user-config` with a fixed host environment, so a config file cannot
-point it at a loopback model. From 2.1.3-beta.29 the arm64 leg's `real-ci`
-mode does run the real Codex against P11, by the environment instead (above);
-the x86-64 leg keeps the stand-in.
+point it at a loopback model. From 2.1.3-beta.29 the `real-ci` mode tries
+the environment instead (above); on Codex 0.157.1 that did not reach P11
+either (plan fact F12), so both Linux legs keep the stand-in.
 
 ## Results
 

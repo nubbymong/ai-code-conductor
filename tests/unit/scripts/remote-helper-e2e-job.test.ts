@@ -327,9 +327,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
-    // 2.1.3-beta.29 (plan section 5.7): the entry's mode, stand-in on linux-x64 and real-ci on linux-arm64.
+    // 2.1.3-beta.29 (plan section 5.7): the entry's mode. real-ci did not hold on linux-arm64 (plan fact F12, run 47323438162), so every entry runs the stand-in.
     expect(run.env?.REMOTE_REVIEW_CODEX).toBe('${{ matrix.review_codex }}')
-    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'real-ci' })
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'stand-in' })
     expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the review check when no test ran')

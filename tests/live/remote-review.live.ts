@@ -17,10 +17,15 @@
  *     check runs it too), answering probe P11's model stand-in on this
  *     runner's loopback (helper/probes/p11-model-stand-in.cjs, its scripted
  *     review turn);
- *   - from 2.1.3-beta.29 (plan section 5.7), the job's `real-ci` legs
- *     (linux-arm64): the REAL Codex 0.157.1 the job installed, which two
- *     steps of the job put on the login PATH around this check and take off
- *     again (REMOTE_REVIEW_CODEX=real-ci). It answers probe P11's model
+ *   - from 2.1.3-beta.29 (plan section 5.7), a `real-ci` leg of that job:
+ *     the REAL Codex 0.157.1 the job installed, which two steps of the job
+ *     put on the login PATH around this check and take off again
+ *     (REMOTE_REVIEW_CODEX=real-ci). No leg runs it now: on its first run
+ *     (47323438162, the linux-arm64 leg, plan fact F12) Codex 0.157.1 did not
+ *     take its endpoint from OPENAI_BASE_URL; its Responses connection went
+ *     to the vendor's own address, which refused the made-up key (401), and
+ *     PV1's run exited 1. The arm64 leg runs `stand-in`, and the mode stays
+ *     here for a later leg. It is meant to answer probe P11's model
  *     stand-in on this runner's loopback: its run environment is the
  *     machine's (hostRunEnv) plus CODEX_HOME, a Codex home of the run's own
  *     in the run's host folder signed in with a made-up key on standard
