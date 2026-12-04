@@ -855,6 +855,37 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(String(upload.with?.path)).toContain('${{ runner.temp }}/remote-helper-e2e')
   })
 
+  // Plan section 5.7's acceptance (step L5.10): each leg's summary lists the
+  // checks it ran, with each verdict as its report reads, and a check with
+  // no report says it did not run; on the macOS job also each check an
+  // entry, or every Mac entry, does not run, with its reason.
+  it('lists, in each leg\'s job summary, every check its job runs with its verdict, and says when one did not run', () => {
+    for (const [j, stepNames, mac_] of [[job, names(), false], [mac, macNames(), true]] as const) {
+      const s = j.steps.find((x) => x.name === 'List the checks the leg ran in its summary')
+      expect(s, mac_ ? 'macOS job' : 'Linux job').toBeDefined()
+      expect(s?.if).toBe('always()')
+      expect(stepNames.indexOf('List the checks the leg ran in its summary')).toBe(stepNames.length - 2)
+      expect(stepNames[stepNames.length - 1]).toBe('Upload the two programs, the manifest and the readings')
+      expect(s?.env).toEqual({ OUT: '${{ runner.temp }}/remote-helper-e2e', LEG: '${{ matrix.leg }}' })
+      const lines = String(s?.run).split('\n')
+      // It never fails the leg itself, and writes to the job summary and the log.
+      expect(lines[0]).toBe('set +e')
+      expect(lines).toContain('  if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi')
+      expect(lines).toContain('  said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?')
+      expect(lines).toContain('} | tee -a "$GITHUB_STEP_SUMMARY"')
+      // Every report a vitest step of the job writes has its row, and every row is one of them.
+      const reports = j.steps.map((x) => /--outputFile\.json="\$REMOTE_HELPER_OUT\/([^"]+)"/.exec(String(x.run ?? ''))?.[1]).filter((x): x is string => !!x)
+      const rows = [...String(s?.run).matchAll(/\brow '[^']+' ([\w.-]+)/g)].map((m) => m[1])
+      expect(rows.length).toBeGreaterThan(0)
+      expect([...rows].sort()).toEqual([...reports].sort())
+    }
+    // The macOS job names what an entry does not run, and what no Mac entry runs, with each reason.
+    const macRun = String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi")
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry")
+    for (const c of ['the review check', 'the paste check', 'the password check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+  })
+
   it('has a job timeout, which no step raises', () => {
     // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
     expect(job['timeout-minutes']).toBe(40)
@@ -1071,6 +1102,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     for (const n of ['Take the keychain readings', 'Fail the keychain readings', 'Read K6']) expect(macAt('Delete the throwaway keychain'), n).toBeGreaterThan(macAt(n))
     const upload = macStep('Upload the two programs, the manifest and the readings')
     expect(macAt('Upload the two programs')).toBe(macNames().length - 1)
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macNames().length - 2)
     expect(macAt('Upload the two programs')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
     expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
     expect(upload.if).toBe('always()')
@@ -1205,7 +1237,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 1)
+    // Then the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the restart check when no test ran') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
     expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
     expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))

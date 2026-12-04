@@ -2882,6 +2882,36 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-logind.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # Plan section 5.7's acceptance (step L5.10): the leg's job summary
+      # lists the checks it ran, each with its verdict as its report reads
+      # (scripts/ci/vitest-ran.mjs), and a check with no report says it did
+      # not run, so none is skipped silently. It only writes: each check's own
+      # verdict step is what fails the leg.
+      - name: List the checks the leg ran in its summary
+        if: always()
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+          LEG: ${{ matrix.leg }}
+        run: |
+          set +e
+          row() {
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi
+            said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
+            echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
+          }
+          {
+            echo "### Remote helper e2e ($LEG): the checks it ran"
+            row 'no-CLI check' vitest-no-cli.json
+            row 'device check' vitest.json
+            row 'review check' vitest-review.json
+            row 'paste check' vitest-paste.json
+            row 'restart check' vitest-restart.json
+            row 'password check' vitest-password.json
+            row 'sudo and container check' vitest-sudo.json
+            row 'logind check' vitest-logind.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the two programs, the manifest and the readings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -3407,6 +3437,31 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan section 5.7's acceptance (step L5.10), as on the Linux job: the
+      # checks the entry ran, each with its verdict, those it does not run
+      # here and those no Mac entry runs, each named with its reason.
+      - name: List the checks the leg ran in its summary
+        if: always()
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/remote-helper-e2e
+          LEG: ${{ matrix.leg }}
+        run: |
+          set +e
+          row() {
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: not run (no report: a step before it failed)"; return; fi
+            said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
+            echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
+          }
+          {
+            echo "### Remote helper e2e ($LEG): the checks it ran"
+            if [ "$LEG" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi
+            row 'device check' vitest.json
+            row 'folder check' vitest-folder.json
+            if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
+            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the password check (the app'\''s askpass is not built for macOS, #491), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings
         if: always()
