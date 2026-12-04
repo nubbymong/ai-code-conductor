@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T07:45:51.580Z",
-  "head": "d28c4eee6036b25c1d6799323815e978bd25ca89",
-  "tree": "77471a6efc0f2ab83f969137d27d17f62325daaf",
+  "generatedAt": "2026-12-04T08:29:28.713Z",
+  "head": "1a88c9ca13065e3cfd3ec3554151a53f21a9780a",
+  "tree": "6c7d210bdca49e2c8f67665d13b7c1b97dd8c9cd",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4345,
-  "excludedFileCount": 729,
-  "scannedFileCount": 3616,
+  "trackedFileCount": 4348,
+  "excludedFileCount": 730,
+  "scannedFileCount": 3618,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
