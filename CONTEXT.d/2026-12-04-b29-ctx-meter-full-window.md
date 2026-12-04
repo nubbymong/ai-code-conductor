@@ -26,6 +26,12 @@ What changed:
   already send that same quotient as their share, so its reading is unchanged to the last digit.
 - The strip and the card colour the meter by the whole percent they show, not the unrounded share,
   so 69.6 shows as 70% in the 70% colour (the colour a whole percent from Claude Code gave before).
+  The colour-by-shown-figure rule applies to every provider, so a session of the other provider
+  whose share is from 69.5 up to 70, or above 85 up to 85.5, now takes the colour of the whole
+  percent it shows (an 85.3 that was danger is now warning, beside its "85%"; a 69.6 that was
+  muted is now warning, beside its "70%"). That is deliberate: the colour now matches the shown
+  figure and the stated thresholds (above 85 danger, 70 and above warning), and needs no producer
+  change.
 
 Tests (`tests/unit/renderer/context-meter-one-reading.test.tsx`): the owner's moment gives 25.8 and
 renders "258k / 1.0m" with 26% in the strip and the card; the 2.1.336 status line through the
