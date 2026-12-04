@@ -9,12 +9,12 @@
  * read, or does not hold this install's records, is left as it is and every
  * use of it throws, so no added machine or install id is lost.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
+import { hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
@@ -1416,16 +1416,44 @@ describe('remote machines: no ssh on this computer', () => {
 })
 
 // 2.1.3-beta.29 (plan decision D7, step L4.4): a machine where neither CLI is
-// found fails its Check, except on a host table row with no vendor CLI build
-// (the 32-bit ARM Linux row): such a machine passes on the helper's self-test,
-// its plain terminals run through the helper, and its card says so. A CLI
-// found there anyway takes the usual rules.
+// found fails its Check, except on a host table row with no vendor CLI build:
+// such a machine passes on the helper's self-test, its plain terminals run
+// through the helper, and its card says so. A CLI found there anyway takes the
+// usual rules. No row of the shipped table is such a row while the 32-bit ARM
+// Linux row is on HOLD (plan step L5.11), so these tests give the rule a row of
+// their own (NO_CLI_ROW, never shipped): they load a fresh machines.ts against
+// the table with that row added, and only here.
 describe('a machine where neither CLI is found', () => {
-  const ARMV7: BundledHostHelper = { ...HELPER, id: 'linux-armv7', path: 'linux-armv7/aicc-helper', file: '/x/linux-armv7/aicc-helper' }
+  const NO_CLI_ROW: HostHelperRow = Object.freeze({
+    id: 'test-no-cli' as string as HostRowId, os: 'Linux', arches: Object.freeze(['riscv64']), name: 'Linux test row',
+    path: 'test-no-cli/aicc-helper', dev: 'helper/target/test-no-cli/aicc-helper', check: Object.freeze({ kind: 'elf64', machine: 243 } as const), vendorCli: false,
+  })
+  const NO_CLI: BundledHostHelper = { ...HELPER, id: NO_CLI_ROW.id, path: NO_CLI_ROW.path, file: `/x/${NO_CLI_ROW.path}` }
+  const ARCH = NO_CLI_ROW.arches[0]
+  const MANIFEST = '../../../src/main/remote-helper/manifest'
+  let Machines: typeof RemoteMachines
+  beforeAll(async () => {
+    vi.resetModules()
+    vi.doMock(MANIFEST, async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()
+      const rows: readonly HostHelperRow[] = Object.freeze([...real.HOST_HELPER_ROWS, NO_CLI_ROW])
+      return {
+        ...real,
+        HOST_HELPER_ROWS: rows,
+        hostHelperRow: (os: unknown, arch: unknown) => rows.find((r) => r.os === os && r.arches.some((a) => a === arch)) ?? null,
+        hostHelperRowById: (id: unknown) => rows.find((r) => r.id === id) ?? null,
+      }
+    })
+    Machines = (await import('../../../src/main/remote-helper/machines')).RemoteMachines
+  })
+  afterAll(() => {
+    vi.doUnmock(MANIFEST)
+    vi.resetModules()
+  })
   const probe = (arch: string, found: Record<string, string> = {}) => (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Linux', arch, home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', ...found }) })
   async function addedOn(arch: string, helper: BundledHostHelper, found: Record<string, string> = {}) {
     const ssh = new FakeSsh(linuxHost({ probe: probe(arch, found) }))
-    const m = machines(ssh, memoryStore(), () => helper)
+    const m = new Machines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), readFile: async () => BYTES, inUse: () => inUse, log: (line) => { logs.push(line) } })
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
@@ -1433,20 +1461,24 @@ describe('a machine where neither CLI is found', () => {
   }
   const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
 
-  for (const arch of ['armv7l', 'armv8l']) {
-    it(`a 32-bit ARM machine (${arch}) is checked on the helper's self-test; its card says what runs there, and a Terminal only tab goes through the helper`, async () => {
-      const { m, r } = await addedOn(arch, ARMV7)
-      expect(r.ok, r.message).toBe(true)
-      const rec = m.list()[0]
-      expect(rec.check.ok).toBe(true)
-      expect(rec.check.detail).toBeUndefined()
-      expect(rec.claudePath).toBeNull()
-      expect(rec.codex).toBeUndefined()
-      expect((await m.check(rec.did)).ok).toBe(true)
-      expect(m.views(() => SHA)[0]).toMatchObject({ checked: true, arch: '32-bit ARM', noCliNote: REMOTE_NO_CLI_NOTE })
-      expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper', kind: 'away' })
-    })
-  }
+  it('the tests\' row is not a row of the shipped table, and no shipped row is one with no vendor CLI build', () => {
+    expect(hostHelperRowById(NO_CLI_ROW.id)).toBeNull()
+    expect(hostHelperRow('Linux', ARCH)).toBeNull()
+    for (const arch of ['armv7l', 'armv8l']) expect(hostHelperRow('Linux', arch), arch).toBeNull()
+  })
+
+  it('a machine on a row with no vendor CLI build is checked on the helper\'s self-test; its card says what runs there, and a Terminal only tab goes through the helper', async () => {
+    const { m, r } = await addedOn(ARCH, NO_CLI)
+    expect(r.ok, r.message).toBe(true)
+    const rec = m.list()[0]
+    expect(rec.check.ok).toBe(true)
+    expect(rec.check.detail).toBeUndefined()
+    expect(rec.claudePath).toBeNull()
+    expect(rec.codex).toBeUndefined()
+    expect((await m.check(rec.did)).ok).toBe(true)
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true, noCliNote: REMOTE_NO_CLI_NOTE })
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper', kind: 'away' })
+  })
 
   it('an x86-64 machine (a row with a vendor CLI build) is not checked, with the exported sentence, and its card has no such line', async () => {
     const { m } = await addedOn('x86_64', HELPER)
@@ -1457,8 +1489,8 @@ describe('a machine where neither CLI is found', () => {
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
   })
 
-  it('a 32-bit ARM machine where a CLI is found has no such line', async () => {
-    const { m } = await addedOn('armv7l', ARMV7, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
+  it('a machine on that row where a CLI is found has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
     expect(m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
     expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
@@ -1467,8 +1499,8 @@ describe('a machine where neither CLI is found', () => {
   // Review of L4 (MINOR 1): the line says Terminal only tabs run through the
   // session helper here, which is so only while the last Check passed (route.ts
   // sends them the usual way for a machine not checked or holding another file).
-  it('a 32-bit ARM machine whose last Check did not pass has no such line (its ssh could not be started)', async () => {
-    const { m, ssh } = await addedOn('armv7l', ARMV7)
+  it('a machine on that row whose last Check did not pass has no such line (its ssh could not be started)', async () => {
+    const { m, ssh } = await addedOn(ARCH, NO_CLI)
     ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
     expect((await m.check(m.list()[0].did)).ok).toBe(false)
     expect(m.list()[0].check.ok).toBe(false)
@@ -1481,8 +1513,8 @@ describe('a machine where neither CLI is found', () => {
   // The same line, for a machine this computer started ssh for and could not reach:
   // the record is marked unreachable (a different record from the case above, where no
   // run started), the card reads Not reachable, and route.ts sends its tabs the usual way.
-  it('a 32-bit ARM machine that could not be reached has no such line, and its card reads Not reachable', async () => {
-    const { m, ssh } = await addedOn('armv7l', ARMV7)
+  it('a machine on that row that could not be reached has no such line, and its card reads Not reachable', async () => {
+    const { m, ssh } = await addedOn(ARCH, NO_CLI)
     ssh.host = linuxHost({ probe: () => ({ stdout: '', stderr: 'ssh: connect to host rocky.lan port 22: Connection timed out', code: 255 }) })
     expect((await m.check(m.list()[0].did)).ok).toBe(false)
     expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
@@ -1493,25 +1525,25 @@ describe('a machine where neither CLI is found', () => {
   })
 
   // Review of L4 (round 2, NIT): an app build with no file for the machine's row (a record
-  // an app build that had the 32-bit ARM file added) keeps the record's own passing Check,
+  // an app build that had the row's file added) keeps the record's own passing Check,
   // yet route.ts sends its tabs the usual way ('noHelper'), so the line must not show.
-  it('a checked 32-bit ARM machine where this build carries no file for its row has no such line', async () => {
-    const { m } = await addedOn('armv7l', ARMV7)
+  it('a checked machine on that row where this build carries no file for its row has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI)
     expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
     expect(m.views(() => null)[0].noCliNote).toBeUndefined()
     expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'today' })
   })
 
-  it('a 32-bit ARM machine holding another helper file than the app carries has no such line', async () => {
-    const { m } = await addedOn('armv7l', ARMV7)
+  it('a machine on that row holding another helper file than the app carries has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI)
     expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
     const v = m.views(() => 'b'.repeat(64))[0]
     expect(v).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
     expect(v.noCliNote).toBeUndefined()
   })
 
-  it('a 32-bit ARM machine where only Codex is found has no such line', async () => {
-    const { m } = await addedOn('armv7l', ARMV7, { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' })
+  it('a machine on that row where only Codex is found has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI, { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' })
     expect(m.list()[0].claudePath).toBeNull()
     expect(m.list()[0].codex?.path).toBe('/home/dev/.npm-global/bin/codex')
     expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })

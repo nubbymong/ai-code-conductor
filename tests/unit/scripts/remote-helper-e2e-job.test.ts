@@ -314,14 +314,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // A host line that names no leg is read as the one before 2.1.3-beta.29: Linux x86-64, ~/.bashrc.
     const plain = legOf({})
     expect([plain.row.id, plain.os, plain.arch, plain.rcFile]).toEqual(['linux-x64', 'Linux', 'x86_64', '~/.bashrc'])
-    // A row with two answers needs the leg's own.
-    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-armv7' })).toThrow('REMOTE_HELPER_ARCH is not set')
+    // A row with two answers would need the leg's own (host-tools.ts legOf); no row of the table has two while
+    // the 32-bit ARM Linux row is on HOLD (plan step L5.11).
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x86' })).toThrow('no row of the helper table')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
     expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
-    // A Mac or a 32-bit ARM leg reads as its own row too: the host reader takes every row (plan step L5.7).
+    // A Mac leg reads as its own row too: the host reader takes every row (plan step L5.7).
     expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
-    expect(legOf({ REMOTE_HELPER_ROW: 'linux-armv7', REMOTE_HELPER_ARCH: 'armv8l' }).row).toBe(hostHelperRowById('linux-armv7'))
   })
 
   // 2.1.3-beta.29 (plan sections 5.2 and 5.8, step L5.7): a helper and a review proof are found by the host's row, never by its architecture alone.
