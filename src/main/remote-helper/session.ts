@@ -212,12 +212,19 @@ export function clipStandInFolder(m: Pick<RemoteMachineRecord, 'os'>, cli: Pick<
   return `${folder}/bin`
 }
 
+/** 2.1.3-beta.29 (plan section 5.4, step L4.6): LANG on the host. The one
+ *  its login gave, else en_US.UTF-8 on a Mac (not every macOS has a C.UTF-8
+ *  locale) and C.UTF-8 on any other system. Every launch and run takes it. */
+export function hostLang(m: Pick<RemoteMachineRecord, 'lang' | 'os'>): string {
+  return m.lang ?? (m.os === 'Darwin' ? 'en_US.UTF-8' : 'C.UTF-8')
+}
+
 /** 2.1.3-beta.21 (aicc_planning#446): what a program the helper's run mode
  *  starts on the host gets as its environment (no terminal, no shell): the
  *  host account's own variables, as a launch has them, and LANG. Nothing of
  *  this computer's. */
 export function hostRunEnv(m: RemoteMachineRecord): Record<string, string> {
-  return { ...hostAccountEnv(m), LANG: m.lang ?? 'C.UTF-8' }
+  return { ...hostAccountEnv(m), LANG: hostLang(m) }
 }
 
 /** The session helper's commands for session `sid` on machine `m`, by the
@@ -290,7 +297,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
         : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
   const own: Record<string, string> = {
     ...hostAccountEnv(m),
-    LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
+    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
@@ -615,7 +622,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
   const own: Record<string, string> = {
     ...hostAccountEnv(m),
-    LANG: m.lang ?? 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor',
+    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
   }
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP).
