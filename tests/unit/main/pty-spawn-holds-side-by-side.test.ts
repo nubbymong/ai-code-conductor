@@ -15,7 +15,10 @@
  *   which a tab asked late into a slow check would start without its status
  *   line for the session's whole life;
  * - the holds it was held for run side by side, so it waits for the longest
- *   of them, not their sum;
+ *   of them, not their sum. The trade, decided: pty-manager reads the
+ *   scripts at the spawn, so a check that ends past the launch's own bound,
+ *   in the time the other holds took one after another before #513, no
+ *   longer reaches it;
  * - a sign-in tab is not held for the scripts folders, whose scripts it never
  *   runs;
  * - the session folders have one bound for the whole launch
@@ -286,6 +289,45 @@ describe('the scripts folders\' check, when it does not come in its usual time (
     expect(atSpawn.seen, 'the script may be run at its spawn').toEqual([{ ok: true }])
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
       `[spawn] Session ${S}: held 3000 ms for the scripts folders' check (no longer pending)`,
+    ])
+  })
+
+  // The trade decided in #513 (CONTEXT.d/2026-12-03-b28-snap-d1-holds.md):
+  // pty-manager reads the scripts at the spawn, not when the hold ends.
+  // Before #513 a launch whose own 5 s ran out still had the other holds,
+  // one after another, before its spawn, and a check that ended in that
+  // time reached it by chance. Side by side, that time is the saving, and a
+  // check that ends in it no longer reaches the launch: it starts without
+  // its scripts, as one past its 5 s always could. Mutation to prove this
+  // can fail: await the holds one after another, as before #513 (the spawn
+  // then runs 5.4 s after the ask, with the script there to run).
+  it('a check that ends 5.2 s after the ask, past the tab\'s own 5 s but before the other holds one after another would have ended: the tab starts at its 5 s, without its scripts (the trade decided in #513)', async () => {
+    let answer = (): void => {}
+    const res = resourcesFolder()
+    const checked = secureScriptFolders(res, (dirs) => new Promise((resolve) => {
+      answer = () => resolve(dirs.map((d) => { nodeFs.mkdirSync(d, { recursive: true, mode: 0o700 }); return { dir: d, ok: true } }))
+    }))
+    const script = join(res, 'scripts', 'resume-picker.js')
+    atSpawn.probe = () => checkDeployedScript(script)
+    await after(3000)
+    HOLDS["the session folders' owner-only step"](1300)
+    HOLDS["the start's look for Claude Code"](400)
+    const asked = performance.now()
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(SCRIPT_FOLDERS_LAUNCH_WAIT_MS + 200)
+    answer()
+    await checked
+    nodeFs.writeFileSync(script, '// the app\'s\n', { mode: 0o600 })
+    scriptFoldersDeployed()
+    await after(200)
+    expect(await asItStands(started)).toBe('started')
+    expect(spawned, 'started at its own 5 s, not once the other holds would have ended one after another').toEqual([{ sid: S, at: asked + SCRIPT_FOLDERS_LAUNCH_WAIT_MS }])
+    expect(atSpawn.seen, 'the script is not there to run at its spawn: the check had not ended').toEqual([{ ok: false, absent: true }])
+    expect(checkDeployedScript(script), 'by the time the holds one after another would have ended, it is').toEqual({ ok: true })
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held 400 ms for the start's look for Claude Code (still pending when the wait ended)`,
+      `[spawn] Session ${S}: held 1300 ms for the session folders' owner-only step (no longer pending)`,
+      `[spawn] Session ${S}: held ${SCRIPT_FOLDERS_LAUNCH_WAIT_MS} ms for the scripts folders' check (still pending when the wait ended)`,
     ])
   })
 
