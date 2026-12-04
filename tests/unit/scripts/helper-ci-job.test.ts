@@ -463,12 +463,12 @@ describe('ci.yml: the arm64 Helper job', () => {
  * rust-lld (helper/.cargo/config.toml, plan D5), into the dev folder the
  * Windows installer takes it from. Modelled on the arm64 Helper job: the same
  * condition, checkout, decision, toolchain step, permissions and environment.
- * Fact F2 is false (not every arm64 runner has a 32-bit mode), so after the
- * upload it registers the qemu-arm binfmt entry and runs the file and its
- * tests emulated (plan section 5.5, revision 4).
+ * Fact F2 is false (not every arm64 runner has a 32-bit mode) and so is F14
+ * (the runner's qemu-user-static package registers no qemu-arm entry), so
+ * the file can run there neither natively nor emulated: the job keeps its
+ * build, check and upload steps only (plan section 5.5, revision 4).
  *
- * Not checked here: that the build links on the runner, or that the apt
- * package makes the entry (fact F14): a dispatch shows those.
+ * Not checked here: that the build links on the runner (a dispatch shows it).
  */
 describe('ci.yml: the 32-bit ARM Helper job', () => {
   const v7 = ci.jobs['helper-linux-armv7'] as Job & { 'runs-on'?: string; env?: Record<string, string> }
@@ -486,15 +486,11 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
   const CHECK = 'Check the 32-bit ARM Linux helper is static'
   const MANIFEST = 'Write the manifest for the 32-bit ARM Linux helper'
   const UPLOAD = 'Upload the static 32-bit ARM Linux helper'
-  const REGISTER = 'Register the qemu-arm binfmt entry'
-  const RUN = 'Run the 32-bit ARM Linux helper once, emulated'
-  const TEST = 'Test the helper on 32-bit ARM, emulated'
   /**
-   * The job's own steps, after the toolchain, in order (plan section 5.5, the
-   * F2-false order of revision 4): the shipped file is built, checked and
-   * uploaded first, and only then is the emulator registered and the file run.
+   * The job's own steps, after the toolchain, in order (plan section 5.5,
+   * revision 4, with facts F2 and F14 false): build, check, upload; no run.
    */
-  const V7_STEPS = [BUILD, CONTROLS, CHECK, MANIFEST, UPLOAD, REGISTER, RUN, TEST]
+  const V7_STEPS = [BUILD, CONTROLS, CHECK, MANIFEST, UPLOAD]
   /** Every redirection that writes, but a stream joined to another (2>&1). */
   const writesOf = (run: string) => (run.match(/>>?\s*\S+/g) ?? []).filter((w) => !w.startsWith('>&'))
 
@@ -577,33 +573,17 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
     for (const s of v7.steps.slice(0, upload + 1)) expect(JSON.stringify(s), s.name ?? s.uses).not.toMatch(/qemu|binfmt|apt-get|\bapt\b|\bsudo\b|docker/i)
   })
 
-  it('right after the upload, one step installs qemu-user-static from the runner\'s apt and fails unless that left an enabled qemu-arm binfmt entry whose flags carry F; it is the only step that names an emulator or a package', () => {
-    const names = v7.steps.map((s) => s.name)
-    expect(names.indexOf(REGISTER)).toBe(names.indexOf(UPLOAD) + 1)
-    const s = v7Step(REGISTER)
-    expect(s.shell).toBe('bash')
-    expect(s['working-directory']).toBeUndefined()
-    const lines = (s.run ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
-    expect(lines.slice(0, 3)).toEqual([
-      'sudo apt-get update',
-      'sudo apt-get install --yes --no-install-recommends qemu-user-static',
-      'entry=/proc/sys/fs/binfmt_misc/qemu-arm',
-    ])
-    const run = s.run ?? ''
-    // No entry, a disabled one, or flags without F each fail the step (fact F14).
-    expect(run).toMatch(/if \[ ! -r "\$entry" \]; then\n[^\n]*fact F14[^\n]*\n\s*exit 1/)
-    expect(run).toMatch(/if \[ "\$\(head -n 1 "\$entry"\)" != enabled \]; then\n[^\n]*fact F14[^\n]*\n\s*exit 1/)
-    expect(run).toContain(`flags=$(sed -n 's/^flags: *//p' "$entry")`)
-    expect(run).toMatch(/case "\$flags" in\n\s*\*F\*\) ;;\n\s*\*\) [^\n]*fact F14[^\n]*; exit 1 ;;\n\s*esac/)
-    // The summary names the entry and the emulator.
-    expect(run).toContain(`echo "qemu-arm binfmt entry: $(tr '\\n' ' ' < "$entry")" >> "$GITHUB_STEP_SUMMARY"`)
-    expect(run).toContain('echo "Emulator: $(qemu-arm-static --version | head -n 1)" >> "$GITHUB_STEP_SUMMARY"')
-    expect(run).not.toMatch(/\$\{\{/)
-    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
-    // Only this step names the emulator, a package manager or sudo; no step
-    // runs the file through the emulator by name: the entry does that.
-    for (const other of v7.steps.filter((x) => x.name !== REGISTER)) expect(JSON.stringify(other), other.name ?? other.uses).not.toMatch(/qemu-arm-static|apt-get|\bsudo\b|docker|update-binfmts/)
-    expect(JSON.stringify(v7)).not.toMatch(/qemu-arm(-static)? +target\//)
+  it('runs nothing it built and installs nothing: the upload is its last step, and no step starts the 32-bit file, its tests or an emulator', () => {
+    expect(v7.steps[v7.steps.length - 1].name).toBe(UPLOAD)
+    const text = JSON.stringify(v7)
+    expect(text).not.toMatch(/qemu|binfmt|setarch|apt-get|\bsudo\b|docker/i)
+    expect(text).not.toMatch(/cargo (test|run)\b/)
+    // The built file is only read (readelf, file, stat), copied and uploaded:
+    // no line starts it, and no step asks it for its version or self-test.
+    for (const s of v7.steps) {
+      for (const line of (s.run ?? '').split('\n')) expect(line.trim(), s.name).not.toMatch(/^([\w.-]+\/)*aicc-helper\b|^"\$built"/)
+      expect(s.run ?? '', s.name ?? s.uses).not.toMatch(/(aicc-helper|\$built"?) +(version|selftest)\b/)
+    }
   })
 
   it('makes the check\'s two controls by name with the generator the unit suite uses, from the repository root, before the check', () => {
@@ -661,29 +641,6 @@ describe('ci.yml: the 32-bit ARM Helper job', () => {
     // The summary names the file's type, size and ELF flags, and each control's status.
     expect(run).toContain('echo "Static 32-bit ARM Linux helper: $(file -b "$built"), $(stat -c %s "$built") bytes, ELF flags $flags." >> "$GITHUB_STEP_SUMMARY"')
     expect(run).toContain('echo "Control $1: check status $rc, must be $2." >> "$GITHUB_STEP_SUMMARY"')
-  })
-
-  it('runs the file once, emulated: `version` must print this crate\'s version and `selftest` must pass, after a line that says whether the kernel takes the 32-bit personality and one that says the run is emulated', () => {
-    const s = v7Step(RUN)
-    expect(s['working-directory']).toBe('helper')
-    const run = s.run ?? ''
-    expect(run).toContain('mode=$(setarch linux32 uname -m 2>&1 || true)')
-    expect(run).toContain('echo "The run and the tests below are emulated, through the qemu-arm binfmt entry." >> "$GITHUB_STEP_SUMMARY"')
-    expect(run).toContain(`want="aicc-helper $(awk -F'"' '/^\\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"`)
-    expect(run).toContain('said=$(target/helper-linux-musl-armv7/aicc-helper version) || {')
-    expect(run).toMatch(/said=\$\(target\/helper-linux-musl-armv7\/aicc-helper version\) \|\| \{ [^\n]*; exit 1; \}/)
-    expect(run).toMatch(/if \[ "\$said" != "\$want" \]; then\n[^\n]*\n\s*exit 1/)
-    expect(run).toMatch(/result=\$\(target\/helper-linux-musl-armv7\/aicc-helper selftest\) \|\| \{ [^\n]*; exit 1; \}/)
-    expect(run).not.toMatch(/\$\{\{/)
-    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
-  })
-
-  it('runs the helper\'s tests for the target, emulated, with --locked and the Helper job\'s time limit', () => {
-    const s = v7Step(TEST)
-    expect(s['working-directory']).toBe('helper')
-    expect(s.shell).toBe('bash')
-    expect(s.run).toBe('cargo test --locked --target armv7-unknown-linux-musleabihf')
-    expect((s as Record<string, unknown>)['timeout-minutes']).toBe((named('Test') as Record<string, unknown>)['timeout-minutes'])
   })
 
   it('writes the manifest of what is there with the app\'s own file check, then uploads it as helper-linux-musl-armv7, the 32-bit ARM row\'s dev folder', () => {

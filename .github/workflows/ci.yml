@@ -2857,10 +2857,15 @@ jobs:
   # so no cross linker and no package is installed for the build. It checks
   # the file is a static hard-float 32-bit ARM program (the check proves
   # itself on three controls every run), writes a manifest of it with the
-  # app's own file check, and uploads it as helper-linux-musl-armv7. Only
-  # then does it register the qemu-arm binfmt entry (fact F2 is false, see
-  # that step), run the file once and run the helper's tests for that
-  # target, emulated.
+  # app's own file check, and uploads it as helper-linux-musl-armv7. It does
+  # not run the file or the helper's tests for that target: not every one of
+  # GitHub's arm64 runners has a 32-bit mode (fact F2: one took the 32-bit
+  # personality, the next refused it and could not start the file), and
+  # installing the runner's qemu-user-static package registers no qemu-arm
+  # binfmt entry there (fact F14), so the file can run here neither natively
+  # nor emulated. So the job keeps its build, check and upload steps only
+  # (plan section 5.5, revision 4), and nothing in it installs a package or
+  # names an emulator.
   #
   # Its condition, its in-job decision (scripts/ci/helper-scope.mjs) and its
   # step conditions are the Helper job's, so a dispatch that names `helper`
@@ -2992,76 +2997,6 @@ jobs:
           path: helper/target/helper-linux-musl-armv7
           if-no-files-found: error
           retention-days: 14
-
-      # Fact F2 is false: not every one of GitHub's arm64 runners has a 32-bit
-      # mode (one took the 32-bit personality, the next refused it and could
-      # not start the file), so from here the 32-bit file and its tests run
-      # emulated, on every runner alike. Nothing before the upload installs,
-      # names or registers qemu, so nothing emulated runs while the shipped
-      # file is still in the job; the entry is system-wide, and the runner ends
-      # with the job. An entry, not `qemu-arm-static <file>`: the helper starts
-      # its own file (the self-test's terminal child, and the tests' built
-      # programs), and only an entry hands those starts to the emulator too.
-      # The F flag opens the emulator when the entry is made. This step's text
-      # is the one the emulated end-to-end host repeats word for word.
-      - name: Register the qemu-arm binfmt entry
-        if: steps.scope.outputs.helper != 'false'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-user-static
-          entry=/proc/sys/fs/binfmt_misc/qemu-arm
-          if [ ! -r "$entry" ]; then
-            echo "::error::installing qemu-user-static made no qemu-arm binfmt entry ($entry), so the 32-bit ARM helper cannot run here (fact F14)"
-            exit 1
-          fi
-          cat "$entry"
-          flags=$(sed -n 's/^flags: *//p' "$entry")
-          echo "qemu-arm binfmt entry: $(tr '\n' ' ' < "$entry")" >> "$GITHUB_STEP_SUMMARY"
-          echo "Emulator: $(qemu-arm-static --version | head -n 1)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$(head -n 1 "$entry")" != enabled ]; then
-            echo "::error::the qemu-arm binfmt entry is not enabled (fact F14)"
-            exit 1
-          fi
-          case "$flags" in
-            *F*) ;;
-            *) echo "::error::the qemu-arm binfmt entry's flags ($flags) do not carry F (fact F14)"; exit 1 ;;
-          esac
-          echo "registered: qemu-arm, enabled, flags $flags"
-
-      # The file runs here, emulated: `version` must print this crate's
-      # version, read from helper/Cargo.toml's package section, and `selftest`
-      # must pass (it starts this program's own child on a terminal). The first
-      # line says whether this runner's kernel takes the 32-bit personality,
-      # which it does only when the processor has a 32-bit mode; the entry
-      # runs the file emulated either way.
-      - name: Run the 32-bit ARM Linux helper once, emulated
-        if: steps.scope.outputs.helper != 'false'
-        shell: bash
-        working-directory: helper
-        run: |
-          mode=$(setarch linux32 uname -m 2>&1 || true)
-          echo "32-bit mode of this runner (setarch linux32 uname -m): $mode"
-          echo "32-bit mode of this runner (setarch linux32 uname -m): $mode" >> "$GITHUB_STEP_SUMMARY"
-          echo "The run and the tests below are emulated, through the qemu-arm binfmt entry." >> "$GITHUB_STEP_SUMMARY"
-          want="aicc-helper $(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"
-          said=$(target/helper-linux-musl-armv7/aicc-helper version) || { echo "::error::target/helper-linux-musl-armv7/aicc-helper did not run here (exit $?)"; exit 1; }
-          echo "The 32-bit ARM Linux helper ran here, emulated: $said" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$said" != "$want" ]; then
-            echo "::error::target/helper-linux-musl-armv7/aicc-helper version says \"$said\", not \"$want\""
-            exit 1
-          fi
-          echo "ran: $said"
-          result=$(target/helper-linux-musl-armv7/aicc-helper selftest) || { echo "::error::the self-test of target/helper-linux-musl-armv7/aicc-helper failed (exit $?): $result"; exit 1; }
-          echo "Its self-test passed: $result" >> "$GITHUB_STEP_SUMMARY"
-          echo "self-test: $result"
-
-      - name: Test the helper on 32-bit ARM, emulated
-        if: steps.scope.outputs.helper != 'false'
-        shell: bash
-        working-directory: helper
-        timeout-minutes: 15
-        run: cargo test --locked --target armv7-unknown-linux-musleabihf
 
   # The session helper for macOS hosts (2.1.3-beta.29, plan section 5.6,
   # aicc_planning#490): the Windows installer also carries two thin macOS
