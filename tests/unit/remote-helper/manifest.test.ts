@@ -25,6 +25,9 @@ import {
   CHANGED_LINUX_HELPER, DEV_LINUX_ARM64_HELPER, DEV_LINUX_HELPER, DEV_MANIFEST, LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, MANIFEST_NAME,
   NO_LINUX_HELPER, bundledHelperPaths, manifestSha256For, readBundledLinuxHelper, readBundledLinuxHelpers,
 } from '../../../src/main/remote-helper/manifest'
+import {
+  HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair,
+} from '../../../src/main/remote-helper/manifest'
 
 const CARGO = readFileSync(resolve(__dirname, '../../../helper/Cargo.toml'), 'utf8')
 const VERSION = /^version = "([^"]+)"/m.exec(CARGO)![1]
@@ -178,5 +181,114 @@ describe('the manifest entry a machine is compared with: its own architecture\'s
     // A manifest with the x86-64 entry only (a dev run) has none for aarch64.
     expect(manifestSha256For({ v: 1, files: [json.files[0]] }, 'aarch64')).toBeNull()
     expect(manifestSha256For(null, 'x86_64')).toBeNull()
+  })
+})
+
+// The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490):
+// five rows, each found by BOTH of the host's answers (`uname -s`, `uname -m`)
+// by equality, and by its id. The Linux-only names above keep working.
+describe('the host helper table: five rows, each found by its own system and architecture', () => {
+  /** Every system and architecture answer a pair is made from: each row's own, the ones a
+   *  careless lookup would mix up, and ones no row takes. */
+  const SYSTEMS = ['Linux', 'Darwin', 'FreeBSD', 'OpenBSD', 'NetBSD', 'SunOS', 'Windows_NT', 'linux', 'darwin', 'LINUX', ' Linux', 'Linux ', '']
+  const ARCHES = [...new Set([...HOST_HELPER_ROWS.flatMap((r) => r.arches), 'arm64', 'aarch64', 'x86_64', 'amd64', 'i686', 'i386', 'armv6l', 'armv7', 'armhf', 'arm', 'riscv64', 'ppc64le', 's390x', 'X86_64', 'ARM64', ' x86_64', 'x86_64 ', ''])]
+
+  it('the rows, in their fixed order: id, system, architecture answers, name, path, dev place, file check, vendor CLI', () => {
+    expect(HOST_HELPER_ROWS.map((r) => ({ ...r, arches: [...r.arches], check: { ...r.check } }))).toEqual([
+      { id: 'linux-x64', os: 'Linux', arches: ['x86_64'], name: 'Linux x86-64', path: 'linux-x64/aicc-helper', dev: 'helper/target/helper-linux-musl/aicc-helper', check: { kind: 'elf64', machine: 62 }, vendorCli: true },
+      { id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', path: 'linux-arm64/aicc-helper', dev: 'helper/target/helper-linux-musl-arm64/aicc-helper', check: { kind: 'elf64', machine: 183 }, vendorCli: true },
+      { id: 'linux-armv7', os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', path: 'linux-armv7/aicc-helper', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: { kind: 'elf32-arm-hard-float', machine: 40 }, vendorCli: false },
+      { id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', path: 'darwin-arm64/aicc-helper', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true },
+      { id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', path: 'darwin-x64/aicc-helper', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true },
+    ])
+    // The id is the folder under resources/helper; nothing in the table can be changed at run time.
+    for (const row of HOST_HELPER_ROWS) {
+      expect(row.path, row.id).toBe(`${row.id}/aicc-helper`)
+      expect(Object.isFrozen(row) && Object.isFrozen(row.arches) && Object.isFrozen(row.check), row.id).toBe(true)
+    }
+    expect(Object.isFrozen(HOST_HELPER_ROWS)).toBe(true)
+  })
+
+  it('every row is found by its own system and each of its architecture answers, and by no other pair', () => {
+    for (const row of HOST_HELPER_ROWS) {
+      const found: string[] = []
+      for (const os of SYSTEMS) for (const arch of ARCHES) if (hostHelperRow(os, arch) === row) found.push(`${os}/${arch}`)
+      expect(found.sort(), row.id).toEqual(row.arches.map((a) => `${row.os}/${a}`).sort())
+    }
+    // And every pair finds at most one row, the one whose system and answers it names.
+    for (const os of SYSTEMS) for (const arch of ARCHES) {
+      const rows = HOST_HELPER_ROWS.filter((r) => r.os === os && r.arches.includes(arch))
+      expect(hostHelperRow(os, arch), `${os}/${arch}`).toBe(rows.length === 1 ? rows[0] : null)
+    }
+  })
+
+  it('x86_64 is two rows, told apart only by the system; Linux never takes arm64 and Darwin never takes aarch64', () => {
+    expect(hostHelperRow('Linux', 'x86_64')?.id).toBe('linux-x64')
+    expect(hostHelperRow('Darwin', 'x86_64')?.id).toBe('darwin-x64')
+    expect(hostHelperRow('Linux', 'aarch64')?.id).toBe('linux-arm64')
+    expect(hostHelperRow('Darwin', 'arm64')?.id).toBe('darwin-arm64')
+    expect(hostHelperRow('Linux', 'arm64')).toBeNull()
+    expect(hostHelperRow('Darwin', 'aarch64')).toBeNull()
+    // A 32-bit ARM Linux takes the ARMv7 row by either answer (armv8l: a 32-bit userland on a 64-bit processor).
+    expect(hostHelperRow('Linux', 'armv7l')?.id).toBe('linux-armv7')
+    expect(hostHelperRow('Linux', 'armv8l')?.id).toBe('linux-armv7')
+    expect(hostHelperRow('Darwin', 'armv7l')).toBeNull()
+  })
+
+  it('armv6l, a BSD, an empty answer, and anything that is not the exact text find none', () => {
+    for (const [os, arch] of [
+      ['Linux', 'armv6l'], ['FreeBSD', 'amd64'], ['FreeBSD', 'x86_64'], ['OpenBSD', 'arm64'], ['NetBSD', 'aarch64'],
+      ['', ''], ['Linux', ''], ['', 'x86_64'], ['', 'arm64'],
+      ['linux', 'x86_64'], ['Linux', 'X86_64'], ['Linux ', 'x86_64'], ['Linux', 'x86_64\n'],
+      ['Linux', 'linux-x64'], ['Linux', 'linux-x64/aicc-helper'], ['Linux', '../linux-x64'],
+      [null, null], [undefined, 'x86_64'], ['Linux', undefined], ['Linux', ['x86_64']], [{ toString: () => 'Linux' }, 'x86_64'],
+    ] as Array<[unknown, unknown]>) {
+      expect(hostHelperRow(os, arch), `${String(os)}/${String(arch)}`).toBeNull()
+    }
+  })
+
+  it('each row is found by its id, and only by its id', () => {
+    for (const row of HOST_HELPER_ROWS) expect(hostHelperRowById(row.id)).toBe(row)
+    for (const id of ['linux-armv6', 'darwin', 'linux', 'LINUX-X64', 'linux-x64 ', 'linux-x64/aicc-helper', 'x86_64', 'arm64', '', null, undefined, 0, {}]) {
+      expect(hostHelperRowById(id), String(id)).toBeNull()
+    }
+  })
+
+  it('only the 32-bit ARM Linux row has no vendor CLI build', () => {
+    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual(['linux-armv7'])
+  })
+
+  it('the first two rows are the Linux rows the old names give (same paths, same dev places), and the old names still work unchanged', () => {
+    expect(LINUX_HELPER_ROWS).toHaveLength(2)
+    LINUX_HELPER_ROWS.forEach((old, i) => {
+      const row = HOST_HELPER_ROWS[i]
+      expect({ path: row.path, dev: row.dev, os: row.os, arches: [...row.arches] }, row.id).toEqual({ path: old.path, dev: old.dev, os: 'Linux', arches: [old.arch] })
+      expect(row.check, row.id).toEqual({ kind: 'elf64', machine: old.machine })
+    })
+    expect(HOST_HELPER_ROWS[0].path).toBe(LINUX_HELPER_PATH)
+    expect(HOST_HELPER_ROWS[1].path).toBe(LINUX_ARM64_HELPER_PATH)
+    expect([HOST_HELPER_ROWS[0].dev, HOST_HELPER_ROWS[1].dev]).toEqual([DEV_LINUX_HELPER, DEV_LINUX_ARM64_HELPER])
+  })
+
+  it('the manifest entry a host is compared with is its own row\'s, found by both answers', () => {
+    const files = HOST_HELPER_ROWS.map((r, i) => ({ path: r.path, version: '0.1.0', sha256: 'abcde'[i].repeat(64) }))
+    const json = { v: 1, files }
+    const host = (os: string, arch: string): HostPair => ({ os, arch })
+    expect(manifestSha256ForHost(json, host('Linux', 'x86_64'))).toBe('a'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Linux', 'aarch64'))).toBe('b'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Linux', 'armv7l'))).toBe('c'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Linux', 'armv8l'))).toBe('c'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Darwin', 'arm64'))).toBe('d'.repeat(64))
+    // A Mac on x86_64 is compared with the macOS x86-64 entry, never the Linux one.
+    expect(manifestSha256ForHost(json, host('Darwin', 'x86_64'))).toBe('e'.repeat(64))
+    for (const [os, arch] of [['Linux', 'arm64'], ['Darwin', 'aarch64'], ['Linux', 'armv6l'], ['FreeBSD', 'x86_64'], ['', '']]) {
+      expect(manifestSha256ForHost(json, host(os, arch)), `${os}/${arch}`).toBeNull()
+    }
+    // A record satisfies the pair: it keeps the host's own answers beside its other fields.
+    const record = { did: 'd'.repeat(32), host: 'mac.lan', os: 'Darwin', arch: 'x86_64', home: '/Users/dev' }
+    expect(manifestSha256ForHost(json, record)).toBe('e'.repeat(64))
+    // A manifest without the row's entry (a dev run with the x86-64 helper only) has none for it.
+    expect(manifestSha256ForHost({ v: 1, files: [files[0]] }, host('Darwin', 'x86_64'))).toBeNull()
+    expect(manifestSha256ForHost(null, host('Linux', 'x86_64'))).toBeNull()
   })
 })

@@ -196,3 +196,105 @@ export async function readBundledLinuxHelpers(opts: { isPackaged: boolean; resou
   }
   return helpers.length > 0 ? { ok: true, helpers } : { ok: false, why: NO_LINUX_HELPER }
 }
+
+/* ---------------------------------------------------------------------------
+ * The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490).
+ *
+ * One row per system and architecture a machine can be added on, each with
+ * the one helper file for it, in this fixed order: linux-x64, linux-arm64,
+ * linux-armv7, darwin-arm64, darwin-x64. A row is found by BOTH of the host's
+ * answers, `uname -s` and `uname -m`, each compared by equality: Linux never
+ * reports `arm64` and Darwin never reports `aarch64`, and `x86_64` is two rows
+ * told apart only by the system. The answers select a row and never form a
+ * path. A row's id is also its folder under resources/helper, so its manifest
+ * path is `<id>/aicc-helper`.
+ *
+ * These names are additive. The Linux-only names above (LINUX_HELPER_ROWS,
+ * linuxHelperRow, manifestSha256For, bundledHelperPaths,
+ * readBundledLinuxHelper(s), BundledLinuxHelper) keep working, unchanged,
+ * until every caller has moved to these (plan section 7.8).
+ * ------------------------------------------------------------------------- */
+
+/** A row's id: its folder under resources/helper (`<id>/aicc-helper`). */
+export type HostRowId = 'linux-x64' | 'linux-arm64' | 'linux-armv7' | 'darwin-arm64' | 'darwin-x64'
+
+/** A system a row is for, as `uname -s` names it. */
+export type HostSystem = 'Linux' | 'Darwin'
+
+/** A host's two answers as it gave them: its system (`uname -s`) and its
+ *  architecture (`uname -m`). A machine's record satisfies it: the record
+ *  keeps the host's own architecture answer, never a normalised one, so the
+ *  same two answers find the same row again. */
+export interface HostPair {
+  readonly os: string
+  readonly arch: string
+}
+
+/** What a row's file must be, each read from fixed offsets of the file:
+ *  - `elf64`: a 64-bit little-endian ELF file for `machine`;
+ *  - `elf32-arm-hard-float`: a 32-bit little-endian ELF file for `machine`
+ *    (ARM, 40) whose flags word says EABI version 5 and the hard-float ABI;
+ *  - `mach-o`: a thin 64-bit Mach-O executable for `cpu` that carries a code
+ *    signature. */
+export type HostFileCheck =
+  | { readonly kind: 'elf64'; readonly machine: number }
+  | { readonly kind: 'elf32-arm-hard-float'; readonly machine: number }
+  | { readonly kind: 'mach-o'; readonly cpu: number }
+
+/** One row of the host table: a system, the architecture answers it takes,
+ *  and the one helper file for them. */
+export interface HostHelperRow {
+  readonly id: HostRowId
+  /** The system, as `uname -s` names it. */
+  readonly os: HostSystem
+  /** Every `uname -m` answer the row takes, each compared by equality. */
+  readonly arches: readonly string[]
+  /** How the app names it to the user. */
+  readonly name: string
+  /** Its path in the manifest, and under resources/helper: `<id>/aicc-helper`. */
+  readonly path: string
+  /** Where a dev run finds it. */
+  readonly dev: string
+  /** What its file must be. */
+  readonly check: HostFileCheck
+  /** A vendor ships its assistant CLI for this system. False only for 32-bit
+   *  ARM Linux, which no vendor builds for: a machine there runs plain
+   *  terminals through the helper (plan D7). */
+  readonly vendorCli: boolean
+}
+
+function hostRow(row: Omit<HostHelperRow, 'path'>): HostHelperRow {
+  return Object.freeze({ ...row, path: `${row.id}/aicc-helper`, arches: Object.freeze([...row.arches]), check: Object.freeze({ ...row.check }) })
+}
+
+/** The host table, in its fixed order. The first two rows are the Linux rows
+ *  above (the same paths and dev places), now with their system named. */
+export const HOST_HELPER_ROWS: readonly HostHelperRow[] = Object.freeze([
+  hostRow({ id: 'linux-x64', os: 'Linux', arches: ['x86_64'], name: 'Linux x86-64', dev: DEV_LINUX_HELPER, check: { kind: 'elf64', machine: 62 }, vendorCli: true }),
+  hostRow({ id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', dev: DEV_LINUX_ARM64_HELPER, check: { kind: 'elf64', machine: 183 }, vendorCli: true }),
+  hostRow({ id: 'linux-armv7', os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: { kind: 'elf32-arm-hard-float', machine: 40 }, vendorCli: false }),
+  hostRow({ id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true }),
+  hostRow({ id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true }),
+])
+
+/** The row of a host's system and architecture, as the host gave them, or
+ *  null when the table has none (`armv6l`, a BSD, an empty answer). Both are
+ *  compared by equality only: the host's text selects a row and never forms a
+ *  path. */
+export function hostHelperRow(os: unknown, arch: unknown): HostHelperRow | null {
+  for (const row of HOST_HELPER_ROWS) if (row.os === os && row.arches.some((a) => a === arch)) return row
+  return null
+}
+
+/** The row with this id, or null. */
+export function hostHelperRowById(id: unknown): HostHelperRow | null {
+  for (const row of HOST_HELPER_ROWS) if (row.id === id) return row
+  return null
+}
+
+/** The SHA-256 the manifest gives the helper of the host's row: null when the
+ *  host has no row, or the manifest no entry for it. */
+export function manifestSha256ForHost(json: unknown, host: HostPair): string | null {
+  const row = hostHelperRow(host?.os, host?.arch)
+  return row ? (manifestEntry(json, row.path)?.sha256 ?? null) : null
+}
