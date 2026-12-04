@@ -215,6 +215,12 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(read('docs/USER_GUIDE.md')).toContain('Lines open and close on their own, so several can be open at once, and Escape closes the one you are in.')
   })
 
+  it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
+    const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
+    expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Save sessions**, nothing is asked: each session keeps the account it was on.')
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
+  })
+
   it('the README keeps both hand-merged lines: the update restore and the Usage heading', () => {
     const readme = read('README.md')
     expect(readme).toContain('On Windows they do survive an app update when you choose Save sessions: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
