@@ -613,10 +613,17 @@ const CHECK_LAUNCH_WORDS: LaunchWords = {
  *  is named in the script's own words. 2.1.3-beta.29 (plan step L4.10): an
  *  access list on a Mac's ~/.aicc was refused there, and the Check said the
  *  helper file had not passed its hash check (no answer). planning #527:
- *  every reader of a launcher's answer that says why it failed reads it
- *  here, each in its own words: the Check, a tab's start (session.ts), the
- *  kept-session list (kept.ts), a review's run (review.ts) and the account
- *  read at a start (host-reads.ts). */
+ *  read here, each in its own words: the Check (selfCheck), a tab's start
+ *  (session.ts startHolder), the kept-session list (kept.ts listKept), a
+ *  review's run (review.ts runOnHost) and the account read at a start
+ *  (host-reads.ts readAccountField). Two other readers of a launcher's
+ *  answer name a refusal their own way: the accounts read (host-accounts.ts
+ *  runAccountsRead) reads its script's result before the hash line, as that
+ *  script also refuses after it, and the bridge's stream (ssh-exec.ts
+ *  ExecStream) reads the launcher's lines as they come and carries the
+ *  refusal's word on its error, which session.ts connectOnce says. The rest
+ *  (Remove's list step, the Check's sweep, session.ts leftover) report no
+ *  reason of their own. */
 export function launchFailure(stdout: string, nonce: string, words: LaunchWords): string | null {
   const hash = readHashLine(stdout, nonce)
   if (hash?.state === 'ok') return null
