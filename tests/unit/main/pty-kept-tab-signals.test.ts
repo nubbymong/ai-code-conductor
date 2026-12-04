@@ -3,7 +3,9 @@
  * reaches the session helper through the REAL pty handlers: the tabs Resume
  * restored (pty:tabsRestored; B1d, each with a local agent tab's folder, a
  * bounded string), a tab shown and starting now (pty:tabShown),
- * and a tab closed (pty:kill with no reason). A session an update kept for a
+ * and a tab closed (pty:kill with no reason). aicc_planning#515: the ids of
+ * the tabs an after-update restore brings back, named at the startup load
+ * (pty:tabsComingBack), which only takes a kept session's time limit off. A session an update kept for a
  * restored tab not on screen waits for that tab with no time limit until it
  * is shown, and a close ends it at once (session-helper-take-over.test.ts
  * holds the manager to that). A Restart's kill is not a close: its tab starts
@@ -61,6 +63,7 @@ const told: Array<[string, unknown]> = []
 const kill = handlers.get('pty:kill')!
 const restored = handlers.get('pty:tabsRestored')!
 const shown = handlers.get('pty:tabShown')!
+const comingBack = handlers.get('pty:tabsComingBack')!
 
 const TAB = 'abcdef0123456789abcdee11'
 const OTHER = 'abcdef0123456789abcdee12'
@@ -70,6 +73,7 @@ beforeEach(() => {
   killed.length = 0
   setKeptTabSignals({
     restored: (ids) => { told.push(['restored', [...ids]]) },
+    comingBack: (ids) => { told.push(['comingBack', [...ids]]) },
     shown: (id) => { told.push(['shown', id]) },
     closed: (id) => { told.push(['closed', id]) },
   })
@@ -142,6 +146,36 @@ describe('pty:tabsRestored and pty:tabShown: from the app\'s window only, and on
     ['an id with a path in it', '..\\x'],
   ])('pty:tabShown with %s: dropped', (_what, payload) => {
     shown(fromApp, payload)
+    expect(told).toEqual([])
+  })
+})
+
+describe('pty:tabsComingBack (aicc_planning#515): from the app\'s window only, ids alone, and only a payload that reads', () => {
+  it('the ids of the tabs an after-update restore brings back reach the helper as they are, and as nothing else (not as a restore)', () => {
+    comingBack(fromApp, [TAB, OTHER])
+    expect(told).toEqual([['comingBack', [TAB, OTHER]]])
+  })
+
+  it('an empty list reads (no tab comes back)', () => {
+    comingBack(fromApp, [])
+    expect(told).toEqual([['comingBack', []]])
+  })
+
+  it('another sender, or a subframe of the app\'s window: nothing reaches the helper', () => {
+    comingBack(fromElsewhere, [TAB])
+    comingBack(fromSubframe, [TAB])
+    expect(told).toEqual([])
+  })
+
+  it.each([
+    ['not a list', TAB],
+    ['a list of tabs as pty:tabsRestored names them (ids alone are read here)', [{ id: TAB }]],
+    ['a list with an id that is not a tab id', [TAB, '../x']],
+    ['a list with an empty id', [TAB, '']],
+    ['a list with a non-string id', [TAB, 7]],
+    ['a list longer than any app makes', Array.from({ length: 1001 }, () => TAB)],
+  ])('pty:tabsComingBack with %s: dropped', (_what, payload) => {
+    comingBack(fromApp, payload)
     expect(told).toEqual([])
   })
 })

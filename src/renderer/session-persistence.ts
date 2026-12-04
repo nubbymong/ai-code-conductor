@@ -448,16 +448,18 @@ export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ 
  * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
  * at the resume prompt's turn, after every page the boot chain shows first
  * (the release notes). At its startup load main is told now which tabs come
- * back, the same list the restore sends again later (restoredTabsSignal), so
- * a session the update kept for one of them waits for its tab with no time
- * limit from the load on, however long those pages stay open. Main reads the
- * restore's own signal as a repeat (a session already waiting with no limit
- * is left as it is). A tab that is then not restored after all is closed in
- * main (closeTabsNotRestored). Never throws.
+ * back (pty:tabsComingBack, their ids alone), so a session the update kept
+ * for one of them waits for its tab with no time limit from the load on,
+ * however long those pages stay open. That is all it does (fix round 5): the
+ * tabs are not in the store yet, so main serves nothing for them (their hook
+ * events and status lines would reach no tab) until the restore's own
+ * pty:tabsRestored (restoredTabsSignal), sent once the store holds them. A tab
+ * that is then not restored after all is closed in main
+ * (closeTabsNotRestored). Never throws.
  */
 export function tellMainTabsComingBack(offer: SessionState): void {
   try {
-    window.electronAPI.pty?.tabsRestored?.(restoredTabsSignal(offer.sessions))
+    window.electronAPI.pty?.tabsComingBack?.(offer.sessions.map((s) => s.id))
   } catch {
     /* each kept session keeps its time limit until the restore says so */
   }
@@ -682,9 +684,11 @@ export async function restoreSavedSessions(
 
     useSessionStore.getState().restoreSessions(restoredSessions, savedState.activeSessionId)
     // aicc_planning#423: main is told which tabs came back (restoredTabsSignal
-    // says what of each). After an update the user chose Save sessions for,
-    // main heard the same list at the startup load (aicc_planning#515,
-    // tellMainTabsComingBack), and this is a repeat it leaves as it is.
+    // says what of each), now that the store holds them: a session an update
+    // kept for one is served from a few seconds on, and what it says reaches
+    // its tab. After an update the user chose Save sessions for, main heard
+    // the ids at the startup load (aicc_planning#515, tellMainTabsComingBack),
+    // which only took the time limit off; this still arms the serving.
     try { window.electronAPI.pty?.tabsRestored?.(restoredTabsSignal(restoredSessions)) } catch { /* each kept session keeps its time limit */ }
     // SSH Persistent (Phase 1): rehydrate the left-running registry from the
     // same persisted file BEFORE the save below (which folds it back in via

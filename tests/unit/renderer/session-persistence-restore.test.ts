@@ -18,12 +18,18 @@ let lookup: (id: string) => Promise<Target> = async () => null
 /** aicc_planning#423: what main is told the restore brought back, with the
  *  store's sessions at that moment. */
 const tabsToldRestored: Array<{ tabs: Array<{ id: string; cwd?: string }>; inStore: string[] }> = []
+/** aicc_planning#515: the ids main is told an after-update restore brings
+ *  back (pty:tabsComingBack), with the store's sessions at that moment. */
+const tabsToldComingBack: Array<{ ids: string[]; inStore: string[] }> = []
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   session: { save, clear: vi.fn(async () => true), load: vi.fn(), hasSaved: vi.fn() },
   logsdb: { getResumeTarget: (id: string) => lookup(id) },
-  pty: { tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => { tabsToldRestored.push({ tabs: structuredClone(tabs), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) } },
+  pty: {
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => { tabsToldRestored.push({ tabs: structuredClone(tabs), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) },
+    tabsComingBack: (ids: string[]) => { tabsToldComingBack.push({ ids: structuredClone(ids), inStore: useSessionStore.getState().sessions.map((s) => s.id) }) },
+  },
 }
 
 const { restoreSavedSessions, buildSessionState, buildSessionStateWithResumeTargets, hydrateDetachedFromSavedState, markSavedForUpdate, restoreOfferAtStart, tellMainTabsComingBack } = await import('../../../src/renderer/session-persistence')
@@ -550,10 +556,13 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
  * aicc_planning#515 (fix round 4): a start after an update the user chose
  * Save sessions for restores at the resume prompt's turn, after the release
  * notes. Main hears at the startup load which tabs come back
- * (tellMainTabsComingBack), so a session the update kept for one is off its
- * 5-minute limit from then. The restore's own word later is the same list
- * (main reads it as a repeat). If that restore does not land, a tab it did not
- * bring back is closed in main, so its kept session ends as before.
+ * (tellMainTabsComingBack, pty:tabsComingBack, ids alone), so a session the
+ * update kept for one is off its 5-minute limit from then. Fix round 5: that
+ * is all it is; pty:tabsRestored, which arms the kept session's serving (its
+ * hook events and status lines reach the tab from then), is told only by the
+ * restore, once the store holds the tabs. If that restore does not land, a
+ * tab it did not bring back is closed in main, so its kept session ends as
+ * before.
  */
 describe('restoreSavedSessions -- main hears at the startup load which tabs an after-update restore brings back (aicc_planning#515)', () => {
   const DID = '0123456789abcdef0123456789abcdef'
@@ -569,9 +578,14 @@ describe('restoreSavedSessions -- main hears at the startup load which tabs an a
   ])
   const api = () => (globalThis as any).window.electronAPI
 
-  it('the startup load names every tab, before any is in the store, exactly as the restore names them later', async () => {
+  it('the startup load names every tab by its id alone, before any is in the store, and says nothing of a restore; the restore then tells main once, as the store holds the tabs', async () => {
     tabsToldRestored.length = 0
+    tabsToldComingBack.length = 0
     tellMainTabsComingBack(every())
+    expect(tabsToldComingBack).toEqual([{ ids: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], inStore: [] }])
+    expect(tabsToldRestored, 'no restore is told before the tabs are in the store').toEqual([])
+    expect(await restoreSavedSessions(every(), ref(), { ...deps(), afterUpdate: true })).toBe(true)
+    expect(tabsToldComingBack).toHaveLength(1)
     expect(tabsToldRestored).toEqual([{
       tabs: [
         { id: 'a', cwd: 'C:/work' },
@@ -583,12 +597,8 @@ describe('restoreSavedSessions -- main hears at the startup load which tabs an a
         { id: 'g' },
         { id: 'h' },
       ],
-      inStore: [],
+      inStore: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
     }])
-    expect(await restoreSavedSessions(every(), ref(), { ...deps(), afterUpdate: true })).toBe(true)
-    expect(tabsToldRestored).toHaveLength(2)
-    expect(tabsToldRestored[1].tabs).toEqual(tabsToldRestored[0].tabs)
-    expect(tabsToldRestored[1].inStore).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
   })
 
   it('never throws: no pty bridge, a bridge that throws, or a set that does not read', () => {
@@ -596,7 +606,7 @@ describe('restoreSavedSessions -- main hears at the startup load which tabs an a
     try {
       api().pty = undefined
       expect(() => tellMainTabsComingBack(every())).not.toThrow()
-      api().pty = { tabsRestored: () => { throw new Error('the bridge is gone') } }
+      api().pty = { tabsComingBack: () => { throw new Error('the bridge is gone') } }
       expect(() => tellMainTabsComingBack(every())).not.toThrow()
       api().pty = pty
       expect(() => tellMainTabsComingBack({ sessions: [null] } as unknown as SessionState)).not.toThrow()

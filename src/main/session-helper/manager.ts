@@ -517,8 +517,8 @@ const STORE_LOCK = '.lock'
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
  *  from the start until Resume restores its tab (the resume prompt left open,
  *  or answered Don't open; after an update the user chose Save sessions for,
- *  the renderer names the tabs coming back at its startup load, before the
- *  release notes, aicc_planning#515), and from the moment its tab is first
+ *  until the renderer names the tabs coming back at its startup load, before
+ *  the release notes, aicc_planning#515: tabsComingBack), and from the moment its tab is first
  *  shown (its launch may wait at its account picker: Settings, Accounts,
  *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
  *  its terminal only when it is shown (App.tsx renders it with display:
@@ -701,6 +701,11 @@ interface KeptForTab {
   record: HolderRecord
   timer: ReturnType<typeof setTimeout> | null
   shown?: true
+  /** aicc_planning#515: the startup load after an update named its tab as
+   *  coming back (tabsComingBack), which took its time limit off. Its tab is
+   *  not in the renderer's store yet, so nothing is served for it until the
+   *  restore's own word (restoredTabs), which arms `serve` and clears this. */
+  comingBack?: true
   serve?: ReturnType<typeof setTimeout>
   /** B1e: its keeper's hook route, from its serving while its tab is not shown. */
   hooks?: HookRoute
@@ -2394,23 +2399,51 @@ export class SessionHelperManager implements MachinesSource {
    * The limit runs again from when the tab is shown (tabShown); a closed tab
    * ends it at once (tabClosed). One kept for a tab not among them keeps its
    * limit. aicc_planning#515: after an update the user chose Save sessions
-   * for, the renderer names the same tabs at its startup load too, before the
-   * restore; the restore's own call is then a repeat, and changes nothing for
-   * a session already waiting with no limit (its timer is gone).
+   * for, the renderer named its tabs at its startup load (tabsComingBack),
+   * which took the limit off and served nothing; the restore's call is the
+   * one that arms the serving for those, as for any other.
    *
    * B1d: each such session is served its Conductor tool calls if its tab is
    * still not shown UNSEEN_SERVE_AFTER_MS from now (serveUnseen), under the
    * tab's id, with the tab's configured folder (`cwd`) for its canvas roots.
+   * From now on, not before: the tabs are in the renderer's store, so the
+   * hook events and status lines its serving delivers (B1e) reach a tab.
    */
   restoredTabs(tabs: ReadonlyArray<RestoredTab>): void {
     const open = new Map(tabs.map((t) => [t.id, t.cwd]))
     for (const [sid, e] of this.keptForTabs) {
-      if (e.shown || !e.timer || !open.has(e.kept.label)) continue
-      clearTimeout(e.timer)
-      e.timer = null
+      if (e.shown || !open.has(e.kept.label)) continue
+      if (e.timer) {
+        clearTimeout(e.timer)
+        e.timer = null
+      } else if (!e.comingBack) continue
+      e.comingBack = undefined
       this.deps.log(`[session-helper] ${sid}: tab ${e.kept.label} was restored, so the session is kept for it until the tab is shown and takes it over, or is closed`)
       const cwd = open.get(e.kept.label)
       e.serve = setTimeout(() => this.serveUnseen(sid, e, cwd), this.deps.unseenServeAfterMs ?? UNSEEN_SERVE_AFTER_MS)
+    }
+  }
+
+  /**
+   * aicc_planning#515: the start after an update the user chose Save sessions
+   * for restores its tabs only once the pages it opens with (the release
+   * notes) are closed, and the renderer names them at its startup load, before
+   * those pages. A session kept for one of them waits for it with no time
+   * limit from now, however long the pages stay open. That is all: its tab is
+   * not in the renderer's store yet, so nothing is served for it here (a hook
+   * event or a status line delivered now would reach no tab, and be lost). Its
+   * events stay queued in its holder until the restore's own word
+   * (restoredTabs) arms the serving. A tab named here that the restore does
+   * not bring back is closed (tabClosed), which ends its session.
+   */
+  tabsComingBack(ids: ReadonlyArray<string>): void {
+    const back = new Set(ids)
+    for (const [sid, e] of this.keptForTabs) {
+      if (e.shown || !e.timer || !back.has(e.kept.label)) continue
+      clearTimeout(e.timer)
+      e.timer = null
+      e.comingBack = true
+      this.deps.log(`[session-helper] ${sid}: tab ${e.kept.label} comes back once the pages the app opens with are closed, so the session is kept for it with no time limit until then`)
     }
   }
 
@@ -2862,9 +2895,12 @@ setKeptLaunchCheck((appPtyId) => current?.keepsLaunchOf(appPtyId) === true)
 // to take over (S16 step 5), the same way.
 setKeptTakeOver((appPtyId, provider, size, account) => current?.takeOverKept({ sessionId: appPtyId, kind: provider }, size, account) ?? null)
 // And what the renderer says of its restored tabs (aicc_planning#423: the
-// tabs Resume restored, one shown, one closed) reaches it the same way.
+// tabs Resume restored, one shown, one closed; aicc_planning#515: the tabs an
+// after-update restore brings back, named at the startup load) reaches it the
+// same way.
 setKeptTabSignals({
   restored: (tabs) => current?.restoredTabs(tabs),
+  comingBack: (ids) => current?.tabsComingBack(ids),
   shown: (appPtyId) => current?.tabShown(appPtyId),
   closed: (appPtyId) => current?.tabClosed(appPtyId),
   // B1e: and whether one waits for its tab's take-over (no transcript is bound from it until then).

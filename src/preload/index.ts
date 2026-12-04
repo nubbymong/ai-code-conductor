@@ -288,6 +288,10 @@ export interface ElectronAPI {
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
     tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+    /** aicc_planning#515: the ids of the tabs an after-update restore brings
+     *  back, named at the startup load, before any is restored: a session the
+     *  update kept for one waits for it with no time limit from then. */
+    tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
     onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
@@ -1157,6 +1161,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
     kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
     tabsRestored: (tabs) => ipcRenderer.send(IPC.PTY_TABS_RESTORED, tabs),
+    tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
