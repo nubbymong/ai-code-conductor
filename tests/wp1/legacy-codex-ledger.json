@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "c20e8d8780f5975319653947156bc8d22151ba1d4b2e1be6feee208cdffd42f9",
-  "manifestHead": "59a84c6c1a9fcf4db8b7d701602f73ca0bae2229",
+  "manifestHead": "831e38356608ae1009abd855c5648a34850f392d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6046,7 +6046,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "2.1.3-beta.28 (aicc_planning#514) module (src/renderer/utils/closeDialogText.ts): the close and update dialogs say what each choice does to the tabs open, with counts; its comment names the Claude Code and Codex tabs as the agent sessions that restart and pick up their conversations; text only, no provider name compared, no Codex code path (WP1.68); tests/unit/renderer/close-dialog-text.test.ts, tests/unit/renderer/close-dialogs-tokens.test.tsx",
+      "evidence": "2.1.3-beta.28 (aicc_planning#514) module (src/renderer/utils/closeDialogText.ts): the close and update dialogs say what each choice does to the tabs open, with counts; its comment names the local Claude Code and Codex tabs as the agent sessions that restart and pick up their conversations, and where each conversation is saved (a Codex session's by pty-manager.ts keptCodexConversations); text only, no provider name compared, no Codex code path (WP1.68); tests/unit/renderer/close-dialog-text.test.ts, tests/unit/renderer/close-dialogs-tokens.test.tsx",
       "note": "created by 2.1.3-beta.28 aicc_planning#514; pure"
     },
     {

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-04T00:23:35.978Z",
-  "head": "59a84c6c1a9fcf4db8b7d701602f73ca0bae2229",
-  "tree": "7fc9fdfdec4fd73b2fbfb2a24bb7ba6c3fc3ec2a",
+  "generatedAt": "2026-12-04T01:15:17.584Z",
+  "head": "831e38356608ae1009abd855c5648a34850f392d",
+  "tree": "1c98c23becbb045d9f5e5d32c8afb26f9b15e753",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4332,
+  "trackedFileCount": 4333,
   "excludedFileCount": 725,
-  "scannedFileCount": 3607,
+  "scannedFileCount": 3608,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -4098,7 +4098,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 1
+      "lineCount": 3
     },
     {
       "path": "src/renderer/utils/heldTerminalLost.ts",
@@ -10085,7 +10085,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 625,
+      "lineCount": 628,
       "truncated": true
     },
     {
