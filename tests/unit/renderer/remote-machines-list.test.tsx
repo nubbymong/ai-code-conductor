@@ -111,7 +111,8 @@ describe('each card, as the mockup draws it', () => {
     expect(mark('legacy-box').dataset.kind).toBe('linux')
     expect(mark('attic-server').dataset.kind).toBe('ubuntu')
     expect(mark('attic-server').dataset.dim).toBe('true')
-    expect(mark('attic-server').getAttribute('aria-label')).toBe('Ubuntu, not reachable')
+    // planning #518: the mark is decoration now; the card's pill and facts say it is not reachable.
+    expect(mark('attic-server').style.opacity).toBe('0.55')
     expect(mark('build-box').dataset.dim).toBeUndefined()
   })
 

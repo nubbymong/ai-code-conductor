@@ -68,6 +68,19 @@
   --surface-sunken: #0c121a;
   --surface-overlay: #222c39;
 
+  /* A machine's mark on its Machines page card (planning #518,
+     MachineMark.tsx): a low relief in the card's own surface, so its five
+     tones are the panel's colour, lighter and darker. Solid colours, not
+     see-through, so where two edges meet they do not add up. The light theme
+     mixes its own panel the same way (the var resolves there); the strengths
+     are tuned on the dark panel, where the light edge is 1.75:1 and the faces
+     1.05:1 to 1.11:1, so the text reads first. */
+  --mark-light: color-mix(in srgb, var(--surface-panel), #fff 18%);
+  --mark-shade: color-mix(in srgb, var(--surface-panel), #000 70%);
+  --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 4.5%);
+  --mark-plate: color-mix(in srgb, var(--surface-panel), #fff 2%);
+  --mark-ink: color-mix(in srgb, var(--surface-panel), #000 50%);
+
   --border-subtle: #1f2731;
   --border-strong: #33404f;
 
