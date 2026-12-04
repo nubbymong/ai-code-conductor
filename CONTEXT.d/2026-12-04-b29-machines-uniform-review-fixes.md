@@ -79,7 +79,7 @@ Round 2 (one MINOR left by the recheck): the third line is out again.
   and -figure are back; the name is cut first (whole in the toggle's tooltip), the figure never.
   The step 1 fragment's open point that the note "still takes the line's reset cell" is no longer
   true.
-- The room: the bar's track is 96 px at the Usage floor (402 px). accounts-widths.test.ts measures
+- The room (Round 3 below replaces these numbers): the bar's track is 96 px at the Usage floor (402 px). accounts-widths.test.ts measures
   the caption in the page's Inter, en-US and en-GB: the figure is whole beside the name; Fable,
   Opus and Sonnet fit with any figure to 99% used, Fable and Opus with 100% used. The decision
   asked that the longest label plus "100% used" fit its tracks: it does not, by 4 px for a used-up
@@ -90,3 +90,72 @@ Round 2 (one MINOR left by the recheck): the third line is out again.
   alone: for the owner.
 - Measured, not seen: how the caption sits over the bar (baseline 2 px above the line's other
   words) is owed a look in the pre-stable review, with the light-theme marks.
+
+Round 3 (owner-directed): Resets as the time from now, a Resets soonest sort, the widths.
+
+Where this round differs from the rounds above or from 2026-12-04-b29-machines-uniform.md (the
+day-and-time wording, the 164 px Resets track, the 96 px bar floor, the 228 px before Resets,
+the used-up Sonnet cut), this round is the later.
+
+- Why. The day and time needed a 164 px track and read slowly. The owner, 4 Dec 2026: "WHy dont
+  you simply have resets represented in a number of hours from now", and, of the sort it makes
+  possible: "Yes then you have a good numeric people can ordeer by if they wish".
+- What the column says. The time from now, in whole units rounded down, so a reset is never
+  said to be sooner than it is: "in 42m", "in 2h 14m", "in 2h" on the hour, "in 3d 4h" from a
+  day; "in 1m" under a minute, never "in 0m". A used-up window: "back in 2h 14m" (still the one
+  red phrase). A window past its reset (0% used): "reset 12m ago", "reset 3h ago", "reset 2d
+  ago", "reset just now" under a minute; at its reset time exactly it has reset. The heading
+  stays "Resets" and the cell does not repeat the word. The words are the same in every locale.
+- Tooltip. The exact day and time is the cell's title, in resetDayTime's words: "Resets Tomorrow
+  8:50 am", "Back Tomorrow 8:50 am", "Reset Today 1:05 pm". The line's toggle covers the cell,
+  so the toggle takes that title while the pointer is over a reset, cut or not.
+- Live. The page's one clock (every 30 s; every second while a rate limit counts down) redraws
+  the countdown. It keeps no timer while the page is kept open behind another tab or is closed,
+  and draws afresh when it is shown again (fake-timer tests: two page timers for eleven lines,
+  none hidden, none closed).
+- Sort. A fourth choice, Resets soonest ('reset'): the line whose 5-hour or weekly account-wide
+  window resets soonest comes first, a used-up one by when it is back, lines with no reset ahead
+  last, ties by name. The reset that set a line's place is in medium weight and the primary
+  colour (a used-up one stays red). The medium window label, the Most room now line and the free
+  group's room rule stay Room's (the 5-hour window, else the week); the free group's note says
+  "soonest reset first". Room stays the default; a saved 'reset' is read back; an unknown saved
+  value opens on Room. Entries carry the reset time, not a countdown, so the clock ticking never
+  moves a line (red under a mutant that stores whole minutes from now).
+- Widths, measured in the page's Inter at 12 px with tabular figures (font-advance.ts now takes
+  a weight: fvar, avar and HVAR). Widest Resets value: "back in 23h 59m" (every used-up value in
+  two-digit hours and minutes is as wide), 95.92 px regular and 96.74 px medium. With 2 px for
+  kerning the track is 99 px (was 164). The 65 px went to the bar's floor (96 to 161), so the
+  Usage floor stays 402 and WIDE_FROM_PX stays 1150. Others, for scale: "back in 6d 23h" 84.98,
+  "reset 59m ago" 82.58, "reset 999d ago" 87.20, "back in 99d 23h" 92.76. A reset 100 days or
+  more away would be cut; no window reaches that (a week, or a month for Codex).
+- Caption at the 161 px floor: every Claude name (Fable, Opus, Sonnet) fits whole beside every
+  figure it can show, 90% to 100% and the "~" estimates, widest "Sonnet ~100% used" at 107.36
+  px. Codex's "GPT-5.3-Codex-Spark Weekly" is still cut (222.82 px with "92% used"); its figure
+  is whole and the tooltip holds the whole phrase. The used-up Sonnet cut is gone, and with it
+  the open point that a wider bar floor was for the owner.
+- Header wait: the tracks before Resets are 293 px at the floor (were 228). "Usage" and a wait
+  under ten minutes are 285.01 px and fit on one line; a wait of an hour or more is 302.23 px
+  (316.50 for a 30-day wait) and wraps to exactly two lines, as before. A wait of ten minutes to
+  an hour is 292.15 px, within kerning of the track: one line or two, never three.
+- NIT (a), from the Round 2 recheck, for the pre-stable look. The caption puts the hot line's
+  bar at the bottom of its 20 px row instead of the middle. The review put it as the gap between
+  the 5h and Weekly bars growing from 20 to 24 px. From the classes: a plain line's 4 px bar sits
+  8 px down its row and the caption's bar 16 px down, so the space between the two bars grows
+  from 16 to 24 px and their pitch from 20 to 28. The caption's descenders end about 1.5 px above
+  the bar. Both are measured from the classes, not seen; the pre-stable look checks both, with
+  the light-theme marks.
+- NIT (b): the release sweep item for this work is now "the caption over the bar" and "Resets as
+  time from now", and beta.29's changelog must say both. No changelog entry is in this branch;
+  beta.28's released entry and its pin (beta28-release-copy.test.ts) are left as they are.
+- Surfaces. The Feature Guide (Accounts and the Codex line), the Account usage tip, the tour step
+  and the user guide's Codex usage section say the new reset words and the four sorts.
+  beta27-release-copy.test.ts now pins only the three sort labels beta.27 shipped. Still owed at
+  the release sweep: README.md's Accounts paragraph (it lists Room, Weekly or Name) and the
+  changelog.
+
+Still open after Round 3:
+
+- The ADR-009 pass for HeldSession.tabId and accountId over the preload bridge is unchanged:
+  owed in the pre-stable round.
+- The medium-weight measure relies on the helper's HVAR reading; its own check is that tabular
+  figures keep one width at 400, 500 and 900 and that text widens with weight.
