@@ -27,9 +27,11 @@ HeldSession.tabId and HeldSession.accountId (ADR-009 path, recorded for the pre-
 - tabId is set only while a tab shows the session, and only in the shape of the app's own session
   ids.
 - accountId comes from the app's last save of its tabs (noteSavedTabs). It keeps a profile id and a
-  registry account id per tab, each only in its own id shape, and passes on the one of the
-  session's own provider (one provider-name conditional in main, outside the WP1.55 core scope; the
-  WP1 ledger records it).
+  registry account id per tab, each only in its own id shape, and passes on the registry id when
+  the tab has one, else the profile id. Main compares no provider name (the provider-name ratchet
+  holds it to that): the page looks the id up under the session's own provider, so an id of the
+  other provider's accounts names nothing. A first cut compared the provider in main; the guards
+  caught it (the ratchet's ceiling, and a comment that named the retired settings tab).
 - Minimal by design: two optional strings on an answer the page already reads, no new channel.
 
 Resets column (the owner, on beta.27: the reset date and time had no column of their own):
