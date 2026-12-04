@@ -216,7 +216,7 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Add an account', value: 'Add account, in the page\'s header' },
     ],
     proTip:
-      'Escape closes the open line, and one line is open at a time, so the page stays one line per account while you work down it.',
+      'Open two lines at once to compare their accounts, and Escape closes the line you are in. A **~** before a figure marks an estimate from an older reading.',
     bullets: [
       'Every **Claude Code and Codex** account, one line each',
       '**In use**, **Not in use** and **Not usable now**',
