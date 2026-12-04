@@ -15,7 +15,9 @@
 //     with the go-back line for beta.27;
 //   - what it says of the dialogs, the Accounts page and the SSH tab is the
 //     words the app uses, and the surfaces beside it no longer say a line is
-//     the only one open.
+//     the only one open;
+//   - the surfaces that say an update with Save sessions asks nothing also
+//     say an update from beta.27 or earlier still asks once.
 // beta27-release-copy.test.ts keeps what beta.27's own entry said.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -56,11 +58,15 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     const w = warning('The update onto this version still asks you to resume your sessions, once')
     expect(w).toContain('because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update')
     expect(w).toContain('the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab')
-    expect(w).toContain('answer the resume prompt within five minutes of this version opening, or those sessions are ended')
+    expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
     expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
     // The same words the Feature Guide holds, and the five minutes the session helper keeps.
     expect(flat(section('machines'))).toContain('(an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
     expect(read('src/main/session-helper/manager.ts')).toContain('const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000')
+    // The limit starts again when the tab is first shown, while its launch may
+    // wait at its account question (manager.ts tabShown), and the Feature Guide says so.
+    expect(read('src/main/session-helper/manager.ts')).toContain("e.timer = this.keptWait(sid, e.record, ' of being shown')")
+    expect(flat(section('machines'))).toContain('So is one whose tab, once shown, waits at its account question (Settings, Accounts, Resuming sessions set to Ask each time) for more than five minutes.')
     // The setting's own words, and the rule: an update's restore carries each tab on its own account, whatever the setting says.
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('<option value="ask">Ask each time, with that account already chosen</option>')
     expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: true })).toBe(true)
@@ -76,13 +82,20 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     const manager = read('src/main/session-helper/manager.ts')
     expect(manager).toContain("if (this.os !== 'windows' || this.quitting) return out")
     expect(flat(section('known-issues'))).toContain('waits two minutes for the new version, counted from when the old version closes')
+    // The Feature Guide says the same two minutes for the Claude Code and Codex sessions it keeps, not only for terminals.
+    expect(flat(section('known-issues'))).toContain('With Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper keeps through an app update waits the same two minutes.')
+    expect(flat(section('known-issues'))).toContain('A held Claude Code or Codex session ends the same way, and its tab resumes its conversation in a new session.')
+    expect(flat(section('machines'))).toContain('you choose Save sessions on the update dialog and the new version opens within two minutes of the old one closing')
   })
 
   it('warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
     const w = warning('A Claude Code tab over SSH is matched to one of your accounts')
     expect(w).toContain('by the email in the .claude.json file in your home folder on that machine')
+    // It names the account whose line gets the figures: the one in that file, not the one the tab runs on.
+    expect(w).toContain('signed in as another account, the tab\'s status line still names the account in that .claude.json file, so the Accounts page shows the tab\'s figures on that account\'s line and counts it In use.')
     expect(w).toContain('Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
     const knowledge = flat(section('known-issues'))
+    expect(knowledge).toContain('the tab\'s status line names the account in that file, and the Accounts page shows the tab\'s figures on that account\'s line')
     expect(knowledge).toContain('Accounts page and SSH tabs: a Claude Code tab over SSH is matched to one of your accounts by the email in the .claude.json file in your home folder on that machine.')
     expect(knowledge).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
   })
@@ -219,6 +232,17 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
     expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Save sessions**, nothing is asked: each session keeps the account it was on.')
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
+  })
+
+  it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
+    const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
+    const accountsTip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
+    expect(accountsTip.variants.primary.body).toContain(`each session keeps the account it was on. ${once}`)
+    const updateTip = TIPS_LIBRARY.find((t) => t.id === 'tip.update-keeps-terminals')!
+    expect(updateTip.variants.primary.body).toContain(`however long those pages stay open. ${once}`)
+    expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
+    expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
+    expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
   })
 
   it('the README keeps both hand-merged lines: the update restore and the Usage heading', () => {
