@@ -37,8 +37,11 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   neither --continue nor --resume (pty-manager.ts claudeCmdWith; the mark
  *   it reads, sshReachedClaudeRunning, is never saved).
  * - the rest of the Terminal only tabs: each restarts as a new terminal.
- * - a sign-in or install tab (transient): never saved, it closes and does not
- *   come back.
+ * - a tab the app opened to sign in on a machine you added (hostSignIn.ts)
+ *   or to install or update a program (commandTerminal.ts): transient, never
+ *   saved, it closes and does not come back. A local sign-in tab (Add account,
+ *   Sign in again) is not transient: it is saved, and counts as a Terminal
+ *   only tab.
  */
 
 /** What the dialogs read of an open tab (a sessionStore Session is one). */
@@ -83,17 +86,18 @@ export function sshKeepsRunning(t: CloseDialogTab): boolean {
 }
 
 /** An agent session tab that started nothing (see the file's head). A
- *  Terminal only tab is never this kind, and a sign-in or install tab is
- *  counted as one before this is asked. */
+ *  Terminal only tab is never this kind, and a transient tab (a sign-in on a
+ *  machine you added, an install) is counted as one before this is asked. */
 function startedNothing(t: CloseDialogTab): boolean {
   return t.neverStarted === true && !t.shellOnly
 }
 
 /** The update dialog's question to main: the open local tabs that are saved
- *  (not a sign-in or install tab), split into agent sessions and Terminal
- *  only tabs. Only a local tab's session can be held by the helper here, and
- *  a tab that has not started has no session to hold, so it is not asked
- *  about: the agent ids named are exactly the tabs counted as resume. */
+ *  (not a transient tab, which is never saved), split into agent sessions
+ *  and Terminal only tabs. Only a local tab's session can be held by the
+ *  helper here, and a tab that has not started has no session to hold, so it
+ *  is not asked about: the agent ids named are exactly the tabs counted as
+ *  resume. */
 export function updateKeepQuestion(tabs: ReadonlyArray<CloseDialogTab>): UpdateKeepTabs {
   const local = tabs.filter((t) => t.sessionType === 'local' && !t.transient)
   return {
@@ -238,10 +242,10 @@ const QUIT_LINES = {
 } satisfies Record<string, KindLine>
 
 const ONE_OFF_LINE: KindLine = {
-  one: '1 sign-in or install tab closes and does not come back.',
-  many: '{n} sign-in or install tabs close and do not come back.',
+  one: '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
+  many: '{n} tabs the app opened to sign in on a machine you added, or to install or update a program, close and do not come back.',
   it: 'It closes and does not come back.',
-  all: 'All {n} sign-in or install tabs close and do not come back.',
+  all: 'All {n} tabs the app opened to sign in on a machine you added, or to install or update a program, close and do not come back.',
 }
 
 /** The lead-in, with the button's own name, so the lines below it read as

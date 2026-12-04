@@ -127,7 +127,7 @@ describe('the update dialog', () => {
     expect(text.close).toBe('Close sessions ends 4 and closes every tab; the 3 SSH sessions keep running on their hosts.')
   })
 
-  it('what keeps running first, then what stops: kept, SSH Persistent, restart, SSH restart, terminals, sign-in or install tabs', () => {
+  it('what keeps running first, then what stops: kept, SSH Persistent, restart, SSH restart, terminals, tabs opened to sign in on a machine or to install', () => {
     const tabs = [...many(4, () => agent()), ...many(2, () => sshPersistent()), ...many(2, () => sshPlain()), ...many(3, () => terminal()), signIn(), signIn()]
     expect(closeDialogText('update', tabs, { agents: 2, terminals: 1 }).lines).toEqual([
       '3 keep running through the update and come back in the same tabs.',
@@ -135,7 +135,7 @@ describe('the update dialog', () => {
       '2 restart and pick up their conversations.',
       '2 SSH sessions restart.',
       '2 terminals restart as new terminals.',
-      '2 sign-in or install tabs close and do not come back.',
+      '2 tabs the app opened to sign in on a machine you added, or to install or update a program, close and do not come back.',
     ])
   })
 
@@ -147,7 +147,7 @@ describe('the update dialog', () => {
       '1 restarts and picks up its conversation.',
       '1 SSH session restarts.',
       '1 terminal restarts as a new terminal.',
-      '1 sign-in or install tab closes and does not come back.',
+      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
     ])
   })
 
@@ -168,7 +168,7 @@ describe('the update dialog', () => {
     expect(closeDialogText('update', many(2, () => sshPersistent()), none).lines).toEqual(['All 2 SSH sessions keep running on their hosts and reconnect.'])
     expect(closeDialogText('update', many(2, () => sshPlain()), none).lines).toEqual(['All 2 SSH sessions restart.'])
     expect(closeDialogText('update', many(2, () => terminal()), none).lines).toEqual(['All 2 terminals restart as new terminals.'])
-    expect(closeDialogText('update', [signIn(), signIn()], none).lines).toEqual(['All 2 sign-in or install tabs close and do not come back.'])
+    expect(closeDialogText('update', [signIn(), signIn()], none).lines).toEqual(['All 2 tabs the app opened to sign in on a machine you added, or to install or update a program, close and do not come back.'])
     // Every tab kept, agent sessions and terminals alike: one line, All.
     expect(closeDialogText('update', [...many(2, () => agent()), ...many(3, () => terminal())], { agents: 2, terminals: 3 }).lines).toEqual([
       'All 5 keep running through the update and come back in the same tabs.',
@@ -206,10 +206,10 @@ describe('a tab that has not started (neverStarted)', () => {
     expect(closeDialogCounts('close', tabs, none)).toMatchObject({ kept: 0, ssh: 0, notStarted: 3, resume: 1, sshRestart: 1 })
   })
 
-  it('a Terminal only tab and a sign-in or install tab are never this kind, shell-only or not', () => {
+  it('a Terminal only tab and a tab opened to sign in on a machine or to install are never this kind, shell-only or not', () => {
     const c = closeDialogCounts('update', [terminal({ neverStarted: true }), { ...signIn(), neverStarted: true }, idle()], none)
     expect(c).toMatchObject({ notStarted: 1, fresh: 1, oneOff: 1 })
-    // The sign-in or install tab is counted first, whatever else its record says.
+    // The tab opened to sign in on a machine or to install is counted first, whatever else its record says.
     expect(closeDialogCounts('close', [{ id: id(), sessionType: 'local', transient: true, neverStarted: true }, agent()], none)).toMatchObject({ notStarted: 0, oneOff: 1, resume: 1 })
   })
 
@@ -228,7 +228,7 @@ describe('a tab that has not started (neverStarted)', () => {
     expect(lines([agent(), ...many(2, () => idle()), signIn()])).toEqual([
       '1 restarts and picks up its conversation.',
       '2 tabs that have not started come back as they are.',
-      '1 sign-in or install tab closes and does not come back.',
+      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
     ])
     expect(lines([idle()])).toEqual(['It has not started and comes back as it is.'])
     expect(lines(many(3, () => idle()))).toEqual(['All 3 tabs have not started and come back as they are.'])
@@ -300,7 +300,7 @@ describe('the quit dialog', () => {
       '1 stops now and picks up its conversation at the next launch.',
       '1 SSH session stops now and starts again at the next launch.',
       '1 terminal closes and opens again as a new terminal at the next launch.',
-      '1 sign-in or install tab closes and does not come back.',
+      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
     ])
   })
 

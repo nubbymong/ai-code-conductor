@@ -107,7 +107,7 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
       '3 keep running through the update and come back in the same tabs.',
       '2 SSH sessions keep running on their hosts and reconnect.',
       '1 restarts and picks up its conversation.',
-      '1 sign-in or install tab closes and does not come back.',
+      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
       'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
     ])
     expect(byTest('close-dialog-lead')?.textContent).toBe('With Save sessions:')
@@ -154,7 +154,7 @@ describe('CloseDialog says what each choice does to the tabs open (aicc_planning
       '2 SSH sessions keep running on their hosts and reconnect at the next launch.',
       '3 stop now and pick up their conversations at the next launch.',
       '1 terminal closes and opens again as a new terminal at the next launch.',
-      '1 sign-in or install tab closes and does not come back.',
+      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
       'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
     ])
   })
