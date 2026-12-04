@@ -627,7 +627,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   />
                   <span>
                     Claude Code and Codex sessions through the session helper
-                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Claude Code or Codex session on this computer starts inside the session helper, launched exactly as before. It does not survive a crash yet: when you open the app again, the session is ended and its tab resumes the conversation as before. Quitting normally ends it. On Windows it keeps running through an app update when you choose Save sessions, for up to two minutes until the new version opens: resume your sessions within five minutes of that and its tab takes the same session over. On Windows, ending a session also ends every program it started, even one it opened in a window of its own. SSH sessions are not affected. Applies to sessions started after the change. The Machines page lists them. Insights' Claude Code report runs this way too.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Claude Code or Codex session on this computer starts inside the session helper, launched exactly as before. It does not survive a crash yet: when you open the app again, the session is ended and its tab resumes the conversation as before. Quitting normally ends it. On Windows it keeps running through an app update when you choose Save sessions, for up to two minutes until the new version opens, which reopens your tabs by itself once the pages it opens with are closed: within five minutes of it opening, its tab takes the same session over. On Windows, ending a session also ends every program it started, even one it opened in a window of its own. SSH sessions are not affected. Applies to sessions started after the change. The Machines page lists them. Insights' Claude Code report runs this way too.</span>
                   </span>
                 </label>
                 {/* 2.1.3-beta.17 (plan section A2): remote sessions through the session helper, a preview (Windows). */}
@@ -708,7 +708,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   </select>
                 </Field>
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Only matters with two or more Claude accounts. Applies when the app restarts and reopens your sessions. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
+                  Only matters with two or more Claude accounts. Applies when the app reopens your sessions. After an update where you chose Save sessions, each session carries on as it was, with nothing asked. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
                 </p>
               </Section>
             </AccountsSurface>

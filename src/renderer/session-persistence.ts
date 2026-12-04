@@ -9,6 +9,7 @@ import { markSessionForResumePicker } from './utils/resumePicker'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { isProviderId } from '../shared/providers/ids'
+import { compareVersions, releaseLine } from '../shared/version-order'
 import { tryGetRendererProvider } from './providers/core'
 // Type-only: livenessStore imports persistSessionState from THIS module, so a
 // value import of either store here closes a renderer import cycle (benign
@@ -354,6 +355,38 @@ export async function loadSavedStateAtStartup(deps: {
 }
 
 /**
+ * aicc_planning#515: the saved set Save sessions on the UPDATE dialog writes,
+ * marked as saved for an update by `version` (the app's own). Only that save
+ * marks it: a quit's Save, the autosave and every other write build a set
+ * without the mark (buildSessionState), so a later write drops it.
+ */
+export function markSavedForUpdate(state: SessionState, version: string): SessionState {
+  return { ...state, savedForUpdate: { fromVersion: version } }
+}
+
+/**
+ * aicc_planning#515: how this start offers the saved set. `atOnce` when it
+ * was saved for an app update (markSavedForUpdate) by a version older than
+ * this one (`currentVersion`): the start that follows that update reopens it
+ * with no resume prompt, each tab on the account it was on (App's
+ * RestoreAfterUpdate, restoreSavedSessions' `afterUpdate`). Anything else
+ * (a quit's save, a crash's autosave, the same version starting again, an
+ * older one, a mark that does not read) is offered as before. `offer` never
+ * carries the mark: the restore's own save, and every write while the offer
+ * is open, write the set without it, so a later start asks as before. A set
+ * with no mark is offered as it is (the same object).
+ */
+export function restoreOfferAtStart(saved: SessionState, currentVersion: string): { offer: SessionState; atOnce: boolean } {
+  if (saved.savedForUpdate === undefined) return { offer: saved, atOnce: false }
+  const { savedForUpdate, ...offer } = saved
+  const from = savedForUpdate !== null && typeof savedForUpdate === 'object' ? (savedForUpdate as { fromVersion?: unknown }).fromVersion : undefined
+  // compareVersions reads a version that does not parse as the oldest there
+  // is, so the mark's own version must parse before it is compared.
+  const atOnce = typeof from === 'string' && releaseLine(from) !== null && releaseLine(currentVersion) !== null && compareVersions(currentVersion, from) > 0
+  return { offer, atOnce }
+}
+
+/**
  * The zero-session close (no dialog). rc.15 review R7: while the restore prompt
  * is still unanswered the saved file holds the cards AND the remotes the user
  * has not decided about -- the live session set is empty only because the
@@ -431,6 +464,10 @@ export async function discardAndClose(deps: {
 export interface RestoreSavedSessionsDeps {
   probeGoneSessions: typeof probeGoneSessions
   pingAllDetachedHosts: typeof pingAllDetachedHosts
+  /** aicc_planning#515: the restore after an app update the user chose Save
+   *  sessions for (restoreOfferAtStart's `atOnce`): every tab carries on on
+   *  the account it was on, whatever Resuming sessions says. */
+  afterUpdate?: boolean
 }
 
 // Restore saved sessions on startup. Lifted out of App.tsx (2.1.1) as a pure
@@ -536,10 +573,12 @@ export async function restoreSavedSessions(
     // Mark them RESTORED regardless of mode (#446): "was restored" is a
     // property of the session, and it is what lets a cancelled resume-gate
     // keep the session rather than discard it. Only the predetermined mark
-    // (which SKIPS the gate) is mode-conditional.
+    // (which SKIPS the gate) is mode-conditional. aicc_planning#515: the
+    // restore after an update the user chose Save sessions for skips it in
+    // either mode: each tab carries on on its own account.
     const restoredIds = restoredSessions.map((s) => s.id)
     useAccountGateStore.getState().markRestored(restoredIds)
-    if (shouldPredetermineRestoredAccount(useSettingsStore.getState().settings.resumeAccountMode)) {
+    if (shouldPredetermineRestoredAccount(useSettingsStore.getState().settings.resumeAccountMode, { afterUpdate: deps.afterUpdate === true })) {
       markRestoredSessionsPredetermined(restoredIds)
     }
 
