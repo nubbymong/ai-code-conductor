@@ -443,7 +443,8 @@ describe('planning #526: the duration, then the lines changed, then the cost giv
     for (const c of ['w-0', 'h-4', 'shrink-0']) expect(hold.classList.contains(c), `first item: ${c}`).toBe(true)
     expect([cost, lines, duration].map((el) => el.getAttribute('data-testid'))).toEqual(['strip-cost', 'strip-lines', 'strip-duration'])
     expect(cost.textContent).toBe('API eq $12.5159')
-    expect(cost.getAttribute('title')).toBe('API equivalent cost (not billed on Max plan)')
+    // Its own title first (unchanged), then the figures beside it, so hovering the cost shows them.
+    expect(cost.getAttribute('title')).toBe('API equivalent cost (not billed on Max plan)\nLines changed +152 -38\nDuration 2h 14m')
     expect(duration.textContent).toBe('2h 14m')
     expect(duration.getAttribute('style')).toContain('var(--text-muted)')
     for (const el of [cost, lines, duration]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
@@ -487,6 +488,29 @@ describe('planning #526: the duration, then the lines changed, then the cost giv
     expect(figures()).toBeNull()
     const row = container.querySelector('[data-testid="strip-context"]')!.parentElement as HTMLElement
     expect(row.lastElementChild?.getAttribute('data-testid')).toBe('strip-context')
+  })
+
+  it('the cost, the figure that stays on screen longest, keeps its own title as the first line and names the figures beside it, so hovering it shows what dropped', () => {
+    const OWN = 'API equivalent cost (not billed on Max plan)'
+    const costTitle = () => (container.querySelector('[data-testid="strip-cost"]') as HTMLElement).getAttribute('title')
+    working()
+    expect(costTitle()).toBe(OWN + '\nLines changed +152 -38\nDuration 2h 14m')
+    // The cost itself is on screen, so its own line is not repeated; the box's title still names all three.
+    expect(costTitle()).not.toContain('API eq $')
+    expect(figures()!.getAttribute('title')).toBe('API eq $12.5159\nLines changed +152 -38\nDuration 2h 14m')
+    // A figure turned off, or without a reading, is in neither title.
+    working({}, { showDuration: false })
+    expect(costTitle()).toBe(OWN + '\nLines changed +152 -38')
+    working({ linesRemoved: 0 }, { showLinesChanged: false })
+    expect(costTitle()).toBe(OWN + '\nDuration 2h 14m')
+    working({ linesRemoved: 0 })
+    expect(costTitle()).toBe(OWN + '\nLines changed +152\nDuration 2h 14m')
+    // Alone, the cost's title is exactly as it was before planning #526.
+    working({}, { showLinesChanged: false, showDuration: false })
+    expect(costTitle()).toBe(OWN)
+    // The same first line for a session that is not a Claude Code one (its wording is the cost's own).
+    working({ provider: 'codex' })
+    expect(costTitle()).toBe('API-equivalent estimate\nLines changed +152 -38\nDuration 2h 14m')
   })
 })
 

@@ -378,17 +378,19 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // narrow strip the duration drops first, then the lines changed (+ and -
   // together), then the cost, each whole (session-strip-layout.ts,
   // STRIP_FIGURES_GIVE_CLASS). The box's title names every figure it holds,
-  // one to a line, so one that dropped is one hover away.
+  // one to a line, so one that dropped is one hover away; the cost, the one
+  // figure that stays on screen longest, carries its own title as its first
+  // line and the other figures after it, so hovering it shows them too.
   const costText = sl.showCost && session.costUsd != null ? `API eq $${session.costUsd.toFixed(4)}` : null
   const linesAddedText = sl.showLinesChanged && session.linesAdded != null ? `+${session.linesAdded}` : null
   const linesRemovedText = sl.showLinesChanged && session.linesRemoved ? `-${session.linesRemoved}` : null
   const linesText = [linesAddedText, linesRemovedText].filter((t): t is string => t != null).join(' ')
   const durationText = sl.showDuration && session.totalDurationMs != null ? formatDuration(session.totalDurationMs) : null
-  const figuresTitle = [
-    costText,
-    linesText ? `Lines changed ${linesText}` : null,
-    durationText != null ? `Duration ${durationText}` : null,
-  ].filter((t): t is string => t != null).join('\n')
+  const linesLine = linesText ? `Lines changed ${linesText}` : null
+  const durationLine = durationText != null ? `Duration ${durationText}` : null
+  const figuresTitle = [costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
+  const costOwnTitle = isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'
+  const costTitle = [costOwnTitle, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
 
   // Model pill label: the real short model name, never a bare confusing
   // "default". Falls back to a muted "model" placeholder when unknown.
@@ -586,7 +588,7 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
               // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
               // an API-equivalent estimate, an API-key account's an estimate at API
               // list prices.
-              <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'}>{costText}</span>
+              <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={costTitle}>{costText}</span>
             )}
             {linesText && (
               <span className={STRIP_LINES_CLASS} data-testid="strip-lines">
