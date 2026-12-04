@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { statuslineRouter } from '../lib/sessionBroadcastRouter'
 import { statusContextReading } from '../components/terminal/contextPercent'
+import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/autoCompactLevel'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -15,12 +16,18 @@ export function useStatuslineSubscription(sessionId: string) {
   useEffect(() => {
     const unsub = statuslineRouter.subscribe(sessionId, (data) => {
       const updates: Record<string, unknown> = {}
-      // planning #508: the share used, the tokens and the window are one
-      // reading, set together or not at all (statusContextReading): the
-      // strip's "N / window", its bar and the card never mix two, and a share
-      // with no window keeps the last good reading.
-      const context = statusContextReading(data)
-      if (context) Object.assign(updates, context)
+      // planning #508: the share used, the tokens, the window and the
+      // auto-compact level are one reading, set together or not at all
+      // (statusContextReading): the strip's figure, its bar and the card never
+      // mix two, and a share with no window keeps the last good reading.
+      // planning #525: the level is worked out from this update and the
+      // session's earlier ones (their overlap, autoCompactBounds, kept on the
+      // record and cleared by a Restart), and set with the reading it was
+      // measured for.
+      const prior = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+      const bounds = nextAutoCompactBounds(prior?.autoCompactBounds, data)
+      const context = statusContextReading(data, autoCompactLevel(bounds))
+      if (context) Object.assign(updates, context, { autoCompactBounds: bounds })
       if (data.costUsd != null) updates.costUsd = data.costUsd
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort

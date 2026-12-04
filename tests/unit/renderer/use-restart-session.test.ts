@@ -167,6 +167,22 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.usageBuckets).toBeUndefined()
   })
 
+  // planning #525: the auto-compact level, and where the status line put it,
+  // are the run's own: a restart starts them again, so the new run's first
+  // status line works the level out afresh.
+  it("restart() clears the last run's auto-compact level and its bounds", () => {
+    const session = makeSession({
+      sessionType: 'local', shellOnly: false, contextPercent: 64.5, inputTokens: 257_958, contextWindowSize: 1_000_000,
+      autoCompactLevel: 400_000, autoCompactBounds: { low: 399_934.88, high: 406_233.07, window: 1_000_000, model: 'claude-fable-5-2' },
+    } as Partial<Session>)
+    useSessionStore.getState().addSession(session)
+    renderHarness(session)
+    act(() => { capturedActions!.restart() })
+    const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    expect(stored!.autoCompactLevel).toBeUndefined()
+    expect(stored!.autoCompactBounds).toBeUndefined()
+  })
+
   // 1b. Regression (Fable usage): a hit per-model limit must not linger across
   //     the remount that a mid-session account switch also routes through.
   it("restart() clears usageBuckets so a prior account's hit limit does not linger", () => {

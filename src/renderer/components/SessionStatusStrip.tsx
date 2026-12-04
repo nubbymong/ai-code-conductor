@@ -43,8 +43,14 @@ import {
   STRIP_MIDDLE_ROW_CLASS,
   REMOTE_USAGE_NOTE_CLASS,
   STRIP_CONTEXT_CLASS,
+  STRIP_CONTEXT_GIVE_CLASS,
+  STRIP_CONTEXT_WINDOW_CLASS,
   STRIP_CONTEXT_TRACK_CLASS,
   STRIP_CONTEXT_PCT_CLASS,
+  STRIP_FIGURES_GIVE_CLASS,
+  STRIP_FIGURES_HOLD_CLASS,
+  STRIP_FIGURE_CLASS,
+  STRIP_LINES_CLASS,
   STRIP_METERS_CLASS,
   STRIP_TAIL_CLASS,
 } from './session-strip-layout' // why each class is what it is: there (the 1280x768 layout check builds from them)
@@ -339,14 +345,52 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
     (session.usageBuckets == null || session.usageBuckets.length === 0) &&
     session.rateLimitCurrent == null
 
+  // The share used: the tokens over Claude Code's auto-compact level where the
+  // session has one below its window, else over the window (planning #525,
+  // statusContextReading), so the bar, the percentage and the colour all
+  // measure up to where Claude Code compacts.
   const pct = session.contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
-  // tokens over the window, planning #524), so the colour reads the shown
-  // figure: 69.6 shows as 70% in the 70% colour, as the card does.
+  // tokens over the level or the window, planning #524), so the colour reads
+  // the shown figure: 69.6 shows as 70% in the 70% colour, as the card does.
   const shownPct = Math.round(pct)
   // Context-meter thresholds: >85 danger, >=70 warning -- carried over from
   // the BottomBar middle zone verbatim.
   const ctxColor = shownPct > 85 ? 'var(--status-danger)' : shownPct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
+
+  // The token figure and the context meter beside it (planning #525). With an
+  // auto-compact level the figure is "258k / 400k (1.0m)": the tokens over the
+  // level, then the window in brackets. Where the meter's track is drawn, the
+  // window is its own element in the meter's give box, so it drops, whole,
+  // once the track is at its floor and the strip is still too narrow
+  // (session-strip-layout.ts, STRIP_CONTEXT_GIVE_CLASS); the figure's title
+  // then still names the window. With no level the figure is "258k / 1.0m"
+  // and nothing drops from it.
+  const showTokenFigure = !!(sl.showTokens && session.inputTokens != null && session.contextWindowSize)
+  const showContextMeter = sl.showContextBar && session.contextPercent != null
+  const tokensOverLevel = showTokenFigure && session.autoCompactLevel != null
+    ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.autoCompactLevel)}`
+    : null
+  const windowInBrackets = tokensOverLevel != null ? ` (${formatTokens(session.contextWindowSize!)})` : null
+  const windowGivesWay = windowInBrackets != null && showContextMeter
+
+  // The row's last figures, in their own give box (planning #526): on a
+  // narrow strip the duration drops first, then the lines changed (+ and -
+  // together), then the cost, each whole (session-strip-layout.ts,
+  // STRIP_FIGURES_GIVE_CLASS). The box's title names every figure it holds,
+  // one to a line, so one that dropped is one hover away; the cost, the one
+  // figure that stays on screen longest, carries its own title as its first
+  // line and the other figures after it, so hovering it shows them too.
+  const costText = sl.showCost && session.costUsd != null ? `API eq $${session.costUsd.toFixed(4)}` : null
+  const linesAddedText = sl.showLinesChanged && session.linesAdded != null ? `+${session.linesAdded}` : null
+  const linesRemovedText = sl.showLinesChanged && session.linesRemoved ? `-${session.linesRemoved}` : null
+  const linesText = [linesAddedText, linesRemovedText].filter((t): t is string => t != null).join(' ')
+  const durationText = sl.showDuration && session.totalDurationMs != null ? formatDuration(session.totalDurationMs) : null
+  const linesLine = linesText ? `Lines changed ${linesText}` : null
+  const durationLine = durationText != null ? `Duration ${durationText}` : null
+  const figuresTitle = [costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
+  const costOwnTitle = isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'
+  const costTitle = [costOwnTitle, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
 
   // Model pill label: the real short model name, never a bare confusing
   // "default". Falls back to a muted "model" placeholder when unknown.
@@ -504,31 +548,62 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
         )}
         {/* Account moved to the far-left of the strip (first child, above) — it
             is no longer part of the telemetry cluster. */}
-        {sl.showTokens && session.inputTokens != null && session.contextWindowSize && (
-          <span className="tabular-nums shrink-0">{formatTokens(session.inputTokens)} / {formatTokens(session.contextWindowSize)}</span>
-        )}
-        {sl.showContextBar && session.contextPercent != null && (
-          <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context">
-            <span className={STRIP_CONTEXT_TRACK_CLASS} style={{ background: 'var(--surface-sunken)' }}>
-              <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: ctxColor }} />
-            </span>
-            <span className={STRIP_CONTEXT_PCT_CLASS}>{shownPct}%</span>
+        {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
+            auto-compact level with the window in brackets, where the session
+            has a level below its window (planning #525); else "258k / 1.0m".
+            Beside the meter's track, the window is drawn in the meter's give
+            box (below), and may drop; the title keeps the whole figure. */}
+        {showTokenFigure && (
+          <span
+            className="tabular-nums shrink-0"
+            data-testid="strip-context-figure"
+            title={windowGivesWay ? `${tokensOverLevel}${windowInBrackets}` : undefined}
+          >
+            {tokensOverLevel == null
+              ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.contextWindowSize!)}`
+              : windowGivesWay ? tokensOverLevel : `${tokensOverLevel}${windowInBrackets}`}
           </span>
         )}
-        {sl.showCost && session.costUsd != null && (
-          // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
-          // an API-equivalent estimate, an API-key account's an estimate at API
-          // list prices.
-          <span className="tabular-nums shrink-0" title={isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'}>API eq ${session.costUsd.toFixed(4)}</span>
+        {showContextMeter && (
+          <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context">
+            <span className={STRIP_CONTEXT_GIVE_CLASS} data-testid="strip-context-give">
+              {windowGivesWay && (
+                <span className={STRIP_CONTEXT_WINDOW_CLASS} data-testid="strip-context-window">{windowInBrackets}</span>
+              )}
+              <span className={STRIP_CONTEXT_TRACK_CLASS} data-testid="strip-context-track" style={{ background: 'var(--surface-sunken)' }}>
+                <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: ctxColor }} />
+              </span>
+            </span>
+            <span className={STRIP_CONTEXT_PCT_CLASS} data-testid="strip-context-pct">{shownPct}%</span>
+          </span>
         )}
-        {sl.showLinesChanged && session.linesAdded != null && (
-          <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>+{session.linesAdded}</span>
-        )}
-        {sl.showLinesChanged && session.linesRemoved ? (
-          <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>-{session.linesRemoved}</span>
-        ) : null}
-        {sl.showDuration && session.totalDurationMs != null && (
-          <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>{formatDuration(session.totalDurationMs)}</span>
+        {/* The cost, the lines changed and the duration, in their give box
+            (planning #526): the empty first item holds the box's first line,
+            so the cost can drop too; the box is a div, not a span, so a
+            search for the span whose text starts "API eq" finds the cost. */}
+        {figuresTitle && (
+          <div className={STRIP_FIGURES_GIVE_CLASS} data-testid="strip-figures" title={figuresTitle}>
+            <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+            {costText != null && (
+              // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
+              // an API-equivalent estimate, an API-key account's an estimate at API
+              // list prices.
+              <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={costTitle}>{costText}</span>
+            )}
+            {linesText && (
+              <span className={STRIP_LINES_CLASS} data-testid="strip-lines">
+                {linesAddedText != null && (
+                  <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>{linesAddedText}</span>
+                )}
+                {linesRemovedText != null && (
+                  <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>{linesRemovedText}</span>
+                )}
+              </span>
+            )}
+            {durationText != null && (
+              <span className={STRIP_FIGURE_CLASS} data-testid="strip-duration" style={{ color: 'var(--text-muted)' }}>{durationText}</span>
+            )}
+          </div>
         )}
       </div>
         {sl.showRateLimits && (() => {
