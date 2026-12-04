@@ -64,6 +64,11 @@
  *                          to K3
  * "Arrived" and "carried": at least one request the front received during
  * that reading carried it. K4, K5 and K6 never change the line.
+ * K2 and K3 count only as what they are named for: the keychain read
+ * unlocked in K2's session (`security show-keychain-info` exit 0) and locked
+ * in K3's (a non-zero exit), as the session itself read it just before the CLI
+ * ran, and each test asserts that. A reading that ran under another state
+ * gives no keychain line, and with no file line either, the line is NOT RUN.
  *
  * Limits, stated wherever the result is shown: a throwaway keychain on a
  * runner is not a user's login keychain on a Mac (K5 says how alike the two
@@ -285,11 +290,13 @@ function f9Line(r: Record<string, Reading | undefined>): (typeof F9_LINES)[numbe
   const asked = (k: string) => (r[k]?.requests.length ?? 0) > 0
   if (!carried('K0', 'env-key')) return 'NOT RUN'
   const file = carried('K1', 'file-token')
-  const afterUnlock = carried('K2', 'keychain-token') && !carried('K3', 'keychain-token')
+  // K2 read the keychain unlocked and K3 locked, by the session's own reading of it (see the header).
+  const asNamed = r.K2?.lines['KEYCHAIN-INFO-EXIT'] === '0' && /^[1-9][0-9]*$/.test(r.K3?.lines['KEYCHAIN-INFO-EXIT'] ?? '')
+  const afterUnlock = asNamed && carried('K2', 'keychain-token') && !carried('K3', 'keychain-token')
   if (file && afterUnlock) return 'FILE and KEYCHAIN AFTER UNLOCK'
   if (file) return 'FILE'
   if (afterUnlock) return 'KEYCHAIN AFTER UNLOCK'
-  if (!asked('K1') && !asked('K2') && !asked('K3')) return 'NOT RUN'
+  if (!asNamed || (!asked('K1') && !asked('K2') && !asked('K3'))) return 'NOT RUN'
   return 'NEITHER'
 }
 
@@ -390,11 +397,13 @@ describe('the keychain readings over the job\'s own sshd (plan section 5.9)', ()
     expect(added.ITEM, JSON.stringify(added)).toBe('yes')
     const r = await take('K2', { plan: 'the keychain token in the item; no file; the keychain unlocked in the same session first', keychain: 'unlock', envKey: false })
     expect(r.lines['FILE-BEFORE']).toBe('no')
+    expect(r.lines['KEYCHAIN-INFO-EXIT'], 'K2: the keychain read unlocked in its session').toBe('0')
   }, 240_000)
 
   it('K3: as K2, with the keychain locked in the same session first', async () => {
     const r = await take('K3', { plan: 'as K2, with the keychain locked in the same session first', keychain: 'lock', envKey: false })
     expect(r.lines['FILE-BEFORE']).toBe('no')
+    expect(r.lines['KEYCHAIN-INFO-EXIT'], 'K3: the keychain read locked in its session').toMatch(/^[1-9][0-9]*$/)
   }, 240_000)
 
   it('K4: the file and the unlocked item together (recorded only)', async () => {
