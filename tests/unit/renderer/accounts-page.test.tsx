@@ -529,12 +529,14 @@ describe("the Account cell's lines", () => {
         expect(els.length, id).toBeGreaterThan(0)
         for (const el of els) expect(el.dataset.cut, id).toBe(el.textContent)
       }
-      // Lab's Opus window, at 92%, is a line of its own (planning #518): its
-      // label and its reset are marked like every other line's.
+      // Lab's Opus window, at 92%, is named over its last line's bar (planning
+      // #518: never in a reset's place): the phrase is marked with its whole
+      // words, and both lines' resets are marked like every other line's.
       const labLine = one('accounts-line', lab)!
-      expect(all('accounts-window-label', labLine).map((e) => e.dataset.cut)).toEqual(['5h', 'Weekly', 'Opus'])
+      expect(all('accounts-window-label', labLine).map((e) => e.dataset.cut)).toEqual(['5h', 'Weekly'])
+      expect(all('accounts-reset', labLine)).toHaveLength(2)
       for (const el of all('accounts-reset', labLine)) expect(el.dataset.cut).toBe(el.textContent)
-      expect(one('accounts-model-hot', lab)).toBeNull()
+      expect(one('accounts-model-hot-name', lab)!.dataset.cut).toBe('Opus 92% used')
       // The pointer over the cut email (the cover first, as the browser lists it).
       cutBox(email, true)
       under = [toggle, email, one('accounts-subtext', work)!, work]

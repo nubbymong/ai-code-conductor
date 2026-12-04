@@ -3469,9 +3469,10 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const tour = JSON.stringify(trainingSteps)
     expect(tour).toContain('its open line names the tabs running on it, on its **Running** row')
     expect(tour).not.toContain('says how many tabs run on it')
-    // Planning #518: a hot per-model limit takes a line of its own, so no line gives its reset time up.
-    expect(a).toContain('A per-model weekly limit at 90% or more gets a line of its own under them, with its own reset time, for example Opus 92% used')
+    // Planning #518: the Resets column holds a reset on every line, so a hot per-model limit is named over a bar, not in place of a reset time.
+    expect(a).toContain("A per-model weekly limit at 90% or more is named over the bar of the line's last limit, for example Opus 92% used")
     expect(a).not.toContain('in place of a reset time')
+    expect(a).not.toContain('a line of its own under them')
     expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
     expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
     expect(body('settings-scope')).not.toContain("open the account's line.")

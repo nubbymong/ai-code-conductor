@@ -16,6 +16,11 @@
 //  - the header's wait does not fit on one line beside "Usage" in the tracks
 //    before Resets at the Usage floor, so the header row must be able to
 //    grow with it; and it wraps to two lines there, never three.
+//  - the caption that names a per-model window at 90% or more over a closed
+//    line's bar ("Opus 92% used", in the bar's own track, so it never takes a
+//    reset's place): its figure is whole beside the name at the Usage floor,
+//    the names Claude readings carry fit with every figure but a used-up
+//    Sonnet's, and what is cut there is the name, whole in the tooltip.
 // A longer phrase, a narrower track or another font in the app makes this
 // fail. Kerning is not applied: the budgets below keep more than a pixel or
 // two of room.
@@ -24,7 +29,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import path from 'node:path'
 import { fontWidths } from '../../helpers/font-advance'
-import { resetText } from '../../../src/renderer/components/accounts/UsageCell'
+import { resetText, usedText } from '../../../src/renderer/components/accounts/UsageCell'
 import { RATE_LIMITED_PAGE_LEAD } from '../../../src/renderer/components/accounts/usage-parts'
 import { METER_COLS, RESETS_HEADING, RESETS_PX, USAGE_FLOOR_PX } from '../../../src/renderer/components/accounts/layout'
 import { countdownText } from '../../../src/renderer/utils/accountUsageGrid'
@@ -150,4 +155,54 @@ describe('the header\'s wait, measured in the page\'s font (planning #518)', () 
       expect(lines(wait(ms), titleRoom - usageWord), wait(ms)).toBe(2)
     }
   })
+})
+
+describe("the per-model caption over a bar, measured in the page's font (planning #518)", () => {
+  /** The caption sits in the bar's track, which is tracks.bar wide at the
+   *  Usage floor; its name (11 px, tabular figures, as the line draws it)
+   *  gives way, its figure (" 92% used", never cut) does not. */
+  const room = tracks.bar
+  const name = (label: string) => font.width(label, 11, true)
+  const figure = (used: number, approx: boolean) => font.width(` ${usedText(used, approx)}`, 11, true)
+  /** What Claude readings name a per-model window (usage-types: "Fable",
+   *  "Sonnet"; Opus on the plans that have it), and Codex's longest, a limit
+   *  name and its window ("<name> Weekly"). */
+  const claude = ['Fable', 'Opus', 'Sonnet']
+  const codex = 'GPT-5.3-Codex-Spark Weekly'
+  // The words carry no date, time or number format of the reader's: the same
+  // widths in both English clocks (a locale that formatted the figure would
+  // move them).
+  for (const locale of ['en-US', 'en-GB']) {
+    it(`at the Usage floor the figure is whole beside the name, and the names Claude carries fit, in ${locale}`, () => {
+      inLocale(locale, () => {
+        for (const label of [...claude, codex]) expect(font.missing(label), label).toEqual([])
+        expect(font.missing(usedText(100, true))).toEqual([])
+        // The widest figure, an estimate used up, leaves the name room for letters.
+        expect(figure(100, true), 'the widest figure').toBeLessThanOrEqual(room - 20)
+        // Every name fits whole beside a two-digit figure ("92% used"), with a pixel or two over for kerning.
+        for (const label of claude) {
+          for (const used of [90, 92, 99]) expect(name(label) + figure(used, false), `${label} ${used}%`).toBeLessThanOrEqual(room - 2)
+        }
+        // And beside "100% used" for Fable and Opus; an estimate's "~99% used" is as wide.
+        for (const label of ['Fable', 'Opus']) {
+          expect(name(label) + figure(100, false), `${label} 100%`).toBeLessThanOrEqual(room - 2)
+          expect(name(label) + figure(99, true), `${label} ~99%`).toBeLessThanOrEqual(room - 2)
+        }
+      })
+    })
+
+    it(`what is cut there is the name, never the figure: a used-up Sonnet by a few px, Codex's long name by most of it, in ${locale}`, () => {
+      inLocale(locale, () => {
+        // The phrase is whole in the tooltip when it is cut (UsageCell's
+        // data-cut, accounts-usage-cell.test.tsx); this holds what the
+        // floor leaves the name.
+        const over = (label: string, used: number, approx: boolean) => name(label) + figure(used, approx) - room
+        expect(over('Sonnet', 100, false)).toBeGreaterThan(0)
+        expect(over('Sonnet', 100, false)).toBeLessThan(8)
+        expect(over(codex, 92, false)).toBeGreaterThan(100)
+        // Beside the widest figure the name still has 20 px or more.
+        expect(room - figure(100, true)).toBeGreaterThanOrEqual(20)
+      })
+    })
+  }
 })
