@@ -159,6 +159,8 @@ const PREVIOUS_RUN_CLEARED = {
   linesAdded: undefined,
   linesRemoved: undefined,
   inputTokens: undefined,
+  autoCompactLevel: undefined,
+  autoCompactBounds: undefined,
   outputTokens: undefined,
   totalDurationMs: undefined,
   rateLimitCurrent: undefined,

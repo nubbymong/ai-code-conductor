@@ -1,16 +1,21 @@
 /**
  * Where a session's context meter takes its reading from, for the meter that
- * shows how much context is USED (the status strip's bar and "N / window",
- * and the sidebar card's figure, all read the one session record).
+ * shows how much context is USED (the status strip's figure, bar and
+ * percentage, and the sidebar card's percentage and meter, all read the one
+ * session record).
  *
  * planning #508: the status line is the ONLY writer of that reading, applied
- * as one (statusContextReading). The share is of the session's FULL window,
- * the same reading as the strip's "N / window" beside it (planning #524): the
- * tokens over the window whenever the update carries tokens above 0 and a
- * window, not the share the update sent. Claude Code 2.1.336 sends
- * context_window.used_percentage as the share of its auto-compact window,
- * which can be smaller than context_window_size, and showing it painted 64%
- * beside "258k / 1.0m".
+ * as one (statusContextReading). The share is the tokens over the level the
+ * conversation fills up to (planning #525): Claude Code's auto-compact level
+ * where the session has one below its window, so 100% is where Claude Code
+ * compacts, else the full window. The strip's figure names both,
+ * "258k / 400k (1.0m)" (tokens / level (window)), or "258k / 1.0m" when there
+ * is no level. Claude Code 2.1.336 sends context_window.used_percentage as the
+ * share of its auto-compact window (Fable 5.2: 400k of its 1.0m, under an
+ * experiment) and names that window nowhere, so the level is worked out from
+ * the shares and tokens it sends (autoCompactLevel.ts). The share itself is
+ * measured here from the tokens, not taken as sent (planning #524): the sent
+ * share is a whole percent, and before 2.1.336 it was of the full window.
  *
  * A session's terminal text is never a reading:
  * a Claude Code or Codex session reports its context through its status line
@@ -86,40 +91,53 @@ export function terminalTextIsStatusSource(view: { shellOnly?: boolean }): boole
 /** The context fields of a session record, as one reading sets them. */
 export interface StatusContextReading {
   /**
-   * The share of the full window used, 0-100, unrounded: inputTokens over
-   * contextWindowSize when the update carries tokens above 0 and a window,
-   * else the share the update sent (statusContextReading). The views show it
-   * as a whole percent.
+   * The share used, 0-100, unrounded: inputTokens over the auto-compact level
+   * where there is one (autoCompactLevel), else over contextWindowSize, when
+   * the update carries tokens above 0 and a window; else the share the update
+   * sent (statusContextReading). The views show it as a whole percent and
+   * colour it by that whole percent.
    */
   contextPercent: number
   /**
-   * The tokens the share was measured from, the figure beside "N / window":
-   * the tokens occupying the window, so N and the share are one reading.
-   * Claude Code: the current usage's input + cache creation + cache read
-   * (statusline.ts). Codex: the last request's prompt + output
-   * (contextTokensInWindow), not its cumulative total. Undefined clears an
-   * older count.
+   * The tokens the share was measured from, the strip's "N" in
+   * "N / level (window)" or "N / window": the tokens occupying the window, so
+   * N and the share are one reading. Claude Code: the current usage's input +
+   * cache creation + cache read (statusline.ts). Codex: the last request's
+   * prompt + output (contextTokensInWindow), not its cumulative total.
+   * Undefined clears an older count.
    */
   inputTokens: number | undefined
   contextWindowSize?: number
+  /**
+   * Claude Code's auto-compact level for the session, in tokens, where it is
+   * below the window (autoCompactLevel.ts): the share is of it, and the strip
+   * names it between the tokens and the window. Undefined, with a window,
+   * clears an older level: the share is then of the window. Set with the
+   * window, so a level is never shown beside another update's window.
+   */
+  autoCompactLevel?: number
 }
 
 /**
  * The context reading a status line update carries, as one (planning #508):
- * the share used, the tokens and the window, all from that one update, so the
- * strip's "N / window", its bar and the card's figure never mix two readings.
+ * the share used, the tokens, the window and the level, all from that one
+ * update, so the strip's figure, its bar and percentage, and the card's
+ * percentage and meter never mix two readings.
  *
  * When the update carries tokens above 0 and a window, the share is the
- * tokens over that window, capped at 100 (planning #524), and the share the
- * update sent is not read. That is the share of the FULL window, the same
- * reading as "N / window". Claude Code 2.1.336 measures used_percentage
- * against its auto-compact window, which can be smaller than
- * context_window_size: an experiment sets Fable 5.2's to 400k of its 1.0m, so
- * 257,958 tokens came as 64 beside "258k / 1.0m", where the full window's
- * share is 26. Before 2.1.336 it was these same tokens over this same window,
- * rounded, so the meter reads as it did then. Codex's producers already send
- * these tokens over this window as their share (providers/codex/telemetry.ts,
- * remote-status.ts), so a Codex share is the one it sent, to the last digit.
+ * tokens over the session's auto-compact level (planning #525), the level the
+ * session's updates so far name (autoCompactLevel, passed in), or over the
+ * window when they name none, capped at 100. The share the update sent is not
+ * the reading (planning #524): it is a whole percent, and it only helps work
+ * out the level. Claude Code 2.1.336 sends it as the share of the auto-compact
+ * level, which can be smaller than context_window_size: an experiment sets
+ * Fable 5.2's to 400k of its 1.0m, so 257,958 tokens come as 64, and the meter
+ * shows 64% beside "258k / 400k (1.0m)", 100% being where Claude Code
+ * compacts. Before 2.1.336, and with auto-compact off, it was the same tokens
+ * over the window, rounded: no level, so the meter reads as it did then.
+ * Codex's producers send these tokens over the window as their share
+ * (providers/codex/telemetry.ts, remote-status.ts), which never names a level,
+ * so a Codex share is the one it sent, to the last digit.
  *
  * With no tokens, the share the update sent is the reading. Null when the
  * update then carries no reading, and the session keeps its last good one: no
@@ -130,25 +148,31 @@ export interface StatusContextReading {
  *
  * A share of 0 needs no window (nothing used is nothing of any window): Codex
  * sends one when it lets a conversation go (providers/codex/telemetry.ts,
- * release). The last window stays beside it.
+ * release). The last window, and the last level, stay beside it.
  */
 export function statusContextReading(
   data: Pick<StatuslineData, 'contextUsedPercent' | 'contextWindowSize' | 'inputTokens'>,
+  autoCompactLevel?: number,
 ): StatusContextReading | null {
   const window = data.contextWindowSize
   const hasWindow = typeof window === 'number' && Number.isFinite(window) && window > 0
   const t = data.inputTokens
   const inputTokens = typeof t === 'number' && Number.isFinite(t) && t >= 0 ? t : undefined
+  const level = hasWindow && typeof autoCompactLevel === 'number' && autoCompactLevel > 0 && autoCompactLevel < window
+    ? autoCompactLevel
+    : undefined
   let used: number
   if (hasWindow && inputTokens !== undefined && inputTokens > 0) {
-    used = Math.min(100, (inputTokens / window) * 100)
+    used = Math.min(100, (inputTokens / (level ?? window)) * 100)
   } else {
     const sent = data.contextUsedPercent
     if (typeof sent !== 'number' || !Number.isFinite(sent) || sent < 0 || sent > 100) return null
     if (!hasWindow && sent !== 0) return null
     used = sent
   }
-  return hasWindow ? { contextPercent: used, inputTokens, contextWindowSize: window } : { contextPercent: used, inputTokens }
+  return hasWindow
+    ? { contextPercent: used, inputTokens, contextWindowSize: window, autoCompactLevel: level }
+    : { contextPercent: used, inputTokens }
 }
 
 /** The terminal's control sequences removed, as the context reading needs. */

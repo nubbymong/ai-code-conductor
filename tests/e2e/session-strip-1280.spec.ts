@@ -18,9 +18,11 @@
  * smoke's shortfall: with the classes the strip had on 38e0edcb, the controls'
  * width is chosen so the row is exactly 15 px short with the note at 0 px,
  * and that fault is asserted (without it, a pass could come from a strip that
- * was never tight). Then, at that same width, the strip's classes now:
- * nothing in the row is cut (the Weekly meter's right edge is within the
- * row's), and the note keeps a width above 0 px that can be hovered.
+ * was never tight). Then, at that same width, with fix round 9's classes
+ * (the context track's 24 px floor) nothing in the row was cut (the Weekly
+ * meter's right edge was within the row's), and the note kept a width above
+ * 0 px that can be hovered. The first case asserts that for today's classes
+ * too (round 1's 48 px floor cut 4 px; planning #525, below).
  *
  * PR 763 fix round 10 (the second pass on fix round 9): fix round 9 was sized
  * to that fresh tab's waiting meters. A working session with readings adds
@@ -52,6 +54,28 @@
  * container: with `overflow-hidden`, focus on the hidden chip at 1024 px
  * scrolled the telemetry 166 px (the probe), so the fourth case focuses the
  * chip and asserts the telemetry did not scroll.
+ *
+ * planning #525: a session with an auto-compact level shows its figure as
+ * "258k / 400k (1.0m)" with the share of that level (the owner's approved
+ * design). Its first build (round 1, 0f655c4f2) also kept the context track
+ * at 48 px or more, and drew the figure as one item; the headless probe (as
+ * above) at the same 1024 px and controls cut the row's right end by 4 px on
+ * the release smoke's fresh tab, 61 px on a Fable 5.2 tab with a level, and
+ * 128 px on a working session with a level. Round 2, the lead's call under
+ * the owner's rule (decide by what the user sees; open to the owner's
+ * override): the track's floor is 24 px again, and as the strip tightens the
+ * track gives way first, down to that floor; only then does the window in
+ * brackets, " (1.0m)", drop, whole, so the strip reads "258k / 400k" (the
+ * figure's title keeps the whole figure). The probe now: the fresh tab and
+ * the Fable 5.2 tab cut nothing (the track 44.3 px and 29.3 px, the window
+ * dropped on the second); the working session with a level is still cut by
+ * 62 px, the residue no give-way item asked for here can take. That row was
+ * cut before planning #525 too: 73 px with the classes of 619eb1dbd and its
+ * "250.3k / 1.0m". So the first and fifth cases assert nothing in the row is
+ * cut; the sixth asserts the window dropped and the track is at its floor,
+ * and that the row is cut no more than it was before planning #525, and
+ * notes the residue it measured (an annotation), so a run reports the real
+ * width.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -61,6 +85,8 @@ import {
   STRIP_MIDDLE_ROW_CLASS,
   REMOTE_USAGE_NOTE_CLASS,
   STRIP_CONTEXT_CLASS,
+  STRIP_CONTEXT_GIVE_CLASS,
+  STRIP_CONTEXT_WINDOW_CLASS,
   STRIP_CONTEXT_TRACK_CLASS,
   STRIP_CONTEXT_PCT_CLASS,
   STRIP_METERS_CLASS,
@@ -85,6 +111,14 @@ interface Classes {
   /** The telemetry around the text row and the meters; null where the meters were the row's last item. */
   telemetry: string | null
   row: string; note: string; ctx: string; track: string; pct: string; meters: string
+  /**
+   * The context meter's give box around its track, with the window in
+   * brackets before the track where a session has an auto-compact level
+   * (planning #525 round 2), and the window's own classes; null where the
+   * track was an item of the row and the figure drew its window in its own
+   * text.
+   */
+  give: string | null; win: string | null
   /** The tail around the Copilot meter, after the meters (fix round 11); null where the meter was an item of the telemetry, or of the row before fix round 10. */
   tail: string | null
   /** A meter with a reading as RateLimitBar draws it: 'old' before fix round 10, 'now' with its parts kept whole and its reset in a grid. */
@@ -100,6 +134,7 @@ const BEFORE: Classes = {
   track: 'w-16 h-1.5 rounded-full overflow-hidden',
   pct: 'tabular-nums',
   meters: 'flex items-center gap-3 shrink-0',
+  give: null, win: null,
   tail: null,
   bar: 'old',
 }
@@ -112,6 +147,7 @@ const ROUND_9: Classes = {
   track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden',
   pct: 'tabular-nums shrink-0',
   meters: 'flex items-center gap-3 shrink-0',
+  give: null, win: null,
   tail: null,
   bar: 'old',
 }
@@ -124,19 +160,32 @@ const NOW: Classes = {
   track: STRIP_CONTEXT_TRACK_CLASS,
   pct: STRIP_CONTEXT_PCT_CLASS,
   meters: STRIP_METERS_CLASS,
+  give: STRIP_CONTEXT_GIVE_CLASS, win: STRIP_CONTEXT_WINDOW_CLASS,
   tail: STRIP_TAIL_CLASS,
   bar: 'now',
 }
-/** The classes the strip drew with on 4798802, fix round 10: today's, with the Copilot meter a shrink-0 item of the telemetry, after the meters, and the telemetry's clip `overflow-hidden` (fix round 12 made it `overflow-x-clip`). */
-const ROUND_10: Classes = { ...NOW, telemetry: 'flex items-center gap-2 flex-auto min-w-0 overflow-hidden', tail: null }
+/** The classes the strip drew with on 619eb1dbd, before planning #525: today's, with the context track an item of the row, from 64 px down to 24 px (`min-w-6`). */
+const BEFORE_525: Classes = { ...NOW, track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden', give: null, win: null }
+/** The classes the strip drew with on 4798802, fix round 10: those of 619eb1dbd, with the Copilot meter a shrink-0 item of the telemetry, after the meters, and the telemetry's clip `overflow-hidden` (fix round 12 made it `overflow-x-clip`). */
+const ROUND_10: Classes = { ...BEFORE_525, telemetry: 'flex items-center gap-2 flex-auto min-w-0 overflow-hidden', tail: null }
+/** The classes of planning #525's round 1 (0f655c4f2): the track's floor at 48 px (`min-w-12`), and the figure drawn whole, its window in its own text. */
+const ROUND_1_525: Classes = { ...BEFORE_525, track: 'w-16 min-w-12 h-1.5 rounded-full overflow-hidden' }
+/** The context track's floor, in px: `min-w-6` in STRIP_CONTEXT_TRACK_CLASS. */
+const TRACK_FLOOR = 24
 
 /** What the strip shows beside the shape's row and meters: a helper tab's note, the Copilot meter. */
 interface Parts { note: boolean; copilot: boolean }
 const HELPER_TAB: Parts = { note: true, copilot: false }
 const LOCAL_TAB_WITH_COPILOT: Parts = { note: false, copilot: true }
 
-/** The release smoke's fresh tab (meters waiting), or a working session with readings and reset times. */
-type Shape = 'smoke' | 'working'
+/**
+ * The release smoke's fresh tab (meters waiting); a working session with
+ * readings and reset times; the release smoke's row with a Fable 5.2
+ * session's auto-compact level in it, "258k / 400k (1.0m)" and "64%"
+ * (planning #525), its meters waiting as the smoke's were; or the working
+ * session's row and readings with that level in it.
+ */
+type Shape = 'smoke' | 'working' | 'level' | 'working-level'
 
 /** The strip at 1280x768 in the release smoke: 1280 less the 256 px sidebar. */
 const STRIP_WIDTH = 1024
@@ -148,6 +197,14 @@ interface Reading {
   content: number; rowRight: number; rowClient: number; rowScroll: number; rowWidth: number
   zoneRight: number; zoneClient: number; zoneScroll: number
   weeklyRight: number; weeklyPctRight: number; trackWidth: number
+  /** The right edge of the context meter's percentage, the last part of the context reading (its figure, bar and percentage). */
+  ctxPctRight: number
+  /** The track's right edge, and the right edge of the box the row gives it: the give box (planning #525 round 2), else the track itself. */
+  trackRight: number; trackBoxRight: number
+  /** The token figure: its right edge, and its title (null where it has none). */
+  figureRight: number; figureTitle: string | null
+  /** The window in brackets, where it is its own element: whether it is drawn whole inside the give box, and its left edge; null where there is none. */
+  window: { shown: boolean; hidden: boolean; left: number } | null
   /** The note's left edge and width; NaN where the strip has no note. */
   noteLeft: number; noteWidth: number
   /** The Copilot chip's edges and width; NaN where the strip has no chip. */
@@ -188,14 +245,33 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
           `<span class="text-subtext0 tabular-nums shrink-0"${weeklyPct(label)}>${pct}</span>` +
           `<span class="${resetWrap}"><span class="${reset}" data-probe-reset>resets ${at}</span></span></span>`
     const item = (text: string) => `<span class="tabular-nums shrink-0">${text}</span>`
-    const context = (pct: string) =>
-      `<span class="${c.ctx}"><span class="${c.track}" data-probe-track style="background:var(--surface-sunken)"></span><span class="${c.pct}">${pct}</span></span>`
+    // The token figure and the context meter as SessionStatusStrip draws
+    // them: with a give box, the window in brackets is its own element
+    // there, before the track, and the figure's title is the whole figure;
+    // without one (before planning #525's round 2), the figure is whole and
+    // the track is an item of the row.
+    const figureAndContext = (tokens: string, windowText: string | null, pct: string) => {
+      const track = `<span class="${c.track}" data-probe-track style="background:var(--surface-sunken)"></span>`
+      const whole = windowText === null ? tokens : `${tokens}${windowText}`
+      const ownWindow = c.give !== null && windowText !== null
+      const figure = ownWindow
+        ? `<span class="tabular-nums shrink-0" data-probe-figure title="${whole}">${tokens}</span>`
+        : `<span class="tabular-nums shrink-0" data-probe-figure>${whole}</span>`
+      const meter = c.give === null
+        ? track
+        : `<span class="${c.give}" data-probe-give>${ownWindow ? `<span class="${c.win}" data-probe-window>${windowText}</span>` : ''}${track}</span>`
+      return `${figure}<span class="${c.ctx}">${meter}<span class="${c.pct}" data-probe-ctx-pct>${pct}</span></span>`
+    }
     const rowItems = shape === 'smoke'
-      ? item('500 / 1.0m') + context('0%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
-      : item('250.3k / 1.0m') + context('25%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
-    const meters = `<span class="${c.meters}">${shape === 'smoke'
-      ? waiting('5h') + waiting('Weekly')
-      : live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')}</span>`
+      ? figureAndContext('500 / 1.0m', null, '0%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
+      : shape === 'level'
+        ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + item('API eq $0.5159') + item('+0') + item('1m 17s')
+        : shape === 'working-level'
+          ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
+          : figureAndContext('250.3k / 1.0m', null, '25%') + item('API eq $12.5159') + item('+152') + item('-38') + item('2h 14m')
+    const meters = `<span class="${c.meters}">${shape === 'working' || shape === 'working-level'
+      ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
+      : waiting('5h') + waiting('Weekly')}</span>`
     // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set.
     const copilot = parts.copilot
       ? `<span class="w-px self-stretch my-1.5 mx-0.5 shrink-0" style="background:var(--border-subtle)"></span>` +
@@ -227,6 +303,12 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     let clipYEl: HTMLElement | null = chipEl ? chipEl.parentElement : null
     while (clipYEl && getComputedStyle(clipYEl).overflowY === 'visible') clipYEl = clipYEl.parentElement
     const clipY = clipYEl ? clipYEl.getBoundingClientRect() : null
+    const track = (host.querySelector('[data-probe-track]') as HTMLElement).getBoundingClientRect()
+    const giveEl = host.querySelector('[data-probe-give]') as HTMLElement | null
+    const give = giveEl ? giveEl.getBoundingClientRect() : null
+    const figureEl = host.querySelector('[data-probe-figure]') as HTMLElement
+    const windowEl = host.querySelector('[data-probe-window]') as HTMLElement | null
+    const win = windowEl && give ? windowEl.getBoundingClientRect() : null
     const reading = {
       content: kids[kids.length - 1].getBoundingClientRect().right - kids[0].getBoundingClientRect().left,
       rowRight: r.right,
@@ -238,6 +320,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
       zoneScroll: zone.scrollWidth,
       weeklyRight: (host.querySelector('[data-probe-weekly]') as HTMLElement).getBoundingClientRect().right,
       weeklyPctRight: (host.querySelector('[data-probe-weekly-pct]') as HTMLElement).getBoundingClientRect().right,
+      ctxPctRight: (host.querySelector('[data-probe-ctx-pct]') as HTMLElement).getBoundingClientRect().right,
       noteLeft: note ? note.left : Number.NaN,
       noteWidth: note ? note.width : Number.NaN,
       chipLeft: chip ? chip.left : Number.NaN,
@@ -248,7 +331,16 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
       clipRight: clipEl ? clipEl.getBoundingClientRect().right : Number.NaN,
       clipTop: !chip ? Number.NaN : clipY ? clipY.top : Number.NEGATIVE_INFINITY,
       clipBottom: !chip ? Number.NaN : clipY ? clipY.bottom : Number.POSITIVE_INFINITY,
-      trackWidth: (host.querySelector('[data-probe-track]') as HTMLElement).getBoundingClientRect().width,
+      trackWidth: track.width,
+      trackRight: track.right,
+      trackBoxRight: give ? give.right : track.right,
+      figureRight: figureEl.getBoundingClientRect().right,
+      figureTitle: figureEl.getAttribute('title'),
+      // Drawn whole inside the give box (shown), or wholly past its bottom,
+      // which clips (hidden: the window moved to the box's second line).
+      window: win && give
+        ? { shown: win.top >= give.top - 0.5 && win.bottom <= give.bottom + 0.5 && win.right <= give.right + 0.5, hidden: win.top >= give.bottom - 0.5 && getComputedStyle(giveEl as HTMLElement).overflowY === 'clip', left: win.left }
+        : null,
       resets: [...host.querySelectorAll('[data-probe-reset]')].map((el) => ({ client: (el as HTMLElement).clientWidth, scroll: (el as HTMLElement).scrollWidth })),
     }
     // Last, as it may scroll: keyboard focus on the chip's button, as a Tab would give it.
@@ -271,6 +363,19 @@ async function smokeControls(): Promise<number> {
   return STRIP_WIDTH - 24 - ACCOUNT_WIDTH - 3 * 12 - (roomy.content - SHORTFALL)
 }
 
+/**
+ * Nothing in the text row is cut (planning #525): the row draws all it holds
+ * (its scroll width within 1 px of its client width), the track is drawn
+ * whole in the box the row gives it (a floor the box cannot hold would push
+ * it out there, over the percentage, not past the row's end), and the
+ * context reading ends inside the row.
+ */
+function expectNothingCut(r: Reading, what: string): void {
+  expect(r.rowScroll, `${what}: nothing in the row is cut`).toBeLessThanOrEqual(r.rowClient + 1)
+  expect(r.trackRight, `${what}: the track is drawn whole in its box`).toBeLessThanOrEqual(r.trackBoxRight + 0.5)
+  expect(r.ctxPctRight, `${what}: the context reading is whole`).toBeLessThanOrEqual(r.rowRight + 0.5)
+}
+
 test.describe('the status strip of a helper tab at 1280x768', () => {
   test('the Weekly meter is not cut and the note keeps a width, where the strip had the row 15 px short', async () => {
     test.setTimeout(60_000)
@@ -287,12 +392,18 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     const now = await measure(NOW, 'smoke', STRIP_WIDTH, controls)
     expect(now.weeklyRight, 'the Weekly meter ends within the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
-    expect(now.rowScroll, 'nothing in the row is cut').toBeLessThanOrEqual(now.rowClient + 1)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
     expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
-    // It is the context track that gave way, and only down to its 24 px.
+    // It is the context track that gave way, and only down to its 24 px floor.
     expect(now.trackWidth).toBeLessThan(64)
-    expect(now.trackWidth).toBeGreaterThanOrEqual(24)
+    expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR - 0.5)
+    // planning #525: nothing in the row is cut. Round 1's 48 px floor held
+    // back what the track gave below 48 px, and the row's right end was cut
+    // by that much (the probe: 4 px, the end of "1m 17s"); noted, not
+    // asserted, as it is that small.
+    expectNothingCut(now, 'the release smoke row')
+    const round1 = await measure(ROUND_1_525, 'smoke', STRIP_WIDTH, controls)
+    test.info().annotations.push({ type: 'planning #525: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
   })
 
   test('with room to spare nothing gives way: the context track at 64 px, the note whole', async () => {
@@ -364,5 +475,100 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
     // Keyboard focus on the hidden chip does not scroll the row out of view.
     expect(now.zoneScrollOnFocus, 'the telemetry did not scroll to the focused chip').toBe(0)
+  })
+
+  test('planning #525: a Fable 5.2 tab with an auto-compact level, "258k / 400k (1.0m)": the track gives way first, to its floor, then the window in brackets drops, and nothing in the row is cut', async () => {
+    test.setTimeout(60_000)
+    const controls = await smokeControls()
+    expect(controls).toBeGreaterThan(0)
+
+    // With room the strip reads the whole figure as the approved design draws
+    // it: the window starts where the figure ends, the track is 64 px, and
+    // the row is as wide as with the figure drawn as one item (round 1).
+    const roomy = await measure(NOW, 'level', 4000, 0)
+    expect(roomy.window?.shown, 'with room the window in brackets is shown').toBe(true)
+    expect(Math.abs(roomy.window!.left - roomy.figureRight), 'the window starts where the figure ends').toBeLessThanOrEqual(0.5)
+    expect(roomy.trackWidth).toBe(64)
+    expectNothingCut(roomy, 'with room')
+    const roomyWhole = await measure(ROUND_1_525, 'level', 4000, 0)
+    expect(roomy.content, 'the row reads as with the figure drawn whole').toBeCloseTo(roomyWhole.content, 0)
+
+    // The fault, with round 1's classes (the figure whole, the 48 px floor):
+    // the row's right end cut (the probe: 61 px, "1m 17s" gone, "+0" cut).
+    const round1 = await measure(ROUND_1_525, 'level', STRIP_WIDTH, controls)
+    const round1Cut = round1.rowScroll - round1.rowClient
+    expect(round1Cut, 'round 1 cut the level row').toBeGreaterThan(1)
+
+    // Now, at the same width: the window gave way, the figure's title keeps
+    // it, the track is at or above its floor, and nothing in the row is cut.
+    const now = await measure(NOW, 'level', STRIP_WIDTH, controls)
+    expect(now.window?.hidden, 'the window in brackets gave way').toBe(true)
+    expect(now.figureTitle, 'the figure\'s title keeps the window').toBe('258k / 400k (1.0m)')
+    expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR - 0.5)
+    expectNothingCut(now, 'the level row')
+    expect(now.weeklyRight, 'the Weekly meter ends within the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
+    expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
+    expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
+    expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
+    test.info().annotations.push({ type: 'planning #525: row cut', description: `level row: ${now.rowScroll - now.rowClient} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px)` })
+
+    // The order: the window drops only once the track is at its floor. The
+    // narrowest strip that still shows it (found to a quarter pixel) has the
+    // track at its floor; a quarter pixel narrower, the window is gone and
+    // still nothing in the row is cut.
+    let shown = 4000
+    let gone = STRIP_WIDTH
+    while (shown - gone > 0.25) {
+      const mid = (shown + gone) / 2
+      if ((await measure(NOW, 'level', mid, controls)).window?.shown) shown = mid
+      else gone = mid
+    }
+    const last = await measure(NOW, 'level', shown, controls)
+    expect(last.window?.shown).toBe(true)
+    expect(last.trackWidth, 'the track was at its floor before the window dropped').toBeLessThanOrEqual(TRACK_FLOOR + 0.5)
+    expectNothingCut(last, 'the last width with the window')
+    const first = await measure(NOW, 'level', gone, controls)
+    expect(first.window?.hidden, 'the window dropped whole').toBe(true)
+    expectNothingCut(first, 'the first width without the window')
+  })
+
+  test('planning #525: a working session with an auto-compact level: the window in brackets drops and the track is at its floor; the row is cut no more than before planning #525', async () => {
+    test.setTimeout(60_000)
+    const controls = await smokeControls()
+    expect(controls).toBeGreaterThan(0)
+
+    // With room: the window shown, nothing cut.
+    const roomy = await measure(NOW, 'working-level', 4000, 0)
+    expect(roomy.window?.shown, 'with room the window in brackets is shown').toBe(true)
+    expect(roomy.trackWidth).toBe(64)
+    expectNothingCut(roomy, 'with room')
+
+    // The fault, with round 1's classes: the row cut (the probe: 128 px).
+    const round1 = await measure(ROUND_1_525, 'working-level', STRIP_WIDTH, controls)
+    const round1Cut = round1.rowScroll - round1.rowClient
+    expect(round1Cut, 'round 1 cut the working row').toBeGreaterThan(1)
+    // Before planning #525 (619eb1dbd) this working session's row, "250.3k /
+    // 1.0m", was cut too (the probe: 73 px), its reset texts given way and
+    // its track at its 24 px floor.
+    const before525 = await measure(BEFORE_525, 'working', STRIP_WIDTH, controls)
+    const before525Cut = before525.rowScroll - before525.rowClient
+
+    // Now: the reset texts, the track and then the window gave way, and the
+    // context reading is whole. What the row still lacks (the probe: 62 px)
+    // no give-way item asked for here takes, so its right end is still cut
+    // (an open point for the owner), but by no more than before planning #525.
+    const now = await measure(NOW, 'working-level', STRIP_WIDTH, controls)
+    expect(now.window?.hidden, 'the window in brackets gave way').toBe(true)
+    expect(now.figureTitle, 'the figure\'s title keeps the window').toBe('258k / 400k (1.0m)')
+    expect(now.trackWidth, 'the track is at its floor').toBeCloseTo(TRACK_FLOOR, 0)
+    expect(now.trackRight, 'the track is drawn whole in its box').toBeLessThanOrEqual(now.trackBoxRight + 0.5)
+    expect(now.ctxPctRight, 'the context reading is whole').toBeLessThanOrEqual(now.rowRight + 0.5)
+    expect(now.weeklyPctRight, 'the Weekly "%" ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
+    expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
+    expect(now.resets).toHaveLength(2)
+    for (const r of now.resets) expect(r.scroll, 'a reset text gave way').toBeGreaterThan(r.client + 1)
+    const cut = now.rowScroll - now.rowClient
+    test.info().annotations.push({ type: 'planning #525: row cut', description: `working row with a level: ${cut} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px; before planning #525, "250.3k / 1.0m": ${before525Cut} px)` })
+    expect(cut, 'the row is cut no more than it was before planning #525').toBeLessThanOrEqual(before525Cut + 1)
   })
 })
