@@ -296,7 +296,7 @@ describe('the surface sweep for the Machines page', () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
     // Planning #518 step 1: a row says first whether a tab shows it (utils/heldRows.ts heldState).
-    expect(body).toContain('What it is doing says first whether a tab of the app shows it, In a tab or No tab, and adds detached when it is waiting for the app, or attached when the app is attached to it and no tab shows it.')
+    expect(body).toContain('What it is doing says first whether a tab of the app shows it, In a tab or No tab, and adds a word after a comma: In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it. A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
     expect(body).toContain('reads No tab, ending')
     expect(body).not.toMatch(/Being ended|either adds no tab shows it/)
     expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found, and a failed one says why after the time)')
@@ -307,10 +307,10 @@ describe('the surface sweep for the Machines page', () => {
     expect(known).toContain('Workaround: on each machine\'s card on the Machines page, press Sign in on the row of each account you want there')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
     expect(tip('tip.remote-account-sign-in')).toContain('Press **Sign in** on an account\'s row')
-    expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**, with **detached** added while it waits for the app')
+    expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**. **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind.')
     expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**, with **detached** added while it waits for the app')
+    expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**; **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind')
     expect(tour).not.toMatch(/\*\*Attached\*\* or \*\*Detached\*\*|Being ended|\*\*Manage\*\*/)
     expect(tour).toContain('**Sign in** on an account\'s row runs that assistant\'s own sign-in there')
     expect(tour).toContain('(a preview, for Claude Code and Codex accounts)')
