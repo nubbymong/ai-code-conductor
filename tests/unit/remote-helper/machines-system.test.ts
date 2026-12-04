@@ -83,8 +83,8 @@ describe('the probe reads what the machine is, and nothing more', () => {
       'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
       'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
       '[ -f /etc/rpi-issue ] && r rpi-os yes',
-      // 2.1.3-beta.29 (plan section 5.4): a Mac's version, where sw_vers is there, bounded and as hex too.
-      'command -v sw_vers >/dev/null 2>&1 && r macos-version "$(sw_vers -productVersion </dev/null 2>/dev/null | head -c 64 | hx)"',
+      // 2.1.3-beta.29 (plan section 5.4): a Mac's version, on a Mac only, bounded and as hex too.
+      '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
     ])
   })
 

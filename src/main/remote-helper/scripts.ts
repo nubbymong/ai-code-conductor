@@ -533,16 +533,17 @@ const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
  *  own file is there (a word, nothing read from it). They only read, as the
  *  user, and nothing read is used again on the machine. A file that is not
  *  there reads as an empty line. 2.1.3-beta.29 (plan section 5.4): a Mac has
- *  no os-release, so where `sw_vers` is there the first 64 bytes of its
- *  `-productVersion` answer are read too, as hex, and the app keeps them only
- *  when they are a version (os-release.ts macosVersion). */
+ *  no os-release, so on a Mac (`uname -s` says Darwin) the first 64 bytes of
+ *  `sw_vers -productVersion`'s answer are read too, as hex, and the app keeps
+ *  them only when they are a version (os-release.ts macosVersion). Like the
+ *  other reads, it sends nothing anywhere but its errors to /dev/null. */
 export const SYSTEM_READS: readonly string[] = [
   HEX,
   'f=/etc/os-release; [ -f "$f" ] || f=/usr/lib/os-release',
   'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
   'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
   '[ -f /etc/rpi-issue ] && r rpi-os yes',
-  'command -v sw_vers >/dev/null 2>&1 && r macos-version "$(sw_vers -productVersion </dev/null 2>/dev/null | head -c 64 | hx)"',
+  '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
