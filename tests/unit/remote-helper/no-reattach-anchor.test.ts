@@ -459,6 +459,8 @@ describe('every tab on such a machine starts its holder from the anchor (plannin
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
     expect(out).toContain('a holder of another kind than this tab asked for')
+    // The note's own next step says to press Check; the sentence before it does not say it too.
+    expect(out.match(/press Check/gi)).toHaveLength(1)
     await until('the anchor closed', () => !open(anchorChild()))
     expect(holder.launch).toBeNull()
     pty.kill()

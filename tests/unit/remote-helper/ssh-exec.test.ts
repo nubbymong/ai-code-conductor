@@ -281,6 +281,44 @@ describe('ssh exec: the bridge stream', () => {
     bad.stdout.write(`AICC-HASH ${N} mismatch ${'b'.repeat(64)}\n`)
     expect((await e2).message).toMatch(/hash check \(mismatch\)/)
   })
+
+  // planning #527: a launcher that refuses (scripts.ts EXISTING, before its
+  // hash line) printed its own end line, which the stream dropped with the
+  // rest of what comes before the hash line, so the refusal read as "ended
+  // before it answered". The stream now ends with the refusal's word.
+  it('a launcher\'s refusal before its hash line ends the stream with the refusal\'s word, and nothing else counts as one', async () => {
+    const refusal = async (text: string) => {
+      const child = new Child()
+      const s = new ExecStream(child as unknown as ChildProcess, N, () => {})
+      const e = new Promise<Error & { refused?: string }>((r) => s.on('error', r))
+      child.stdout.write(text)
+      return Promise.race([e, new Promise<null>((r) => setTimeout(() => r(null), 50))])
+    }
+    expect(await refusal(`motd\r\nAICC-RESULT ${N} end refused aicc-folder-not-private\r\n`)).toMatchObject({ refused: 'aicc-folder-not-private', message: expect.stringContaining('(aicc-folder-not-private)') })
+    // A word the script would not print reads as unknown, as readScriptResult reads it.
+    expect(await refusal(`AICC-RESULT ${N} end refused Not_A_Word!\n`)).toMatchObject({ refused: 'unknown' })
+    // A hash line that failed reads as one, and gives no refusal word.
+    const hashFailed = await refusal(`AICC-HASH ${N} mismatch ${'b'.repeat(64)}\nAICC-RESULT ${N} end refused aicc-folder-not-private\n`)
+    expect(hashFailed).toMatchObject({ message: expect.stringMatching(/hash check \(mismatch\)/) })
+    expect(hashFailed).not.toHaveProperty('refused')
+    // Another exec's nonce, an end line that is not a refusal, and a refusal line cut short count for nothing.
+    expect(await refusal(`AICC-RESULT ${'9'.repeat(32)} end refused aicc-folder-not-private\n`)).toBeNull()
+    expect(await refusal(`AICC-RESULT ${N} end ok\n`)).toBeNull()
+    expect(await refusal(`AICC-RESULT ${N} end refused aicc-folder-not-private`)).toBeNull()
+  })
+
+  it('a refusal after the hash line is the holder\'s own output: it is passed on, not read as a refusal', async () => {
+    const child = new Child()
+    const s = new ExecStream(child as unknown as ChildProcess, N, () => {})
+    let got = ''
+    s.on('data', (b: Buffer) => { got += b.toString() })
+    let failed = false
+    s.on('error', () => { failed = true })
+    child.stdout.write(`AICC-HASH ${N} ok ${SHA}\nAICC-RESULT ${N} end refused not-this-install\n`)
+    await new Promise((r) => setImmediate(r))
+    expect(failed).toBe(false)
+    expect(got).toBe(`AICC-RESULT ${N} end refused not-this-install\n`)
+  })
 })
 
 // 2.1.3-beta.19 section 1.2, recheck of its fix round 2 (finding 0): when a
@@ -347,6 +385,19 @@ describe('ssh exec: a bridge whose ssh ends before the helper answers', () => {
   it('a remote exit keeps its words: 1, and 3 (no holder, final)', async () => {
     await expect(openScriptStream(cutWith(1), T, 'bridge', values, N, 5000)).rejects.toMatchObject({ message: 'the session helper on the machine ended before it answered (exit 1)', final: false })
     await expect(openScriptStream(cutWith(3), T, 'bridge', values, N, 5000)).rejects.toMatchObject({ message: 'no session helper holds this session on the machine', final: true })
+  })
+
+  // planning #527: the launcher's own refusal (scripts.ts EXISTING, before its
+  // hash line) used to read as "ended before it answered (exit 0)", which no
+  // new try mends. It is final, like a hash that failed or no holder, and
+  // carries the word, which the caller says in plain words (session.ts).
+  it('a launcher that refuses (exit 0, an end line and no hash line): the rejection carries the refusal\'s word and is final', async () => {
+    const refused = new FakeSsh({ answer: () => ({}), bridgeRefused: () => 'not-this-install' })
+    await expect(openScriptStream(refused, T, 'bridge', values, N, 5000)).rejects.toMatchObject({
+      message: 'the session helper on the machine refused to start (not-this-install)',
+      refused: 'not-this-install',
+      final: true,
+    })
   })
 })
 
