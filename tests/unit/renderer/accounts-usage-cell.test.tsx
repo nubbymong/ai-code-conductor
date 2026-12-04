@@ -182,6 +182,11 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     expect(inLine('accounts-note')).toBeNull()
     expect(inMore('accounts-note')!.textContent).toBe('Last reading 3 h ago · estimate')
     expect(one('accounts-usage')!.children).toHaveLength(1)
+    // No source line before it: the note is the row's value, in the row's own
+    // 12 px and colour, not a quiet 11 px line (#517 UX review).
+    expect(inMore('accounts-source')).toBeNull()
+    expect(inMore('accounts-note')!.className).toBe('block truncate')
+    expect(inMore('accounts-note')!.style.color).toBe('')
   })
 
   it('a rate limit counts down quietly on the open line only (it never stops a session starting)', () => {
@@ -220,6 +225,21 @@ describe('the quiet notes: none on the closed line, every one on the open part\'
     for (const e of all('accounts-used')) expect(e.textContent).toMatch(/^~\d+% used$/)
     expect(inLine('accounts-note')).toBeNull()
     expect(inMore('accounts-note')!.textContent).toBe('Waiting for its session’s first reading · last reading 14 min ago')
+    expect(inMore('accounts-source')).toBeNull()
+    expect(inMore('accounts-note')!.className).toBe('block truncate')
+  })
+
+  it('a rate limit with no source line before it is the row\'s value, in the row\'s own style', () => {
+    const s = ownerSeed()
+    const hobby = s.profiles.usage[pid('h0bby')]
+    const failed: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...hobby, status: 'error', detail: 'timeout', buckets: [] } } } }
+    draw(props(itemOf(failed, 'Hobby'), { expanded: true }))
+    expect(inMore('accounts-source')).toBeNull()
+    const l = inMore('accounts-rate-limited')!
+    expect(l.textContent).toBe('Rate limited · next check in 9:32')
+    expect(l.className).toContain('text-[12px]')
+    expect(l.className).not.toContain('text-[11px]')
+    expect(l.style.color).toBe('')
   })
 
   it('the open line is "Usage read", after Credits', () => {

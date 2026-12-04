@@ -225,8 +225,12 @@ export interface UsageCellProps {
   makeActiveBusy?: boolean
 }
 
-/** A quiet note: its words, and the line that draws it. */
-interface Note { id: string; node: React.ReactNode }
+/** A note on the open part's Usage read row, and how it is drawn: `lead`
+ *  when it is the row's first words (no source line before it), in the row's
+ *  own 12 px like any row's value; else as a quiet 11 px line under the
+ *  source (#517 UX review: the sentence that matters most is not the
+ *  faintest). */
+interface Note { id: string; draw: (lead: boolean) => React.ReactNode }
 
 /** What an account's usage says, worked out once for both parts: the line's
  *  body, its notes, and the open part's facts. */
@@ -293,8 +297,13 @@ function profileParts(p: UsageCellProps): UsageParts {
 
   // The notes that change what the number means, most telling first.
   const notes: Note[] = []
-  if (meaning) notes.push({ id: 'meaning', node: <Quiet text={meaning} testId="accounts-note" /> })
-  if (limitedUntil !== null) notes.push({ id: 'rate-limited', node: <RateLimitedLine until={limitedUntil} now={now} /> })
+  if (meaning) {
+    notes.push({
+      id: 'meaning',
+      draw: (lead) => (lead ? <span className="block truncate" data-testid="accounts-note">{meaning}</span> : <Quiet text={meaning} testId="accounts-note" />),
+    })
+  }
+  if (limitedUntil !== null) notes.push({ id: 'rate-limited', draw: (lead) => <RateLimitedLine until={limitedUntil} now={now} value={lead} /> })
   // Where the figure is from, unless a note already says it.
   const source = ok
     ? (inUse ? (waiting ? null : inSessionLine(ok, now)) : ok.estimate ? null : `Updated ${relAgo(ok.fetchedAt, now)}`)
@@ -360,7 +369,8 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
   }
   const readings: React.ReactNode[] = []
   if (u.source) readings.push(<span key="source" className="block truncate" data-testid="accounts-source">{u.source}</span>)
-  for (const n of u.notes) readings.push(<React.Fragment key={n.id}>{n.node}</React.Fragment>)
+  // With no source line, the first note is the row's value, in its style.
+  u.notes.forEach((n, i) => readings.push(<React.Fragment key={n.id}>{n.draw(!u.source && i === 0)}</React.Fragment>))
   const ages = keptWindowAges(u.buckets, props.now)
   if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
   if (readings.length) {

@@ -19,7 +19,7 @@
 // (AccountIsolationChanges, nubbymong/aicc_planning#517), each change under
 // the names of the accounts it is about. A line under one account read as
 // that account's, and the same change showed under every account it touched.
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
 import { joinNames } from '../../../shared/host-accounts'
 
@@ -175,6 +175,11 @@ export function isolationChangeGroups(
 export function AccountIsolationChanges({ accounts }: { accounts: ReadonlyArray<{ profileId: string; name: string }> }) {
   const [findingsOf, setFindingsOf] = useState<ReadonlyMap<string, readonly PreflightFinding[]>>(() => new Map())
   const [open, setOpen] = useState(false)
+  // The list opens downward at the very end of the page: brought into view,
+  // or with the page scrolled to its foot only its first entry shows and the
+  // click seems to do nothing (#517 UX review).
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => { if (open) list.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
   // The same accounts in another order ask for nothing again.
   const ids = [...new Set(accounts.map((a) => a.profileId))].sort().join('\n')
 
@@ -200,7 +205,7 @@ export function AccountIsolationChanges({ accounts }: { accounts: ReadonlyArray<
     <div data-testid="accounts-isolation-changes">
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="isolation-info-toggle" className="hover:underline focus-ring-strong rounded" style={{ color: 'var(--text-secondary)' }}>What account isolation changed</button>
       {open && (
-        <ul className="pt-1 space-y-2">
+        <ul ref={list} className="pt-1 space-y-2 max-w-[720px]" data-testid="accounts-isolation-changes-list">
           {groups.map((g) => (
             <li key={g.key} data-testid={`isolation-finding-${g.finding.id}`}>
               <span className="block" style={{ color: 'var(--text-secondary)' }} data-testid="isolation-finding-accounts">{g.who}</span>

@@ -70,7 +70,10 @@ function ChevronGlyph({ open }: { open: boolean }) {
 }
 
 /** The open part's height eases in over 120 ms (not at all under reduced
- *  motion): a grid row from 0fr to 1fr. */
+ *  motion): a grid row from 0fr to 1fr. It takes the focus when clicked
+ *  (tabIndex -1: never a tab stop), so after a click on its plain text the
+ *  focus is still in the line and Escape closes it (AccountsPage); a mouse
+ *  focus shows no ring. */
 function Expand({ children, id, label }: { children: React.ReactNode; id: string; label: string }) {
   const [shown, setShown] = useState(false)
   useLayoutEffect(() => {
@@ -82,6 +85,7 @@ function Expand({ children, id, label }: { children: React.ReactNode; id: string
       id={id}
       role="region"
       aria-label={label}
+      tabIndex={-1}
       className="grid transition-[grid-template-rows] duration-[120ms] ease-out motion-reduce:transition-none"
       style={{ gridTemplateRows: shown ? '1fr' : '0fr' }}
     >

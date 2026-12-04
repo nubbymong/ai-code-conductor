@@ -276,6 +276,32 @@ describe('AccountIsolationChanges: what isolation changed, once, at the foot (#5
     expect(find('isolation-finding-ambient-authority-stripped')).toBeNull()
   })
 
+  // #517 UX review: the list opens downward at the very end of the page.
+  // Opened with the page scrolled to its foot, only its first entry showed,
+  // so it is brought into view; its sentences keep a readable measure.
+  it('opening the list brings it into view, and its lines are at most 720 px wide', async () => {
+    mockEach({ [WORK.profileId]: [report(WORK.profileId, 2, [info('ambient-authority-stripped')])] })
+    const into = vi.fn()
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: into })
+    try {
+      await mountChanges([WORK])
+      expect(into).not.toHaveBeenCalled()
+      await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
+      const list = find('accounts-isolation-changes-list')!
+      expect(into).toHaveBeenCalledTimes(1)
+      expect(into.mock.contexts[0]).toBe(list)
+      expect(into).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(list.className.split(' ')).toContain('max-w-[720px]')
+      // Closing it moves nothing.
+      await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
+      expect(into).toHaveBeenCalledTimes(1)
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had)
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
   it('two accounts with the same finding id but different detail: two entries, each under its own name, never one', async () => {
     // The detail can name one account's own stripped keys: merged by id, one
     // account's detail would show under the other's name (MAJOR 5).

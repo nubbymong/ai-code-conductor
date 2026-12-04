@@ -163,6 +163,24 @@ describe('lines open and close on their own (#517)', () => {
     expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
   })
 
+  // #517 UX review: a click on the open part's plain text moved the focus to
+  // the page body, and Escape then closed nothing. The open part takes the
+  // focus itself (tabIndex -1, never a tab stop), so the focus stays in the
+  // line.
+  it('Escape after a click on the open part\'s plain text closes that line', async () => {
+    await draw(ownerSeed())
+    await click(one('accounts-row-toggle', rowOf(profileKey('stud10'))))
+    const region = one('accounts-open', rowOf(profileKey('stud10')))!.closest<HTMLElement>('[role="region"]')!
+    expect(region.getAttribute('tabindex')).toBe('-1')
+    // What a click on its words does in a browser: the nearest focusable
+    // ancestor takes the focus.
+    region.focus()
+    expect(document.activeElement).toBe(region)
+    await escape()
+    expect(rowOf(profileKey('stud10')).dataset.open).toBeUndefined()
+    expect(rowOf(profileKey('w0rk')).dataset.open).toBe('true')
+  })
+
   it('a refusal\'s late answer opens its own line and closes none opened meanwhile', async () => {
     let answer: (r: ActionResult) => void = () => {}
     const actions = fakeActions({ setActive: vi.fn(() => new Promise<ActionResult>((r) => { answer = r })) })
