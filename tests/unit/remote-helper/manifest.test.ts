@@ -378,6 +378,79 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     expect(hostFileProblems(buildElf({ needed: true }), HOST_HELPERS[0].check)).toEqual(['names a shared library (a NEEDED entry), so it is not static'])
   })
 
+  // The app's file check (above) and the packaging check (scripts/verify-bundled-helper.mjs)
+  // are two copies of one rule, written twice because the app cannot import the script. This
+  // one test runs a single set of files through both, on every row, so that a later edit to
+  // one side alone (a bound, an offset, a magic number) shows up here as drift and not only
+  // in that side's own tests.
+  it('the app and the packaging check give the same answer on every row, over one shared set of files', () => {
+    // What the packaging check adds to what the app reads: the static rule. Take those two lines out and what is left is the app's rule.
+    const STATIC_RULE = ['names a program interpreter (an INTERP header), so it is not static', 'names a shared library (a NEEDED entry), so it is not static']
+    const withByte = (b: Buffer, at: number, value: number): Buffer => {
+      const c = Buffer.from(b)
+      c[at] = value
+      return c
+    }
+    const shared: Array<[string, Buffer]> = [
+      ...(Object.entries(FILES) as Array<[HostRowId, Buffer]>).map(([id, b]): [string, Buffer] => [`the good ${id} file`, b]),
+      ['an x86-64 ELF with an INTERP header and a NEEDED entry', buildElf({ interp: true, needed: true })],
+      ['an AArch64 ELF with a NEEDED entry', buildElf({ machine: 183, needed: true })],
+      ['a 32-bit ARM ELF with an INTERP header and a NEEDED entry', ELF32_ARM_CONTROLS.dynamic()],
+      ['a 32-bit ARM ELF with the double-float bit set as well', buildElf32Arm({ flags: 0x05000600 })],
+      ['a soft-float 32-bit ARM ELF', buildElf32Arm({ flags: SOFT_FLOAT_FLAGS })],
+      ['the job\'s soft-float control', ELF32_ARM_CONTROLS['soft-float']()],
+      ['a 32-bit ARM ELF of EABI version 4', buildElf32Arm({ flags: 0x04000400 })],
+      ['a 32-bit ARM ELF with no flags', buildElf32Arm({ flags: 0 })],
+      ['a 32-bit ELF for another machine', buildElf32Arm({ machine: 3 })],
+      ['a big-endian 32-bit ARM ELF', withByte(buildElf32Arm(), 5, 2)],
+      ['a 32-bit ARM ELF cut inside its header', buildElf32Arm().subarray(0, 51)],
+      ['a 64-bit ELF for ARM', buildElf({ machine: 40 })],
+      ['a 64-bit ELF for another machine', buildElf({ machine: 3 })],
+      ['a 64-bit ELF that says it is 32-bit', buildElf({ cls: 1 })],
+      ['a big-endian 64-bit ELF', withByte(buildElf(), 5, 2)],
+      ['a 64-bit ELF cut inside its header', buildElf().subarray(0, 63)],
+      ['a universal Mach-O', buildFatMacho([FILES['darwin-arm64']!, FILES['darwin-x64']!])],
+      ['a Windows program', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100)])],
+      ['an empty file', Buffer.alloc(0)],
+    ]
+    for (const [label, cpu] of [['arm64', undefined], ['x86-64', MACHO_CPU_X86_64]] as const) {
+      shared.push(
+        [`an ${label} Mach-O whose signature comes first`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]] })],
+        [`an unsigned ${label} Mach-O`, buildMacho({ cpu, signed: false })],
+        [`an ${label} Mach-O past its stated total`, buildMacho({ cpu, total: 80 })],
+        [`an ${label} Mach-O whose last command runs past the stated total`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 24]], total: 24 })],
+        [`an ${label} Mach-O with a 4-byte command`, buildMacho({ cpu, commands: [[LC_CODE_SIGNATURE, 16], [LC_MAIN, 4]], total: 24 })],
+        [`an ${label} Mach-O with a total past the file`, buildMacho({ cpu, total: 100_000 })],
+        [`an ${label} Mach-O with a count the total cannot hold`, buildMacho({ cpu, count: 0xffffffff })],
+        [`an ${label} Mach-O with a count of 4`, buildMacho({ cpu, count: 4 })],
+        [`an ${label} Mach-O with a count of 0`, buildMacho({ cpu, count: 0 })],
+        [`an ${label} Mach-O that is a library`, buildMacho({ cpu, fileType: 6 })],
+        [`an ${label} Mach-O cut inside its header`, buildMacho({ cpu }).subarray(0, 31)],
+      )
+    }
+    // What both sides take, by row: the good file, and the files the app does not read the static rule of.
+    const TAKEN: Record<HostRowId, string[]> = {
+      'linux-x64': ['the good linux-x64 file', 'an x86-64 ELF with an INTERP header and a NEEDED entry'],
+      'linux-arm64': ['the good linux-arm64 file', 'an AArch64 ELF with a NEEDED entry'],
+      'linux-armv7': ['the good linux-armv7 file', 'a 32-bit ARM ELF with an INTERP header and a NEEDED entry', 'a 32-bit ARM ELF with the double-float bit set as well'],
+      'darwin-arm64': ['the good darwin-arm64 file', 'an arm64 Mach-O whose signature comes first'],
+      'darwin-x64': ['the good darwin-x64 file', 'an x86-64 Mach-O whose signature comes first'],
+    }
+    expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(HOST_HELPERS.map((h: { id: string }) => h.id))
+    for (const r of HOST_HELPER_ROWS) {
+      const check = HOST_HELPERS.find((h: { id: string }) => h.id === r.id)!.check
+      const taken: string[] = []
+      for (const [label, bytes] of shared) {
+        const app = hostHelperFileFits(bytes, r)
+        const script = hostFileProblems(bytes, check).filter((p: string) => !STATIC_RULE.includes(p)).length === 0
+        expect(app, `${label} on the ${r.id} row: the app says ${app}, the packaging check says ${script}`).toBe(script)
+        if (app) taken.push(label)
+      }
+      // Each side could agree by refusing everything: pin what is taken, so a file that fits stays one that fits.
+      expect(taken, `what the ${r.id} row takes`).toEqual(TAKEN[r.id])
+    }
+  })
+
   for (const isPackaged of [false, true]) {
     it(`reads each host helper its manifest names, each by its own hash, in the table's order (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
       const root = tempRoot()
