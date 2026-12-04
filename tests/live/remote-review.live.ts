@@ -80,7 +80,8 @@
  *   1. Add the machine: its Check reads where Codex is (the `-il` lookup), its
  *      version, the models its own picker lists there (PV1's last clause) and
  *      the exec's git.
- *   2. The gate shut: with no PASS recorded for the machine's architecture
+ *   2. The gate shut: with no PASS recorded for the machine's row (its system
+ *      and architecture together, codex-review-remote.ts reviewProofKey)
  *      (the app build's REMOTE_REVIEW_PROVEN entry null), a review there is
  *      refused with the reason, and nothing is read or run there or on this
  *      computer.
@@ -96,7 +97,7 @@
  *      and files over 512 KB refused, never cut).
  *   5. Both passed: on a host line (REMOTE_REVIEW_CODEX=real) and a `real-ci`
  *      leg it prints the
- *      REMOTE_REVIEW_PROVEN entry to set for the machine's architecture (the
+ *      REMOTE_REVIEW_PROVEN entry to set for the machine's row, by its id (the
  *      Codex and git versions they passed with), for the commit that records
  *      the PASS in helper/probes/README.md; with the stand-in it prints none
  *      (a stand-in run proves no Codex). Nothing is written on the host.
@@ -135,7 +136,7 @@
  *
  * The readings (remote-review.json in REMOTE_HELPER_OUT) name what was
  * tested: the commit of this checkout (`git rev-parse HEAD`) and the
- * artifact's helper as checked against its manifest (the row's arch and path,
+ * artifact's helper as checked against its manifest (the row's id and path,
  * the manifest's version and SHA-256, the file's size). For PV2 they keep
  * each side's length, bytes and SHA-256 for every mode compared and whether
  * the two are the same bytes, the same for each named file, and the exact
@@ -192,11 +193,11 @@ import { nodeSshRunner, execArgv, sshEnv, type SshRunner, type SshTarget } from 
 import { RemoteHelperPty, hostRunEnv, remoteCwd, remoteSessionId } from '../../src/main/remote-helper/session'
 import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { legLinuxRow, legOf } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper, type HostRowId } from '../../src/main/remote-helper/manifest'
+import { legOf } from './host-tools'
 import { readHostReviewMaterial, runOnHost, type HostReviewCtx } from '../../src/main/remote-helper/review'
 import { forgetRemoteReviewSession, registerRemoteReviewSession, remoteReviewTarget } from '../../src/main/remote-helper/review-sessions'
-import { REMOTE_REVIEW_PROVEN, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewProofEntry } from '../../src/main/codex-review-remote'
+import { REMOTE_REVIEW_PROVEN, reviewProofKey, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewProofEntry } from '../../src/main/codex-review-remote'
 import { runRemoteClaudeReview } from '../../src/main/claude-review-remote'
 import { codexRemoteReview } from '../../src/main/providers/codex/remote-review'
 import { claudeRemoteReview } from '../../src/main/providers/claude/remote-review'
@@ -286,7 +287,7 @@ const ASK = `p11 probe ${REVIEW_RUN}: ask for a Codex review of the working chan
 const CLAUDE_REVIEW_RUN = 'claude-review-1'
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let fakeCli = ''
 let claude = ''
 let codexKind: 'stand-in' | 'real' | 'real-ci'
@@ -409,6 +410,17 @@ async function screenText(p: RemoteHelperPty): Promise<string> {
 const logs: string[] = []
 let machines: RemoteMachines
 let machine: RemoteMachineRecord
+
+/** The key of a machine's entry in a proof record: the id of the row its
+ *  system and architecture select, as the app reads it
+ *  (codex-review-remote.ts reviewProofKey), never its architecture alone
+ *  (2.1.3-beta.29, plan section 5.2). A machine with no row fails here. */
+function proofKey(m: RemoteMachineRecord): HostRowId {
+  const key = reviewProofKey(m)
+  if (key === null) throw new Error(`the machine's answers (${m.os} ${m.arch}) select no row of the helper table`)
+  return key
+}
+
 let inUse = 0
 /** The run's own folder on the host, inside the home folder (a review there
  *  refuses the home folder itself): the fixtures, Claude Code's config folder
@@ -439,7 +451,7 @@ function deps(over: Partial<RemoteReviewDeps> = {}): RemoteReviewDeps {
     registry,
     launchRefusal: () => null,
     reviewer: () => codexRemoteReview,
-    ...(proof && machine ? { proven: { ...REMOTE_REVIEW_PROVEN, [machine.arch]: proof } } : {}),
+    ...(proof && machine ? { proven: { ...REMOTE_REVIEW_PROVEN, [proofKey(machine)]: proof } } : {}),
     ...over,
   }
 }
@@ -604,12 +616,12 @@ beforeAll(async () => {
     if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_REVIEW_CLAUDE is the absolute path of Claude Code on the host')
   }
   if (codexKind !== 'stand-in') fakeCli = need('REMOTE_HELPER_FAKE_CLI')
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
-  // The artifact's helper, as checked against its manifest: the row's arch and path, the manifest's version and SHA-256, the file's size.
-  note('artifact-helper', { arch: helper.arch, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
+  // The artifact's helper, as checked against its manifest: the row's id and path, the manifest's version and SHA-256, the file's size.
+  note('artifact-helper', { id: helper.id, path: helper.path, version: helper.version, sha256: helper.sha256, size: helper.size })
   note('target', `${target.user}@${target.host}:${target.port}`)
   note('codex', codexKind)
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log: (l) => { logs.push(l) }, reviewer: () => codexRemoteReview, claudeReviewer: () => claudeRemoteReview })
@@ -651,7 +663,7 @@ afterAll(async () => {
   console.log(`PV1 RESULT: ${passed.pv1 ? 'PASS' : 'FAIL'}`)
   console.log(`PV2 RESULT: ${passed.pv2 ? 'PASS' : 'FAIL'}`)
   if (codexKind !== 'stand-in' && proof && machine) {
-    console.log(`REMOTE_REVIEW_PROVEN entry to set (src/main/codex-review-remote.ts), in the commit that records this PASS: ${machine.arch}: Object.freeze({ codex: '${proof.codex}', git: '${proof.git}' }),`)
+    console.log(`REMOTE_REVIEW_PROVEN entry to set (src/main/codex-review-remote.ts), in the commit that records this PASS: '${proofKey(machine)}': Object.freeze({ codex: '${proof.codex}', git: '${proof.git}' }),`)
     if (codexKind === 'real-ci') console.log('Its basis (real-ci): the real Codex against the model stand-in on this runner\'s loopback, signed in with a made-up key; not a signed-in account\'s own model.')
   }
 })
@@ -708,12 +720,13 @@ describe('a review on the machine a remote session runs on', () => {
     expect(machine.git, 'the git version did not read').toMatch(/^\d+\.\d+/)
   })
 
-  it('2. the gate shut: with no PASS recorded for its architecture, a review there is refused with the reason, and nothing runs there or here', async () => {
+  it('2. the gate shut: with no PASS recorded for its row, a review there is refused with the reason, and nothing runs there or here', async () => {
     expect(machine).toBeDefined()
-    note('build-entry', { arch: machine.arch, entry: Object.prototype.hasOwnProperty.call(REMOTE_REVIEW_PROVEN, machine.arch) ? REMOTE_REVIEW_PROVEN[machine.arch] : 'no entry' })
+    const key = proofKey(machine)
+    note('build-entry', { row: key, entry: Object.prototype.hasOwnProperty.call(REMOTE_REVIEW_PROVEN, key) ? REMOTE_REVIEW_PROVEN[key] : 'no entry' })
     const calls: string[] = []
     const d = deps({
-      proven: { ...REMOTE_REVIEW_PROVEN, [machine.arch]: null },
+      proven: { ...REMOTE_REVIEW_PROVEN, [key]: null },
       read: async (m, i) => { calls.push('read'); return readHostReviewMaterial(ctx(), m, i) },
       run: async (m, s, i, t, sig) => { calls.push('run'); return runOnHost(ctx(), m, s, i, t, sig) },
     })
@@ -843,7 +856,7 @@ describe('a review on the machine a remote session runs on', () => {
     passed.pv2 = true
   }, 300_000)
 
-  it('5. both passed: the entry to record for its architecture (a host line), and nothing written on the host', async () => {
+  it('5. both passed: the entry to record for its row (a host line), and nothing written on the host', async () => {
     expect(passed, 'PV1 and PV2 must both pass first').toEqual({ pv1: true, pv2: true })
     const version = machine.codex!.version!
     const git = machine.git!
@@ -851,7 +864,7 @@ describe('a review on the machine a remote session runs on', () => {
     expect(git).toMatch(/^\d+\.\d+(\.\d+){0,2}$/)
     proof = { codex: version, git }
     // Only the real Codex proves a host kind: a stand-in run prints no entry.
-    const entry = codexKind !== 'stand-in' ? `${machine.arch}: Object.freeze({ codex: '${version}', git: '${git}' }),` : null
+    const entry = codexKind !== 'stand-in' ? `'${proofKey(machine)}': Object.freeze({ codex: '${version}', git: '${git}' }),` : null
     note('proven-entry', entry ?? 'none: a stand-in run proves no Codex')
     // The host holds nothing of it: no file of the probes beside the device folders.
     const left = sshRun('ls -A "$HOME/.aicc" 2>/dev/null')

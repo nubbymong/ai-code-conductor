@@ -23,7 +23,7 @@
  * Linux form being the one each check ran before (GNU coreutils, procps,
  * /proc) and the macOS form its BSD counterpart.
  */
-import { hostHelperRowById, linuxHelperRow, type HostHelperRow, type LinuxHelperRow } from '../../src/main/remote-helper/manifest'
+import { hostHelperRowById, type HostHelperRow } from '../../src/main/remote-helper/manifest'
 
 /** A leg: its row, the host's two answers, and the rc file's line it reads. */
 export interface Leg {
@@ -58,20 +58,6 @@ export function legTarget(env: NodeJS.ProcessEnv = process.env): string {
   const v = env.REMOTE_HELPER_TARGET
   if (!v) throw new Error('REMOTE_HELPER_TARGET is not set: the leg\'s Rust target must be given (tests/live/host-tools.ts)')
   return v
-}
-
-/**
- * The leg's row in the Linux-only table the old reader takes
- * (readBundledLinuxHelper), found by the leg's architecture as
- * linuxHelperRow finds it. RemoteMachines matches a bundled helper by its
- * `arch` until the row identity change is in (plan section 5.8), so every
- * live file reads its helper this way until then. A leg the old table has no
- * row for fails here, saying so.
- */
-export function legLinuxRow(leg: Leg): LinuxHelperRow {
-  const row = leg.os === 'Linux' ? linuxHelperRow(leg.arch) : null
-  if (!row || row.path !== leg.row.path) throw new Error(`the ${leg.row.id} leg has no row in the Linux-only table the old reader takes; it needs the host helper reader`)
-  return row
 }
 
 /** The text of the host commands a check runs, for the leg's system. */

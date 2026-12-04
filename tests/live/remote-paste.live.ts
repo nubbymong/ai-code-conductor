@@ -88,8 +88,8 @@ import { RemoteHelperPty, remoteSessionId } from '../../src/main/remote-helper/s
 import { remoteLaunchOf } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../src/main/providers/claude/run-screen'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { legLinuxRow, legOf } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { legOf } from './host-tools'
 import { helperPasteRoute, type RoutePicture } from '../../src/main/paste/helper-route'
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
@@ -157,7 +157,7 @@ const MENU_MARK = String.fromCodePoint(0x203a)
 const ESC = String.fromCharCode(27)
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let claude = ''
 let machines: RemoteMachines
 let machine: RemoteMachineRecord | undefined
@@ -321,8 +321,8 @@ beforeAll(async () => {
   if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_PASTE_CLAUDE is the absolute path of Claude Code on the host')
   codex = need('REMOTE_PASTE_CODEX')
   if (!path.posix.isAbsolute(codex)) throw new Error('REMOTE_PASTE_CODEX is the absolute path of Codex on the host')
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   note('target', `${target.user}@${target.host}:${target.port}`)

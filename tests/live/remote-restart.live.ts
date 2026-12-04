@@ -8,15 +8,19 @@
  * the paste check (never beside it: both use the account's ~/.aicc and the
  * env file the rc step reads), against the key sshd on 127.0.0.1 (UsePAM no,
  * before the logind check changes logind: SSH Persistent tabs are kept
- * there). It is not part of any other suite (vitest.config.ts does not
- * include tests/live), and it fails, never skips, when what it needs is not
- * given:
+ * there); and from 2.1.3-beta.29 (plan step L5.9) the dispatch-only
+ * `remote-helper-e2e-macos` job's macos-arm64 entry, a Mac host, after its
+ * folder check, against its own sshd on 127.0.0.1, whose ~/.zshrc reads the
+ * env file (a Mac keeps an SSH Persistent tab until it is ended: no logind,
+ * machines.ts logoutCleanUp). It is not part of any other suite
+ * (vitest.config.ts does not include tests/live), and it fails, never skips,
+ * when what it needs is not given:
  *   npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0
  *
  * What it takes, from the environment (no secret anywhere):
  *   REMOTE_HELPER_HOSTS     the job's hosts file (the key sshd)
  *   REMOTE_RESTART_CLAUDE   the absolute path of the real Claude Code 2.1.332 the job installed
- *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
+ *   REMOTE_HELPER_BIN       the leg's helper (the static Linux one, or a Mac one), which Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_HELPER_NEVER     hosts to refuse, beside the hosts file's "never" (./never-hosts.ts)
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
@@ -55,7 +59,7 @@
  * renderer's menu and one-click offer (unit tested,
  * remote-restart-control.test.tsx), a machine whose logind ends a
  * login's processes (its tabs are not kept, and their Restart already
- * launched the CLI again: the logind check), and a macOS or Windows machine.
+ * launched the CLI again: the logind check), and a Windows machine.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -70,11 +74,13 @@ import { claudeRemoteConversation, claudeRemoteLaunch } from '../../src/main/pro
 import { claudeRemoteReview } from '../../src/main/providers/claude/remote-review'
 import { codexRemoteReview } from '../../src/main/providers/codex/remote-review'
 import { readClaudeScreen } from '../../src/shared/claude-screen'
+import { readXtermScreen } from '../../src/shared/codex-screen'
+import { Terminal } from '@xterm/headless'
 import { machineCliVersions } from '../../src/shared/remote-machines'
 import { routeSshTab } from '../../src/main/remote-helper/route'
 import { readListing, type HolderRecord } from '../../src/main/session-helper/protocol'
-import { readBundledLinuxHelper, type BundledLinuxHelper } from '../../src/main/remote-helper/manifest'
-import { legLinuxRow, legOf } from './host-tools'
+import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -113,7 +119,7 @@ let conversation: string | null = null
 const tabs: RemoteHelperPty[] = []
 
 let target: SshTarget
-let helper: BundledLinuxHelper
+let helper: BundledHostHelper
 let inUse = 0
 const logs: string[] = []
 const log = (m: string) => { logs.push(m) }
@@ -205,20 +211,38 @@ function claudeTab(o: { resumes: boolean; conv?: string; replaceKept?: boolean }
   const pty = new RemoteHelperPty({ appPtyId: TAB, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {}), signals, log })
   tabs.push(pty)
   const at = shown.push('') - 1
-  pty.onData((x) => { shown[at] += x })
+  const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
+  drawn.set(pty, term)
+  pty.onData((x) => { shown[at] += x; term.write(x) })
   return { pty, plan }
 }
 
-/** The tab's holder screen, as Claude Code's screen reads it ('ready': its prompt waits). */
+/** Each tab's own output drawn as a terminal of its size draws it, for a
+ *  tab that reads no holder screen: a Claude Code tab on a Mac host, where
+ *  session.ts offers the screen read with the Linux clipboard stand-in only
+ *  (2.1.3-beta.29, plan step L5.9). */
+const drawn = new Map<RemoteHelperPty, Terminal>()
+
+/** The tab's screen as the drawn output shows it, once the terminal has taken what it was given. */
+async function drawnScreen(pty: RemoteHelperPty): Promise<ReturnType<typeof readXtermScreen>> {
+  const term = drawn.get(pty)
+  if (!term) return []
+  await new Promise<void>((r) => term.write('', r))
+  return readXtermScreen(term)
+}
+
+/** The tab's holder screen, as Claude Code's screen reads it ('ready': its
+ *  prompt waits); where the tab reads none there, its own output drawn. */
 async function claudeScreen(pty: RemoteHelperPty): Promise<string> {
   const read = pty.screenRead
-  if (!read) return 'no-screen'
+  if (!read) return readClaudeScreen(await drawnScreen(pty)).screen
   try { return readClaudeScreen((await read()).lines).screen } catch { return 'no-screen' }
 }
 
-/** The holder's screen as text, for a reading. */
+/** The holder's screen as text, for a reading; where the tab reads none there, its own output drawn. */
 async function screenText(pty: RemoteHelperPty): Promise<string> {
-  try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
+  if (!pty.screenRead) return `(its own output drawn)\n${(await drawnScreen(pty)).map((l) => l.text).join('\n')}`
+  try { return (await pty.screenRead()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
 }
 
 async function ready(pty: RemoteHelperPty, what: string): Promise<void> {
@@ -246,8 +270,8 @@ beforeAll(async () => {
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   // The model stand-in listens on this computer's loopback: the job's own sshd only.
   if (target.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s own sshd on 127.0.0.1 only')
-  // The leg's row (plan section 5.8): through the reader RemoteMachines still matches by architecture.
-  const bundled = await readBundledLinuxHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, legLinuxRow(LEG))
+  // The leg's row (plan section 5.8): RemoteMachines matches a bundled helper by its row's id.
+  const bundled = await readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)
   if (!bundled.ok) throw new Error(`the helper and its manifest do not read: ${bundled.why}`)
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)
