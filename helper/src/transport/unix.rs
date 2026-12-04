@@ -313,23 +313,36 @@ const WAKE_RECHECK: Duration = Duration::from_secs(1);
 /// does (EAGAIN, a timeout to `is_timeout`).
 #[cfg(target_vendor = "apple")]
 fn wait_readable(fd: RawFd, limit: Option<Duration>) -> io::Result<()> {
-    let deadline = limit.map(|l| Instant::now() + l);
+    match poll_readable(fd, limit.map(|l| Instant::now() + l), WAKE_RECHECK)? {
+        Some(_) => Ok(()),
+        None => Err(io::Error::from_raw_os_error(libc::EAGAIN)),
+    }
+}
+
+/// Wait in poll until a read on `fd` would not wait there: bytes, the end of
+/// the stream, an error, a hang-up, or a descriptor poll cannot watch
+/// (POLLNVAL), each a result above 0. Each poll lasts at most `recheck`, so
+/// a wakeup that is lost costs at most that. What poll reported (`revents`),
+/// or None once `deadline` (None: never) has passed first. A poll a signal
+/// interrupts is polled again. `wait_readable` (a socket's read on macOS),
+/// and the hook and status modes' standard input (`hook::read_stdin_by`).
+pub(crate) fn poll_readable(fd: RawFd, deadline: Option<Instant>, recheck: Duration) -> io::Result<Option<libc::c_short>> {
     loop {
         let slice = match deadline {
             Some(d) => {
                 let left = d.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return Err(io::Error::from_raw_os_error(libc::EAGAIN));
+                    return Ok(None);
                 }
-                left.min(WAKE_RECHECK)
+                left.min(recheck)
             }
-            None => WAKE_RECHECK,
+            None => recheck,
         };
         let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         let ms = slice.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
         let n = unsafe { libc::poll(&mut p, 1, ms) };
         if n > 0 {
-            return Ok(());
+            return Ok(Some(p.revents));
         }
         if n < 0 {
             let e = io::Error::last_os_error();
