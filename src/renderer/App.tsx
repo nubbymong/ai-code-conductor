@@ -112,7 +112,7 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart, dropUpdateMarkOnDisk } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack } from './session-persistence'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -771,6 +771,10 @@ export default function App() {
           setRestoreAtOnce(atOnce)
           setPendingRestore(offer)
           void dropUpdateMarkOnDisk(savedState, offer)
+          // Main hears now which tabs come back, so a session the update kept
+          // for one waits for it with no time limit while the release notes
+          // are up. A normal start says so only at Resume, as before.
+          if (atOnce) tellMainTabsComingBack(offer)
         }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.

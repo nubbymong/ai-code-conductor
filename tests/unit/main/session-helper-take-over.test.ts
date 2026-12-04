@@ -822,6 +822,24 @@ describe('a restored tab not on screen keeps the session an update kept for it u
     })
   })
 
+  // aicc_planning#515 (fix round 4): a start after an update with Save
+  // sessions names the tabs coming back at its startup load, and its restore,
+  // after the release notes, names them again.
+  it('told twice (at the startup load after an update, then by the restore after the release notes): the second changes nothing, and the session still waits for its tab past the 5 minutes', async () => {
+    await withFakeTimers(async () => {
+      const { m2, hc } = await keptAtNextStart()
+      m2.restoredTabs?.([{ id: CLAUDE_TAB }])
+      // The release notes stay up for 20 minutes, then the restore says it again.
+      await vi.advanceTimersByTimeAsync(20 * 60_000)
+      m2.restoredTabs?.([{ id: CLAUDE_TAB }])
+      await vi.advanceTimersByTimeAsync(FIVE_MIN + 60_000)
+      expect(endedForTime(), 'not ended by the time limit').toBe(false)
+      expect(hc.ended).toBe(false)
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+      expect(logs.filter((l) => l.includes(`tab ${CLAUDE_TAB} was restored, so the session is kept for it`))).toHaveLength(1)
+    })
+  })
+
   it('a normal quit with its tab restored and not shown: ended as a quit ends one kept for its tab, its record and files with it', async () => {
     const { m2, hc } = await keptAtNextStart()
     m2.restoredTabs?.([{ id: CLAUDE_TAB }])

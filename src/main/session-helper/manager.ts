@@ -516,13 +516,15 @@ const STORE_LOCK = '.lock'
 /** How long a start keeps a session an update kept running for its restored
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
  *  from the start until Resume restores its tab (the resume prompt left open,
- *  or answered Don't open), and from the moment its tab is first shown (its
- *  launch may wait at its account picker: Settings, Accounts, 'Ask each
- *  time'). Then it is ended. A restored tab not on screen mounts its terminal
- *  only when it is shown (App.tsx renders it with display: none, and
- *  TerminalView starts it once its pane has a size), so between the two its
- *  session is kept with no limit (restoredTabs, aicc_planning#423): until the
- *  tab is shown and takes it over, or is closed. */
+ *  or answered Don't open; after an update the user chose Save sessions for,
+ *  the renderer names the tabs coming back at its startup load, before the
+ *  release notes, aicc_planning#515), and from the moment its tab is first
+ *  shown (its launch may wait at its account picker: Settings, Accounts,
+ *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
+ *  its terminal only when it is shown (App.tsx renders it with display:
+ *  none, and TerminalView starts it once its pane has a size), so between the
+ *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
+ *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
 /** aicc_planning#423 (B1d): how long after Resume restored its tab a session
  *  kept for a tab not shown yet waits before its Conductor tool calls are
@@ -2391,7 +2393,10 @@ export class SessionHelperManager implements MachinesSource {
    * mounts its terminal, and asks for the take-over, only once it is shown.
    * The limit runs again from when the tab is shown (tabShown); a closed tab
    * ends it at once (tabClosed). One kept for a tab not among them keeps its
-   * limit.
+   * limit. aicc_planning#515: after an update the user chose Save sessions
+   * for, the renderer names the same tabs at its startup load too, before the
+   * restore; the restore's own call is then a repeat, and changes nothing for
+   * a session already waiting with no limit (its timer is gone).
    *
    * B1d: each such session is served its Conductor tool calls if its tab is
    * still not shown UNSEEN_SERVE_AFTER_MS from now (serveUnseen), under the

@@ -405,6 +405,82 @@ export async function dropUpdateMarkOnDisk(saved: SessionState, offer: SessionSt
   }
 }
 
+/** What main is told of a tab a restore brings back (restoredTabsSignal):
+ *  a saved tab, or the store's record restored from it. */
+interface TabComingBack {
+  readonly id: string
+  readonly sessionType?: 'local' | 'ssh'
+  readonly shellOnly?: boolean
+  readonly workingDirectory?: string
+  readonly sshConfig?: { readonly detachable?: boolean }
+  readonly remoteVia?: 'helper'
+  readonly configId?: string
+  readonly provider?: string
+}
+
+/**
+ * The tabs a restore brings back, as main is told of them (pty:tabsRestored,
+ * aicc_planning#423). A tab not on screen starts (and takes over a session an
+ * update kept for it) only once it is shown, so that session waits for it
+ * with no time limit till then. B1d: a local agent tab with the folder its
+ * launch is configured in (as its view passes it to pty.spawn), for the
+ * canvas roots that session is served its Conductor tools with meanwhile.
+ * Main refuses a list with a folder over 4096 characters, so one longer is
+ * left out (none is real). 2.1.3-beta.19 section 1.2: an SSH Persistent tab
+ * with no mark comes back on tmux, so it names its config (`tmuxConfigId`),
+ * which main then reads as under tmux before this tab spawns (it spawns only
+ * once shown): a new tab of that config meanwhile keeps the usual path too.
+ * An id main's config id pattern refuses is left out (none is real). A tab
+ * whose provider runs there through the session helper only
+ * (runsOnHelperOnly: a Codex session) never runs on tmux, so none names its
+ * config. The same list for a saved tab and for the record restored from it.
+ */
+export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ id: string; cwd?: string; tmuxConfigId?: string }> {
+  return tabs.map((s) => ({
+    id: s.id,
+    ...(s.sessionType === 'local' && !s.shellOnly && s.workingDirectory && s.workingDirectory.length <= 4096 ? { cwd: s.workingDirectory } : {}),
+    ...(s.sessionType === 'ssh' && !runsOnHelperOnly(s) && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
+  }))
+}
+
+/**
+ * aicc_planning#515 (fix round 4): the start after an update the user chose
+ * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
+ * at the resume prompt's turn, after every page the boot chain shows first
+ * (the release notes). At its startup load main is told now which tabs come
+ * back, the same list the restore sends again later (restoredTabsSignal), so
+ * a session the update kept for one of them waits for its tab with no time
+ * limit from the load on, however long those pages stay open. Main reads the
+ * restore's own signal as a repeat (a session already waiting with no limit
+ * is left as it is). A tab that is then not restored after all is closed in
+ * main (closeTabsNotRestored). Never throws.
+ */
+export function tellMainTabsComingBack(offer: SessionState): void {
+  try {
+    window.electronAPI.pty?.tabsRestored?.(restoredTabsSignal(offer.sessions))
+  } catch {
+    /* each kept session keeps its time limit until the restore says so */
+  }
+}
+
+/** aicc_planning#515 (fix round 4): an after-update restore that did not
+ *  land. Main heard at the startup load that these tabs come back
+ *  (tellMainTabsComingBack), which took the time limit off the sessions the
+ *  update kept for them. Each tab not in the store is closed in main, as a
+ *  closed tab is (pty:kill), so the session kept for it ends now rather than
+ *  waiting for a tab that never comes, as its time limit ended it before. */
+function closeTabsNotRestored(tabs: unknown): void {
+  if (!Array.isArray(tabs)) return
+  for (const t of tabs as ReadonlyArray<{ id?: unknown } | null>) {
+    try {
+      const id = t?.id
+      if (typeof id === 'string' && !useSessionStore.getState().getSession(id)) window.electronAPI.pty?.kill?.(id)
+    } catch {
+      /* a quit ends it */
+    }
+  }
+}
+
 /**
  * The zero-session close (no dialog). rc.15 review R7: while the restore prompt
  * is still unanswered the saved file holds the cards AND the remotes the user
@@ -485,7 +561,10 @@ export interface RestoreSavedSessionsDeps {
   pingAllDetachedHosts: typeof pingAllDetachedHosts
   /** aicc_planning#515: the restore after an app update the user chose Save
    *  sessions for (restoreOfferAtStart's `atOnce`): every tab carries on on
-   *  the account it was on, whatever Resuming sessions says. */
+   *  the account it was on, whatever Resuming sessions says. Main was told
+   *  at the startup load which tabs come back (tellMainTabsComingBack), so
+   *  if this restore does not land, a tab it did not bring back is closed in
+   *  main. */
   afterUpdate?: boolean
 }
 
@@ -602,26 +681,11 @@ export async function restoreSavedSessions(
     }
 
     useSessionStore.getState().restoreSessions(restoredSessions, savedState.activeSessionId)
-    // aicc_planning#423: main is told which tabs came back. A tab not on
-    // screen starts (and takes over a session an update kept for it) only once
-    // it is shown, so that session waits for it with no time limit till then.
-    // B1d: a local agent tab with the folder its launch is configured in (as
-    // its view passes it to pty.spawn), for the canvas roots that session is
-    // served its Conductor tools with meanwhile. Main refuses a list with a
-    // folder over 4096 characters, so one longer is left out (none is real).
-    // 2.1.3-beta.19 section 1.2: an SSH Persistent tab with no mark comes back
-    // on tmux, so it names its config (`tmuxConfigId`), which main then reads
-    // as under tmux before this tab spawns (it spawns only once shown): a new
-    // tab of that config meanwhile keeps the usual path too. An id main's
-    // config id pattern refuses is left out (none is real). A tab whose
-    // provider runs there through the session helper only (runsOnHelperOnly:
-    // a Codex session) never runs on tmux, so none names its config.
-    const restoredTabs = restoredSessions.map((s) => ({
-      id: s.id,
-      ...(s.sessionType === 'local' && !s.shellOnly && s.workingDirectory && s.workingDirectory.length <= 4096 ? { cwd: s.workingDirectory } : {}),
-      ...(s.sessionType === 'ssh' && !runsOnHelperOnly(s) && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
-    }))
-    try { window.electronAPI.pty?.tabsRestored?.(restoredTabs) } catch { /* each kept session keeps its time limit */ }
+    // aicc_planning#423: main is told which tabs came back (restoredTabsSignal
+    // says what of each). After an update the user chose Save sessions for,
+    // main heard the same list at the startup load (aicc_planning#515,
+    // tellMainTabsComingBack), and this is a repeat it leaves as it is.
+    try { window.electronAPI.pty?.tabsRestored?.(restoredTabsSignal(restoredSessions)) } catch { /* each kept session keeps its time limit */ }
     // SSH Persistent (Phase 1): rehydrate the left-running registry from the
     // same persisted file BEFORE the save below (which folds it back in via
     // buildSessionState). App-restart restore is otherwise UNCHANGED — the
@@ -695,6 +759,9 @@ export async function restoreSavedSessions(
     console.error('[App] Failed to restore sessions:', err)
     // The restore did NOT land: leave restoreUnsettledRef set so a close now
     // keeps the saved file rather than clearing it under an empty live set.
+    // aicc_planning#515 (fix round 4): after an update, main heard at the
+    // startup load that these tabs come back; one that did not is closed.
+    if (deps.afterUpdate === true) closeTabsNotRestored(savedState.sessions)
     return false
   }
 }

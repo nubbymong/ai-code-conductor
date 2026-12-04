@@ -234,16 +234,19 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // The mark is used up by this start, whatever the offer (its own cases
       // are in restore-after-update.test.tsx).
       const dropUpdateMarkOnDisk = vi.fn(async () => {})
+      // Fix round 4: main hears at this load which tabs an at-once start
+      // brings back (its own cases are in session-persistence-restore.test.ts).
+      const tellMainTabsComingBack = vi.fn()
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
-        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, __APP_VERSION__: '2.1.3-beta.28',
+        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, __APP_VERSION__: '2.1.3-beta.28',
         setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -261,6 +264,13 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(atOnce.setPendingRestore).toHaveBeenCalledWith({ ...saved, unmarked: true })
     expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledTimes(1)
     expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, { ...saved, unmarked: true })
+    // Fix round 4: at this load, not at the resume prompt's turn (after the
+    // release notes), main hears which tabs come back, the offer's, so a
+    // session the update kept for one is off its 5-minute limit at once.
+    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledTimes(1)
+    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledWith({ ...saved, unmarked: true })
+    // A normal start says so only at Resume, as before.
+    expect(withCards.tellMainTabsComingBack).not.toHaveBeenCalled()
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
     const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
     deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
@@ -273,6 +283,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(without.setPendingRestore).not.toHaveBeenCalled()
     expect(without.setRestoreAtOnce).not.toHaveBeenCalled()
     expect(without.dropUpdateMarkOnDisk).not.toHaveBeenCalled()
+    expect(without.tellMainTabsComingBack).not.toHaveBeenCalled()
     expect(without.setRestoreTally).toHaveBeenCalledWith({ sessions: [], detached: REGISTRY })
     expect(without.restoreUnsettledRef.current, 'cleared once the load resolved with no cards').toBe(false)
     // The load FAILED: the ref stays true so a zero-session close leaves the file.
