@@ -19,7 +19,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 const h = vi.hoisted(() => {
   const SHA = 'a'.repeat(64)
   return {
-    HELPER: { arch: 'x86_64' as const, path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` },
+    HELPER: { id: 'linux-x64' as const, path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` },
     settings: null as Record<string, unknown> | null,
     configs: [] as unknown[],
     stored: null as unknown,
@@ -77,7 +77,7 @@ vi.mock('../../../src/main/remote-helper/ssh-exec', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()),
-  readBundledLinuxHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
+  readBundledHostHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
 }))
 vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/credential-store')>()),

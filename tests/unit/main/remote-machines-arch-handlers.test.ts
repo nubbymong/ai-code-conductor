@@ -114,7 +114,7 @@ describe('two Linux helpers: each machine is compared with its own architecture\
     registerRemoteMachinesHandlers(() => win, 'win32')
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
     expect(s.machines.map((m) => [m.did, m.checked, m.arch])).toEqual([[ARM_DID, true, 'arm64'], [X64_DID, true, 'x86-64']])
-    expect(s.bundled).toEqual({ ok: true, version: VERSION, files: [{ arch: 'x86_64', size: X64.length, sha12: sha(X64).slice(0, 12) }, { arch: 'aarch64', size: ARM.length, sha12: sha(ARM).slice(0, 12) }] })
+    expect(s.bundled).toEqual({ ok: true, version: VERSION, files: [{ id: 'linux-x64', name: 'Linux x86-64', size: X64.length, sha12: sha(X64).slice(0, 12) }, { id: 'linux-arm64', name: 'Linux arm64', size: ARM.length, sha12: sha(ARM).slice(0, 12) }] })
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record(ARM_DID, 'aarch64', sha(X64)), record(X64_DID, 'x86_64', sha(ARM))] }
     const t = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
     for (const m of t.machines) expect(m, m.did).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })

@@ -32,8 +32,8 @@ import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../.
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
-import { RemoteMachines, fileStore } from '../remote-helper/machines'
-import { bundledHelperPaths, manifestSha256For, readBundledLinuxHelpers } from '../remote-helper/manifest'
+import { RemoteMachines, bundledHelpersToday, fileStore } from '../remote-helper/machines'
+import { bundledHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256For, readBundledHostHelpers } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
@@ -186,7 +186,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // Asked after this returns, and never able to fail the doors' registration.
     if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
-      runner, store: fileStore(recordsFile), bundled: () => readBundledLinuxHelpers(where), inUse: remoteTabsOn, log: logInfo,
+      runner, store: fileStore(recordsFile), bundled: async () => bundledHelpersToday(await readBundledHostHelpers(where)), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText, forgotten: forgetHostAccounts,
       // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
@@ -274,13 +274,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return none
     return answer('remote state', REMOTE_STATE_TIMEOUT_MS, async (): Promise<RemoteMachinesState> => {
-      const b = await readBundledLinuxHelpers(where)
-      const shaFor = (arch: string): string | null => (b.ok ? (b.helpers.find((h) => h.arch === arch)?.sha256 ?? null) : null)
+      const b = bundledHelpersToday(await readBundledHostHelpers(where))
+      const shaFor = (arch: string): string | null => (b.ok ? (b.helpers.find((h) => h.id === hostHelperRow('Linux', arch)?.id)?.sha256 ?? null) : null)
       return {
         available: true,
         switchOn,
         bundled: b.ok
-          ? { ok: true, version: b.helpers[0].version, files: b.helpers.map((h) => ({ arch: h.arch, size: h.size, sha12: h.sha256.slice(0, 12) })) }
+          ? { ok: true, version: b.helpers[0].version, files: b.helpers.map((h) => ({ id: h.id, name: hostHelperRowById(h.id)?.name ?? h.id, size: h.size, sha12: h.sha256.slice(0, 12) })) }
           : { ok: false, why: b.why },
         machines: m.views(shaFor),
         candidates: m.candidates(readConfig('configs')),

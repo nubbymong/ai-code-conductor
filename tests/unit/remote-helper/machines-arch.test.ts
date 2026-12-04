@@ -18,7 +18,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import { LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -29,10 +29,10 @@ const X64_BYTES = Buffer.alloc(3 * 1024 * 1024, 7)
 const ARM_BYTES = Buffer.alloc(2_936_013, 9)
 const X64_SHA = sha(X64_BYTES)
 const ARM_SHA = sha(ARM_BYTES)
-const helperOf = (arch: 'x86_64' | 'aarch64', bytes: Buffer, version = '0.1.0'): BundledLinuxHelper => {
+const helperOf = (arch: 'x86_64' | 'aarch64', bytes: Buffer, version = '0.1.0'): BundledHostHelper => {
   const s = sha(bytes)
   const path = arch === 'x86_64' ? LINUX_HELPER_PATH : LINUX_ARM64_HELPER_PATH
-  return { arch, path, file: `/app/resources/helper/${path}`, version, sha256: s, size: bytes.length, folder: `${version}-${s.slice(0, 12)}` }
+  return { id: arch === 'x86_64' ? 'linux-x64' : 'linux-arm64', path, file: `/app/resources/helper/${path}`, version, sha256: s, size: bytes.length, folder: `${version}-${s.slice(0, 12)}` }
 }
 const X64 = helperOf('x86_64', X64_BYTES)
 const ARM = helperOf('aarch64', ARM_BYTES)
@@ -71,7 +71,7 @@ beforeEach(() => { logs = [] })
 
 /** The machine list with this build's helpers (`helpers()`, asked at each use)
  *  and the file reader watched: it hands out only the two files there are. */
-function machines(ssh: FakeSsh, helpers: () => BundledLinuxHelper[] = () => [X64, ARM], store: MachineStore & { value: unknown } = memoryStore()) {
+function machines(ssh: FakeSsh, helpers: () => BundledHostHelper[] = () => [X64, ARM], store: MachineStore & { value: unknown } = memoryStore()) {
   const files: Record<string, Buffer> = { [X64.file]: X64_BYTES, [ARM.file]: ARM_BYTES }
   const readFile = vi.fn(async (file: string) => {
     const b = files[file]
@@ -90,7 +90,7 @@ async function addOn(m: RemoteMachines) {
 
 /** This build's SHA-256 for an architecture, as the handlers hand it to the
  *  cards and the routing (null: none for it). */
-const bundledFor = (helpers: BundledLinuxHelper[]) => (arch: string) => helpers.find((h) => h.arch === arch)?.sha256 ?? null
+const bundledFor = (helpers: BundledHostHelper[]) => (arch: string) => helpers.find((h) => h.id === hostHelperRow('Linux', arch)?.id)?.sha256 ?? null
 
 describe('the fixed table', () => {
   it('has exactly two rows: x86_64 takes linux-x64/aicc-helper and aarch64 takes linux-arm64/aicc-helper', () => {
@@ -164,11 +164,72 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
 
   it('a helper handed out under the arm64 architecture but the x86-64 path is never taken for the arm64 row', async () => {
     const ssh = new FakeSsh(host('aarch64'))
-    const wrong: BundledLinuxHelper = { ...X64, arch: 'aarch64' }
+    const wrong: BundledHostHelper = { ...X64, id: 'linux-arm64' }
     const { m, readFile } = machines(ssh, () => [X64, wrong])
     expect(await addOn(m)).toEqual({ ok: false, message: MACHINE_TEXT.noArchHelper('arm64') })
     expect(readFile).not.toHaveBeenCalled()
     expect(ssh.scripts()).toEqual(['probe'])
+  })
+})
+
+/** A helper of another row of the host table (2.1.3-beta.29, plan section
+ *  5.1), as a build may carry it before Add takes its machines (L4.1). */
+const otherRow = (id: HostRowId, fill: number): BundledHostHelper => {
+  const bytes = Buffer.alloc(1024, fill)
+  const s = sha(bytes)
+  const path = `${id}/aicc-helper`
+  return { id, path, file: `/app/resources/helper/${path}`, version: '0.1.0', sha256: s, size: bytes.length, folder: `0.1.0-${s.slice(0, 12)}` }
+}
+/** A probe that answers `os` as its system. */
+const probeAs = (os: string, arch: string) => (c: ExecCall): FakeAnswer => ({
+  stdout: result(c.values[0], { os, arch, home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '/usr/bin/claude' }),
+})
+
+describe('a row is both of the host\'s answers, and Add still takes Linux x86-64 and arm64 machines only (2.1.3-beta.29, plan section 5.2)', () => {
+  const ARMV7 = otherRow('linux-armv7', 1)
+  const MAC_ARM = otherRow('darwin-arm64', 2)
+  const MAC_X64 = otherRow('darwin-x64', 3)
+  const all = () => [X64, ARM, ARMV7, MAC_ARM, MAC_X64]
+
+  for (const [os, arch] of [['Linux', 'armv7l'], ['Linux', 'armv8l'], ['Darwin', 'arm64'], ['Darwin', 'x86_64']]) {
+    it(`a machine answering ${os} on ${arch} is refused with today's sentence even by a build that carries its row's file, and nothing is read, uploaded or kept`, async () => {
+      const ssh = new FakeSsh(host(arch, { probe: probeAs(os, arch) }))
+      const { m, readFile } = machines(ssh, all)
+      expect(await addOn(m)).toEqual({ ok: false, message: MACHINE_TEXT.notLinux(os, arch) })
+      expect(ssh.scripts()).toEqual(['probe'])
+      expect(readFile).not.toHaveBeenCalled()
+      expect(m.list()).toEqual([])
+    })
+  }
+
+  it('a Linux x86_64 machine gets the Linux x86-64 file, never the Mac Intel one that answers x86_64 too, and the question\'s token holds both by row', async () => {
+    const ssh = new FakeSsh(host('x86_64'))
+    const { m, readFile } = machines(ssh, all)
+    expect((await addOn(m)).ok).toBe(true)
+    expect(readFile.mock.calls.map((c) => c[0])).toEqual([X64.file])
+    expect(ssh.calls[1].stdin.equals(X64_BYTES)).toBe(true)
+    for (const c of ssh.calls.slice(3)) expect(c.values.slice(3), c.script).toEqual([X64.folder, X64_SHA])
+    expect(m.list()[0]).toMatchObject({ os: 'Linux', arch: 'x86_64', helper: { path: 'linux-x64/aicc-helper', sha256: X64_SHA, folder: X64.folder } })
+  })
+
+  it('a Linux aarch64 machine gets the Linux arm64 file, never the Mac Apple silicon one', async () => {
+    const ssh = new FakeSsh(host('aarch64'))
+    const { m, readFile } = machines(ssh, all)
+    expect((await addOn(m)).ok).toBe(true)
+    expect(readFile.mock.calls.map((c) => c[0])).toEqual([ARM.file])
+    expect(m.list()[0]).toMatchObject({ os: 'Linux', arch: 'aarch64', helper: { path: 'linux-arm64/aicc-helper', sha256: ARM_SHA } })
+  })
+
+  it('a record saved with the Mac Intel file named keeps it; one with no file named reads the row of its own two answers', () => {
+    const store = memoryStore()
+    const rec = (did: string, os: string, path?: string) => ({ did, host: `${did.slice(0, 4)}.lan`, port: 22, user: 'dev', label: did.slice(0, 4), addedAt: 1, os, arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null, path: '/usr/bin', lang: null, helper: { ...(path ? { path } : {}), version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } })
+    store.value = { v: 1, installId: 'f'.repeat(32), machines: [rec('a'.repeat(32), 'Darwin', 'darwin-x64/aicc-helper'), rec('b'.repeat(32), 'Darwin'), rec('c'.repeat(32), 'Linux')] }
+    const { m } = machines(new FakeSsh(host('x86_64')), all, store)
+    expect(m.list().map((r) => [r.os, r.arch, r.helper.path])).toEqual([
+      ['Darwin', 'x86_64', 'darwin-x64/aicc-helper'],
+      ['Darwin', 'x86_64', 'darwin-x64/aicc-helper'],
+      ['Linux', 'x86_64', 'linux-x64/aicc-helper'],
+    ])
   })
 })
 

@@ -14,14 +14,14 @@
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { SYSTEM_READS, scriptText } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { OS_RELEASE } from './os-release-fixtures'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
-const ARM: BundledLinuxHelper = { arch: 'aarch64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const ARM: BundledHostHelper = { id: 'linux-arm64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Build box', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev' } }]
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 
@@ -56,7 +56,7 @@ function machinesOn(ssh: FakeSsh, store: MachineStore, clock: { t: number }, hel
   return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {}, now: () => clock.t })
 }
 
-async function added(probe: Probe, opts: { helpers?: BundledLinuxHelper[]; sha?: string } = {}) {
+async function added(probe: Probe, opts: { helpers?: BundledHostHelper[]; sha?: string } = {}) {
   const ssh = new FakeSsh(host(probe, opts.sha))
   const store = memoryStore()
   const clock = { t: 1_750_000_000_000 }
