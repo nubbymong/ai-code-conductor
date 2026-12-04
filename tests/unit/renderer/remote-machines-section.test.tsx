@@ -18,6 +18,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { REMOTE_OTHER_HELPER, REMOTE_ROUTE_POINTS, REMOTE_SESSIONS_SETTING, REMOTE_SWITCH_TEXT, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+// The sentence the main process sends when the build carries no helper for another machine (L3: readBundledHostHelpers),
+// so a fixture cannot keep quoting a sentence no code makes any more.
+import { NO_HOST_HELPER } from '../../../src/main/remote-helper/manifest'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -106,11 +109,11 @@ describe('Other machines on the Machines page', () => {
     expect(container.querySelector('[data-testid="remote-consent"]')).toBeNull()
   })
 
-  it('says when the switch is off, and offers no Add without a Linux helper in the build', async () => {
-    install(state({ switchOn: false, bundled: { ok: false, why: 'This build of the app carries no Linux session helper, so no machine can be added from it.' } }))
+  it('says when the switch is off, and offers no Add without a session helper for another machine in the build', async () => {
+    install(state({ switchOn: false, bundled: { ok: false, why: NO_HOST_HELPER } }))
     await mount()
     expect(container.querySelector('[data-testid="remote-switch-off"]')?.textContent).toContain('Settings, General, under Terminal')
-    expect(container.querySelector('[data-testid="remote-no-helper"]')?.textContent).toContain('no Linux session helper')
+    expect(container.querySelector('[data-testid="remote-no-helper"]')?.textContent).toContain('no session helper for another machine')
     expect(button('Add a machine')?.disabled).toBe(true)
   })
 

@@ -5,7 +5,10 @@
 // old two-row exports, once no caller was left. No file under src/, manifest.ts
 // included, may name one again: a caller that goes back to an
 // architecture-only lookup fails here, by file and line, even where the type
-// checker would let it through (a comment, a string, a renamed import).
+// checker would let it through (a comment, a string, a renamed import). The
+// two sentences the deleted constants held (NO_LINUX_HELPER, CHANGED_LINUX_HELPER)
+// are kept out of src/ and tests/ in the same way: a fixture that quotes one
+// shows the user a sentence no code makes any more (the L7.2 review found two).
 //
 // Pure: it reads the source tree and nothing else.
 import { describe, it, expect } from 'vitest'
@@ -23,6 +26,14 @@ const OLD = [
   'LinuxArch', 'LinuxHelperRow', 'LINUX_HELPER_ROWS', 'linuxHelperRow', 'BundledLinuxHelper',
   'manifestSha256For', 'bundledHelperPaths', 'NO_LINUX_HELPER', 'CHANGED_LINUX_HELPER',
   'readBundledLinuxHelper', 'readBundledLinuxHelpers',
+] as const
+
+/** The two sentences the deleted NO_LINUX_HELPER and CHANGED_LINUX_HELPER held,
+ *  each cut in two so that this file does not hold either whole. The host
+ *  table's NO_HOST_HELPER and CHANGED_HOST_HELPER word them for any machine. */
+const OLD_SENTENCES = [
+  'carries no Linux ' + 'session helper',
+  'The Linux ' + 'session helper in this install',
 ] as const
 
 /** Its exports: the host table's, and the manifest's own. */
@@ -69,6 +80,18 @@ describe('no file under src/ names an old Linux-only export of manifest.ts (2.1.
   it('every file under src/, manifest.ts included', () => {
     const found: string[] = []
     for (const p of sourceFiles(SRC)) for (const [line, name] of namings(readFileSync(p, 'utf8'), OLD)) found.push(`${rel(p)}:${line} names ${name}`)
+    expect(found).toEqual([])
+  })
+
+  it('no file under src/ or tests/ quotes a sentence the deleted Linux-only constants held', () => {
+    const found: string[] = []
+    for (const dir of [SRC, join(ROOT, 'tests')]) {
+      for (const p of sourceFiles(dir)) {
+        readFileSync(p, 'utf8').split(/\r?\n/).forEach((line, i) => {
+          for (const sentence of OLD_SENTENCES) if (line.includes(sentence)) found.push(`${rel(p)}:${i + 1} quotes "${sentence}"`)
+        })
+      }
+    }
     expect(found).toEqual([])
   })
 
