@@ -74,6 +74,8 @@ import { claudeRemoteConversation, claudeRemoteLaunch } from '../../src/main/pro
 import { claudeRemoteReview } from '../../src/main/providers/claude/remote-review'
 import { codexRemoteReview } from '../../src/main/providers/codex/remote-review'
 import { readClaudeScreen } from '../../src/shared/claude-screen'
+import { readXtermScreen } from '../../src/shared/codex-screen'
+import { Terminal } from '@xterm/headless'
 import { machineCliVersions } from '../../src/shared/remote-machines'
 import { routeSshTab } from '../../src/main/remote-helper/route'
 import { readListing, type HolderRecord } from '../../src/main/session-helper/protocol'
@@ -209,20 +211,38 @@ function claudeTab(o: { resumes: boolean; conv?: string; replaceKept?: boolean }
   const pty = new RemoteHelperPty({ appPtyId: TAB, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {}), signals, log })
   tabs.push(pty)
   const at = shown.push('') - 1
-  pty.onData((x) => { shown[at] += x })
+  const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
+  drawn.set(pty, term)
+  pty.onData((x) => { shown[at] += x; term.write(x) })
   return { pty, plan }
 }
 
-/** The tab's holder screen, as Claude Code's screen reads it ('ready': its prompt waits). */
+/** Each tab's own output drawn as a terminal of its size draws it, for a
+ *  tab that reads no holder screen: a Claude Code tab on a Mac host, where
+ *  session.ts offers the screen read with the Linux clipboard stand-in only
+ *  (2.1.3-beta.29, plan step L5.9). */
+const drawn = new Map<RemoteHelperPty, Terminal>()
+
+/** The tab's screen as the drawn output shows it, once the terminal has taken what it was given. */
+async function drawnScreen(pty: RemoteHelperPty): Promise<ReturnType<typeof readXtermScreen>> {
+  const term = drawn.get(pty)
+  if (!term) return []
+  await new Promise<void>((r) => term.write('', r))
+  return readXtermScreen(term)
+}
+
+/** The tab's holder screen, as Claude Code's screen reads it ('ready': its
+ *  prompt waits); where the tab reads none there, its own output drawn. */
 async function claudeScreen(pty: RemoteHelperPty): Promise<string> {
   const read = pty.screenRead
-  if (!read) return 'no-screen'
+  if (!read) return readClaudeScreen(await drawnScreen(pty)).screen
   try { return readClaudeScreen((await read()).lines).screen } catch { return 'no-screen' }
 }
 
-/** The holder's screen as text, for a reading. */
+/** The holder's screen as text, for a reading; where the tab reads none there, its own output drawn. */
 async function screenText(pty: RemoteHelperPty): Promise<string> {
-  try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
+  if (!pty.screenRead) return `(its own output drawn)\n${(await drawnScreen(pty)).map((l) => l.text).join('\n')}`
+  try { return (await pty.screenRead()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` }
 }
 
 async function ready(pty: RemoteHelperPty, what: string): Promise<void> {

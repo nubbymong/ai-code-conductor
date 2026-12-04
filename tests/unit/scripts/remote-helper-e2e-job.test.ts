@@ -1197,6 +1197,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // The live file says where it runs, and no longer that a Mac is out of its reach.
     const live = read(RESTART)
     expect(live).toContain(" * `remote-helper-e2e-macos` job's macos-arm64 entry, a Mac host, after its")
+    // A Claude Code tab on a Mac host reads no holder screen (session.ts gives one with the Linux clipboard stand-in only): its own output, drawn, is read there instead.
+    expect(live).toContain('  if (!read) return readClaudeScreen(await drawnScreen(pty)).screen')
+    expect(live).toContain('  pty.onData((x) => { shown[at] += x; term.write(x) })')
+    expect(live).not.toContain("if (!read) return 'no-screen'")
     expect(live).not.toMatch(/a macOS or Windows machine/)
     expect(String(read('.github/workflows/ci.yml'))).not.toContain('      # a macOS or Windows machine.\n')
   })
