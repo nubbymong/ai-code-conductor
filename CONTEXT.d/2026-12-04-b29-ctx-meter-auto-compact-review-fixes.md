@@ -1,7 +1,8 @@
 ## 2026-12-04 -- beta.29: review fixes for the context meter's auto-compact level (planning #525)
 
 The review of the planning #525 build found one MAJOR and three NITs. Each is fixed on the same
-branch; the MAJOR leaves one choice for the owner.
+branch. Round 1 measured the MAJOR and left one choice for the owner; round 2 made it, as the
+lead's call (below).
 
 MAJOR, the strip at 1280x768. The approved mockup (canvas version 2) gives the strip's context bar
 `min-width: 48px` (version 1 had 24 px), so the build raised the track's floor from 24 px to 48 px.
@@ -22,20 +23,68 @@ gives the same 212.9 px controls), at the release smoke's 1024 px strip on a hel
   its row was already cut by 73 px on the base (24 px floor; fix round 10 allows that cut, after
   the reset texts give way); 97 px at 48 px; 128 px with the level figure.
 
-The spec (`tests/e2e/session-strip-1280.spec.ts`) now asserts what is decided. The track gives way
-first and only down to its 48 px floor. With the 24 px floor nothing in the row was cut. Past the
-floor the row is cut at its right end by what the floor holds back and no more. The context
-reading (figure, bar, percentage) stays whole. A fifth case measures the level row: the same holds,
-and its cut is the release smoke's plus the level figure's extra width. Each case reports its cut
-as an annotation. The spec ran green through a scratch-only harness that swaps the app launch for
-that headless page. The builder's version of the spec failed there at "nothing in the row is cut"
-(4 px). Each new check failed under a mutant: no floor (the track at 44.3 px, the level row's at
-0), and a 6ch note (the 24 px floor's row cut).
+Round 1 changed the spec (`tests/e2e/session-strip-1280.spec.ts`) to assert the 48 px floor and
+measure what it cut (a fifth case for the level row), ran it green through a scratch-only harness
+that swaps the app launch for that headless page, and left the choice to the owner: keep the
+48 px floor, pick another, or name an item that gives way before the row is cut.
 
-Open, for the owner: keep the 48 px floor and accept the cut (4 px on a fresh helper tab, 61 px
-with a level), or pick another floor (44 px cuts nothing on the fresh tab but leaves the level
-row's cut), or name an item that gives way before the row is cut (the window in brackets, for
-example). This fix does not choose.
+Decided, round 2 (4 Dec 2026): the lead's call while the owner is away, under the owner's
+standing rule of 11 Nov 2026 ("i honestly just want this done in the most intuitive way - no more
+questions"), deciding by what the user sees. It stands open to the owner's override. What the
+owner approved on the canvas (version 2) is the figure "258k / 400k (1.0m)" and the percentage,
+bar and colour measured against the auto-compact level, and the same percentage on the sidebar
+card. The 48 px floor was a mockup detail the lead added; the owner never asked for it. A user at
+1280 px sees clipped text at the row's end, and that is what this removes:
+
+- At 1280x768 on a helper tab nothing in the strip's row is to be cut: on a fresh tab, on a Fable
+  5.2 tab with a level, and on a working session with a level.
+- As the strip tightens, the context track gives way first, from 64 px down to the 24 px floor it
+  had before planning #525 (`min-w-6`). Only then does the window in brackets, " (1.0m)", drop,
+  whole, so the strip reads "258k / 400k"; the figure's title keeps "258k / 400k (1.0m)", one hover
+  away. With no level the figure is "258k / 1.0m" and nothing drops from it.
+- The percentage and the "tokens / level" part are never cut. The 70/85 colour steps, the level
+  and the sidebar card are unchanged.
+
+How, in CSS alone (no resize listener; `src/renderer/components/session-strip-layout.ts`,
+`STRIP_CONTEXT_GIVE_CLASS`): the track and the window share a give box, a reversed wrapping flex
+row with the track first in its order. A flex line takes its items in that order, so the window is
+the item that moves to a second line, which the one-line box clips away. The track's line counts
+the track at its 24 px floor and grows it to 64 px with the room left, so the window stays while
+the track at its floor fits beside it, and the room it frees goes back to the track. The window is
+drawn where the figure ends, so with room the row is as wide, to half a pixel, as the figure drawn
+whole. With the context bar turned off the figure keeps its window in its own text, as there is no
+track to give way first.
+
+Measured with the same headless probe (1024 px strip, helper tab, 212.9 px controls), before
+planning #525 (619eb1dbd), at round 1 (0f655c4f2) and now:
+
+- Fresh tab, "500 / 1.0m": 0 px (the track 44.3 px); 4 px; 0 px (the track 44.3 px).
+- Fable 5.2 tab, "258k / 400k (1.0m)": no level figure before; 61 px; 0 px (the window dropped,
+  the track 29.3 px, as the room the window freed went back to it).
+- Working session with a level: its "250.3k / 1.0m" row was cut by 73 px before ("-38" cut by
+  20.4 px of 23.3, "2h 14m" gone, the reset texts given way, the track at 24 px); 128 px; 62 px
+  (the window dropped, the track at 24 px, "-38" cut by 10 px of 23.3, "2h 14m" gone).
+
+So the first item holds for the first two cases and not for the third. That row was already cut
+before planning #525, and with the window dropped it is cut by 11 px less than then. No further
+give-way item is invented here: the 62 px residue, with "-38" and "2h 14m" at the row's right end,
+is an open point for the owner.
+
+Tests. The spec's first and fifth cases assert nothing in the row is cut (its scroll width within
+1 px of its client width, the track whole in its box, the context reading inside the row), and the
+track at or above 24 px. The fifth also asserts the window hidden at 1024 px with the figure's
+title, the window shown where the figure ends when there is room, and, bisecting the strip's width,
+the track at its floor at the last width that still shows the window. A sixth case, the working
+session with a level, asserts the window dropped, the track at its floor, the context reading
+whole, and the row cut no more than before planning #525, and notes its residue. The spec ran
+green (6 of 6) in the scratch headless harness, and red under three mutants: the 48 px floor put
+back on the track (cases 1, 5 and 6; the track pushed 3.7 px and 18.7 px out of its box), a 48 px
+floor on the track and its box together (the row cut by 4 px and 19 px), and a box that does not
+wrap (cases 5 and 6; the window never drops). The unit tests (`context-meter-one-reading.test.tsx`,
+`session-status-strip-remote-usage.test.tsx`) pin the window's own element, the figure's title,
+the give box's classes and the 24 px floor class; they fail under the same mutants and under a
+strip that never draws the window as its own element. The e2e spec has still run only in that
+harness, not in the app.
 
 NIT, the render case "another model starts the level again"
 (`tests/unit/renderer/context-meter-one-reading.test.tsx`) passed without the model rule, as its

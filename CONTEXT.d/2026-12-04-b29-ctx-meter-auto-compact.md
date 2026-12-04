@@ -32,8 +32,10 @@ What changed:
 - `statusContextReading` takes the level: the share is tokens over the level where there is one,
   else over the window. The strip's figure reads "258k / 400k (1.0m)" with a level, else
   "258k / 1.0m". The strip's bar, its percentage and the sidebar card's percentage and meter, and
-  the 70/85 colour steps on the shown figure, all read that share. The strip's context bar keeps a
-  48 px minimum (`min-w-12`, was 24 px). No tooltip was added: the strip had none on the figure.
+  the 70/85 colour steps on the shown figure, all read that share. The build gave the strip's
+  context bar a 48 px minimum (`min-w-12`, was 24 px) and no tooltip on the figure; the review
+  fixes' round 2 put the floor back to 24 px, let the window in brackets drop on a narrow strip,
+  and gave the figure a title with the whole figure (see the review-fixes fragment).
 - The status line entry in `src/shared/app-knowledge.ts` now describes the level and the figure.
 
 Tests: `auto-compact-level.test.ts` (new) and `context-meter-one-reading.test.tsx` cover the
@@ -47,7 +49,7 @@ old expression put back (the hook without the level, the reading over the window
 the 24 px floor, the Restart without the new fields; the card read 29% for 290k), and the
 derivation's rules each red under a named mutant.
 
-Open: the 48 px floor and the level figure cut the 1280 px strip's text row on a helper tab (4 px
-on the release smoke's row, 61 px with a level). The review fixes measured both and changed the
-1280 px e2e spec to assert what is decided; the numbers and the owner's open choice are in
+The 48 px floor and the level figure cut the 1280 px strip's text row on a helper tab (4 px on the
+release smoke's row, 61 px with a level). The review fixes measured both; their round 2 decided
+it (the lead's call, open to the owner's override), and the numbers before and after are in
 `2026-12-04-b29-ctx-meter-auto-compact-review-fixes.md`.
