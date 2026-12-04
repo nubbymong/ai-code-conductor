@@ -236,6 +236,24 @@ describe('a Mac: its processes outlive a logout', () => {
     }
   })
 
+  // Review of L4 (NIT): the Linux side of the same change, with `os` given, so
+  // only a Darwin record reads off. The two reads below are what a Mac's Check
+  // leaves (nothing from logind, or no record of it).
+  it('a Linux record reads unknown with no logind read and unread with an empty one, where the same reads on a Mac read off', () => {
+    const empty = { kill: '', exclude: '', linger: '' }
+    expect(logoutCleanUp({ os: 'Linux', user: 'dev', logind: undefined })).toBe('unknown')
+    expect(logoutCleanUp({ os: 'Linux', user: 'dev', logind: empty })).toBe('unread')
+    expect(logoutCleanUp({ os: 'Linux', user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toBe('on')
+    expect(logoutCleanUp({ os: 'Linux', user: 'dev', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBe('off')
+    expect(persistentNote({ os: 'Linux', user: 'dev', logind: undefined })).toContain('Press Check')
+    expect(persistentNote({ os: 'Linux', user: 'dev', logind: empty })).toContain('no loginctl there, or no logind')
+    for (const logind of [undefined, empty]) {
+      expect(logoutCleanUp({ os: 'Darwin', user: 'dev', logind })).toBe('off')
+      expect(route({ machine: { ...MACHINE, os: 'Linux', logind } })).toMatchObject({ via: 'today' })
+      expect(onMac({ machine: { ...MAC, logind } })).toMatchObject({ via: 'helper', kind: 'until-ended' })
+    }
+  })
+
   it('an SSH Persistent tab on it goes through the helper, kept until it is ended, with no anchor', () => {
     expect(onMac()).toEqual({ via: 'helper', machine: MAC, kind: 'until-ended' })
     expect(onMac({ machine: { ...MAC, logind: undefined } })).toEqual({ via: 'helper', machine: { ...MAC, logind: undefined }, kind: 'until-ended' })
