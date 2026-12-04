@@ -63,7 +63,7 @@ import {
   runRemoteCodexReview, runCodexReview, chooseRemoteCodexReview, registerRemoteCodexReviewTool, remoteCodexReviewOffered, abortSessionReviews, setRemoteReviewDeps, REMOTE_REVIEW_PROVEN,
   type RemoteReviewDeps, type RemoteReviewProof, type ReviewToolDeps,
 } from '../../../src/main/codex-review-mcp-tool'
-import { LINUX_HELPER_ROWS } from '../../../src/main/remote-helper/manifest'
+import { HOST_HELPER_ROWS } from '../../../src/main/remote-helper/manifest'
 import { reviewProofKey } from '../../../src/main/codex-review-remote'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HostMaterial, HostReadInput, HostRunResult, HostRunSpec } from '../../../src/main/remote-helper/review'
@@ -311,15 +311,16 @@ describe('refused before anything is read or run there, and never run here inste
 
   it('this build\'s own record: a review on a machine of each architecture it has no PASS for is refused, and nothing runs', async () => {
     const refusedArchs: string[] = []
-    for (const row of LINUX_HELPER_ROWS) {
-      if (REMOTE_REVIEW_PROVEN[reviewProofKey({ os: 'Linux', arch: row.arch })!] !== null) continue
+    for (const row of HOST_HELPER_ROWS.filter((r) => r.os === 'Linux')) {
+      const [arch] = row.arches
+      if (REMOTE_REVIEW_PROVEN[reviewProofKey({ os: 'Linux', arch })!] !== null) continue
       const f = fake({ proven: undefined })
-      f.machine.value = { ...MACHINE, arch: row.arch }
+      f.machine.value = { ...MACHINE, arch }
       const r = await review(f)
-      expect(r.isError, row.arch).toBe(true)
-      expect(r.text).toBe(`Codex review refused: reviews on Linux ${row.name} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md). Nothing ran there or on this computer.`)
+      expect(r.isError, arch).toBe(true)
+      expect(r.text).toBe(`Codex review refused: reviews on ${row.name} machines have not been proven yet (probes PV1 and PV2, helper/probes/README.md). Nothing ran there or on this computer.`)
       nothingRan(f)
-      refusedArchs.push(row.arch)
+      refusedArchs.push(arch)
     }
     // Never empty while arm64 has no PASS: the refused path of this build's own record stays covered.
     expect(refusedArchs).toEqual(['aarch64'])
@@ -371,7 +372,8 @@ describe('refused before anything is read or run there, and never run here inste
 
   it('this build\'s record is frozen, names each architecture the app installs on, and each entry is a PASS\'s versions or none', () => {
     expect(Object.isFrozen(REMOTE_REVIEW_PROVEN)).toBe(true)
-    expect(Object.keys(REMOTE_REVIEW_PROVEN).sort()).toEqual(LINUX_HELPER_ROWS.map((r) => reviewProofKey({ os: 'Linux', arch: r.arch })).sort())
+    // The Linux rows: no entry is recorded for a Mac row, which reads as none.
+    expect(Object.keys(REMOTE_REVIEW_PROVEN).sort()).toEqual(HOST_HELPER_ROWS.filter((r) => r.os === 'Linux').map((r) => reviewProofKey({ os: r.os, arch: r.arches[0] })).sort())
     for (const [arch, e] of Object.entries(REMOTE_REVIEW_PROVEN)) {
       if (e === null) continue
       expect(Object.isFrozen(e), arch).toBe(true)

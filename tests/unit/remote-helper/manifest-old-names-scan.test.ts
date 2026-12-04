@@ -1,11 +1,11 @@
 // 2.1.3-beta.29 (plan section 5.2, lane L3 step L3.4): a machine's row of the
 // host helper table is its system and architecture together, never its
-// architecture alone. manifest.ts keeps the Linux-only exports of before that
-// table (by architecture), in place for the scripts and live files that still
-// read them, and no file under src/ may name one: a caller there that goes
-// back to an architecture-only lookup fails here, by file and line, even where
-// the type checker would let it through (a comment, a string, a renamed
-// import).
+// architecture alone. Plan step L7.2 deleted the Linux-only exports of before
+// that table (by architecture) from manifest.ts, and the packaging scripts'
+// old two-row exports, once no caller was left. No file under src/, manifest.ts
+// included, may name one again: a caller that goes back to an
+// architecture-only lookup fails here, by file and line, even where the type
+// checker would let it through (a comment, a string, a renamed import).
 //
 // Pure: it reads the source tree and nothing else.
 import { describe, it, expect } from 'vitest'
@@ -16,8 +16,8 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 const SRC = join(ROOT, 'src')
 const MANIFEST = join(SRC, 'main', 'remote-helper', 'manifest.ts')
 
-/** manifest.ts's Linux-only exports, by architecture: no src file names one.
- *  A lane that removes one from manifest.ts removes it here too. */
+/** manifest.ts's Linux-only exports of before the host table, by
+ *  architecture, deleted at plan step L7.2: no src file names one. */
 const OLD = [
   'LINUX_HELPER_PATH', 'LINUX_ARM64_HELPER_PATH', 'DEV_LINUX_HELPER', 'DEV_LINUX_ARM64_HELPER',
   'LinuxArch', 'LinuxHelperRow', 'LINUX_HELPER_ROWS', 'linuxHelperRow', 'BundledLinuxHelper',
@@ -25,7 +25,7 @@ const OLD = [
   'readBundledLinuxHelper', 'readBundledLinuxHelpers',
 ] as const
 
-/** Its other exports: the host table's, and the two the tables share. */
+/** Its exports: the host table's, and the manifest's own. */
 const KEPT = [
   'MANIFEST_NAME', 'DEV_MANIFEST', 'manifestEntry', 'BundledHelperPaths',
   'HostRowId', 'HostSystem', 'HostPair', 'HostFileCheck', 'HostHelperRow', 'HOST_HELPER_ROWS', 'hostHelperRow', 'hostHelperRowById',
@@ -65,28 +65,35 @@ function exportsOf(text: string): string[] {
   return [...text.matchAll(/^export\s+(?:async\s+)?(?:const|function|interface|type|class|enum)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1])
 }
 
-describe('no file under src/ names an old Linux-only export of manifest.ts (2.1.3-beta.29, plan section 5.2)', () => {
-  it('every file under src/ but manifest.ts itself', () => {
-    const files = sourceFiles(SRC).filter((p) => p !== MANIFEST)
+describe('no file under src/ names an old Linux-only export of manifest.ts (2.1.3-beta.29, plan sections 5.2 and 7.7)', () => {
+  it('every file under src/, manifest.ts included', () => {
     const found: string[] = []
-    for (const p of files) for (const [line, name] of namings(readFileSync(p, 'utf8'), OLD)) found.push(`${rel(p)}:${line} names ${name}`)
+    for (const p of sourceFiles(SRC)) for (const [line, name] of namings(readFileSync(p, 'utf8'), OLD)) found.push(`${rel(p)}:${line} names ${name}`)
     expect(found).toEqual([])
   })
 
-  it('the walk reads the whole tree: main, shared and renderer files, .ts and .tsx, and leaves out manifest.ts only', () => {
+  it('the walk reads the whole tree: main, shared and renderer files, .ts and .tsx, manifest.ts among them', () => {
     const all = sourceFiles(SRC).map(rel)
     expect(all.length).toBeGreaterThan(500)
     for (const p of ['src/main/remote-helper/machines.ts', 'src/main/remote-helper/route.ts', 'src/main/remote-helper/index.ts', 'src/main/ipc/remote-machines-handlers.ts', 'src/shared/remote-machines.ts', 'src/main/remote-helper/manifest.ts']) expect(all, p).toContain(p)
     expect(all.some((p) => p.startsWith('src/renderer/') && p.endsWith('.tsx'))).toBe(true)
-    expect(all.filter((p) => p !== rel(MANIFEST))).toHaveLength(all.length - 1)
   })
 
-  it('manifest.ts still exports each old name, and each of its exports is either old or kept', () => {
+  it('manifest.ts exports no old name, and exactly the kept ones', () => {
     const names = exportsOf(readFileSync(MANIFEST, 'utf8'))
-    for (const n of OLD) expect(names, n).toContain(n)
-    const unsorted = names.filter((n) => !(OLD as readonly string[]).includes(n) && !(KEPT as readonly string[]).includes(n))
-    expect(unsorted, 'a new export of manifest.ts: add it to OLD or KEPT here').toEqual([])
+    for (const n of OLD) expect(names, n).not.toContain(n)
+    // Every kept name is read as an export, so the reader is not passing the line above by reading nothing.
+    expect([...names].sort(), 'an export of manifest.ts was added or removed: name it in KEPT here').toEqual([...KEPT].sort())
     expect(OLD.filter((n) => (KEPT as readonly string[]).includes(n))).toEqual([])
+  })
+
+  it('the packaging scripts export neither old two-row name (LINUX_HELPERS, helperManifest), and still export the host table and its writer', () => {
+    const verify = exportsOf(readFileSync(join(ROOT, 'scripts', 'verify-bundled-helper.mjs'), 'utf8'))
+    const writer = exportsOf(readFileSync(join(ROOT, 'scripts', 'write-helper-manifest.mjs'), 'utf8'))
+    expect(verify).not.toContain('LINUX_HELPERS')
+    expect(writer).not.toContain('helperManifest')
+    expect(verify).toContain('HOST_HELPERS')
+    expect(writer).toContain('hostHelperManifest')
   })
 
   it('the matcher finds an old name as a whole word anywhere on a line, and never a longer name that starts or ends with one', () => {

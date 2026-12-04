@@ -2,7 +2,7 @@
  * An arm64 Linux helper, so a Raspberry Pi can be added (2.1.3-beta.19,
  * section 1.3; aicc_planning#438), against the fake ssh (fake-ssh.ts):
  * Add and Check take a machine whose `uname -m` is x86_64 or aarch64 through
- * the fixed table (manifest.ts LINUX_HELPER_ROWS). The host's answer only
+ * the fixed table (manifest.ts HOST_HELPER_ROWS). The host's answer only
  * selects a row and never forms a path; the row's file is the one uploaded,
  * checked against its own manifest entry, and the launcher's hash check and
  * the record use that entry. Any other architecture (armhf, riscv64, ...), or
@@ -22,7 +22,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type BundledHelpers, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { CHANGED_HOST_HELPER, LINUX_ARM64_HELPER_PATH, LINUX_HELPER_PATH, LINUX_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, linuxHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
+import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
@@ -35,8 +35,8 @@ const X64_SHA = sha(X64_BYTES)
 const ARM_SHA = sha(ARM_BYTES)
 const helperOf = (arch: 'x86_64' | 'aarch64', bytes: Buffer, version = '0.1.0'): BundledHostHelper => {
   const s = sha(bytes)
-  const path = arch === 'x86_64' ? LINUX_HELPER_PATH : LINUX_ARM64_HELPER_PATH
-  return { id: arch === 'x86_64' ? 'linux-x64' : 'linux-arm64', path, file: `/app/resources/helper/${path}`, version, sha256: s, size: bytes.length, folder: `${version}-${s.slice(0, 12)}` }
+  const { id, path } = hostHelperRow('Linux', arch)!
+  return { id, path, file: `/app/resources/helper/${path}`, version, sha256: s, size: bytes.length, folder: `${version}-${s.slice(0, 12)}` }
 }
 const X64 = helperOf('x86_64', X64_BYTES)
 const ARM = helperOf('aarch64', ARM_BYTES)
@@ -99,15 +99,15 @@ async function addOn(m: RemoteMachines) {
 const bundledFor = (helpers: BundledHostHelper[]) => (host: HostPair) => helpers.find((h) => h.id === hostHelperRow(host.os, host.arch)?.id)?.sha256 ?? null
 
 describe('the fixed table', () => {
-  it('has exactly two rows: x86_64 takes linux-x64/aicc-helper and aarch64 takes linux-arm64/aicc-helper', () => {
-    expect(LINUX_HELPER_ROWS.map((r) => [r.arch, r.path, r.name, r.machine])).toEqual([
-      ['x86_64', 'linux-x64/aicc-helper', 'x86-64', 62],
-      ['aarch64', 'linux-arm64/aicc-helper', 'arm64', 183],
+  it('has exactly two Linux rows: x86_64 takes linux-x64/aicc-helper and aarch64 takes linux-arm64/aicc-helper', () => {
+    expect(HOST_HELPER_ROWS.filter((r) => r.os === 'Linux').map((r) => [[...r.arches], r.path, r.name, { ...r.check }])).toEqual([
+      [['x86_64'], 'linux-x64/aicc-helper', 'Linux x86-64', { kind: 'elf64', machine: 62 }],
+      [['aarch64'], 'linux-arm64/aicc-helper', 'Linux arm64', { kind: 'elf64', machine: 183 }],
     ])
-    expect(linuxHelperRow('aarch64')?.path).toBe('linux-arm64/aicc-helper')
-    expect(linuxHelperRow('x86_64')?.path).toBe('linux-x64/aicc-helper')
+    expect(hostHelperRow('Linux', 'aarch64')?.path).toBe('linux-arm64/aicc-helper')
+    expect(hostHelperRow('Linux', 'x86_64')?.path).toBe('linux-x64/aicc-helper')
     // Equality only: nothing near a row's name selects it.
-    for (const other of ['arm64', 'AARCH64', ' aarch64', 'aarch64 ', 'aarch64_be', 'armv7l', 'armhf', 'x86_64/../linux-arm64', 'linux-arm64', '', null, undefined, 62]) expect(linuxHelperRow(other), String(other)).toBeNull()
+    for (const other of ['arm64', 'AARCH64', ' aarch64', 'aarch64 ', 'aarch64_be', 'armv7l', 'armhf', 'x86_64/../linux-arm64', 'linux-arm64', '', null, undefined, 62]) expect(hostHelperRow('Linux', other), String(other)).toBeNull()
   })
 })
 
@@ -424,7 +424,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
   })
 
   it('an x86_64 machine is compared with the x86-64 entry only', () => {
-    const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: LINUX_HELPER_PATH, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
+    const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: X64.path, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
     // A build with no helper for that architecture sends the tab the usual way.

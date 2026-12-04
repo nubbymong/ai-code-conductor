@@ -13,7 +13,7 @@
 // From 2.1.3-beta.17 (A1, remote step 1) the Windows package also carries the
 // static Linux helper the app uploads to a Linux machine, and a manifest beside
 // the Windows helper, resources/helper/manifest.json. From 2.1.3-beta.19
-// (section 1.3) it carries two, one per machine architecture (LINUX_HELPERS):
+// (section 1.3) it carries two, one per machine architecture:
 // resources/helper/linux-x64/aicc-helper (x86-64) and
 // resources/helper/linux-arm64/aicc-helper (arm64, which Linux reports as
 // aarch64). From 2.1.3-beta.29 (plan section 5.1) it carries four host
@@ -88,26 +88,13 @@ const MACHO_X86_64 = 0x01000007
 const CPU_NAMES = { [MACHO_ARM64]: 'arm64', [MACHO_X86_64]: 'x86-64' }
 
 /**
- * The static Linux helpers the Windows package carries, one per machine
- * architecture, in the manifest's order: each one's path under
- * resources/helper/, where the release job puts it before packaging, and the
- * ELF machine it must be built for. src/main/remote-helper/manifest.ts
- * (LINUX_HELPER_ROWS) holds the app's side of the same table.
- */
-export const LINUX_HELPERS = Object.freeze([
-  Object.freeze({ path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, machine: EM_X86_64 }),
-  Object.freeze({ path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, machine: EM_AARCH64 }),
-])
-
-/**
  * The host helpers the Windows package carries from 2.1.3-beta.29 (plan
  * section 5.1), one per host row, in the manifest's order: each row's id (its
  * folder under resources/helper/), its system as `uname -s` names it, its path
  * under resources/helper/, where the release job puts it before packaging,
  * the file check it must pass, and how a problem names it.
  * src/main/remote-helper/manifest.ts (HOST_HELPER_ROWS) holds the app's side
- * of the same table. LINUX_HELPERS above is its first two rows in the old
- * shape, kept for the callers that still read it until they move to this one.
+ * of the same table.
  */
 export const HOST_HELPERS = Object.freeze([
   Object.freeze({ id: 'linux-x64', os: 'Linux', path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_X86_64 }), what: 'static x86-64 Linux helper' }),

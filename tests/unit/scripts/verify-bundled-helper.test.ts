@@ -14,7 +14,6 @@ import {
   LINUX_ARM64_HELPER_SOURCE,
   LINUX_HELPER,
   LINUX_HELPER_SOURCE,
-  LINUX_HELPERS,
   makeManifest,
   MANIFEST,
   MANIFEST_SOURCE,
@@ -22,7 +21,7 @@ import {
   manifestText,
   sha256Hex,
 } from '../../../scripts/verify-bundled-helper.mjs'
-import { helperManifest, hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
+import { hostHelperManifest } from '../../../scripts/write-helper-manifest.mjs'
 import {
   DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, elf32ArmStaticProblems, HOST_HELPERS, hostFileProblems, machoProblems,
 } from '../../../scripts/verify-bundled-helper.mjs'
@@ -239,11 +238,7 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     expect(LINUX_HELPER_SOURCE).toBe('helper/target/helper-linux-musl/aicc-helper')
     expect(LINUX_ARM64_HELPER_SOURCE).toBe('helper/target/helper-linux-musl-arm64/aicc-helper')
     expect(MANIFEST_SOURCE).toBe('helper/target/helper-manifest/manifest.json')
-    // The table, in the manifest's order, each for its own ELF machine (x86-64 62, AArch64 183).
-    expect(LINUX_HELPERS).toEqual([
-      { path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, machine: 62 },
-      { path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, machine: 183 },
-    ])
+    // The table, in the manifest's order, each with its own file check, is HOST_HELPERS (its own describe below).
   })
 
   it('no Linux helper, or more beside it, fails, and the Windows helper is not run', () => {
@@ -442,29 +437,6 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     expect(check('win32', windowsPackage({ manifest: Buffer.from(x64Only.text!) })).problems).toEqual([`${manifestFile} lists 1 files, not exactly 4 (the host helpers linux-x64/aicc-helper, linux-arm64/aicc-helper, darwin-arm64/aicc-helper, darwin-x64/aicc-helper, in that order)`])
   })
 
-  it('the old two-row writer (helperManifest) keeps its answers for the callers that still use it, until they move', () => {
-    const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
-    const both = { [LINUX_HELPER_SOURCE]: LINUX_STATIC, [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }
-    const made = helperManifest(both, cargo)
-    expect(made.problems).toEqual([])
-    expect(made.text).toBe(manifestText(makeManifest({ version: '0.1.0', sha256: { [LINUX_HELPER]: sha256Hex(LINUX_STATIC), [LINUX_ARM64_HELPER]: sha256Hex(ARM_STATIC) } })))
-    // It never asks for, or lists, the newer files.
-    expect(helperManifest({ ...both, [DARWIN_ARM64_HELPER_SOURCE]: MACOS_ARM64, [DARWIN_X64_HELPER_SOURCE]: MACOS_X64 }, cargo)).toEqual(made)
-    expect(helperManifest({ ...both, [LINUX_ARM64_HELPER_SOURCE]: null }, cargo)).toEqual({ problems: [`${LINUX_ARM64_HELPER_SOURCE} is missing or empty`] })
-    expect(helperManifest({ [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`] })
-    expect(helperManifest({ ...both, [LINUX_HELPER_SOURCE]: Buffer.alloc(0) }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`] })
-    expect(helperManifest(null, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is missing or empty`, `${LINUX_ARM64_HELPER_SOURCE} is missing or empty`] })
-    expect(helperManifest({ ...both, [LINUX_HELPER_SOURCE]: buildElf({ needed: true }) }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} names a shared library (a NEEDED entry), so it is not static`] })
-    expect(helperManifest({ ...both, [LINUX_ARM64_HELPER_SOURCE]: LINUX_STATIC }, cargo)).toEqual({ problems: [`${LINUX_ARM64_HELPER_SOURCE} is built for ELF machine 62, not AArch64 (183)`] })
-    expect(helperManifest({ [LINUX_HELPER_SOURCE]: ARM_STATIC, [LINUX_ARM64_HELPER_SOURCE]: LINUX_STATIC }, cargo)).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is built for ELF machine 183, not x86-64 (62)`, `${LINUX_ARM64_HELPER_SOURCE} is built for ELF machine 62, not AArch64 (183)`] })
-    expect(helperManifest(both, '[dependencies]\n')).toEqual({ problems: ['helper/Cargo.toml names no package version'] })
-    const x64Only = helperManifest({ [LINUX_HELPER_SOURCE]: LINUX_STATIC }, cargo, { onlyPresent: true })
-    expect(x64Only).toEqual({ problems: [], text: manifestText({ v: 1, files: [{ path: LINUX_HELPER, version: '0.1.0', sha256: sha256Hex(LINUX_STATIC) }] }) })
-    expect(helperManifest({ [LINUX_ARM64_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true }).text).toBe(manifestText({ v: 1, files: [{ path: LINUX_ARM64_HELPER, version: '0.1.0', sha256: sha256Hex(ARM_STATIC) }] }))
-    expect(helperManifest({}, cargo, { onlyPresent: true })).toEqual({ problems: [`no Linux helper is there: ${LINUX_HELPER_SOURCE}, ${LINUX_ARM64_HELPER_SOURCE}`] })
-    expect(helperManifest({ [LINUX_HELPER_SOURCE]: ARM_STATIC }, cargo, { onlyPresent: true })).toEqual({ problems: [`${LINUX_HELPER_SOURCE} is built for ELF machine 183, not x86-64 (62)`] })
-  })
-
   it('the writer takes --only-present and nothing else', () => {
     const src = readFileSync(join(ROOT, 'scripts', 'write-helper-manifest.mjs'), 'utf8').replace(/\r\n/g, '\n')
     expect(src).toContain("const unknown = flags.filter((f) => f !== '--only-present')")
@@ -494,9 +466,8 @@ describe('verify-bundled-helper: the host helpers\' file checks (2.1.3-beta.29)'
     expect([DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE]).toEqual(['helper/target/helper-darwin-arm64/aicc-helper', 'helper/target/helper-darwin-x64/aicc-helper'])
     // No row takes the 32-bit ARM check while that row is on HOLD (plan step L5.11).
     expect(HOST_HELPERS.filter((h: { check: { kind: string } }) => h.check.kind === 'elf32-arm-hard-float')).toEqual([])
-    // Each row's folder is its id, and the old two-row export is the first two rows, unchanged.
+    // Each row's folder is its id.
     for (const h of HOST_HELPERS) expect(h.path, h.id).toBe(`${h.id}/aicc-helper`)
-    expect(LINUX_HELPERS.map((h: { path: string; source: string; machine: number }) => ({ path: h.path, source: h.source, check: { kind: 'elf64', machine: h.machine } }))).toEqual(HOST_HELPERS.slice(0, 2).map((h: { path: string; source: string; check: unknown }) => ({ path: h.path, source: h.source, check: h.check })))
     expect(Object.isFrozen(HOST_HELPERS) && HOST_HELPERS.every((h: object) => Object.isFrozen(h))).toBe(true)
   })
 

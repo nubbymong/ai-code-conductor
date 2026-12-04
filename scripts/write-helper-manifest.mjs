@@ -2,8 +2,7 @@
 // BEFORE the Windows package is made. The Windows installer carries the
 // static Linux helpers the app uploads to a Linux machine, and this manifest
 // beside them; the app checks the file it uploaded against the manifest's hash.
-// From 2.1.3-beta.19 (section 1.3) there are two, one per machine architecture
-// (verify-bundled-helper.mjs LINUX_HELPERS):
+// From 2.1.3-beta.19 (section 1.3) there are two, one per machine architecture:
 //
 //   helper/target/helper-linux-musl/aicc-helper         (the Helper job's helper-linux-musl artifact, x86-64)
 //   helper/target/helper-linux-musl-arm64/aicc-helper   (the arm64 job's helper-linux-musl-arm64 artifact)
@@ -39,7 +38,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from './check-pe-imports.mjs'
-import { cargoVersion, HOST_HELPERS, hostFileProblems, LINUX_HELPERS, MANIFEST_SOURCE, makeManifest, manifestText, sha256Hex } from './verify-bundled-helper.mjs'
+import { cargoVersion, HOST_HELPERS, hostFileProblems, MANIFEST_SOURCE, makeManifest, manifestText, sha256Hex } from './verify-bundled-helper.mjs'
 
 /** The manifest's text for `rows` (rows of HOST_HELPERS), or the problems that stop it. */
 function manifestFor(rows, files, cargoToml, onlyPresent, noneThere) {
@@ -71,17 +70,6 @@ function manifestFor(rows, files, cargoToml, onlyPresent, noneThere) {
  */
 export function hostHelperManifest(files, cargoToml, { onlyPresent = false } = {}) {
   return manifestFor(HOST_HELPERS, files, cargoToml, onlyPresent, 'no host helper is there')
-}
-
-/**
- * The same for the two Linux helpers only (LINUX_HELPERS, the first two host
- * rows), as before 2.1.3-beta.29: kept, with its old answers, for the callers
- * that still use it until they move to hostHelperManifest. The command below
- * writes the four-row manifest.
- */
-export function helperManifest(files, cargoToml, { onlyPresent = false } = {}) {
-  const rows = LINUX_HELPERS.map((l) => HOST_HELPERS.find((h) => h.path === l.path))
-  return manifestFor(rows, files, cargoToml, onlyPresent, 'no Linux helper is there')
 }
 
 function main(argv = process.argv) {
