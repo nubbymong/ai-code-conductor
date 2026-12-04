@@ -372,9 +372,9 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * RestoreAfterUpdate, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
- * carries the mark: the restore's own save, and every write while the offer
- * is open, write the set without it, so a later start asks as before. A set
- * with no mark is offered as it is (the same object).
+ * carries the mark, and the start that reads it writes the offer back at
+ * once (dropUpdateMarkOnDisk), so a later start asks as before. A set with
+ * no mark is offered as it is (the same object).
  */
 export function restoreOfferAtStart(saved: SessionState, currentVersion: string): { offer: SessionState; atOnce: boolean } {
   if (saved.savedForUpdate === undefined) return { offer: saved, atOnce: false }
@@ -384,6 +384,25 @@ export function restoreOfferAtStart(saved: SessionState, currentVersion: string)
   // is, so the mark's own version must parse before it is compared.
   const atOnce = typeof from === 'string' && releaseLine(from) !== null && releaseLine(currentVersion) !== null && compareVersions(currentVersion, from) > 0
   return { offer, atOnce }
+}
+
+/**
+ * aicc_planning#515: the update's mark is used up by the start that reads it.
+ * When the saved set carried one (`offer`, from restoreOfferAtStart, is then
+ * not `saved`), the offer is written back as it is, without the mark, at
+ * once: before any page of the boot chain, and long before the restore saves.
+ * A quit then (closeWithNoSessions leaves the file alone while the restore is
+ * still to come) or a crash leaves a set the next start asks about with the
+ * resume prompt, whatever version starts. Best effort: a write that fails
+ * leaves the file as it was, and the restore's own save drops the mark.
+ */
+export async function dropUpdateMarkOnDisk(saved: SessionState, offer: SessionState): Promise<void> {
+  if (offer === saved) return
+  try {
+    await window.electronAPI?.session?.save(offer)
+  } catch {
+    /* best-effort: the restore's own save writes the set without the mark */
+  }
 }
 
 /**

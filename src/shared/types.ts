@@ -361,9 +361,10 @@ export interface SessionState {
   /** aicc_planning#515: written only by Save sessions on the update dialog,
    *  with the version that saved it. A start of a NEWER version reopens such
    *  a set with no resume prompt and no account question
-   *  (session-persistence.ts restoreOfferAtStart); the restore's own save
-   *  leaves it out, so a later start asks as before. Main round-trips it
-   *  untouched, as it does detachedRemotes. */
+   *  (session-persistence.ts restoreOfferAtStart); the start that reads it
+   *  writes the set back without it at once (dropUpdateMarkOnDisk), so a
+   *  later start asks as before. Main round-trips it untouched, as it does
+   *  detachedRemotes. */
   savedForUpdate?: { fromVersion: string }
 }
 

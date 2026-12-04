@@ -112,7 +112,7 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart, dropUpdateMarkOnDisk } from './session-persistence'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -764,11 +764,13 @@ export default function App() {
         })
         if (savedState) {
           // aicc_planning#515: saved for an update by an older version, it is
-          // restored at the prompt's turn with nothing asked; the offer never
-          // carries the mark, so the restore's save leaves it out.
+          // restored at the prompt's turn with nothing asked. The offer never
+          // carries the mark, and it is written back at once, so a quit or a
+          // crash before that turn leaves a set the next start asks about.
           const { offer, atOnce } = restoreOfferAtStart(savedState, __APP_VERSION__)
           setRestoreAtOnce(atOnce)
           setPendingRestore(offer)
+          void dropUpdateMarkOnDisk(savedState, offer)
         }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.

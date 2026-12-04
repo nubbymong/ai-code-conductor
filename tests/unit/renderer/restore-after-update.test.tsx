@@ -17,7 +17,7 @@ import type { SessionState, SavedSession } from '../../../src/shared/types'
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = { ...((globalThis as any).window?.electronAPI ?? {}) }
 
-const { markSavedForUpdate, restoreOfferAtStart, buildSessionState } = await import('../../../src/renderer/session-persistence')
+const { markSavedForUpdate, restoreOfferAtStart, buildSessionState, dropUpdateMarkOnDisk, loadSavedStateAtStartup, closeWithNoSessions } = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const RestoreAfterUpdate = (await import('../../../src/renderer/components/RestoreAfterUpdate')).default
 
@@ -80,6 +80,67 @@ describe('restoreOfferAtStart', () => {
 
   it('a current version that does not parse asks as before', () => {
     expect(restoreOfferAtStart(markSavedForUpdate(saved(), '2.1.3-beta.27'), 'dev').atOnce).toBe(false)
+  })
+})
+
+describe('the start that reads the mark uses it up (dropUpdateMarkOnDisk)', () => {
+  /** The saved file as main's session:load and session:save see it. */
+  function fileApi(initial: SessionState | null) {
+    const disk = { file: initial }
+    const api = {
+      save: vi.fn(async (s: SessionState) => { disk.file = structuredClone(s); return true }),
+      clear: vi.fn(async () => { disk.file = null }),
+      load: vi.fn(async () => (disk.file ? structuredClone(disk.file) : null)),
+    }
+    ;(window as any).electronAPI.session = api
+    return { disk, api }
+  }
+  const startWith = async (api: { load: () => Promise<SessionState | null> }, version: string) => {
+    const loaded = await loadSavedStateAtStartup({ load: api.load, pingHosts: () => {}, reconcile: () => {} })
+    return { loaded: loaded!, ...restoreOfferAtStart(loaded!, version) }
+  }
+  const quitBeforeTheRestore = () => closeWithNoSessions({ restorePromptPending: true, cancelAutosave: () => {}, flush: async () => {}, allowClose: () => {} })
+
+  it('an at-once start writes the set back without the mark at once: a quit before the restore (the release notes still up), or a crash, leaves a set every later start asks about', async () => {
+    const { disk, api } = fileApi(markSavedForUpdate(saved(), '2.1.3-beta.27'))
+    const first = await startWith(api, '2.1.3-beta.28')
+    expect(first.atOnce).toBe(true)
+    await dropUpdateMarkOnDisk(first.loaded, first.offer)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(disk.file).toEqual(saved())
+    expect(disk.file).not.toHaveProperty('savedForUpdate')
+    // A quit while the restore is still to come leaves the file as it is.
+    expect(await quitBeforeTheRestore()).toBe('left-untouched')
+    // The same version again, and a later one days on: the resume prompt.
+    for (const version of ['2.1.3-beta.28', '2.1.3-beta.29']) {
+      const again = await startWith(api, version)
+      expect(again.atOnce, version).toBe(false)
+      expect(again.offer, version).toEqual(saved())
+    }
+  })
+
+  it('a marked set the same version reads (no at-once restore) has its mark used up too', async () => {
+    const { disk, api } = fileApi(markSavedForUpdate(saved(), '2.1.3-beta.28'))
+    const first = await startWith(api, '2.1.3-beta.28')
+    expect(first.atOnce).toBe(false)
+    await dropUpdateMarkOnDisk(first.loaded, first.offer)
+    expect(disk.file).not.toHaveProperty('savedForUpdate')
+    expect((await startWith(api, '2.1.3-beta.29')).atOnce).toBe(false)
+  })
+
+  it('a set with no mark is not written at the start', async () => {
+    const { api } = fileApi(saved())
+    const first = await startWith(api, '2.1.3-beta.28')
+    await dropUpdateMarkOnDisk(first.loaded, first.offer)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('a write that fails never throws, and the file is as it was', async () => {
+    const { disk, api } = fileApi(markSavedForUpdate(saved(), '2.1.3-beta.27'))
+    api.save.mockRejectedValueOnce(new Error('the disk is full'))
+    const first = await startWith(api, '2.1.3-beta.28')
+    await expect(dropUpdateMarkOnDisk(first.loaded, first.offer)).resolves.toBeUndefined()
+    expect(disk.file).toHaveProperty('savedForUpdate')
   })
 })
 

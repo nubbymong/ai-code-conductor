@@ -192,17 +192,20 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // aicc_planning#515: what this start offers, and whether at once, is
       // restoreOfferAtStart's answer for the saved set and this version (its
       // own cases are in restore-after-update.test.tsx).
-      const restoreOfferAtStart = vi.fn((s: unknown, _v: string) => ({ offer: s, atOnce }))
+      const restoreOfferAtStart = vi.fn((s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce }))
+      // The mark is used up by this start, whatever the offer (its own cases
+      // are in restore-after-update.test.tsx).
+      const dropUpdateMarkOnDisk = vi.fn(async () => {})
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
-        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, __APP_VERSION__: '2.1.3-beta.28',
+        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, __APP_VERSION__: '2.1.3-beta.28',
         setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -212,10 +215,14 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
     expect(withCards.restoreOfferAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
     expect(withCards.setRestoreAtOnce).toHaveBeenCalledWith(false)
-    // aicc_planning#515: saved for an update by an older version: offered at once.
+    expect(withCards.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, saved)
+    // aicc_planning#515: saved for an update by an older version: offered at
+    // once, and the offer (no mark) is what the start writes back at once.
     const atOnce = await go(saved, false, true)
     expect(atOnce.setRestoreAtOnce).toHaveBeenCalledWith(true)
-    expect(atOnce.setPendingRestore).toHaveBeenCalledWith(saved)
+    expect(atOnce.setPendingRestore).toHaveBeenCalledWith({ ...saved, unmarked: true })
+    expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledTimes(1)
+    expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, { ...saved, unmarked: true })
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
     const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
     deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
@@ -227,6 +234,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const without = await go(null)
     expect(without.setPendingRestore).not.toHaveBeenCalled()
     expect(without.setRestoreAtOnce).not.toHaveBeenCalled()
+    expect(without.dropUpdateMarkOnDisk).not.toHaveBeenCalled()
     expect(without.setRestoreTally).toHaveBeenCalledWith({ sessions: [], detached: REGISTRY })
     expect(without.restoreUnsettledRef.current, 'cleared once the load resolved with no cards').toBe(false)
     // The load FAILED: the ref stays true so a zero-session close leaves the file.
