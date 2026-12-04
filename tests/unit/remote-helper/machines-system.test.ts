@@ -163,7 +163,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
-    expect(r).toEqual({ ok: false, message: 'This build of the app carries no session helper for Mac, Apple silicon machines, so nothing was installed on it.' })
+    expect(r).toEqual({ ok: false, message: 'This build of the app carries no session helper for this kind of machine (Mac, Apple silicon), so nothing was installed on it.' })
     expect(m.list()).toEqual([])
   })
 })

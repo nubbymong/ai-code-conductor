@@ -407,8 +407,9 @@ export const MACHINE_TEXT = {
   // 2.1.3-beta.29 (plan section 5.1, D4): no row takes armv6l; the 32-bit ARM
   // helper is built for ARMv7 and later.
   armv6: 'It is Linux on armv6l. The 32-bit ARM helper needs ARMv7 or later.',
-  // `name`: the row's whole name (manifest.ts HostHelperRow.name).
-  noArchHelper: (name: string) => `This build of the app carries no session helper for ${name} machines, so nothing was installed on it.`,
+  // `name`: the row's whole name (manifest.ts HostHelperRow.name), in brackets,
+  // as a name may hold a comma ("Mac, Apple silicon").
+  noArchHelper: (name: string) => `This build of the app carries no session helper for this kind of machine (${name}), so nothing was installed on it.`,
   changed: 'The app\'s session helper changed after the question was asked, so nothing was sent. Press Add again.',
   noHashTool: 'The machine has no sha256sum, shasum or openssl, so the helper file cannot be checked there. Nothing was left on it.',
   hashMismatch: (hex: string) => `The file on the machine did not match the installer's (SHA-256 ${hex.slice(0, 12)}), so it was removed and nothing was left on it.`,
@@ -645,7 +646,7 @@ export function consentDetails(helpers: readonly BundledHostHelper[]): string[] 
   const size = (h: BundledHostHelper) => `${rowName(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
   const which = helpers.length > 1
     ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
-    : `${size(helpers[0])}; this build carries no other, so only a ${rowName(helpers[0])} machine can be added`
+    : `${size(helpers[0])}; this build carries no other, so only a machine of that kind can be added`
   return [
     `One file into ~/.aicc in your account there: ${which}.`,
     'No root, no service: nothing runs when no session uses it. Remove takes it away.',

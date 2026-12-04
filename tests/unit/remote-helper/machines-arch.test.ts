@@ -163,7 +163,7 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     const ssh = new FakeSsh(host('aarch64'))
     const { m, readFile } = machines(ssh, () => [X64])
     expect(await addOn(m)).toEqual({ ok: false, message: MACHINE_TEXT.noArchHelper('Linux arm64') })
-    expect(MACHINE_TEXT.noArchHelper('Linux arm64')).toBe('This build of the app carries no session helper for Linux arm64 machines, so nothing was installed on it.')
+    expect(MACHINE_TEXT.noArchHelper('Linux arm64')).toBe('This build of the app carries no session helper for this kind of machine (Linux arm64), so nothing was installed on it.')
     expect(ssh.scripts()).toEqual(['probe'])
     expect(readFile).not.toHaveBeenCalled()
     expect(m.list()).toEqual([])
@@ -244,7 +244,7 @@ describe('a row is both of the host\'s answers, and Add takes every row of the t
   it('a build that carries no Mac file refuses a Mac with the row\'s whole name, and uploads nothing', async () => {
     const ssh = new FakeSsh(host('arm64', { probe: probeAs('Darwin', 'arm64') }))
     const { m, readFile } = machines(ssh)
-    expect(await addOn(m)).toEqual({ ok: false, message: 'This build of the app carries no session helper for Mac, Apple silicon machines, so nothing was installed on it.' })
+    expect(await addOn(m)).toEqual({ ok: false, message: 'This build of the app carries no session helper for this kind of machine (Mac, Apple silicon), so nothing was installed on it.' })
     expect(ssh.scripts()).toEqual(['probe'])
     expect(readFile).not.toHaveBeenCalled()
     expect(m.list()).toEqual([])
@@ -359,11 +359,11 @@ describe('the question names both files, and its token holds both hashes', () =>
 
   it('a build with one file names that one, and says only that kind of machine can be added', () => {
     expect(consentDetails([X64])).toEqual([
-      'One file into ~/.aicc in your account there: Linux x86-64 (3.0 MB); this build carries no other, so only a Linux x86-64 machine can be added.',
+      'One file into ~/.aicc in your account there: Linux x86-64 (3.0 MB); this build carries no other, so only a machine of that kind can be added.',
       'No root, no service: nothing runs when no session uses it. Remove takes it away.',
       `SHA-256 ${X64_SHA.slice(0, 12)} (Linux x86-64)`,
     ])
-    expect(consentDetails([otherRow('darwin-arm64')])[0]).toBe('One file into ~/.aicc in your account there: Mac, Apple silicon (0.0 MB); this build carries no other, so only a Mac, Apple silicon machine can be added.')
+    expect(consentDetails([otherRow('darwin-arm64')])[0]).toBe('One file into ~/.aicc in your account there: Mac, Apple silicon (0.0 MB); this build carries no other, so only a machine of that kind can be added.')
   })
 
   it('an arm64 file that changed after the question is refused before the machine is reached', async () => {
