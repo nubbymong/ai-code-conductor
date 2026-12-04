@@ -71,10 +71,10 @@
   /* A machine's mark on its Machines page card (planning #518,
      MachineMark.tsx): a low relief in the card's own surface, so its five
      tones are the panel's colour, lighter and darker. Solid colours, not
-     see-through, so where two edges meet they do not add up. The light theme
-     mixes its own panel the same way (the var resolves there); the strengths
-     are tuned on the dark panel, where the light edge is 1.75:1 and the faces
-     1.05:1 to 1.11:1, so the text reads first. */
+     see-through, so where two edges meet they do not add up. Tuned on this
+     dark panel, where the light edge is 1.74:1 and the faces 1.05:1 to
+     1.12:1, so the text reads first; the light theme has strengths of its
+     own ([data-theme="light"] below). */
   --mark-light: color-mix(in srgb, var(--surface-panel), #fff 18%);
   --mark-shade: color-mix(in srgb, var(--surface-panel), #000 70%);
   --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 4.5%);
@@ -219,6 +219,21 @@
   --surface-base: #dfe4ec;
   --surface-sunken: #d6dce6;
   --surface-overlay: #f6f8fb;
+
+  /* A machine's mark (planning #518), tuned for this panel: the dark
+     strengths gave a light edge of 1.07:1 that hardly shows, a 7.2:1 black
+     shade, a 3.7:1 hole and faces of 1.01:1 to 1.02:1. The relief mirrors
+     the dark one instead: the edge whose side has room is the strong one, as
+     the dark theme's light is (here the shade, 1.75:1 below the panel); the
+     other takes three quarters of the little room its side has, as the dark
+     shade does (here the light, 1.30:1); the faces keep the dark ratios
+     (figure 1.12, plate 1.05, hole 1.09). No pure white. Measured in
+     machine-mark.test.tsx, for both themes. */
+  --mark-light: color-mix(in srgb, var(--surface-panel), #fff 72%);
+  --mark-shade: color-mix(in srgb, var(--surface-panel), #000 24%);
+  --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 29%);
+  --mark-plate: color-mix(in srgb, var(--surface-panel), #fff 13%);
+  --mark-ink: color-mix(in srgb, var(--surface-panel), #000 4%);
 
   --border-subtle: #c2cad6;
   --border-strong: #a7b2c2;

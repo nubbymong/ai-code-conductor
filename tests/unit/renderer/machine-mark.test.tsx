@@ -12,8 +12,11 @@
 // fainter mark. macOS is a neutral glyph, not Apple's logo (the owner's
 // decision, 30 Nov 2026).
 //
-// PURE: the real component, rendered alone.
+// PURE: the real component, rendered alone, and its tones as styles.css
+// sets them for each theme.
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -232,5 +235,80 @@ describe('the mark as a card draws it', () => {
     expect(container.querySelectorAll('[id]')).toHaveLength(0)
     expect(container.querySelectorAll('filter, mask, linearGradient, radialGradient, clipPath, defs')).toHaveLength(0)
     expect(container.innerHTML).not.toMatch(/url\(#/)
+  })
+})
+
+// The five tones, measured on each theme's own panel (the design note's
+// section 3.1, "Scope of these measures": the strengths were tuned on the
+// dark panel, and the light one needs its own before it ships). Read from
+// styles.css itself, so a strength edited there is what moves the test. A
+// theme that sets no tone of its own takes the dark one's mix of its own
+// panel, as the browser does (the tokens sit on <html>, with data-theme).
+// Each tone is mixed as the browser mixes it (color-mix in srgb) and set
+// against the panel by WCAG's contrast ratio.
+describe('the five tones, on each theme\'s panel', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+  const block = (start: string): string => {
+    const at = css.indexOf(start)
+    if (at < 0) throw new Error(`styles.css has no ${start} block`)
+    return css.slice(at, css.indexOf('\n}', at))
+  }
+  const BLOCKS = { dark: block(':root {'), light: block('[data-theme="light"] {') }
+  const TONES = ['light', 'shade', 'figure', 'plate', 'ink'] as const
+  type Tone = typeof TONES[number]
+  const rgb = (hex: string) => (hex.replace('#', '').match(/../g) as string[]).map((x) => parseInt(x, 16))
+  const lum = (c: number[]) => {
+    const ch = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+  }
+  const ratio = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+  /** Each tone's colour on the theme's panel, its side of the panel, its
+   *  contrast with it and the most its side allows (pure white or black). */
+  function measure(theme: keyof typeof BLOCKS) {
+    const panelHex = /--surface-panel:\s*(#[0-9a-fA-F]{6});/.exec(BLOCKS[theme])?.[1]
+    if (!panelHex) throw new Error(`no --surface-panel in the ${theme} theme`)
+    const panel = rgb(panelHex)
+    const out = {} as Record<Tone, { up: boolean; ratio: number; max: number; percent: number }>
+    for (const tone of TONES) {
+      const re = new RegExp(String.raw`--mark-${tone}:\s*color-mix\(in srgb, var\(--surface-panel\), (#fff|#000) ([\d.]+)%\);`)
+      const m = re.exec(BLOCKS[theme]) ?? re.exec(BLOCKS.dark)
+      if (!m) throw new Error(`--mark-${tone} is not a mix of the panel in styles.css`)
+      const to = m[1] === '#fff' ? [255, 255, 255] : [0, 0, 0]
+      const p = Number(m[2]) / 100
+      const c = panel.map((v, i) => v * (1 - p) + to[i] * p)
+      out[tone] = { up: m[1] === '#fff', ratio: ratio(c, panel), max: ratio(to, panel), percent: Number(m[2]) }
+    }
+    return out
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    it(`${theme}: one strong edge at 1.75:1, the other three quarters of the way its side allows, faces at the note's ratios`, () => {
+      const t = measure(theme)
+      // Lit edge and raised faces above the panel; shade and hole below it.
+      expect([t.light.up, t.figure.up, t.plate.up, t.shade.up, t.ink.up], theme).toEqual([true, true, true, false, false])
+      // The strong edge is the one whose side has room: the dark theme's light
+      // edge (1.74:1, the note's 1.75), the light theme's shade.
+      const [strong, weak] = t.light.ratio > t.shade.ratio ? [t.light, t.shade] : [t.shade, t.light]
+      expect(strong.ratio, theme).toBeGreaterThanOrEqual(1.7)
+      expect(strong.ratio, theme).toBeLessThanOrEqual(1.8)
+      // The other takes about three quarters of the little room its side has
+      // (the dark shade: 1.12:1 of at most 1.17:1).
+      const share = Math.log(weak.ratio) / Math.log(weak.max)
+      expect(share, theme).toBeGreaterThanOrEqual(0.7)
+      expect(share, theme).toBeLessThanOrEqual(0.78)
+      // Faces as quiet as the note measured them: a logo at a glance, the text first.
+      expect(t.figure.ratio, theme).toBeGreaterThanOrEqual(1.1)
+      expect(t.figure.ratio, theme).toBeLessThanOrEqual(1.13)
+      expect(t.plate.ratio, theme).toBeGreaterThanOrEqual(1.04)
+      expect(t.plate.ratio, theme).toBeLessThanOrEqual(1.06)
+      expect(t.ink.ratio, theme).toBeGreaterThanOrEqual(1.08)
+      expect(t.ink.ratio, theme).toBeLessThanOrEqual(1.1)
+      // Never pure white or black.
+      for (const tone of TONES) expect(t[tone].percent, `${theme} ${tone}`).toBeLessThan(100)
+    })
+  }
+
+  it('the light theme sets every tone of its own: the dark strengths there were a 7.2:1 shade and a 1.07:1 light edge', () => {
+    for (const tone of TONES) expect(BLOCKS.light, tone).toMatch(new RegExp(`--mark-${tone}:`))
   })
 })
