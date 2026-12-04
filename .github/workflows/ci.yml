@@ -2848,6 +2848,65 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The session helper on 32-bit ARM Linux (2.1.3-beta.29, plan section 5.5,
+  # aicc_planning#490): the Windows installer also carries a static 32-bit ARM
+  # helper (resources/helper/linux-armv7/aicc-helper), so an ARMv7 machine, a
+  # 32-bit Raspberry Pi OS on its own kernel for one, can be added. This job
+  # builds it on GitHub's arm64 runner for armv7-unknown-linux-musleabihf,
+  # linked by the pinned toolchain's own rust-lld (helper/.cargo/config.toml),
+  # so no cross linker and no package is installed for the build.
+  #
+  # Its condition, its in-job decision (scripts/ci/helper-scope.mjs) and its
+  # step conditions are the Helper job's, so a dispatch that names `helper`
+  # runs it too; like that job it is NOT a required check and nothing waits on
+  # it. Like the arm64 job it has no Cargo.lock step of its own: every cargo
+  # step here runs with --locked, which fails without one.
+  helper-linux-armv7:
+    name: Helper (ubuntu-24.04-arm, 32-bit ARM)
+    if: |
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.helper == 'true') ||
+      (github.event_name == 'pull_request' &&
+       github.event.action != 'unlabeled' &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+       (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+      RUST_BACKTRACE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether the helper changed
+        id: scope
+        run: node scripts/ci/helper-scope.mjs
+
+      - name: Install the pinned Rust toolchain
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the static 32-bit ARM Linux helper
+        if: steps.scope.outputs.helper != 'false'
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup target add armv7-unknown-linux-musleabihf
+          cargo build --locked --release --target armv7-unknown-linux-musleabihf --bin aicc-helper
+          mkdir -p target/helper-linux-musl-armv7
+          cp target/armv7-unknown-linux-musleabihf/release/aicc-helper target/helper-linux-musl-armv7/
+
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live
   # SSH matrix it also reported is retired, owner 2026-11-22). It FAILS only

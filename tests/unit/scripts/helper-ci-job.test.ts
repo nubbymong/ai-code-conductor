@@ -453,3 +453,99 @@ describe('ci.yml: the arm64 Helper job', () => {
     expect(upload.with).toEqual({ name: 'helper-linux-musl-arm64', path: 'helper/target/helper-linux-musl-arm64', 'if-no-files-found': 'error', 'retention-days': 14 })
   })
 })
+
+/**
+ * The 32-bit ARM Helper job (2.1.3-beta.29, plan section 5.5,
+ * aicc_planning#490): on GitHub's arm64 runner it builds the release helper
+ * for armv7-unknown-linux-musleabihf, linked by the pinned toolchain's own
+ * rust-lld (helper/.cargo/config.toml, plan D5), into the dev folder the
+ * Windows installer takes it from. Modelled on the arm64 Helper job: the same
+ * condition, checkout, decision, toolchain step, permissions and environment.
+ *
+ * Not checked here: that the build links on the runner (a dispatch shows it).
+ */
+describe('ci.yml: the 32-bit ARM Helper job', () => {
+  const v7 = ci.jobs['helper-linux-armv7'] as Job & { 'runs-on'?: string; env?: Record<string, string> }
+  const arm = ci.jobs['helper-linux-arm64'] as Job & { 'runs-on'?: string; env?: Record<string, string> }
+  const v7Step = (name: string) => {
+    const s = v7.steps.find((x) => x.name === name)
+    if (!s) throw new Error(`no step named "${name}"`)
+    return s
+  }
+  const v7Ctx = (helper: string | undefined): GhaContext => ({ github: { event_name: 'pull_request' }, runner: { os: 'Linux' }, steps: { scope: { outputs: helper === undefined ? {} : { helper } } } })
+  /** A step as it does its work: everything but its condition. */
+  const work = (s: Step) => ({ name: s.name, uses: s.uses, with: s.with, shell: s.shell, run: s.run, wd: s['working-directory'] })
+  const BUILD = 'Build the static 32-bit ARM Linux helper'
+
+  it('exists once, directly after the arm64 Helper job, on GitHub\'s arm64 runner, under a name that is no required check and no Test job, reading only, with the arm64 job\'s environment', () => {
+    expect(v7, 'ci.yml has no helper-linux-armv7 job').toBeDefined()
+    expect(v7.name).toBe('Helper (ubuntu-24.04-arm, 32-bit ARM)')
+    expect(Object.values(ci.jobs).filter((j) => j.name === v7.name)).toHaveLength(1)
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('helper-linux-armv7')).toBe(ids.indexOf('helper-linux-arm64') + 1)
+    expect(v7['runs-on']).toBe('ubuntu-24.04-arm')
+    expect(v7['runs-on']).toBe(arm['runs-on'])
+    expect(REQUIRED_CHECKS).not.toContain(v7.name)
+    expect(v7.name!.startsWith('Test (')).toBe(false)
+    expect(v7.strategy).toBeUndefined()
+    expect(v7.needs).toBeUndefined()
+    expect(v7['continue-on-error']).toBeUndefined()
+    expect(v7.permissions).toEqual(arm.permissions)
+    expect(v7.permissions).toEqual({ contents: 'read' })
+    expect(v7['timeout-minutes']).toBe(arm['timeout-minutes'])
+    expect(v7.env).toEqual(arm.env)
+    expect(JSON.stringify(v7.steps)).not.toMatch(/secrets\.|github\.token|GITHUB_TOKEN/)
+    for (const s of v7.steps) {
+      if (s.uses) expect(s.uses, s.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
+      expect(s['continue-on-error'], s.name).toBeUndefined()
+    }
+  })
+
+  it('starts exactly when the Helper job does: the same condition, so a dispatch that names helper runs it, and no other dispatch does', () => {
+    expect(v7.if).toBe(job.if)
+    expect(evalIf(v7.if, dispatch({ helper: 'true' }))).toBe(true)
+    expect(evalIf(v7.if, dispatch({}))).toBe(false)
+    for (const name of Object.keys(ci.on.workflow_dispatch.inputs).filter((n) => n !== 'helper')) {
+      const value = ci.on.workflow_dispatch.inputs[name].type === 'boolean' ? 'true' : 'set'
+      expect(evalIf(v7.if, dispatch({ [name]: value })), name).toBe(false)
+    }
+  })
+
+  it('checks out with the base and decides as the Helper job does; every later step is skipped by the literal helper=false only', () => {
+    const [checkout, scope, ...rest] = v7.steps
+    expect(checkout).toEqual(job.steps[0])
+    expect(scope).toEqual(job.steps[1])
+    expect(rest.length).toBeGreaterThan(1)
+    for (const s of rest) {
+      expect(s.if, `${s.name} has no condition`).toBeDefined()
+      expect(evalIf(s.if, v7Ctx('false')), s.name).toBe(false)
+      expect(evalIf(s.if, v7Ctx('true')), s.name).toBe(true)
+      expect(evalIf(s.if, v7Ctx(undefined)), s.name).toBe(true)
+    }
+  })
+
+  it('installs the pinned toolchain as the Helper job does, then builds the release helper for armv7-unknown-linux-musleabihf, with --locked, into the folder the installer takes it from', () => {
+    expect(v7.steps.map((s) => s.name ?? s.uses)).toEqual([job.steps[0].uses, 'Decide whether the helper changed', 'Install the pinned Rust toolchain', BUILD])
+    expect(work(v7Step('Install the pinned Rust toolchain'))).toEqual(work(named('Install the pinned Rust toolchain')))
+    const build = v7Step(BUILD)
+    expect(build['working-directory']).toBe('helper')
+    expect(build.shell).toBe('bash')
+    const lines = (build.run ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+    expect(lines).toEqual([
+      'rustup target add armv7-unknown-linux-musleabihf',
+      'cargo build --locked --release --target armv7-unknown-linux-musleabihf --bin aicc-helper',
+      'mkdir -p target/helper-linux-musl-armv7',
+      'cp target/armv7-unknown-linux-musleabihf/release/aicc-helper target/helper-linux-musl-armv7/',
+    ])
+    for (const s of v7.steps) {
+      if (/^\s*(cargo|rustup|rustc)\b/m.test(s.run ?? '')) expect(s['working-directory'], s.name).toBe('helper')
+      for (const line of (s.run ?? '').split('\n')) if (/^\s*cargo (build|test|run|check|clippy)\b/.test(line)) expect(line, `${s.name}: ${line}`).toContain('--locked')
+    }
+  })
+
+  it('links with the toolchain\'s own rust-lld, named for that one target in helper/.cargo/config.toml, and no step or job sets RUSTFLAGS, a cargo target variable or another linker', () => {
+    expect(read('helper/.cargo/config.toml')).toMatch(/^\[target\.armv7-unknown-linux-musleabihf\]\nlinker = "rust-lld"$/m)
+    const text = JSON.stringify(v7)
+    expect(text).not.toMatch(/RUSTFLAGS|CARGO_TARGET_|CARGO_BUILD_|--config\b|\bcross\b|gcc|apt-get/)
+  })
+})
