@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "c20e8d8780f5975319653947156bc8d22151ba1d4b2e1be6feee208cdffd42f9",
-  "manifestHead": "6c59c0e3fc361ae41b07ec740ad24199e3800562",
+  "manifestPathDigest": "a468efd3b01139459cc2215f89be5fb827407a42141015fe9ff18b1ddafbe65b",
+  "manifestHead": "68b250588e79be57649179611130a958da06be2b",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12148,6 +12148,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.27 user-facing surface sweep (nubbymong/aicc_planning#499) test: the beta.27 changelog entry names the Accounts page as the app does, says in its warnings where the Account usage page, a card's On machines lines, the Settings, Accounts rows and the links that opened them went, claims no more than the page does (a Codex account's sign-in is a state, never a date; Check sign-in and This is still my account are on a Codex line), and carries beta.26's warnings forward; the guided tour, PRIVACY.md, the README and the user guide name the Accounts page and no longer say Account usage page (WP1.68); tests/unit/renderer/beta27-release-copy.test.ts",
       "note": "created by the 2.1.3-beta.27 surface sweep"
+    },
+    {
+      "path": "tests/unit/renderer/beta28-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.28 user-facing surface sweep test: the beta.28 changelog entry says in its first warning that the update onto this version still asks once, and that a Claude Code or Codex session an update kept running is ended after five minutes without its tab; says the two-minute Save sessions window for the terminals and the Claude Code and Codex sessions the session helper holds; carries beta.27's standing warnings forward; words the close and update dialogs, the first tab's start-up checks, a plain SSH tab's usage and the Accounts page as the app does; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta28-release-copy.test.ts",
+      "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
       "path": "tests/unit/renderer/boot-gates.test.ts",
