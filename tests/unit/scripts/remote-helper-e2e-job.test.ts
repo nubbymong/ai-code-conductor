@@ -1239,6 +1239,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // The fake CLI's folder by its physical path (a Mac's TMPDIR is reached through a link), and the clipboard stand-in a Linux host's only (session.ts clipStandInFolder).
     expect(live).toContain(`&& chmod 700 "$d/aicc-fake-cli" && cd "$d" && pwd -P', fs.readFileSync(fakeCli))`)
     expect(live).toContain("const standIn = LEG.os === 'Linux'")
+    // The Ctrl-C tests wait for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
+    expect(live).toContain("      await untilHost('the command\\'s sleep to run on the host', 'pgrep -u \"$(id -u)\" -f -- \"^sleep 120$\" | wc -l', '1')\n      pty.write('\\x03')")
     expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
     expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
     expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)

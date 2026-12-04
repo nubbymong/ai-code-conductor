@@ -931,6 +931,13 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       // The command runs (its line was never typed, so the marker is its output).
       await until('the post-connect command to run', () => out.includes('T5:5'))
+      // And its program is running on the host before the Ctrl-C: a Ctrl-C that
+      // lands after the echo but before the shell has started `sleep` reaches no
+      // program, and zsh (a Mac host's login shell) runs its INT trap only once
+      // the program it then starts has ended (its TRAPS_ASYNC is off), 120 s
+      // later (run 47359658149, macos-x64). The user's next Ctrl-C would end it;
+      // this check is about the one that reaches a running program.
+      await untilHost('the command\'s sleep to run on the host', 'pgrep -u "$(id -u)" -f -- "^sleep 120$" | wc -l', '1')
       pty.write('\x03')
       // A line typed as the SIGINT lands may be flushed by the terminal: asked again each second until the shell answers.
       const marker = `T6:unset:gone:i:${machine.home}`
