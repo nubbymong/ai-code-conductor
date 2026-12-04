@@ -337,7 +337,10 @@ describe('the Resets column', () => {
     expect(resetText(at(2 * HOUR + 14 * MIN + 1 * S), NOW, true)).toBe('back in 2h 15m')
   })
 
-  it('across every wait from 1 ms to 8 days: never shown sooner than it is, never a unit later, no unit of 0', () => {
+  it('sampled every 12,345 ms from 1 ms to 8 days: never shown sooner than it is, never a unit later, no unit of 0', () => {
+    // 12,345 ms and a minute share only a factor of 15 s, and the loop starts
+    // at 1 ms, so no sample lands exactly on a minute: the exact-unit cases
+    // are the test above's, this one is the waits between them.
     const shownMs = (text: string): number => {
       const m = /^in (?:(\d+)d)? ?(?:(\d+)h)? ?(?:(\d+)m)?$/.exec(text)
       if (!m) throw new Error('unreadable: ' + text)
