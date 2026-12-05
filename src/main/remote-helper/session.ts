@@ -254,9 +254,12 @@ export function hostLang(m: Pick<RemoteMachineRecord, 'lang' | 'os'>): string {
 /** 2.1.3-beta.21 (aicc_planning#446): what a program the helper's run mode
  *  starts on the host gets as its environment (no terminal, no shell): the
  *  host account's own variables, as a launch has them, and LANG. Nothing of
- *  this computer's. */
+ *  this computer's. 2.1.3-beta.30 (plan step L8.2, C11): on a Windows
+ *  machine none. The run mode there lays the request's variables over its
+ *  own (the ssh logon's), as a launch there asks for the holder's own
+ *  (launchAccountEnv), and its record keeps no Path or POSIX name to send. */
 export function hostRunEnv(m: RemoteMachineRecord): Record<string, string> {
-  return { ...hostAccountEnv(m), LANG: hostLang(m) }
+  return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
 }
 
 /** The session helper's commands for session `sid` on machine `m`, by the

@@ -83,6 +83,8 @@ import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOT
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
+// review.ts imports this file too; both use the other's only inside functions.
+import { hostRunRequest, parseRunResult } from './review'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -1631,7 +1633,7 @@ export class RemoteMachines {
     if (codexPath) {
       // The model list is read only from a Codex this app can use, with the helper checked there.
       const usable = reviewer !== undefined && codexVersion !== null && !reviewer.tooOld(codexVersion)
-      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, record, install, codexVersion, reviewer) : null
+      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, record, install, codexVersion, reviewer, codexPath) : null
       record.codex = { path: codexPath, version: codexVersion, ...(models ? { models } : {}) }
     }
     // 2.1.3-beta.25 phase 2 (fix round 1): either assistant passes it. A
@@ -1651,11 +1653,13 @@ export class RemoteMachines {
    * (ProviderRemoteReview.parseModelList), for `version`. Null, with one log
    * line, when it gives no list: a review there then takes no model by name.
    * Never throws. Lane L6's second fix round (review MINOR F6): run from
-   * machine `m`'s own table (scriptHostOf), so a Windows machine is refused
-   * before any exec while that table has no `cliread` (L8.2), never sent the
-   * sh text. It starts the CLI, not the helper, so it names no launch hash.
+   * machine `m`'s own table (scriptHostOf), never sent the other table's
+   * text. On a POSIX machine it starts the CLI, not the helper, so it names
+   * no launch hash. On a Windows machine (2.1.3-beta.30, plan step L8.2) the
+   * read runs through the helper's run mode (readWindowsCliOutput), so it
+   * does.
    */
-  private async readCodexModels(target: SshTarget, m: Pick<RemoteMachineRecord, 'did' | 'flavour' | 'outerShell'>, install: string, version: string, reviewer: ProviderRemoteReview): Promise<HostCodexModels | null> {
+  private async readCodexModels(target: SshTarget, m: RemoteMachineRecord, install: string, version: string, reviewer: ProviderRemoteReview, codexPath: string): Promise<HostCodexModels | null> {
     const nonce = newNonce()
     const no = (why: string): null => {
       this.deps.log(`[remote-helper] ${target.host}: the Codex model list there was not read (${why}); a review there takes no model by name until a Check reads it`)
@@ -1664,6 +1668,13 @@ export class RemoteMachines {
     const read = reviewer.modelListRead
     const parseList = reviewer.parseModelList
     if (!read || !parseList) return no('this CLI lists no models to read')
+    if (m.flavour === 'windows') {
+      const out = await this.readWindowsCliOutput(target, m, install, codexPath, read.words, read.configVariable)
+      if ('why' in out) return no(out.why)
+      const listed = parseList(out.text)
+      if (!listed) return no('Codex did not print a model list this app reads')
+      return { version, models: listed.map((x) => ({ id: x.id, label: x.label, ...(x.efforts ? { efforts: [...x.efforts] } : {}) })) }
+    }
     let r: ExecResult
     try {
       r = await runScript(this.deps.runner, target, 'cliread', [nonce, m.did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024, host: scriptHostOf(m) })
@@ -1684,6 +1695,34 @@ export class RemoteMachines {
     const models = parseList(text.slice(at + marker.length))
     if (!models) return no('Codex did not print a model list this app reads')
     return { version, models: models.map((m) => ({ id: m.id, label: m.label, ...(m.efforts ? { efforts: [...m.efforts] } : {}) })) }
+  }
+
+  /**
+   * 2.1.3-beta.30 (plan step L8.2): a CLI read on a Windows machine, the
+   * Windows table's `cliread`: through the launcher, the helper's run mode
+   * starts the CLI the Check found (`program`; a command file through
+   * cmd.exe's exact line, review.ts hostRunRequest) with its `words`, in the
+   * home folder, the config variable naming a fresh, empty folder the script
+   * made. Its output (`text`) is what the program printed before the run
+   * mode's result line, taken only when it exited 0; else why not.
+   */
+  private async readWindowsCliOutput(target: SshTarget, m: RemoteMachineRecord, install: string, program: string, words: readonly string[], variable: string): Promise<{ text: string } | { why: string }> {
+    const nonce = newNonce()
+    let r: ExecResult
+    try {
+      const head = `${JSON.stringify({ ...hostRunRequest(m, [program, ...words]), cwd: m.home, env: {} })}\n`
+      r = await runScript(this.deps.runner, target, 'cliread', [nonce, m.did, install, m.helper.folder, launchHash(m), variable], { stdin: Buffer.from(head, 'utf8'), stdoutMax: 2 * CLI_READ_MAX + 64 * 1024, host: scriptHostOf(m) })
+    } catch (err) {
+      return { why: (err as Error).message }
+    }
+    const failed = this.sshFailed(target.host, r)
+    if (failed) return { why: failed }
+    const launch = launchFailure(r.stdout, nonce, CHECK_LAUNCH_WORDS)
+    if (launch) return { why: launch }
+    const run = r.code === 0 ? parseRunResult(afterHashLine(r.stdout, nonce), nonce) : null
+    if (!run) return { why: `the session helper's run mode gave no result line (exit ${r.code ?? 'none'})` }
+    if (run.outcome.code !== 0) return { why: run.outcome.timeout ? 'it did not answer in time' : `it exited ${run.outcome.code ?? 'by a signal'}` }
+    return { text: run.output }
   }
 
   /** sshFailure; an ssh that never started also logs the error its start got. */

@@ -18,7 +18,7 @@ import {
   windowsForm, buildWindowsScript, encodeWindowsScript, windowsCommandOf, windowsValuesLine, windowsScriptText,
   windowsScriptCommand, windowsScriptSpec, hasWindowsScript, statusLineOf, type WindowsScriptSpec, type WindowsScriptName,
   WINDOWS_FORM1_LAUNCH, WINDOWS_FORM2_START, WINDOWS_FORM2_LAUNCH, WINDOWS_LAUNCH_MARK, WINDOWS_ARG_QUOTE, WINDOWS_HELPER_FILES,
-  WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_FOLDER_MAX, WINDOWS_UPLOAD_LINE_BYTES, WINDOWS_IN_USE_WAIT_MS,
+  WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_FOLDER_MAX, WINDOWS_UPLOAD_LINE_BYTES, WINDOWS_IN_USE_WAIT_MS, WINDOWS_CLI_READ_SECS,
   windowsArgQuote, windowsLaunchHash, windowsLaunchLines, windowsScriptLaunches, windowsUploadLines,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
@@ -79,6 +79,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
   hold: [N, D, I, F, H, X, 'tab-1', 'away'], anchor: [N, D, I, F, H, X, 'tab-1'], bridge: [N, D, I, F, H, X],
   unsession: [N, D, I, X], sweep: [N, D, I, F],
+  run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -86,6 +87,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   version: [N, D, I, LONG_F, H], selftest: [N, D, I, LONG_F, H], remove: [N, D, I], list: [N, D, I, LONG_F, H],
   hold: [N, D, I, LONG_F, H, LONG_X, LONG_L, 'until-ended'], anchor: [N, D, I, LONG_F, H, LONG_X, LONG_L], bridge: [N, D, I, LONG_F, H, LONG_X],
   unsession: [N, D, I, LONG_X], sweep: [N, D, I, LONG_F],
+  run: [N, D, I, LONG_F, H, '900'], cliread: [N, D, I, LONG_F, H, `C${'O'.repeat(63)}`],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -380,6 +382,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       bridge: ['4db9aa009f669943b7ed74d3b40108300db34c6bbeee42c626db870a8d528db5', 'bcf467ae0f08b8364a43cfa3e6da06ce14df5d0b470bf5ae477c8775e179dd10'],
       unsession: ['ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9', 'ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9'],
       sweep: ['0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc', '0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc'],
+      // Lane L8 part 1 (step L8.2).
+      run: ['d2f3cc1f187ab8973a0ddb1bdf29869589a6982cacb855972bd961fb19dd25fc', '67c181f07fbde9897da9b66acb691c182f967bb21db2aee85500a1e98aefb622'],
+      cliread: ['6e8167c5bd087ab7c01b9ded42c69d42601d517bdffee5da1e04e0b3ec413693', 'd40cc2ad14f211ea5deab1fc34a2db68aa5e63194165fcdf4f47d981365c7491'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -390,7 +395,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
 
   it('every launcher checks the folders, hashes the three files and prints the hash line before it starts the helper, and ends with the helper\'s status', () => {
     const launchers = WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLaunches(n))
-    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'hold', 'list', 'selftest', 'version'])
+    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'cliread', 'hold', 'list', 'run', 'selftest', 'version'])
     for (const n of launchers) {
       for (const form of [1, 2] as const) {
         const lines = windowsScriptText(n, VALUES[n], form).split('\n')
@@ -589,5 +594,41 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
     expect(text).toContain("AiccOut 'sessions-removed' $e;AiccOut 'sessions-kept' $w;AiccOut end ok")
     // Starts no program: the app runs list first, in its own exec.
     expect(windowsScriptLaunches('sweep')).toBe(false)
+  })
+})
+
+/**
+ * Lane L8 part 1 (2.1.3-beta.30, plan step L8.2 with L4.5): the run mode and
+ * a CLI read through it. Their texts are pinned above with the others.
+ */
+describe('the run mode\'s scripts (L8.2)', () => {
+  it('run starts the helper\'s run mode with the nonce and the timeout, after the hash line, in the form its shell\'s row names', () => {
+    for (const form of [1, 2] as const) {
+      const lines = windowsScriptText('run', VALUES.run, form).split('\n')
+      const hashLine = lines.findIndex((l) => l.includes("WriteLine('AICC-HASH '"))
+      const args = lines.indexOf("$g='run','--nonce',$N,'--timeout',$M")
+      expect(args, `form ${form}`).toBeGreaterThan(hashLine)
+      expect(lines[args + (form === 1 ? 1 : 2)]).toBe(form === 1 ? WINDOWS_FORM1_LAUNCH : WINDOWS_FORM2_LAUNCH)
+      expect(lines.slice(-2)).toEqual(['AiccEnd $c', 'AiccEnd 0'])
+    }
+    // The timeout is the run mode's: whole seconds, 30 to 900.
+    expect(() => windowsScriptText('run', [N, D, I, F, H, '29'])).toThrow(/run timeout/)
+    expect(() => windowsScriptText('run', [N, D, I, F, H, '901'])).toThrow(/run timeout/)
+  })
+
+  it('cliread makes a fresh private config folder in the device folder after the hash line, names it to the CLI, runs the run mode within its least timeout, and removes the folder', () => {
+    const lines = windowsScriptText('cliread', VALUES.cliread).split('\n')
+    const hashLine = lines.findIndex((l) => l.includes("WriteLine('AICC-HASH '"))
+    const folder = lines.findIndex((l) => l.startsWith(String.raw`$T=$A+'\cli-'+$N;`))
+    expect(folder).toBeGreaterThan(hashLine)
+    expect(lines[folder]).toContain('if([IO.Directory]::Exists($T)){AiccNo busy}')
+    expect(lines[folder]).toContain("if(!(AiccPv $T)){AiccNo 'folder-not-private'}")
+    expect(lines[folder]).toMatch(/\[Environment\]::SetEnvironmentVariable\(\$E,\$T\+'\\home'\)$/)
+    expect(WINDOWS_CLI_READ_SECS).toBe(30)
+    expect(lines[folder + 1]).toBe("$g='run','--nonce',$N,'--timeout','30'")
+    expect(lines[folder + 2]).toBe(WINDOWS_FORM1_LAUNCH)
+    expect(lines[folder + 3]).toBe('try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c')
+    // The config variable is a name, never a path or a value with a quote.
+    for (const bad of ['tool_home', 'TOOL HOME', "C'X", 'C:\\X', '']) expect(() => windowsScriptText('cliread', [N, D, I, F, H, bad]), bad).toThrow(/config variable/)
   })
 })

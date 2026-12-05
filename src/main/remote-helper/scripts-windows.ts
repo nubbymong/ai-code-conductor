@@ -96,7 +96,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ANCHOR_HELD, DID_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -514,6 +514,11 @@ const W_SESSION: WindowsValue = { name: 'session id', variable: 'X', re: SID_RE 
 /** The store and a session's arguments, for `$g`. */
 const W_STORE = String.raw`'--store',($A+'\store')`
 
+/** The run mode's timeout for a CLI read on a Windows machine (`cliread`),
+ *  in whole seconds: the least the run mode takes (scripts.ts RUN_TIMEOUT_RE;
+ *  the sh table's read waits 15 s where `timeout` is there). */
+export const WINDOWS_CLI_READ_SECS = 30
+
 
 const WINDOWS_SPECS = {
   /**
@@ -778,6 +783,47 @@ const WINDOWS_SPECS = {
       String.raw`$e='';$w='';$c=0;$S=$A+'\sessions';if(AiccPv $S){foreach($V in [IO.Directory]::GetDirectories($S)){$t=[IO.Path]::GetFileName($V);if($c -lt ${SWEEP_SESSIONS_MAX} -and $t -cmatch '${SID_RE.source}' -and (AiccPv $V)){if([IO.File]::Exists($A+'\store\'+$t+'.json')){$w+=' '+$t}else{$e+=AiccRm $V;$c++}}}};AiccOut 'sessions-removed' $e;AiccOut 'sessions-kept' $w;AiccOut end ok`,
     ],
   },
+  /**
+   * Plan step L8.2 (with L4.5): the helper's one-shot run mode, the sh
+   * table's `run`, through the launcher. After the hash line `aicc-helper run
+   * --nonce <N> --timeout <T>` reads its request line and the program's input
+   * from the exec's standard input, and its standard output is the
+   * program's, then its result line, last (helper/src/run.rs). The start is
+   * the form its outer shell's row names (C1), which takes the exec's two
+   * streams as they are, as the bridge's are. The program, its folder and its
+   * exact command line (`line`, for a command file through cmd.exe) are in
+   * the request, never on this command line: they are values the machine
+   * reported.
+   */
+  run: {
+    values: [W_FOLDER, W_HASHES, { name: 'run timeout', variable: 'M', re: RUN_TIMEOUT_RE }],
+    body: [...W_BASE, ...W_LAUNCH, "$g='run','--nonce',$N,'--timeout',$M", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /**
+   * Plan step L8.2: one read a provider's CLI makes on the machine, the sh
+   * table's `cliread`, in a FRESH, EMPTY config folder made for it in the
+   * device folder (`cli-<N>\home`, checked private, named to the CLI by its
+   * config variable `E`) and removed after it. A Windows machine has no login
+   * shell to find and start the CLI, so the read runs through the helper's run
+   * mode, as a review's program does: the request on standard input names the
+   * CLI by the path its Check found and its words (and, for a command file,
+   * the exact cmd.exe line), and the run mode lays its environment over its
+   * own, which this script gave the config variable. Its output comes back as
+   * the run mode's (the program's output, then its result line), within the
+   * run mode's bounds: at most 4 MiB, and its own fixed timeout
+   * (WINDOWS_CLI_READ_SECS, the run mode's least).
+   */
+  cliread: {
+    values: [W_FOLDER, W_HASHES, { name: 'config variable', variable: 'E', re: CONFIG_VAR_RE }],
+    body: [
+      ...W_BASE,
+      ...W_LAUNCH,
+      String.raw`$T=$A+'\cli-'+$N;if([IO.Directory]::Exists($T)){AiccNo busy};$z=[IO.Directory]::CreateDirectory($T+'\home');if(!(AiccPv $T)){AiccNo 'folder-not-private'};[Environment]::SetEnvironmentVariable($E,$T+'\home')`,
+      `$g='run','--nonce',$N,'--timeout','${WINDOWS_CLI_READ_SECS}'`,
+      WINDOWS_LAUNCH_MARK,
+      'try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c',
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
@@ -791,9 +837,7 @@ export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptNam
   accounts: 'L8.1',
   account: 'L8.1',
   signout: 'L8.1',
-  run: 'L8.2',
   reviewread: 'L8.2',
-  cliread: 'L8.2',
   reads: 'L8.2',
   field: 'L8.2',
   files: 'L8.2',
