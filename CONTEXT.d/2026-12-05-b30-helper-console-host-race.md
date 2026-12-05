@@ -44,13 +44,21 @@ who. The protocol and the threat model say the same.
 committed before the fix (c9da96f75) and dispatched: run 47514461936 went
 red on exactly that test, at its first assertion, on all six Helper legs,
 with every other test of the library passing (so the refactor before it,
-ec8b5d3d9, kept the rule as it was). The fix commit turns it green; the
-green run on this branch's tip is recorded with the aggregate. The race
+ec8b5d3d9, kept the rule as it was). At the fix (e7bd7f81b), run 47514845702
+had it green on all six legs; the green run on this branch's tip is
+recorded with the aggregate. The race
 itself cannot be forced on CI, because Windows picks pids, so the rule is
 tested with fake answers. A new Windows test,
-`a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_console_names_its_maker_with_it_clear`,
-reads on each CI Windows runner (windows-2025, windows-11-arm) what the rule
-rests on. The other tests exposed to the same false keep were
+`a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process_names_no_other_host`,
+reads on each CI Windows runner what keeps a running terminal's host under
+the rule. Its first form also expected a process started with no console of
+its own (DETACHED_PROCESS) to answer its maker's pid with bit 0 clear. Run
+47514845702 showed it answers 1 on windows-2025 and windows-11-arm (no pid,
+bit 0 set), while the terminal's program named its host with bit 0 set on
+both. An answer of 1 keeps no host under either rule, so the test was
+corrected to that (2ad3c2912). A maker's pid with bit 0 clear is read only
+on the dev PC, and no test can make one on purpose. The other tests exposed
+to the same false keep were
 `a_terminal_whose_program_ended_has_its_console_host_ended_once_and_no_other`
 and
 `two_ended_terminals_in_one_time_have_both_hosts_ended_by_one_ask_and_a_running_one_keeps_its_host`
@@ -61,7 +69,9 @@ for the program's end was already a condition wait, so they need no change.
 `end-console-host` may end (`keeps_host`, `end_one`). The rule now ends a
 host that a process made before it names only as a maker's pid. What the
 pass should look at: a host whose program still runs is never ended (the
-program is made after its host, or is attached with bit 0 set); the flag-bit
-reading is checked on windows-2025 and windows-11-arm, not on Windows 10;
-nothing else about what is ended changed (name, program file, parent, time,
-age, user, held handle). The mode still gives the app no power it lacked.
+program is made after its host, or is attached with bit 0 set); bit 0 set
+for an attached program is read on windows-2025 and windows-11-arm, bit 0
+clear for a maker's pid on the dev PC (build 26320) only, and neither on
+Windows 10; nothing else about what is ended changed (name, program file,
+parent, time, age, user, held handle). The mode still gives the app no
+power it lacked.
