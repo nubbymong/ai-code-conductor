@@ -85,6 +85,10 @@ from a bundled copy of `session.ts`. The run showed:
 The profile-home guard's functions, run over `src/` outside the quarantined test file, went
 from 2 offenders to 1.
 
+The builder's `final-tests.log` counts 104 files for its 103-name list: the same 103 names ran as
+103 files on the second fix round's tree, with no test file added, renamed or removed since, so
+the extra file was named on that run's command line outside the list, which was not kept.
+
 ### Fix round (the independent Opus review: 5 MAJOR, 6 MINOR, 2 NIT)
 
 What changed in code:
@@ -100,8 +104,7 @@ What changed in code:
   `persistent-spawn-route.test.ts` now pin that usual path and its sentence.
 - A shim under the PowerShell wrapper starts through cmd.exe's exact line (the one the plain
   launch uses), by .NET's Process start with that line as its argument text. Windows PowerShell
-  5.1 used to hand a shim's values to cmd.exe unquoted, so `&`, `^`, `|` or a space in a value
-  split it.
+  5.1 used to hand a shim's values to cmd.exe unquoted, so `&`, `^` or `|` in a value split it.
 - A Windows machine's post-connect shell and container entry have words of their own
   (`windowsPostCommandShell`, `windowsContainer`). The sh-family reason's words are the base's
   again.
@@ -128,7 +131,8 @@ record correction and the PowerShell 7 / Git Bash shells, the execs in `review.t
 
 Proof of the fix round: 36 mutants, each red (windowsStartGap 5, the PowerShell shim start 5,
 the Windows words 4, the `%` rule 4, the cmd.exe line reader 8, the opens-a-shell reader 6,
-host-accounts 4). Two survivors were closed on the way (a redirection straight after `rem` or
+host-accounts 4). One of them, `f9-no-reread`, did not apply as first written; it was written
+again and went red. Two survivors were closed on the way (a redirection straight after `rem` or
 `if`; `-in` as 5.1's two-letter InputFormat). On this computer, from a bundled copy of the
 source:
 
@@ -141,9 +145,9 @@ source:
 
 Wording check for plan screen S5 (new sentences, none in the approved mockup):
 
-- `windowsPostCommandShell`: "its Windows machine's ssh shell (its OpenSSH DefaultShell) is not
-  cmd.exe or Windows PowerShell, and the session helper runs a post-connect command only in one
-  of those there in this preview"
+- `windowsPostCommandShell` (reworded in the second fix round): "its Windows machine's record
+  does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a
+  post-connect command there only in that shell"
 - `windowsContainer`: "it enters a container, and the session helper enters none on a Windows
   machine in this preview"
 - `windowsCmdPercent`: "its post-connect command holds %, and on a Windows machine whose ssh
@@ -194,32 +198,115 @@ Wording check for plan screen S5 (new sentences, none in the approved mockup):
 
 ### Open points
 
-- Not built (plan step L6.6): correcting the record from the hold's job reading.
-  `onJobReading` is not passed by anyone. It needs `index.ts` (L2's and L5's) and a store
-  method in `machines.ts` (L5's): a hand-off for the orchestrator to name, or the owner's
-  acceptance. Until then the tab says Press Check, and the next Check rewrites the reading.
-- Not built (plan steps L6.4 and L6.5): PowerShell 7 and Git Bash as a Windows ssh shell. They
-  need the record to keep their path (`machines.ts`, L5's) and, for Git Bash, a reader of its
-  commands (`post-connect-shape.ts`, this lane's, worth writing only once the record has it).
+The second fix round (below) closed five of the first list: the record correction (L6.6),
+PowerShell 7 and Git Bash, the record's local folder, `cliread`'s script host and the second
+`scriptHost`, and the guard's offender. What is left:
+
 - A Windows CLI tab keeps the usual path until L8.2 adds the `reads` and `files` scripts to the
-  Windows table and the record keeps the local folder its Check reads (`windows-probe.ts`
-  `local`, `machines.ts`, L5's; `session.ts remoteHelperCommands` would then use it). Until both,
-  the Windows legs of the end-to-end cases that start a CLI there cannot pass.
-- Execs that still name no script host, in other lanes' files: `review.ts:153` (`reviewread`)
-  and `review.ts:284` (`run`, which also passes the helper's SHA-256, not `launchHash(m)`),
-  L8's; `machines.ts:1594` (`cliread`), L5's. On a Windows machine each sends the sh text.
-- `kept.ts scriptHostOf` and `machines.ts:501`'s private `scriptHost` are the same function.
-  `machines.ts` should use the exported one when it is next open under L5.
+  Windows table. The record now keeps the local folder; until L8.2, the Windows legs of the
+  end-to-end cases that start a CLI there cannot pass.
+- Execs that still name no script host, in L8.2's file: `review.ts:153` (`reviewread`) and
+  `review.ts:284` (`run`, which also passes the helper's SHA-256, not `launchHash(m)`). On a
+  Windows machine each sends the sh text.
+- A Git Bash CLI tab with a post-connect command keeps the usual path (`windowsGitBashCli`).
+  Lifting it needs a CLI start from Git Bash that MSYS does not rewrite, and a command file
+  started with its exact line. The Git Bash reader of a command is built and tested for that
+  day; the route does not reach it for a CLI tab while the refusal stands.
+- The S5 wording check, for the sentences new in both fix rounds (listed above and below).
+- Not tested here, for want of a console in the probe: Ctrl-C in the Windows wrappers, and a
+  real-shell run of each wrapper (cmd.exe, Windows PowerShell, PowerShell 7, Git Bash). These
+  belong to L7's Windows legs.
 - An anchored hold's reading is read only when it arrives with its record. The one way it can
   then disagree (`outside`) still holds the session.
 - A cmd.exe command with `%` keeps the usual path. Putting the command on the line instead
   would let it through, but the plan names a variable, so that choice needs the owner.
-- Not tested here, for want of a console in the probe: Ctrl-C in the Windows wrappers and a
-  real-shell test of the wrappers on CI.
 - The second provider on a Windows machine stays refused until the Windows probe reads CLI
   versions. Its launch there has not been reviewed.
-- The guard still flags one line, as at the base: the Windows probe's read of the host's home
-  (`scripts-windows.ts:554`, the `GetFolderPath('UserProfile')` step). It is not a list element
-  the guard's table can anchor, and the allow-list is not widened for it. That file is L5's and
-  L8's, so `managed-launch.test.ts` stays red on CI until the orchestrator hands that step to
-  its owner to name the folder another way (for example `[Environment+SpecialFolder]::UserProfile`).
+- In this build every Windows CLI launch the gate refuses lacks a script first, so its
+  `WindowsStartRefused.later` is always true through `index.ts`. The record's own gap (no
+  local folder) reaches the tab only once L8.2 adds the scripts; its words are tested directly.
+
+### Second fix round (the recheck: F4 MAJOR, F5 MAJOR, F6, F10, F12 and three NITs)
+
+- F4: the Windows probe reads the profile folder by `[Environment+SpecialFolder]::UserProfile`,
+  never by a quoted name, so the profile-home guard's functions find no offender in `src/`
+  (598 files, 0 offenders; a planted line still caught). The allow-list is not widened. Under
+  Windows PowerShell 5.1 both forms read the same folder. The probe's pinned hash and its
+  budget (2833 of 2900 characters) are updated.
+- F10: the record keeps the probe's local application data folder (`local`), read back as a
+  Windows path. `remoteHelperCommands` names the helper, its store and the session's folder
+  under it, so a moved folder is named correctly, and `windowsStartGap` refuses a launch that
+  names those files on a record with no `local` (press Check), after the scripts' own gap.
+- F12 and the rest of F6: `machines.ts` holds the one `scriptHostOf` (`kept.ts` re-exports it),
+  and the Check's model read of the second CLI (`cliread`) runs from the record's own table:
+  refused on a Windows machine before any exec until L8.2.
+- F5(a), plan step L6.6: every tab's start through the helper passes `onJobReading` to
+  `RemoteMachines.noteJobReading`, which writes a Windows record's reading when the hold's own
+  word differs. The start still ends with Press Check; the next start and the card read the
+  corrected record.
+- F5(b), plan steps L6.4 and L6.5: the probe gives the DefaultShell it read, and the record
+  keeps it (`outerShellPath`) for PowerShell 7 and Git Bash, only when it names that shell. A
+  terminal there starts that program, as ssh does.
+  - PowerShell 7: read by the PowerShell reader, and run in Windows PowerShell's wrappers,
+    which use nothing that differs between the two (`-NoExit -EncodedCommand`, `&` for an
+    .exe, .NET's Process start for a shim), with the same refusals.
+  - Git Bash: read by the sh reader with the Windows programs' names (cmd, powershell, pwsh,
+    wsl, through every program the reader looks past) and their words as Git Bash passes them
+    (`cmd //c`). A Terminal only tab's command runs in the sh wrapper, carried in a variable,
+    not on the command line, which Git Bash reads by its own rules (a single quote quotes, and
+    a doubled backslash in double quotes is one); the shell after it starts as `$BASH`.
+  - Kept refused, with a sentence (`windowsGitBashCli`): a Git Bash CLI tab's command. Git Bash
+    rewrites a value that looks like a folder and starts a command file through cmd.exe by its
+    own quoting, so the CLI's start after the command would not be the CLI's own.
+  - A record of an earlier build keeps no program: its terminal and its command say Press Check.
+  - `postCommandOpensShell` no longer passes `opensShell` to `some()`, whose index the reader
+    would now take as its Windows flag.
+- 6a: on a Windows machine, while its table has no account scripts (L8.1), a sign-in tab and the
+  Accounts read say "signing in on a Windows machine is not available yet in this build" before
+  any exec, never the table's own sentence. The gate's refusal of a marked or helper-only tab
+  names a step that mends it: End it (marked), or a Linux or macOS machine (helper-only). Press
+  Check stays for the record's own gap.
+- 6c: the gate test's folder is written with doubled backslashes. Nothing asserts that folder,
+  so no mutant can be red for it.
+
+Proof: 50 mutants, each red (F4 1, F10 7, F12 and F6 3, F5(a) 6, F5(b) 24, 6a 9), logged with
+the scratch files of the round. One F5(b) mutant did not compile as first written (no test
+ran); it was written again and went red. The guard's functions found 1 offender with F4
+reverted and 0 with it. The WP1 legacy gate went red once in the round, when a new test named
+the legacy provider in a file outside its ledger; that test was reworded, and the gate is green.
+
+New sentences for the S5 wording check:
+
+- `windowsGitBashCli`: "its post-connect command would run in Git Bash, its Windows machine's
+  ssh shell, which rewrites a value that looks like a folder and starts a command file through
+  cmd.exe by its own rules, so the session helper does not start the CLI after it there in this
+  preview"; its step: "remove its config's post-connect command, or set that machine's OpenSSH
+  DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart"
+- `windowsPostCommandShell`'s step: "press Check on the Machines page, then Restart"
+- a terminal whose record keeps no program: "the record of <host> does not keep where its ssh
+  shell (<shell>) is, so a terminal there does not start through the session helper; press
+  Check on its card"
+- a launch with a post-connect command on such a record: "its Windows machine's record does
+  not keep where its ssh shell is, so its post-connect command cannot run through the session
+  helper; press Check on its card"
+- `windowsStartGap`, no local folder: "<CLI>'s launch names files in the session helper's
+  folder on <host>, and its record does not keep where that folder is (its local application
+  data folder); press Check on its card"
+- the sign-in tab and the Accounts read: "signing in on a Windows machine is not available yet
+  in this build"; a helper-only tab's step for a launch this build does not do there: "set its
+  config to a Linux or macOS machine, then Restart"
+
+ADR-009 notes for #320, this round:
+
+- (1) The probe line is the same read by another name; what must hold is that no script
+  composes a profile home from a quoted variable name, which the guard's functions check.
+- (4) `noteJobReading` writes one field of a Windows record, only to one of the two readings,
+  only when it differs, from a hold's own stderr word (`holdJobReading`). Attack: a hostile
+  host that answers `inside` or `outside` at will can flip how the next start is held (kept or
+  not), which a Check could also do; it cannot write any other field or another machine's.
+- (5) Item 2, launch construction: the kept shell program is argv[0] (a Windows path that
+  names that shell, read back strictly), the PowerShell 7 wrappers are Windows PowerShell's
+  encoded scripts, and Git Bash's argv after the program holds no backslash or single quote
+  (its wrapper travels in `AICC_POST_CONNECT_WRAPPER`). Attack: the Git Bash reader that keeps
+  a command off the helper, MSYS's `//` and `/` rewriting it models, and whether any value
+  reaches Git Bash's command line.
