@@ -7,8 +7,9 @@
  *   `windows-arm64`; the table itself holds the four rows of beta.29, each at
  *   its own path `<id>/aicc-helper`, none with extra files, and no Windows
  *   answer selects a row yet.
- * - A row names its own helper file and may carry extra files (a Windows
- *   row's two console files), each found in a package and in a dev run.
+ * - bundledHostHelperPaths finds a row's helper file when it is not named
+ *   aicc-helper, in a package and in a dev run. hostRow's file and
+ *   extraFiles mapping is lane L3.1's to test, through the real rows.
  * - A Windows file is checked by its PE header, read from fixed offsets: a
  *   64-bit program or library (PE32+) whose machine type is the row's (x64
  *   0x8664, arm64 0xAA64). A wrong machine, a short file, a file that is not
