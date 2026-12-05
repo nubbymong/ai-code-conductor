@@ -31,7 +31,19 @@ import yaml from 'js-yaml'
  * helpers (helper/target/helper-darwin-arm64/, helper/target/helper-darwin-x64/)
  * join them, as resources/helper/<row id>/aicc-helper. The 32-bit ARM Linux row
  * is on HOLD (plan step L5.11), so no 32-bit ARM helper is carried.
+ *
+ * From 2.1.3-beta.30 (plan step L3.2, planning #491, #492 and #530) every
+ * package carries every host row's files and the manifest: the macOS and
+ * Linux packages too, so a Mac or Linux app can add a machine. The two
+ * Windows rows join the table, three files each (aicc-helper.exe,
+ * conpty/conpty.dll, conpty/OpenConsole.exe), each copied by a SINGLE-FILE
+ * entry in all three packages: build-windows signs the two Windows host
+ * helpers itself before the manifest is written, so the packager must copy
+ * their bytes untouched. The mac package keeps its packager's signing off
+ * every host file (`mac.signIgnore`): build-macos signs the two Mac host
+ * helpers itself, before the manifest (plan choice C5).
  */
+import { HOST_FILES } from '../../../scripts/verify-bundled-helper.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf-8')) as { build: Record<string, Record<string, unknown>>; scripts: Record<string, string> }
@@ -152,6 +164,14 @@ const HELPER_FILES = [
   'helper/target/helper-darwin-x64/aicc-fake-cli',
   'helper/target/helper-darwin-x64/aicc-helper.unsigned',
   'helper/target/helper-manifest/manifest.json.tmp',
+  // The Windows rows of 2.1.3-beta.30: the arm64 build's own output, and anything beside each row's three files.
+  'helper/target/aarch64-pc-windows-msvc/release/aicc-helper.exe',
+  'helper/target/aarch64-pc-windows-msvc/release/aicc-helper.pdb',
+  'helper/target/helper-windows-x64/aicc-helper.pdb',
+  'helper/target/helper-windows-x64/aicc-fake-cli.exe',
+  'helper/target/helper-windows-arm64/aicc-helper.unsigned.exe',
+  'helper/target/helper-windows-arm64/conpty/conpty.pdb',
+  'helper/target/helper-windows-x64/conpty/README.md',
 ]
 
 /**
@@ -183,6 +203,34 @@ const WIN_LINUX = [
   { entry: { from: 'helper/target/helper-manifest', to: 'helper', filter: ['manifest.json'] }, file: 'helper/target/helper-manifest/manifest.json' },
 ] as const
 
+/**
+ * The Windows rows' six files (2.1.3-beta.30), each by a single-file entry to
+ * resources/helper/<its path>, in the host table's order: the same entries
+ * in all three packages.
+ */
+const WIN_HOST = (['windows-x64', 'windows-arm64'] as const).flatMap((id) => ['aicc-helper.exe', 'conpty/conpty.dll', 'conpty/OpenConsole.exe'].map((f) => ({
+  entry: { from: `helper/target/helper-${id}/${f}`, to: `helper/${id}/${f}` }, file: `helper/target/helper-${id}/${f}`,
+})))
+
+/**
+ * What the macOS and Linux packages carry beside their own helper
+ * (2.1.3-beta.30): every host file, then the manifest, each by a single-file
+ * entry to resources/helper/<its path>.
+ */
+const OTHER_HOST = [
+  ...WIN_LINUX.slice(0, 4).map((w) => ({ entry: { from: w.file, to: `${w.entry.to}/aicc-helper` }, file: w.file })),
+  ...WIN_HOST,
+  { entry: { from: 'helper/target/helper-manifest/manifest.json', to: 'helper/manifest.json' }, file: 'helper/target/helper-manifest/manifest.json' },
+]
+
+/** Where an entry puts `file` in the package (relative to resources/), or null when it does not take it. */
+function placeOf(entry: { from: string; to: string; filter?: readonly string[] }, file: string): string | null {
+  const [one] = packagingEntries({ extraResources: [entry] })
+  if (!takes(one, file)) return null
+  const from = normPath(entry.from)
+  return file === from ? normPath(entry.to) : `${normPath(entry.to)}/${file.slice(from.length + 1)}`
+}
+
 describe('the installer ships the release session helper and nothing else of helper/', () => {
   const entries = packagingEntries(pkg.build)
 
@@ -210,8 +258,9 @@ describe('the installer ships the release session helper and nothing else of hel
     for (const [platform, want] of Object.entries(SHIPPED)) {
       const section = packagingEntries(pkg.build[platform]).filter((e) => e.list !== 'files')
       const helperEntries = section.filter((e) => normPath(e.value).startsWith('helper'))
-      // Windows: the helper, then the four host helpers and their manifest.
-      expect(helperEntries, platform).toHaveLength(platform === 'win' ? 1 + WIN_LINUX.length : 1)
+      // The helper, then every host file and the manifest: on Windows the four of 2.1.3-beta.29 by folder entries,
+      // the six Windows files by single-file ones; on macOS and Linux each by a single-file entry (2.1.3-beta.30).
+      expect(helperEntries, platform).toHaveLength(platform === 'win' ? 1 + WIN_LINUX.length + WIN_HOST.length : 1 + OTHER_HOST.length)
       const raw = ([] as unknown[]).concat(pkg.build[platform].extraResources ?? []).find((x) => !!x && typeof x === 'object' && (x as { from?: string }).from === want.entry.from)
       expect(raw, platform).toEqual(want.entry)
       expect(takes(helperEntries[0], want.file), platform).toBe(true)
@@ -219,17 +268,21 @@ describe('the installer ships the release session helper and nothing else of hel
     }
   })
 
-  it('the Windows package carries the four host helpers and their manifest, each by a folder entry that takes its one file (2.1.3-beta.17; arm64 from 2.1.3-beta.19; macOS from 2.1.3-beta.29)', () => {
+  it('the Windows package carries every host file and their manifest: the four of 2.1.3-beta.29 by folder entries, the six Windows files by single-file ones (2.1.3-beta.17; arm64 from 2.1.3-beta.19; macOS from 2.1.3-beta.29; Windows from 2.1.3-beta.30)', () => {
     const raw = ([] as unknown[]).concat(pkg.build.win.extraResources ?? [])
-    expect(raw).toEqual([SHIPPED.win.entry, ...WIN_LINUX.map((w) => w.entry)])
-    for (const want of WIN_LINUX) {
+    expect(raw).toEqual([SHIPPED.win.entry, ...WIN_LINUX.slice(0, 4).map((w) => w.entry), ...WIN_HOST.map((w) => w.entry), WIN_LINUX[4].entry])
+    for (const want of [...WIN_LINUX, ...WIN_HOST]) {
       const [one] = packagingEntries({ extraResources: [want.entry] })
       expect(takes(one, want.file), want.file).toBe(true)
       for (const file of [...HELPER_FILES, SHIPPED.win.file]) expect(takes(one, file), `${want.entry.from} would copy ${file}`).toBe(false)
     }
-    // The macOS and Linux packages carry neither.
+    // The macOS and Linux packages carry the same files, each by a single-file entry (2.1.3-beta.30).
     for (const platform of ['mac', 'linux']) {
-      for (const want of WIN_LINUX) expect(packagingEntries(pkg.build[platform]).some((e) => takes(e, want.file)), `${platform}: ${want.file}`).toBe(false)
+      expect(([] as unknown[]).concat(pkg.build[platform].extraResources ?? []), platform).toEqual([SHIPPED[platform as 'mac' | 'linux'].entry, ...OTHER_HOST.map((w) => w.entry)])
+      for (const want of OTHER_HOST) {
+        const [one] = packagingEntries({ extraResources: [want.entry] })
+        for (const file of [...HELPER_FILES, SHIPPED.win.file, SHIPPED.mac.file]) expect(takes(one, file), `${platform}: ${want.entry.from} would copy ${file}`).toBe(false)
+      }
     }
     // Where the release job puts them is where the scripts read and write them.
     const src = readFileSync(resolve(ROOT, 'scripts/verify-bundled-helper.mjs'), 'utf-8')
@@ -273,7 +326,7 @@ describe('the installer ships the release session helper and nothing else of hel
     const listed = entries.filter((e) => e.list === 'files')
     expect(listed.length).toBeGreaterThan(0)
     for (const entry of listed) {
-      for (const file of [...HELPER_FILES, SHIPPED.win.file, SHIPPED.mac.file, ...WIN_LINUX.map((w) => w.file)]) expect(takes(entry, file), `${JSON.stringify(entry)} would package ${file}`).toBe(false)
+      for (const file of [...HELPER_FILES, SHIPPED.win.file, SHIPPED.mac.file, ...WIN_LINUX.map((w) => w.file), ...WIN_HOST.map((w) => w.file)]) expect(takes(entry, file), `${JSON.stringify(entry)} would package ${file}`).toBe(false)
     }
   })
 
@@ -286,7 +339,7 @@ describe('the installer ships the release session helper and nothing else of hel
     // And the release helper is taken, so the check above is not vacuous.
     expect(copied.some((e) => takes(e, SHIPPED.win.file))).toBe(true)
     expect(copied.some((e) => takes(e, SHIPPED.mac.file))).toBe(true)
-    for (const want of WIN_LINUX) expect(copied.some((e) => takes(e, want.file)), want.file).toBe(true)
+    for (const want of [...WIN_LINUX, ...WIN_HOST]) expect(copied.some((e) => takes(e, want.file)), want.file).toBe(true)
   })
 
   it('FileSet objects keep their source root and filter, and the check judges them (a flattened `from` once matched nothing)', () => {
@@ -312,7 +365,7 @@ describe('the installer ships the release session helper and nothing else of hel
     expect(takes(folder, 'helper/Cargo.toml')).toBe(true)
     expect(takes(read(['!helper/**'])[0], 'helper/Cargo.toml')).toBe(false)
     // Each platform's entry takes its one file and nothing else.
-    for (const want of [...Object.values(SHIPPED), ...WIN_LINUX]) {
+    for (const want of [...Object.values(SHIPPED), ...WIN_LINUX, ...OTHER_HOST]) {
       const [one] = read([want.entry])
       expect(takes(one, want.file)).toBe(true)
       for (const file of HELPER_FILES) expect(takes(one, file), file).toBe(false)
@@ -333,7 +386,7 @@ describe('the installer ships the release session helper and nothing else of hel
     }
     // The build output, on the other hand, must be ignored.
     expect(ignored('helper/target/release/aicc-helper.exe')).toBe(true)
-    for (const want of WIN_LINUX) expect(ignored(want.file), want.file).toBe(true)
+    for (const want of [...WIN_LINUX, ...WIN_HOST]) expect(ignored(want.file), want.file).toBe(true)
   })
 
   it('helper/ is a top-level folder, not under resources/ or src/ (resources/ ships whole)', () => {
@@ -377,7 +430,7 @@ describe('the installer ships the release session helper and nothing else of hel
     // other machines (the macOS ones from 2.1.3-beta.29).
     const win = ci.jobs['release-windows-installer']
     expect(win.if).toContain("startsWith(github.head_ref, 'release/')")
-    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
+    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     for (const id of win.needs as string[]) expect(ci.jobs[id].if, id).toBe(win.if)
     const ws = win.steps
     const wat = (pred: (s: Step) => boolean, what: string) => {
@@ -399,7 +452,7 @@ describe('the installer ships the release session helper and nothing else of hel
       { name: 'helper-darwin-arm64-installer', path: 'helper/target/helper-darwin-arm64' },
       { name: 'helper-darwin-x64-installer', path: 'helper/target/helper-darwin-x64' },
     ])
-    const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs', 'the manifest')
+    const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     for (const i of newDownloads) expect(i, ws[i].name).toBeLessThan(manifest)
     const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
     const wverify = wat((s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
@@ -423,7 +476,9 @@ describe('the installer ships the release session helper and nothing else of hel
       expect(build, `${job}: built before it is packaged`).toBeLessThan(at)
       expect(steps[build]['working-directory'], job).toBe('helper')
       expect(steps[build].if, job).toBe(cond)
-      const verify = steps.findIndex((s) => s.run?.trim() === 'npm run verify:helper')
+      // This test DMG is built without the host helpers (no helper job feeds the required Test job), so the check
+      // reads the app's own helper only (2.1.3-beta.30).
+      const verify = steps.findIndex((s) => s.run?.trim() === 'npm run verify:helper -- --app-helper-only')
       expect(verify, `${job}: checked after it is packaged`).toBeGreaterThan(at)
       expect(steps[verify].if, job).toBe(cond)
     }
@@ -435,12 +490,59 @@ describe('the installer ships the release session helper and nothing else of hel
     expect(packaging.sort()).toEqual(['package', 'package:linux', 'package:mac', 'package:store', 'package:win'])
     for (const name of packaging) {
       expect(pkg.scripts[name], name).toMatch(/&& npm run verify:helper$/)
-      // A Windows package writes the Linux helper's manifest before electron-builder runs.
-      const writes = pkg.scripts[name].indexOf('node scripts/write-helper-manifest.mjs && ')
-      if (/electron-builder --win\b/.test(pkg.scripts[name])) {
-        expect(writes, name).toBeGreaterThan(-1)
-        expect(writes, name).toBeLessThan(pkg.scripts[name].indexOf('electron-builder --win'))
-      } else expect(writes, name).toBe(-1)
+      // Every package writes its host files' manifest, for its own package, before electron-builder runs (the
+      // macOS and Linux ones from 2.1.3-beta.30), and writes it once.
+      const target = /electron-builder --(win|mac|linux)\b/.exec(pkg.scripts[name])![1]
+      const own = `node scripts/write-helper-manifest.mjs --package ${target} && `
+      const writes = pkg.scripts[name].indexOf(own)
+      expect(writes, name).toBeGreaterThan(-1)
+      expect(writes, name).toBeLessThan(pkg.scripts[name].indexOf(`electron-builder --${target}`))
+      expect(pkg.scripts[name].split('write-helper-manifest').length - 1, name).toBe(1)
     }
+  })
+
+  // 2.1.3-beta.30 (plan step L3.2): the test the plan names. Every row of the host table has every one of its files
+  // in every package, at resources/helper/<its path>, and the manifest beside them.
+  it('every host row has each of its files in every package, at its own path, and the manifest beside them', () => {
+    expect(HOST_FILES).toHaveLength(10)
+    for (const platform of ['win', 'mac', 'linux']) {
+      const raw = ([] as unknown[]).concat(pkg.build[platform].extraResources ?? []) as Array<{ from: string; to: string; filter?: string[] }>
+      for (const f of HOST_FILES as Array<{ path: string; source: string }>) {
+        const places = raw.map((e) => placeOf(e, f.source)).filter((p): p is string => p !== null)
+        expect(places, `${platform}: ${f.source}`).toEqual([`helper/${f.path}`])
+      }
+      const manifests = raw.map((e) => placeOf(e, 'helper/target/helper-manifest/manifest.json')).filter((p) => p !== null)
+      expect(manifests, platform).toEqual(['helper/manifest.json'])
+    }
+  })
+
+  it('the Windows host files are single-file entries in every package, so no packager re-signs them after build-windows signs them and the manifest pins their hash', () => {
+    for (const platform of ['win', 'mac', 'linux']) {
+      const raw = ([] as unknown[]).concat(pkg.build[platform].extraResources ?? []) as Array<{ from: string; to: string; filter?: string[] }>
+      for (const f of (HOST_FILES as Array<{ path: string; source: string; row: { os: string } }>).filter((h) => h.row.os === 'Windows')) {
+        const entry = raw.find((e) => placeOf(e, f.source) !== null)!
+        expect(entry, `${platform}: ${f.source}`).toEqual({ from: f.source, to: `helper/${f.path}` })
+        // electron-builder copies a single-file entry straight across: `from` names the file itself.
+        expect(normPath(entry.from)).toBe(f.source)
+        expect(entry.filter).toBeUndefined()
+      }
+    }
+  })
+
+  it('the mac packager\'s signing is kept off every host file and only them (mac.signIgnore): build-macos signs the two Mac host helpers itself', () => {
+    const ignore = ([] as unknown[]).concat(pkg.build.mac.signIgnore ?? []) as string[]
+    expect(ignore).toHaveLength(1)
+    const res = ignore.map((r) => new RegExp(r))
+    // electron-builder tests each pattern against the file's absolute path in the .app (app-builder-lib MacTargetHelper).
+    const inApp = (rel: string) => `/Users/runner/work/app/dist/mac-arm64/AI Code Conductor.app/Contents/Resources/${rel}`
+    for (const f of HOST_FILES as Array<{ path: string }>) expect(res.some((r) => r.test(inApp(`helper/${f.path}`))), f.path).toBe(true)
+    // The app's own helper, the manifest, the app's own binaries and native modules are still signed by the packager.
+    for (const rel of ['helper/aicc-helper', 'helper/manifest.json', 'app.asar.unpacked/node_modules/node-pty/build/Release/pty.node', 'helper/linux-x64-extra/aicc-helper', 'helper/windows/aicc-helper.exe']) {
+      expect(res.some((r) => r.test(inApp(rel))), rel).toBe(false)
+    }
+    expect(res.some((r) => r.test('/Users/runner/work/app/dist/mac-arm64/AI Code Conductor.app/Contents/Frameworks/Electron Framework.framework/Electron Framework'))).toBe(false)
+    // Neither other platform has one: their packagers sign no Mach-O.
+    expect(pkg.build.win.signIgnore).toBeUndefined()
+    expect(pkg.build.linux.signIgnore).toBeUndefined()
   })
 })

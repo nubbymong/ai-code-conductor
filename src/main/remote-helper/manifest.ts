@@ -93,9 +93,17 @@ async function readManifest(file: string): Promise<{ ok: true; json: unknown } |
  * before, so each keeps its path; a Windows row's ends in `.exe`) and may
  * carry more files beside it (a Windows row's two console files), each
  * checked as the helper is: a console library has the same header as a
- * program. A Windows file is checked by its PE header (`pe64`). The two
- * rows themselves, with their files, are lane L3's (step L3.1): until then
- * the table holds the four rows above, and no Windows machine has a row.
+ * program. A Windows file is checked by its PE header (`pe64`).
+ *
+ * 2.1.3-beta.30 (plan step L3.1): the two Windows rows, after the four
+ * above, x64 then arm64. Each carries three files in its folder:
+ * `aicc-helper.exe` and the bundled console beside it,
+ * `conpty/conpty.dll` and `conpty/OpenConsole.exe` (plan C6), the files
+ * node-pty ships for that architecture. Their dev places are where the
+ * packaging puts them before a package is made
+ * (`helper/target/helper-<row id>/`, scripts/verify-bundled-helper.mjs).
+ * readBundledHostHelper(s) still read a row's helper alone: reading its
+ * console files, with their hashes, for the upload is plan step L5.3's.
  * ------------------------------------------------------------------------- */
 
 /** A row's id: its folder under resources/helper (`<id>/<its helper file>`). */
@@ -157,15 +165,17 @@ export interface HostHelperRow {
    *  a Windows row's two console files, `conpty/conpty.dll` and
    *  `conpty/OpenConsole.exe`, which go beside the helper on the machine.
    *  Each must be of the row's kind (`check`). Absent: the helper alone, as
-   *  for every row before. Lane L1 only types them: readBundledHostHelper
-   *  reads a row's helper alone, and reading these three files with their
-   *  hashes is for lane L3 (step L3.1) or L5 (step L5.3), whichever the
-   *  orchestrator assigns. */
+   *  for every row before. The two Windows rows carry them (plan step L3.1),
+   *  and the packaging lists and checks all three files of a row
+   *  (scripts/write-helper-manifest.mjs, scripts/verify-bundled-helper.mjs).
+   *  readBundledHostHelper still reads a row's helper alone: reading the
+   *  console files with their hashes for the upload is plan step L5.3's. */
   readonly extraFiles?: ReadonlyArray<{ readonly path: string; readonly dev: string }>
   /** A vendor ships its assistant CLI for this system. False for a system no
    *  vendor builds for: a machine there runs plain terminals through the
-   *  helper (plan D7). No row of the table is false while the 32-bit ARM
-   *  Linux row, the one such row, is on HOLD (plan step L5.11). */
+   *  helper (plan D7). The 32-bit ARM Linux row, one such row, is on HOLD
+   *  (plan step L5.11). The arm64 Windows row is false until fact F12 shows
+   *  both CLIs there (2.1.3-beta.30, plan C8). */
   readonly vendorCli: boolean
 }
 
@@ -189,6 +199,22 @@ function hostRow(row: HostRowSpec): HostHelperRow {
   })
 }
 
+/** The two console files a Windows row carries beside its helper, by their
+ *  path in the row's folder (2.1.3-beta.30, plan C6). */
+const WINDOWS_CONSOLE_FILES = ['conpty/conpty.dll', 'conpty/OpenConsole.exe'] as const
+
+/** A Windows row (2.1.3-beta.30, plan step L3.1): the probe's architecture
+ *  answer, its name, its machine type, and whether a vendor builds its CLI
+ *  for it. Its helper is `aicc-helper.exe`; it, and each console file, has
+ *  its dev place under `helper/target/helper-<id>/`. */
+function windowsRow(id: 'windows-x64' | 'windows-arm64', arch: string, name: string, machine: number, vendorCli: boolean): HostRowSpec {
+  const dev = `helper/target/helper-${id}`
+  return {
+    id, os: 'Windows', arches: [arch], name, file: 'aicc-helper.exe', dev: `${dev}/aicc-helper.exe`, check: { kind: 'pe64', machine }, vendorCli,
+    extraFiles: WINDOWS_CONSOLE_FILES.map((file) => ({ file, dev: `${dev}/${file}` })),
+  }
+}
+
 /** The host table, in its fixed order. The two Linux rows keep the paths and
  *  dev places of 2.1.3-beta.19 (the Helper job's helper-linux-musl artifact,
  *  the arm64 job's helper-linux-musl-arm64 artifact). */
@@ -197,13 +223,21 @@ export const HOST_HELPER_ROWS: readonly HostHelperRow[] = Object.freeze([
   hostRow({ id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', dev: 'helper/target/helper-linux-musl-arm64/aicc-helper', check: { kind: 'elf64', machine: 183 }, vendorCli: true }),
   hostRow({ id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true }),
   hostRow({ id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true }),
+  hostRow(windowsRow('windows-x64', 'AMD64', 'Windows x86-64', 0x8664, true)),
+  // vendorCli false for now: fact F12 (plan C8) says whether both pinned
+  // assistant CLIs install and answer a turn on Windows on Arm through the
+  // helper, and its CLI half is read after lane L6. The orchestrator sets
+  // it true on F12's proof alone, and the cut list names the run.
+  hostRow(windowsRow('windows-arm64', 'ARM64', 'Windows arm64', 0xaa64, false)),
 ])
 
 /** The row of a host's system and architecture, as the host gave them, or
  *  null when the table has none (`armv6l`, `armv7l`, a BSD, an empty
- *  answer; and, until lane L3 adds their rows, any Windows machine). Both
- *  are compared by equality only: the host's text selects a row and never
- *  forms a path. */
+ *  answer, a 32-bit Windows `x86`). Both are compared by equality only: the
+ *  host's text selects a row and never forms a path. A Windows machine's
+ *  `AMD64` takes the x64 row and `ARM64` the arm64 row (plan C8): an x64
+ *  answer from an emulated ssh server on an arm64 PC takes the x64 files,
+ *  which run there. */
 export function hostHelperRow(os: unknown, arch: unknown): HostHelperRow | null {
   for (const row of HOST_HELPER_ROWS) if (row.os === os && row.arches.some((a) => a === arch)) return row
   return null
@@ -375,7 +409,7 @@ export async function readBundledHostHelper(paths: BundledHelperPaths, row: Host
 
 /**
  * Every host helper this build carries, each checked as readBundledHostHelper
- * checks one, in the table's order. A package carries all four (the packaging
+ * checks one, in the table's order. A package carries every row's (the packaging
  * check fails one without any of them); a dev run lists the ones it has. None,
  * or any one there that is not its manifest's file: none is offered, with the
  * plain sentence why.

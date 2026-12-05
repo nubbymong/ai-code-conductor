@@ -481,7 +481,7 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     expect(build.steps.find((s) => s.name === 'Install dependencies')!.run).toBe('npm ci --ignore-scripts')
     // The installers: macOS in the test job, Windows in its own job, each on a release/* branch only.
     const fromRelease = (ctx: GhaContext): GhaContext => ({ ...ctx, github: { ...(ctx.github as Record<string, unknown>), head_ref: 'release/v2.1.3' } })
-    for (const id of ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin']) {
+    for (const id of ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64']) {
       expect(runs(id, fromRelease(pr('synchronize', { labels: ['ci-run'] }))), `${id}: a release/* PR with ci-run`).toBe(true)
       expect(runs(id, fromRelease(pr('labeled', { labels: ['ci-run'], label: 'ci-run' }))), `${id}: ci-run added to a release/* PR`).toBe(true)
       expect(runs(id, pr('synchronize', { labels: ['ci-run'] })), `${id}: another branch`).toBe(false)
@@ -495,7 +495,7 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     for (const [id, job] of Object.entries(ci.jobs)) {
       if (id !== 'release-windows-installer') expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
     }
-    expect(installer.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
+    expect(installer.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     for (const name of ['Package Windows installer (release/* branches only)', 'Verify native modules unpacked (release/* branches only)', 'Upload Windows installer']) {
       expect(build.steps.some((s) => s.name === name), `build: ${name}`).toBe(false)
     }
@@ -664,8 +664,10 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
 
   it('the two jobs that run the suite wait for the lookup, and skip the suite on beta only, on the literal true only', () => {
     for (const id of ['build-windows', 'build-linux']) {
-      // build-windows also needs the helpers it packages (2.1.3-beta.17; arm64 from 2.1.3-beta.19; macOS from 2.1.3-beta.29).
-      expect(release.jobs[id].needs, id).toEqual(id === 'build-windows' ? ['gate', 'ci-reuse', 'helper-linux', 'helper-linux-arm64', 'helper-darwin'] : ['gate', 'ci-reuse'])
+      // Each also needs the helper jobs whose files it packages (2.1.3-beta.17; arm64 from 2.1.3-beta.19; macOS from
+      // 2.1.3-beta.29; Windows on Arm from 2.1.3-beta.30), and build-linux build-windows, whose signed Windows host files it takes.
+      const helpers = ['helper-linux', 'helper-linux-arm64', 'helper-darwin', 'helper-windows-arm64']
+      expect(release.jobs[id].needs, id).toEqual(id === 'build-windows' ? ['gate', 'ci-reuse', ...helpers] : ['gate', 'ci-reuse', ...helpers, 'build-windows'])
       const steps = suiteStepsOf(id)
       expect(steps.map((s) => s.name), id).toEqual(['Run tests'])
       const cond = steps[0].if
@@ -688,8 +690,9 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
       for (const s of job.steps) if (/ci-reuse/.test(JSON.stringify({ if: s.if, env: s.env, with: s.with, run: s.run }))) mentions.push(`${id}: ${s.name}`)
     }
     expect(mentions).toEqual(['build-windows: Run tests', 'build-linux: Run tests'])
-    // The jobs that ran no suite are wired as before.
-    expect(release.jobs['build-macos'].needs).toBe('gate')
+    // The jobs that run no suite do not wait for the lookup (build-macos waits for the helper jobs and build-windows
+    // from 2.1.3-beta.30, as build-linux does).
+    expect(release.jobs['build-macos'].needs).toEqual(['gate', 'helper-linux', 'helper-linux-arm64', 'helper-darwin', 'helper-windows-arm64', 'build-windows'])
     expect(release.jobs.release.needs).toEqual(['build-windows', 'build-macos', 'build-linux'])
     expect(release.jobs.gate.needs).toBeUndefined()
     expect(suiteStepsOf('build-macos')).toEqual([])

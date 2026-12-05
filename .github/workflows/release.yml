@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: 'Dry run: build + sign + verify Windows only — no tag, no release'
+        description: 'Dry run: build + sign + verify the Windows, macOS and Linux packages — no tag, no release'
         type: boolean
         default: false
 
@@ -489,9 +489,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The arm64 Windows host helper (2.1.3-beta.30, plan C5 and L3.4): the
+  # installers carry it for a Windows on Arm machine
+  # (resources/helper/windows-arm64/aicc-helper.exe). This job builds and
+  # tests it natively on GitHub's Windows on Arm runner (fact F12), with the
+  # pinned toolchain and the committed Cargo.lock, checks its import table for
+  # the arm64 machine type and uploads it unsigned. helper/.cargo/config.toml's
+  # Windows MSVC block covers this target too, so it carries its own C runtime.
+  # No secret reaches this job: build-windows signs the file with the
+  # certificate it already loads, and every package takes the signed bytes
+  # from there. It has no `if`: a dry run runs it too.
+  helper-windows-arm64:
+    name: arm64 Windows helper
+    needs: gate
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Test the helper on Windows on Arm
+        shell: bash
+        working-directory: helper
+        timeout-minutes: 15
+        run: cargo test --locked
+
+      - name: Build the arm64 Windows helper
+        shell: bash
+        working-directory: helper
+        run: |
+          cargo build --locked --release
+          mkdir -p target/helper-windows-arm64
+          cp target/release/aicc-helper.exe target/helper-windows-arm64/
+
+      # The Helper job's import check, for the arm64 machine type: it fails on
+      # a C runtime DLL, a window-manager DLL imported at load time, or a
+      # program built for another machine. It only reads the file.
+      - name: Check the arm64 Windows helper carries its own C runtime
+        run: node scripts/check-pe-imports.mjs --machine arm64 helper/target/release/aicc-helper.exe
+
+      - name: Upload the arm64 Windows helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-windows-arm64
+          path: helper/target/helper-windows-arm64
+          if-no-files-found: error
+          retention-days: 14
+
   # ── Build Windows installer ──
   build-windows:
-    needs: [gate, ci-reuse, helper-linux, helper-linux-arm64, helper-darwin]
+    needs: [gate, ci-reuse, helper-linux, helper-linux-arm64, helper-darwin, helper-windows-arm64]
     # Pinned off windows-latest: the new vs2026 image breaks @electron/node-gyp
     # (no supported Visual Studio). Same pin as ci.yml — unpin together.
     runs-on: windows-2025
@@ -614,14 +675,16 @@ jobs:
         run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
       # The helpers the installer carries for other machines: the static Linux
-      # helpers (2.1.3-beta.17, remote step 1; arm64 from 2.1.3-beta.19) and
-      # the two macOS helpers (2.1.3-beta.29), from this run's helper-linux,
-      # helper-linux-arm64 and helper-darwin jobs, and the manifest of their
-      # hashes, written before packaging. electron-builder signs
-      # aicc-helper.exe in the packaged folder, which changes its bytes, so the
-      # manifest lists these helpers only; they never change here, as only
-      # Windows programs are signed (the macOS helpers carry the ad hoc
-      # signature their job gave them) (scripts/write-helper-manifest.mjs).
+      # helpers (2.1.3-beta.17, remote step 1; arm64 from 2.1.3-beta.19), the
+      # two macOS helpers (2.1.3-beta.29) and the arm64 Windows helper
+      # (2.1.3-beta.30), from this run's helper-linux, helper-linux-arm64,
+      # helper-darwin and helper-windows-arm64 jobs. The manifest of their
+      # hashes is written after the two Windows host helpers are signed below,
+      # before packaging. electron-builder signs the app's own aicc-helper.exe
+      # in the packaged folder, which changes its bytes, so the manifest lists
+      # the host files only; electron-builder copies those untouched
+      # (single-file entries), and the macOS helpers keep the ad hoc signature
+      # their job gave them (scripts/write-helper-manifest.mjs).
       - name: Download the static Linux helper
         uses: actions/download-artifact@v8
         with:
@@ -646,8 +709,28 @@ jobs:
           name: helper-darwin-x64
           path: helper/target/helper-darwin-x64
 
-      - name: Write the session helper manifest
-        run: node scripts/write-helper-manifest.mjs
+      - name: Download the arm64 Windows helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-arm64
+          path: helper/target/helper-windows-arm64
+
+      # The Windows host rows (2.1.3-beta.30, plan C5 and C6): the x64 host
+      # helper is a copy of the program built and checked above, and each row
+      # carries the console library and console host node-pty ships for its
+      # machine (Microsoft signs them, fact F20). The arm64 helper comes from
+      # its own job. write-helper-manifest.mjs refuses a row in which any of
+      # the three files is not of the row's machine type.
+      - name: Lay out the Windows host helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p helper/target/helper-windows-x64/conpty helper/target/helper-windows-arm64/conpty
+          cp helper/target/release/aicc-helper.exe helper/target/helper-windows-x64/aicc-helper.exe
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll helper/target/helper-windows-x64/conpty/conpty.dll
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe helper/target/helper-windows-x64/conpty/OpenConsole.exe
+          cp node_modules/node-pty/prebuilds/win32-arm64/conpty/conpty.dll helper/target/helper-windows-arm64/conpty/conpty.dll
+          cp node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe helper/target/helper-windows-arm64/conpty/OpenConsole.exe
 
       # ── Windows code signing: SSL.com eSigner CKA (cloud HSM) ──
       # The signing key lives in SSL.com's cloud HSM and never exists as a file
@@ -704,6 +787,71 @@ jobs:
           Write-Host "Certificate loaded: $($cert.Subject) [$($cert.Thumbprint)]"
           "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
 
+      # The two Windows host helpers (2.1.3-beta.30, plan C5). package.json
+      # lists them as single-file entries, which electron-builder copies
+      # without signing, so this step signs them, outside the packager, with
+      # the certificate the step above loaded and the hash and timestamp
+      # server package.json's signtoolOptions give the packager. Each is then
+      # checked by the installer's rule: a valid signature, the exact leaf
+      # loaded above, and a timestamp. The console files are Microsoft's and
+      # are not signed again: each must carry a valid signature of
+      # Microsoft's. One that is unsigned, or signed by anyone else, stops the
+      # release: plan C6 would sign it here, and this step fails closed instead,
+      # so a bad node-pty bump is never given our publisher's signature without
+      # a person deciding it (node-pty ships all four signed today, plan F20).
+      # The manifest is written after this step, so it hashes the
+      # signed bytes; on an unsigned dev build it hashes the unsigned ones.
+      - name: Sign the Windows host helpers
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          SIGN_THUMBPRINT: ${{ steps.esigner.outputs.thumbprint }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:SIGN_THUMBPRINT) { throw 'Signing is enabled but no certificate thumbprint was captured' }
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signtool = Get-ChildItem -LiteralPath $kits -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\signtool.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $signtool) { throw "No x64 signtool.exe in the Windows SDK under $kits" }
+          Write-Host "signtool: $signtool"
+          $helpers = @('helper/target/helper-windows-x64/aicc-helper.exe', 'helper/target/helper-windows-arm64/aicc-helper.exe')
+          foreach ($helper in $helpers) {
+            & $signtool sign /sha1 $env:SIGN_THUMBPRINT /fd sha256 /tr http://ts.ssl.com /td sha256 $helper
+            if ($LASTEXITCODE -ne 0) { throw "signtool could not sign $helper (exit $LASTEXITCODE)" }
+            $hs = Get-AuthenticodeSignature $helper
+            if ($hs.Status -ne 'Valid') { throw "Signature on $helper is $($hs.Status): $($hs.StatusMessage)" }
+            if ($hs.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($hs.SignerCertificate.Thumbprint) on $helper, expected $env:SIGN_THUMBPRINT" }
+            if (-not $hs.TimeStamperCertificate) { throw "The signature on $helper carries no RFC3161 timestamp" }
+            Write-Host "Signed OK: $helper"
+          }
+          $console = @('helper/target/helper-windows-x64/conpty/conpty.dll', 'helper/target/helper-windows-x64/conpty/OpenConsole.exe', 'helper/target/helper-windows-arm64/conpty/conpty.dll', 'helper/target/helper-windows-arm64/conpty/OpenConsole.exe')
+          foreach ($file in $console) {
+            $cs = Get-AuthenticodeSignature $file
+            if ($cs.Status -ne 'Valid') { throw "Signature on $file is $($cs.Status): $($cs.StatusMessage)" }
+            if ($cs.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation, O=Microsoft Corporation, *') { throw "Unexpected signer on ${file}: $($cs.SignerCertificate.Subject)" }
+            if (-not $cs.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
+            Write-Host "Signed by Microsoft: $file"
+          }
+
+      - name: Write the session helper manifest
+        run: node scripts/write-helper-manifest.mjs --package win
+
+      # The Windows host files as the manifest above hashes them, for
+      # build-macos and build-linux, so the two Windows rows are the same bytes
+      # in all three packages (plan C5).
+      - name: Upload the Windows host helpers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-windows-hosts
+          path: |
+            helper/target/helper-windows-x64
+            helper/target/helper-windows-arm64
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Package Windows installer
         shell: pwsh
         env:
@@ -729,11 +877,13 @@ jobs:
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
-      # On Windows that is the signed aicc-helper.exe, the two static Linux
-      # helpers (x86-64 and arm64) and the manifest, whose hashes must be the
-      # packaged Linux files'.
+      # The package carries the app's session helper (on Windows the signed
+      # aicc-helper.exe), every host row's files (the two static Linux helpers,
+      # the two macOS helpers, and the two Windows host helpers with their
+      # console files) and the manifest, and nothing else of helper/
+      # (scripts/verify-bundled-helper.mjs). Each file's hash is the manifest's
+      # and its machine type is its row's, checked by reading it; a package
+      # missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
@@ -773,16 +923,35 @@ jobs:
             # helper unsigned in 2.1.3-beta.6's first release build (run
             # 43928102821 stopped here; nothing was published). So package.json
             # lists the helper as a folder entry with a filter.
-            # The same leaf and the same timestamp rule as the installer.
-            $helpers = @(Get-ChildItem -Path dist -Directory -Filter '*unpacked' | ForEach-Object { Join-Path $_.FullName 'resources/helper/aicc-helper.exe' } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-            if ($helpers.Count -eq 0) { throw 'No packaged session helper under dist/*unpacked/resources/helper' }
-            foreach ($helper in $helpers) {
-              $hs = Get-AuthenticodeSignature $helper
-              if ($hs.Status -ne 'Valid') { throw "Signature on $helper is $($hs.Status): $($hs.StatusMessage)" }
-              if ($hs.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($hs.SignerCertificate.Thumbprint) on $helper, expected $env:SIGN_THUMBPRINT" }
-              if ($hs.SignerCertificate.Subject -notlike '*CN=Nicholas Moger*') { throw "Unexpected signer on ${helper}: $($hs.SignerCertificate.Subject)" }
-              if (-not $hs.TimeStamperCertificate) { throw "The signature on $helper carries no RFC3161 timestamp" }
-              Write-Host "Signed OK: $helper"
+            # The two Windows host helpers (2.1.3-beta.30) are single-file
+            # entries, signed by the step before the manifest: the same leaf
+            # and the same timestamp rule as the installer for all three.
+            # Their console files are Microsoft's, checked as that step checks
+            # them. Every packaged app folder must hold all of them.
+            $unpacked = @(Get-ChildItem -Path dist -Directory -Filter '*unpacked')
+            if ($unpacked.Count -eq 0) { throw 'No packaged app under dist/*unpacked' }
+            $ours = @('aicc-helper.exe', 'windows-x64/aicc-helper.exe', 'windows-arm64/aicc-helper.exe')
+            $theirs = @('windows-x64/conpty/conpty.dll', 'windows-x64/conpty/OpenConsole.exe', 'windows-arm64/conpty/conpty.dll', 'windows-arm64/conpty/OpenConsole.exe')
+            foreach ($dir in $unpacked) {
+              foreach ($rel in $ours) {
+                $helper = Join-Path $dir.FullName "resources/helper/$rel"
+                if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw "$helper is missing" }
+                $hs = Get-AuthenticodeSignature $helper
+                if ($hs.Status -ne 'Valid') { throw "Signature on $helper is $($hs.Status): $($hs.StatusMessage)" }
+                if ($hs.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($hs.SignerCertificate.Thumbprint) on $helper, expected $env:SIGN_THUMBPRINT" }
+                if ($hs.SignerCertificate.Subject -notlike '*CN=Nicholas Moger*') { throw "Unexpected signer on ${helper}: $($hs.SignerCertificate.Subject)" }
+                if (-not $hs.TimeStamperCertificate) { throw "The signature on $helper carries no RFC3161 timestamp" }
+                Write-Host "Signed OK: $helper"
+              }
+              foreach ($rel in $theirs) {
+                $file = Join-Path $dir.FullName "resources/helper/$rel"
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$file is missing" }
+                $cs = Get-AuthenticodeSignature $file
+                if ($cs.Status -ne 'Valid') { throw "Signature on $file is $($cs.Status): $($cs.StatusMessage)" }
+                if ($cs.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation, O=Microsoft Corporation, *') { throw "Unexpected signer on ${file}: $($cs.SignerCertificate.Subject)" }
+                if (-not $cs.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
+                Write-Host "Signed by Microsoft: $file"
+              }
             }
           } elseif ($env:CHANNEL -ne 'dev') {
             throw "Refusing to build an unsigned '$env:CHANNEL' release: signing secrets are not configured"
@@ -807,6 +976,16 @@ jobs:
       # no concept of a prerelease suffix, so `-beta.N` is dropped. Two betas on
       # the same base version therefore produce the SAME package version; bump the
       # base before submitting a second one to the Store.
+      #
+      # Since 2.1.3-beta.30 this x64 package carries the Windows on Arm host
+      # helper and its two console files (windows-arm64 under resources/helper):
+      # win.extraResources feeds every win target. Store certification may
+      # reject PE files of another architecture in an x64 package; this step
+      # is continue-on-error and a submission is by hand, so the cost is a
+      # rejected submission, not a broken release. Open for the release dry
+      # run (CONTEXT.d/2026-12-05-b30-l3-packaging.md): run the App
+      # Certification Kit on the .appx, or decide whether the Store package
+      # leaves that row out.
       - name: Package Microsoft Store MSIX
         id: msix
         continue-on-error: true
@@ -851,9 +1030,13 @@ jobs:
           if-no-files-found: error
 
   # ── Build macOS app ──
+  # From 2.1.3-beta.30 (plan C5) the macOS package carries every host row's
+  # files, as the Windows one does: it needs the helper jobs and build-windows,
+  # whose signed Windows host files it takes, so the Windows rows are the same
+  # bytes in every package. It has no `if`: a dry run builds, signs and
+  # notarizes the macOS package too, and publishes nothing (plan question Q2).
   build-macos:
-    needs: gate
-    if: ${{ !inputs.dry_run }}
+    needs: [gate, helper-linux, helper-linux-arm64, helper-darwin, helper-windows-arm64, build-windows]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -904,6 +1087,40 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo build --release --locked
 
+      # The host files every package carries (2.1.3-beta.30, plan C5): the
+      # Linux and macOS helpers from their jobs, and the two Windows host rows
+      # as build-windows signed them, so the Windows rows are the same bytes in
+      # every package.
+      - name: Download the static Linux helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-linux-musl
+          path: helper/target/helper-linux-musl
+
+      - name: Download the static arm64 Linux helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-linux-musl-arm64
+          path: helper/target/helper-linux-musl-arm64
+
+      - name: Download the arm64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-arm64
+          path: helper/target/helper-darwin-arm64
+
+      - name: Download the x86-64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-x64
+          path: helper/target/helper-darwin-x64
+
+      - name: Download the Windows host helpers
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-hosts
+          path: helper/target
+
       - name: Import signing certificate
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -931,6 +1148,41 @@ jobs:
           # Verify
           security find-identity -v -p codesigning $KEYCHAIN_PATH
 
+      # The two macOS host helpers (2.1.3-beta.30, plan C5). Notarization needs
+      # every Mach-O in the bundle signed with the Developer ID, the hardened
+      # runtime and a secure timestamp, and mac.signIgnore keeps electron-builder
+      # off the host files, so this step signs the two, outside the packager,
+      # with the one Developer ID identity the step above imported, and checks
+      # each. No entitlements: a host helper runs on its own, outside the app.
+      # The manifest is written after this step, so it hashes these bytes. The
+      # Windows and Linux packages carry the two as their job signed them (ad
+      # hoc), so this package's manifest differs from theirs in these two rows
+      # only; each app install has its own folder on a host.
+      - name: Sign the macOS host helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          ids=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: /{print $2}' | sort -u)
+          if [ "$(printf '%s\n' "$ids" | grep -c .)" != 1 ]; then
+            echo "::error::the build keychain holds $(printf '%s\n' "$ids" | grep -c .) Developer ID Application identities, not exactly one"
+            exit 1
+          fi
+          for helper in helper/target/helper-darwin-arm64/aicc-helper helper/target/helper-darwin-x64/aicc-helper; do
+            codesign --force --sign "$ids" --keychain "$keychain" --options runtime --timestamp "$helper"
+            codesign --verify --strict --verbose=2 "$helper"
+            info=$(codesign -dvv "$helper" 2>&1)
+            if ! grep -q '^Authority=Developer ID Application: ' <<< "$info"; then echo "::error::$helper is not signed with a Developer ID"; exit 1; fi
+            team=$(sed -n 's/^TeamIdentifier=//p' <<< "$info")
+            if [ -z "$team" ] || [ "$team" = "not set" ]; then echo "::error::$helper carries no team"; exit 1; fi
+            if ! grep -q '^CodeDirectory .*flags=.*runtime' <<< "$info"; then echo "::error::$helper is not signed with the hardened runtime"; exit 1; fi
+            if ! grep -q '^Timestamp=' <<< "$info"; then echo "::error::$helper carries no secure timestamp"; exit 1; fi
+            echo "Signed OK: $helper (team $team)"
+          done
+
+      - name: Write the session helper manifest
+        run: node scripts/write-helper-manifest.mjs --package mac
+
       - name: Package macOS DMG
         env:
           CSC_KEYCHAIN: ${{ runner.temp }}/build.keychain-db
@@ -942,14 +1194,21 @@ jobs:
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
+      # The package carries the app's session helper, every host row's files
+      # (the two Linux helpers, the two macOS helpers, and the two Windows host
+      # helpers with their console files) and the manifest, and nothing else of
+      # helper/ (scripts/verify-bundled-helper.mjs). Each file's hash is the
+      # manifest's and its machine type is its row's, checked by reading it; a
+      # package missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
       # The session helper is signed with the app: electron-builder signs every
       # Mach-O in the bundle, hardened runtime on, entitlementsInherit applied.
-      # A valid signature, the app's own team, and the hardened runtime.
+      # The two macOS host helpers (2.1.3-beta.30) were signed by the step
+      # before the manifest, and mac.signIgnore kept the packager off them.
+      # For all three: a valid signature, the app's own team, and the hardened
+      # runtime.
       - name: Verify the session helper's signature
         shell: bash
         run: |
@@ -958,22 +1217,24 @@ jobs:
           apps=(dist/mac*/*.app)
           if [ ${#apps[@]} -eq 0 ]; then echo "::error::no packaged .app under dist/mac*"; exit 1; fi
           for app in "${apps[@]}"; do
-            helper="$app/Contents/Resources/helper/aicc-helper"
-            if [ ! -f "$helper" ]; then echo "::error::$helper is missing"; exit 1; fi
-            codesign --verify --strict --verbose=2 "$helper"
             app_info=$(codesign -dv "$app" 2>&1)
-            helper_info=$(codesign -dv "$helper" 2>&1)
             app_team=$(sed -n 's/^TeamIdentifier=//p' <<< "$app_info")
-            helper_team=$(sed -n 's/^TeamIdentifier=//p' <<< "$helper_info")
-            if [ -z "$app_team" ] || [ "$app_team" = "not set" ] || [ "$helper_team" != "$app_team" ]; then
-              echo "::error::the session helper's team ($helper_team) is not the app's ($app_team)"
-              exit 1
-            fi
-            if ! grep -q '^CodeDirectory .*flags=.*runtime' <<< "$helper_info"; then
-              echo "::error::the session helper is not signed with the hardened runtime"
-              exit 1
-            fi
-            echo "Signed OK: $helper (team $helper_team)"
+            for rel in aicc-helper darwin-arm64/aicc-helper darwin-x64/aicc-helper; do
+              helper="$app/Contents/Resources/helper/$rel"
+              if [ ! -f "$helper" ]; then echo "::error::$helper is missing"; exit 1; fi
+              codesign --verify --strict --verbose=2 "$helper"
+              helper_info=$(codesign -dv "$helper" 2>&1)
+              helper_team=$(sed -n 's/^TeamIdentifier=//p' <<< "$helper_info")
+              if [ -z "$app_team" ] || [ "$app_team" = "not set" ] || [ "$helper_team" != "$app_team" ]; then
+                echo "::error::the team of $rel ($helper_team) is not the app's ($app_team)"
+                exit 1
+              fi
+              if ! grep -q '^CodeDirectory .*flags=.*runtime' <<< "$helper_info"; then
+                echo "::error::$rel is not signed with the hardened runtime"
+                exit 1
+              fi
+              echo "Signed OK: $helper (team $helper_team)"
+            done
           done
 
       - name: Determine DMG filename
@@ -1006,9 +1267,13 @@ jobs:
   # failure must never block the Windows/macOS release. The job still shows red
   # in the run (visible to the maintainer), and release.js flags the missing
   # AppImage asset — but the release proceeds with the platforms that built.
+  #
+  # From 2.1.3-beta.30 (plan C5) the Linux package carries every host row's
+  # files, as the Windows one does: it needs the helper jobs and build-windows,
+  # whose signed Windows host files it takes, and changes none of them. It has
+  # no `if`: a dry run builds the Linux package too (plan question Q2).
   build-linux:
-    needs: [gate, ci-reuse]
-    if: ${{ !inputs.dry_run }}
+    needs: [gate, ci-reuse, helper-linux, helper-linux-arm64, helper-darwin, helper-windows-arm64, build-windows]
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -1079,14 +1344,55 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo build --release --locked
 
+      # The host files every package carries (2.1.3-beta.30, plan C5): the
+      # Linux and macOS helpers from their jobs, and the two Windows host rows
+      # as build-windows signed them, so the Windows rows are the same bytes in
+      # every package.
+      - name: Download the static Linux helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-linux-musl
+          path: helper/target/helper-linux-musl
+
+      - name: Download the static arm64 Linux helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-linux-musl-arm64
+          path: helper/target/helper-linux-musl-arm64
+
+      - name: Download the arm64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-arm64
+          path: helper/target/helper-darwin-arm64
+
+      - name: Download the x86-64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-x64
+          path: helper/target/helper-darwin-x64
+
+      - name: Download the Windows host helpers
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-hosts
+          path: helper/target
+
+      - name: Write the session helper manifest
+        run: node scripts/write-helper-manifest.mjs --package linux
+
       - name: Package Linux AppImage
         run: npx electron-builder --linux --publish never
 
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
+      # The package carries the app's session helper, every host row's files
+      # (the two Linux helpers, the two macOS helpers, and the two Windows host
+      # helpers with their console files) and the manifest, and nothing else of
+      # helper/ (scripts/verify-bundled-helper.mjs). Each file's hash is the
+      # manifest's and its machine type is its row's, checked by reading it; a
+      # package missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
