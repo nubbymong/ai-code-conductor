@@ -634,9 +634,11 @@ fn a_second_holder_for_a_live_session_is_refused() {
     assert_eq!(twice.code, Some(3), "hold --detach for a live session: {}", twice.stderr);
     assert!(twice.stderr.contains("already running"), "the holder's own reason was not passed on: {}", twice.stderr);
     // The job reading (plan step L4.4) comes only once the holder is ready, so
-    // a start that fails gives its reason and no reading: the app shows the
-    // first line of a failure's standard error. Checked on every system, where
-    // there is no job there is no reading at all.
+    // a start that fails gives no reading: nothing new stands in front of the
+    // holder's reason, which the app shows from a failure's standard error.
+    // (A note about the starter's job, where there is one, still comes first;
+    // that is older.) Checked on every system: where there is no job there is
+    // no reading at all.
     assert!(!twice.stderr.contains(JOB_LINE), "hold --detach gave a job reading for a start that failed: {}", twice.stderr);
     // Without --detach the same.
     let plain = helper(&["hold", "--store", &store_arg, "--session", "probe-0005"]);

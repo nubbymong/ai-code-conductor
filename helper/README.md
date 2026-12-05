@@ -92,7 +92,7 @@ record is as before. On Windows (from 2.1.3-beta.30) `hold --detach` then
 writes one line on standard error, the job reading: `AICC-JOB inside` when the
 holder runs inside its starter's job and ends when that job does (the note
 before it says why), `AICC-JOB outside` when it left that job or there was
-none. macOS and Linux have no job and write no such line. `list` prints every session in the store, as protocol
+none; a start that fails writes none. macOS and Linux have no job and write no such line. `list` prints every session in the store, as protocol
 section 15 describes, an until-ended one with its `lifetime`. `field` (macOS
 and Linux, from 2.1.3-beta.19) prints the string at `--key` (object members
 named from the top, separated by dots) of the JSON file `--file` names, a

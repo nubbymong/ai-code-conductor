@@ -444,7 +444,9 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
             if rec.pid == pid {
                 println!("{}", rec.to_json());
                 // The job reading (Windows, plan step L4.4), only once the
-                // holder is ready: a failure's first line stays its reason.
+                // holder is ready: a start that fails gives no reading, so
+                // nothing new stands in front of the holder's reason. The
+                // second-holder test in `tests/probe_transport.rs` pins it.
                 #[cfg(windows)]
                 eprintln!("{job_line}");
                 return ExitCode::SUCCESS;
