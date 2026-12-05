@@ -976,8 +976,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   most 16384 pixels on a side and a run at most 16 displays, so one run writes
   at most 16 files, each at most 1 GiB of pixels after a 54-byte header.
   Its window-manager DLLs (user32, gdi32, shcore) load only when the mode
-  or the clipboard mode (`__clipboard`, which calls user32 alone) runs; no
-  other mode loads them (they are delay-loaded, and
+  or the clipboard mode (`__clipboard`, whose own code calls user32 alone;
+  its process also loads gdi32, which user32 itself imports) runs; no other
+  mode loads them (they are delay-loaded, and
   `scripts/check-pe-imports.mjs` fails a build that imports one at load
   time). Tested in `helper/tests/capture.rs`
   and the unit tests of `helper/src/capture.rs`; probe P21 measures it on the

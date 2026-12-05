@@ -1436,7 +1436,9 @@ capture (it cannot see the screen, or Windows lists no display), with the
 reason on stderr; and 4 on macOS and Linux, where it is not supported yet. It
 makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
 (user32, gdi32, shcore) load only when this mode or the clipboard mode
-(`__clipboard`, which calls user32 alone) runs; no other mode loads them.
+(`__clipboard`) runs; no other mode loads them. The clipboard mode's own
+code calls user32 alone, and its process also loads gdi32, which user32
+itself imports.
 
 **Endpoint: only this user can connect.** No network socket is opened.
 
