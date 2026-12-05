@@ -21,7 +21,6 @@ const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
 
 mod every_system {
     use super::{Command, Stdio, HELPER};
-    #[cfg(unix)]
     use aicc_helper::bridge::MAX_QUEUED;
     use aicc_helper::client::{self, Client};
     use aicc_helper::frame::{self, Body, Direction, Frame};
@@ -361,7 +360,6 @@ mod every_system {
     }
 
     /// Write `len` bytes to `s`, `block` over and over, then flush.
-    #[cfg(unix)]
     fn send_repeated(s: &mut impl Write, block: &[u8], len: usize) -> std::io::Result<()> {
         let mut left = len;
         while left > 0 {
@@ -710,9 +708,7 @@ mod every_system {
     /// not taken yet: more than `MAX_QUEUED` passes in all while standard
     /// output keeps reading. A stand-in holder sends five eighths of the
     /// bound, waits until the test has read all of it, sends as much again
-    /// and closes. Behind `cfg(unix)` until the library's bridge module is
-    /// built on Windows (L4.3.2): it reads that module's `MAX_QUEUED`.
-    #[cfg(unix)]
+    /// and closes.
     #[test]
     fn more_than_the_queue_bound_passes_in_all_when_standard_output_is_read() {
         let _serial = one_at_a_time();
@@ -748,9 +744,7 @@ mod every_system {
 
     /// Standard output that is never read: once more than `MAX_QUEUED` is
     /// waiting for it, the bridge ends the connection and exits 1, saying
-    /// why, though the holder still holds the connection open. Behind
-    /// `cfg(unix)` until L4.3.2, as the test above, for `MAX_QUEUED`.
-    #[cfg(unix)]
+    /// why, though the holder still holds the connection open.
     #[test]
     fn standard_output_not_read_past_the_bound_gets_exit_1() {
         let _serial = one_at_a_time();

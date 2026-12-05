@@ -14,7 +14,7 @@
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>
-//! aicc-helper bridge --store <folder> --session <sid>                (macOS and Linux only)
+//! aicc-helper bridge --store <folder> --session <sid>
 //! aicc-helper run --nonce <32 hex> --timeout <seconds>               (macOS and Linux only)
 //! aicc-helper start [--hide] --cwd <folder> -- <program> [args...]   (Windows only)
 //! aicc-helper end --pid <n> --created <t>                            (Windows only)
@@ -48,7 +48,7 @@
 //! one connection to a session's holder over its standard input and output,
 //! byte for byte, as the app reaches a holder on another machine through
 //! `ssh -T`: it exits 0 when the holder closes the connection, 3 with no
-//! holder for the session, 2 on a usage error, and 1 otherwise and on Windows
+//! holder for the session, 2 on a usage error, and 1 otherwise
 //! (`bridge.rs`). `clip` (from 2.1.3-beta.21) is the clipboard stand-in a
 //! remote session's CLI runs as `xclip` or `wl-paste`: the session's current
 //! picture for a list or a read of its type, the real tool for anything else
@@ -514,10 +514,9 @@ fn cmd_mcp(raw: &[OsString]) -> ExitCode {
     ExitCode::from(code)
 }
 
-/// The bridge (macOS and Linux): exit 2 on a command line it does not take,
-/// an argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The bridge (`bridge.rs`; on Windows too from 2.1.3-beta.30, plan step
+/// L4.3.2): exit 2 on a command line it does not take, an argument that is
+/// not Unicode included.
 fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -537,11 +536,6 @@ fn cmd_bridge(raw: &[OsString]) -> ExitCode {
         None => return usage("bridge needs --session"),
     };
     ExitCode::from(aicc_helper::bridge::run(&store_dir, sid))
-}
-
-#[cfg(windows)]
-fn cmd_bridge(_raw: &[OsString]) -> ExitCode {
-    fail("bridge runs on macOS and Linux only")
 }
 
 /// The run mode (macOS and Linux, `run.rs`): `--nonce` and `--timeout`, each

@@ -7,7 +7,6 @@
 #![deny(unsafe_code)]
 
 pub mod askpass;
-#[cfg(unix)]
 pub mod bridge;
 pub mod capture;
 pub mod claims;
