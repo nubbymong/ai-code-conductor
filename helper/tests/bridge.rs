@@ -8,30 +8,16 @@
 //! than the bridge's queue for standard output holds. A standard error that
 //! cannot be written leaves every exit status as documented.
 //!
-//! On Windows the mode does not run yet: it exits 1. The module below is
-//! built on every system from 2.1.3-beta.30 (plan step L4.3.1), and each of
-//! its tests is ignored on Windows until the bridge runs there (L4.3.2).
+//! The tests run on every system: the bridge runs on Windows from
+//! 2.1.3-beta.30 (plan steps L4.3.1 and L4.3.2). A Windows pipe has no
+//! half-close (L4.2), so where a test turns on what the bridge does when its
+//! standard input ends, Windows has its own case: the bytes exchange reads all
+//! of the holder's bytes before standard input ends, and a holder that never
+//! closes its side still sees the end, with exit 0.
 
 use std::process::{Command, Stdio};
 
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
-
-#[cfg(windows)]
-#[test]
-fn the_bridge_does_not_run_on_windows_and_exits_1() {
-    for args in [&["bridge", "--store", ".", "--session", "brdg-0001"][..], &["bridge"][..]] {
-        let out = Command::new(HELPER).args(args).stdin(Stdio::null()).output().expect("run the helper");
-        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        assert!(out.stdout.is_empty(), "{args:?} printed on standard output");
-        // A standard error that cannot be written changes nothing: 1, not
-        // 101 from a panic.
-        let (read_end, write_end) = std::io::pipe().expect("a pipe");
-        drop(read_end);
-        let out = Command::new(HELPER).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(write_end).output().expect("run the helper");
-        assert_eq!(out.status.code(), Some(1), "{args:?} with standard error closed: {}", out.status);
-        assert!(out.stdout.is_empty(), "{args:?} printed on standard output");
-    }
-}
 
 mod every_system {
     use super::{Command, Stdio, HELPER};
@@ -427,7 +413,6 @@ mod every_system {
     /// held, and a second bridge attaches again with the replay. Then the
     /// holder ends the session and closes the connection: the bridge passes
     /// its answer and exits 0.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn the_hello_and_a_term_attach_exchange_pass_through_and_the_session_outlives_the_bridge() {
         let _serial = one_at_a_time();
@@ -455,8 +440,9 @@ mod every_system {
         b.send_raw(1, b"over the bridge\r");
         b.wait_text("echo: over the bridge");
 
-        // The app lets go: the bridge ends its half, the holder closes its
-        // own, and the bridge exits 0. The session is still held.
+        // The app lets go: the bridge ends its half (on Windows the whole
+        // connection, L4.2), the holder closes its own, and the bridge exits
+        // 0. The session is still held.
         b.close_input();
         let status = b.wait(WAIT);
         assert_eq!(status.code(), Some(0), "the bridge's exit once its standard input ended: {status}");
@@ -489,7 +475,6 @@ mod every_system {
     /// sends one pattern and reads another to its end, then closes. The
     /// bridge's standard input ends after its pattern, which ends the
     /// stand-in's reading.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn the_bytes_pass_both_ways_exactly_as_they_came() {
         let _serial = one_at_a_time();
@@ -507,7 +492,8 @@ mod every_system {
     /// exited 1: 10 of 2000 rounds on macOS CI with the read as it was before
     /// `transport::unix::wait_readable`, none of 2000 on Linux. A holder
     /// reads its connection with the same `Stream::read` as the stand-in.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
+    /// The rounds run on Windows too, with the holder's bytes read before
+    /// standard input ends (`bytes_both_ways`).
     #[test]
     fn the_holder_sees_the_end_of_standard_input_however_it_races_the_last_bytes() {
         let _serial = one_at_a_time();
@@ -544,6 +530,18 @@ mod every_system {
 
         let mut b = Bridge::start(&store_dir, sid);
         let mut stdin = b.stdin.take().expect("standard input");
+        // A Windows pipe has no half-close (plan step L4.2): once standard
+        // input ends, the bridge ends the connection both ways, and what the
+        // holder sent that the bridge had not read yet is not promised. So on
+        // Windows all of the holder's pattern is read from standard output
+        // before standard input ends; on macOS and Linux it ends at once.
+        #[cfg(windows)]
+        {
+            let until = Instant::now() + WAIT;
+            while b.buf.len() < to_app.len() {
+                assert!(b.fill(until), "round {round}: only {} of the holder's {} bytes came through the bridge", b.buf.len(), to_app.len());
+            }
+        }
         let input = from_app.clone();
         thread::spawn(move || {
             let _ = stdin.write_all(&input);
@@ -561,7 +559,6 @@ mod every_system {
     /// No record, a record whose holder's process is gone, and a record
     /// whose endpoint has nothing on it: each exits 3, and nothing is printed
     /// on standard output.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn no_holder_for_the_session_exits_3() {
         let _serial = one_at_a_time();
@@ -601,7 +598,6 @@ mod every_system {
 
     /// A command line the bridge does not take exits 2, before it reads a
     /// record or connects, and prints nothing on standard output.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn a_usage_error_exits_2() {
         let _serial = one_at_a_time();
@@ -626,16 +622,12 @@ mod every_system {
         }
     }
 
-    /// Standard input ended, and the holder never closes its half: the bridge
-    /// gives up after its wait, ends the connection and exits 1.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
-    #[test]
-    fn a_holder_that_does_not_close_after_standard_input_ends_gets_exit_1() {
-        let _serial = one_at_a_time();
-        let store_dir = Folder::new("no-close");
-        let sid = "brdg-0007";
+    /// A stand-in holder on `sid` that reads to the end of its connection and
+    /// never closes its own side: whether it saw the end comes back on the
+    /// first channel, and it lets go when the second one is sent to.
+    fn holder_that_never_closes(store_dir: &Folder, sid: &str) -> (Receiver<bool>, mpsc::Sender<()>) {
         let listener = Listener::bind(sid).expect("listen");
-        write_record(&store_dir, sid, listener.endpoint(), std::process::id());
+        write_record(store_dir, sid, listener.endpoint(), std::process::id());
         let (saw_end_tx, saw_end) = mpsc::channel();
         let (release_tx, release) = mpsc::channel::<()>();
         thread::spawn(move || {
@@ -654,7 +646,19 @@ mod every_system {
                 let _ = release.recv_timeout(Duration::from_secs(60));
             }
         });
-        let mut b = Bridge::start(&store_dir, sid);
+        (saw_end, release_tx)
+    }
+
+    /// Standard input ended, and the holder never closes its half: the bridge
+    /// gives up after its wait, ends the connection and exits 1. macOS and
+    /// Linux only: on Windows there is no half to wait on (the test below).
+    #[cfg(unix)]
+    #[test]
+    fn a_holder_that_does_not_close_after_standard_input_ends_gets_exit_1() {
+        let _serial = one_at_a_time();
+        let store_dir = Folder::new("no-close");
+        let (saw_end, release_tx) = holder_that_never_closes(&store_dir, "brdg-0007");
+        let mut b = Bridge::start(&store_dir, "brdg-0007");
         b.close_input();
         assert_eq!(saw_end.recv_timeout(WAIT), Ok(true), "the stand-in did not see the bridge's half end");
         let status = b.wait(WAIT);
@@ -663,11 +667,29 @@ mod every_system {
         let _ = release_tx.send(());
     }
 
+    /// The Windows twin of the test above. A pipe has no half-close (plan
+    /// step L4.2): when standard input ends, the bridge ends the connection
+    /// both ways and exits 0 without waiting for the holder, and the holder,
+    /// which never closes its own side, sees the end.
+    #[cfg(windows)]
+    #[test]
+    fn standard_input_ending_ends_the_whole_connection_and_exits_0() {
+        let _serial = one_at_a_time();
+        let store_dir = Folder::new("no-close");
+        let (saw_end, release_tx) = holder_that_never_closes(&store_dir, "brdg-0007");
+        let mut b = Bridge::start(&store_dir, "brdg-0007");
+        b.close_input();
+        let status = b.wait(WAIT);
+        assert_eq!(status.code(), Some(0), "{status}");
+        assert_eq!(saw_end.recv_timeout(WAIT), Ok(true), "the stand-in did not see the connection end");
+        assert!(b.rest().is_empty(), "the bridge printed something of its own");
+        let _ = release_tx.send(());
+    }
+
     /// A standard error that cannot be written, as once the ssh link has
     /// dropped and sshd has closed all three pipes: the bridge still exits
     /// with its own status, 3 with no holder and 2 on a usage error, never
     /// 101 from a panic.
-    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn a_closed_standard_error_does_not_change_the_exit_status() {
         let _serial = one_at_a_time();
