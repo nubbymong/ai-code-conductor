@@ -585,9 +585,9 @@ describe('an SSH tab told it took the usual SSH path', () => {
     usualNotes.clear()
     mountView({ ssh: SSH_TAB, shellOnly: true })
     await settle()
-    await act(async () => { usualNotes.get('s-1')!(`${LINE}‮`) })
-    expect(switchNote()).not.toContain('‮')
-    expect(switchNote()).not.toContain('')
+    await act(async () => { usualNotes.get('s-1')!(`${LINE}\u202e\x07`) })
+    expect(switchNote()).not.toContain('\u202e')
+    expect(switchNote()).not.toContain('\x07')
     expect(switchNote()?.startsWith(LINE)).toBe(true)
   })
 
