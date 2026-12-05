@@ -148,6 +148,8 @@ interface WinMachine {
   missing: string[]
   clis: Record<string, string>
   job: 'outside' | 'inside' | ''
+  /** Its local application data folder; absent: the profile's AppData\Local. */
+  local?: string
 }
 const WIN: WinMachine = {
   arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
@@ -168,7 +170,7 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
       case 'probe': return {
         stdout: result(n, {
           os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
-          account: hex(w.account), home: hex(w.home), local: hex(`${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
+          account: hex(w.account), home: hex(w.home), local: hex(w.local ?? `${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
           ...Object.fromEntries(c.values[3].split(',').map((name) => [`cli-${name}`, hex(w.clis[name] ?? '')])),
         }),
       }
@@ -247,7 +249,7 @@ describe('C4 and C8: which system, and which row', () => {
     const rec = m.list()[0]
     expect(rec).toMatchObject({
       flavour: 'windows', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
-      outerShell: 'pwsh', systemRoot: 'C:\\Windows', path: '', lang: null, jobReading: 'left', claudePath: WIN.clis[CLAUDE], [SECOND]: { path: WIN.clis[SECOND], version: null },
+      outerShell: 'pwsh', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local', path: '', lang: null, jobReading: 'left', claudePath: WIN.clis[CLAUDE], [SECOND]: { path: WIN.clis[SECOND], version: null },
       helper: { path: WIN_X64.path, version: '0.1.0', sha256: WIN_X64.sha256, folder: WIN_X64.folder, hashes: filesOf(WIN_X64).map((f) => f.sha256) },
       check: { ok: true }, release: { id: 'windows', name: 'Windows 11', version: '24H2' },
     })
@@ -305,6 +307,28 @@ describe('C4 and C8: which system, and which row', () => {
       const again = machines(new Ssh(windowsHost()), store).list()[0]
       expect(again.home, account).toBe(home)
       expect(again.claudePath, account).toBe(`${home}\\.local\\bin\\${CLAUDE}.exe`)
+    }
+  })
+
+  // Lane L6's second fix round (review MINOR F10): the record keeps the local
+  // application data folder the probe read, which a machine's User Shell
+  // Folders may move off the profile; a launch names the helper's paths from
+  // it (session.ts remoteHelperCommands). An optional field: a record of an
+  // earlier build has none, and one that does not read as a Windows path is
+  // left out, the rest of the record read as before.
+  it('a moved local application data folder: kept in the record as the probe read it, and read back from the store', async () => {
+    const store = memoryStore()
+    const m = machines(new Ssh(windowsHost({ ...WIN, local: 'D:\\Profiles\\dev\\Local' })), store)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0].local).toBe('D:\\Profiles\\dev\\Local')
+    expect(machines(new Ssh(windowsHost()), store).list()[0].local).toBe('D:\\Profiles\\dev\\Local')
+    const saved = store.value as { machines: Array<Record<string, unknown>> }
+    for (const [local, read] of [[undefined, undefined], ['relative\\Local', undefined], [42, undefined], ['C:\\Users\\dev\\AppData\\Local', 'C:\\Users\\dev\\AppData\\Local']] as const) {
+      const { local: _drop, ...rest } = saved.machines[0]
+      store.value = { ...saved, machines: [{ ...rest, ...(local !== undefined ? { local } : {}) }] }
+      const again = machines(new Ssh(windowsHost()), store).list()
+      expect(again, String(local)).toHaveLength(1)
+      expect(again[0].local, String(local)).toBe(read)
     }
   })
 

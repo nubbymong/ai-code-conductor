@@ -171,6 +171,17 @@ export interface RemoteMachineRecord {
    *  ComSpec. The one host value a Windows record keeps for its launches.
    *  Always there on a Windows record. */
   systemRoot?: string
+  /** 2.1.3-beta.30, Windows only (lane L6's second fix round): the
+   *  account's local application data folder, as its last Check's probe
+   *  read it (GetFolderPath, windows-probe.ts `local`), a Windows path: the
+   *  folder the Windows scripts make `aicc\<did>\` in, which a machine's
+   *  User Shell Folders may move off `<home>\AppData\Local`. A launch names
+   *  the helper, its store and the session's folder from it
+   *  (session.ts remoteHelperCommands). Absent on a record no Check of this
+   *  build wrote: its next Check fills it, and until then a launch that
+   *  names those paths there is refused before it starts
+   *  (session.ts windowsStartGap). */
+  local?: string
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -544,12 +555,16 @@ export function selfTestJob(text: string, nonce: string): WindowsJobReading | un
 /** 2.1.3-beta.30 (plan lane L1): a Windows record's own fields, read
  *  strictly: its outer shell and its Windows folder must read, or the
  *  record does not (null); a job reading that does not read is left out,
- *  as one not read. A POSIX record's are never read. */
-function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot'> | null {
+ *  as one not read. A POSIX record's are never read. Lane L6's second fix
+ *  round: its local application data folder (`local`), when it reads as a
+ *  Windows path, else left out, as one not read (a record of an earlier
+ *  build has none: no migration). */
+function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot' | 'local'> | null {
   if (!isWindowsOuterShell(r.outerShell)) return null
   const systemRoot = hostPath(r.systemRoot, 260, 'windows')
   if (!systemRoot) return null
-  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot }
+  const local = hostPath(r.local, 1024, 'windows')
+  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot, ...(local ? { local } : {}) }
 }
 
 /** A time a record keeps: a whole number of ms after the epoch. */
@@ -1457,6 +1472,8 @@ export class RemoteMachines {
         check: { at: this.now(), ok: checked.ok, ...(checked.ok ? {} : { detail: checked.why }) },
         ...(codexPath ? { codex: { path: codexPath, version: null } } : {}),
         flavour: 'windows', outerShell: p.shell.shell, systemRoot: p.systemRoot,
+        // Lane L6's second fix round: the folder the scripts make aicc\<did>\ in, as the probe read it.
+        local: p.local,
         // The job reading of a Check that did not pass is not this build's: an earlier one's stays.
         ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
       }

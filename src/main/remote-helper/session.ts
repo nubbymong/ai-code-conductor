@@ -122,7 +122,7 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
-import { ANCHOR_HELD, holderLabel, type HolderKind } from './scripts'
+import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
@@ -268,17 +268,15 @@ export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): Remot
     // 2.1.3-beta.30 (plan step L6.1): the Windows table's layout
     // (scripts-windows.ts), `<local>\aicc\<did>\`, the helper's three files
     // in `helper\<folder>\`. The scripts find that folder as Windows names
-    // it (GetFolderPath('LocalApplicationData')); here it is taken to be the
-    // profile's `AppData\Local` (the folder the card names,
-    // remoteAiccFolder), because a record keeps only the profile folder its
-    // Check read. Lane L6's fix round (review MINOR): the two differ when a
-    // machine's User Shell Folders move its local folder, so these paths
-    // would then name no helper. Every launch that uses them on a Windows
-    // machine is refused before it starts in this build (windowsStartGap:
-    // each provider's CLI launch reads host files or writes session files);
-    // lifting that needs the record to keep the folder the Check reads
-    // (windows-probe.ts `local`, machines.ts, plan lane L5) and this to use it.
-    const device = `${m.home.replace(/\\+$/, '')}\\AppData\\Local\\aicc\\${m.did}`
+    // it (GetFolderPath, its LocalApplicationData value), which a machine's
+    // User Shell Folders may move off the profile's `AppData\Local`. Lane
+    // L6's second fix round: named from the folder the record keeps
+    // (`local`, the same reading by its last Check's probe). A record no
+    // Check of this build wrote has none: its paths are the profile's
+    // `AppData\Local`, as before, and a launch that names them there is
+    // refused before it starts until a Check fills it (windowsStartGap).
+    const local = m.local ?? `${m.home.replace(/\\+$/, '')}\\AppData\\Local`
+    const device = `${local.replace(/\\+$/, '')}\\aicc\\${m.did}`
     return { helperPath: `${device}\\helper\\${m.helper.folder}\\aicc-helper.exe`, store: `${device}\\store`, sid, folder: `${device}\\sessions\\${sid}` }
   }
   const device = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}`
@@ -313,18 +311,28 @@ export interface RemoteLaunchPlan {
  * names (the `reads` script) and writes the session's own files (`files`);
  * the Windows table has neither yet (scripts-windows.ts WINDOWS_LATER), so
  * such a start would fail at its first exec with no CLI started. Read from
- * that table, so the sentence goes when its scripts come; lifting it also
- * needs the local application data folder, of which a Windows record keeps
- * no reading yet (remoteHelperCommands). Any other launch, and every launch
- * on a POSIX machine: null.
+ * that table (`has`: hasWindowsScript), so that sentence goes when its
+ * scripts come.
+ *
+ * Lane L6's second fix round (the recheck's MINOR): the scripts alone never
+ * lift it. Such a launch names the helper, its store and the session's
+ * folder (remoteHelperCommands), which only the record's `local` folder
+ * names right on a machine whose local application data folder was moved,
+ * so a record with none (no Check of this build) is refused too, naming the
+ * Check that fills it; the scripts' gap is said first. Any other launch,
+ * and every launch on a POSIX machine: null.
  */
-export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined): string | null {
+export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
   if (!plan || hostFlavour(m) !== 'windows') return null
+  const reads = plan.reads.length > 0
+  const files = plan.first.files.length > 0
   const needs: string[] = []
-  if (plan.reads.length > 0 && !hasWindowsScript('reads')) needs.push('read its settings files on the machine')
-  if (plan.first.files.length > 0 && !hasWindowsScript('files')) needs.push('write the session\'s own files there')
-  if (needs.length === 0) return null
-  return `${plan.name ?? 'Claude Code'}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
+  if (reads && !has('reads')) needs.push('read its settings files on the machine')
+  if (files && !has('files')) needs.push('write the session\'s own files there')
+  const name = plan.name ?? 'Claude Code'
+  if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
+  if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
+  return null
 }
 
 /**

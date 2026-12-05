@@ -137,4 +137,48 @@ describe('a Windows launch that needs a script the Windows table does not have y
     expect(windowsStartGap(WINDOWS, undefined)).toBeNull()
     expect(windowsStartGap(POSIX, planOf(POSIX, { ...OPTIONS, cwd: '/home/dev/work' }))).toBeNull()
   })
+
+  // Lane L6's second fix round (the recheck's MINOR): the Windows table's
+  // scripts alone never lift the gate; the record must keep the local
+  // application data folder its Check read (machines.ts `local`).
+  it('with the scripts there (`has`), a record with no local folder is still refused, naming the Check; one with it is not', () => {
+    const all = (): boolean => true
+    const plan = planOf(WINDOWS)
+    expect(windowsStartGap(WINDOWS, plan, all)).toBe('Claude Code\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan, all)).toBeNull()
+    // The scripts' gap is said first, with or without the folder.
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan)).toMatch(/^Claude Code's launch needs the session helper to read its settings files/)
+    // Each needs the folder alone; a launch that names none (a sign-in) does not.
+    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } }, all)).toMatch(/does not keep where that folder is/)
+    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first }, all)).toMatch(/^Other's launch names files in the session helper's folder on win\.lan/)
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS, { ...OPTIONS, configDir: '.aicc-accounts/p1', signIn: {} }), all)).toBeNull()
+  })
+})
+
+// Lane L6's second fix round (review MINOR F10): a machine whose User Shell
+// Folders moved its local application data folder. The scripts make
+// `aicc\<did>\` where GetFolderPath finds that folder, and its Check keeps
+// that reading (`local`), so a launch names the helper, its store and the
+// session's files there, never under the profile's AppData\Local.
+describe('a Windows machine whose local application data folder was moved', () => {
+  const MOVED: RemoteMachineRecord = { ...WINDOWS, local: 'D:\\Profiles\\ops\\Local\\' }
+  const AT = `D:\\Profiles\\ops\\Local\\aicc\\${WINDOWS.did}`
+
+  it('the helper, its store and the session folder are under the record\'s local folder', () => {
+    expect(remoteHelperCommands(MOVED, SID)).toEqual({
+      helperPath: `${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`, store: `${AT}\\store`, sid: SID, folder: `${AT}\\sessions\\${SID}`,
+    })
+    // A record with none (no Check of this build): the profile's AppData\Local, as before.
+    expect(remoteHelperCommands(WINDOWS, SID).helperPath).toBe(`${DEVICE}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
+  })
+
+  it('Claude Code\'s files, tools relay and status line name that folder', () => {
+    const helper = remoteHelperCommands(MOVED, SID)
+    const launch = claudeRemoteLaunch.launch({ reconnect: false, cwd: 'D:\\work', settings: null, tools: true }, MOVED, helper, [])
+    expect(launch.args.slice(0, 4)).toEqual(['--settings', `${AT}\\sessions\\${SID}\\settings.json`, '--mcp-config', `${AT}\\sessions\\${SID}\\mcp.json`])
+    const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
+    expect(mcp.mcpServers.conductor.command).toBe(`${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
+    const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`'${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store '${AT.replace(/\\/g, '/')}/store' --session ${SID}`)
+  })
 })
