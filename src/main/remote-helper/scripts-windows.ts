@@ -75,6 +75,20 @@
  * 7812, within it. A script over the budget is refused here, before ssh
  * starts.
  *
+ * A change from C3's text, recorded for the plan's owner: C3 moves an
+ * over-budget script's text to standard input, run by a short fixed loader.
+ * No loader is built. F7 found the budget holding (its fallback, the text on
+ * standard input, "not needed"), no script of this part is over it (the
+ * probe is the longest), and standard input is the upload's, the bridge's
+ * and the run mode's own stream (C1): F4 found it right only when written
+ * before the script reads, and a helper that inherits the handle (the
+ * bridge) cannot follow a loader that has read ahead of it. So every Windows
+ * script keeps within the budget, and a step whose work does not fit splits
+ * it over more execs, as L5.3's upload in checked chunks does (F4's
+ * fallback). A loader, if one is ever needed, is for a script that reads no
+ * standard input of its own, on L5.3's reader of it (F4); a script that can
+ * do neither is a plan change.
+ *
  * Pure: no files, no Electron, nothing read from a host.
  */
 import { NONCE_RE } from '../session-helper/protocol'
