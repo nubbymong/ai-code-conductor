@@ -73,6 +73,13 @@ function run(a, s, o = {}) {
     child.stdin.on('error', () => {})
     child.stdin.end()
     const timer = setTimeout(() => child.kill(), 90_000)
+    // An ssh that cannot be started (ENOENT and the like) is an 'error'
+    // event, not a throw: the account is recorded with it, as one that did
+    // not sign in, instead of the step crashing before any reading is kept.
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      resolve({ code: null, out: Buffer.alloc(0), err: Buffer.from(`ssh did not start: ${e.message}`), exit: null })
+    })
     child.on('close', (code) => {
       clearTimeout(timer)
       const o2 = Buffer.concat(out)

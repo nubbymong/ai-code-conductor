@@ -127,9 +127,12 @@ function sshSpawn(a, command, o = {}) {
   return spawn(SSH, sshArgs(a, command, o), { env: sshEnvFor(a, o), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
 }
 
-/** Runs one command over ssh with `input` on standard input, to its end or `ms`. */
+/** Runs one command over ssh with `input` on standard input, to its end or
+ *  `ms`. An ssh that cannot be started rejects: Node reports most such
+ *  failures (ENOENT among them) as an 'error' event, not a throw, and the
+ *  fact then reads not measured instead of the driver crashing. */
 function ssh(a, command, o = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const t0 = Date.now()
     const child = sshSpawn(a, command, o)
     const out = []
@@ -139,6 +142,7 @@ function ssh(a, command, o = {}) {
     child.stderr.on('data', (d) => err.push(d))
     child.stdin.on('error', () => {})
     const timer = setTimeout(() => { timedOut = true; child.kill() }, o.ms ?? 90_000)
+    child.on('error', (e) => { clearTimeout(timer); reject(e) })
     child.on('close', (code, signal) => {
       clearTimeout(timer)
       resolve({ code, signal, timedOut, out: Buffer.concat(out), err: Buffer.concat(err), ms: Date.now() - t0 })
@@ -721,7 +725,7 @@ const base64Lines = (data) => {
  *  the script read (its last AICC-GOT) and whether the writes stalled. */
 function uploadRound(std, reader, data, early) {
   const input = RAW_READERS.includes(reader) ? data : base64Lines(data)
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const s = script(UPLOAD_READERS[reader], { values: VALUES() })
     const t0 = Date.now()
     const child = sshSpawn(std, wrapper(encode(s.text)))
@@ -735,6 +739,8 @@ function uploadRound(std, reader, data, early) {
     child.stdin.on('error', () => {})
     const result = { reader, size: data.length, early }
     const kill = setTimeout(() => { result.timedOut = true; child.kill() }, 240_000)
+    // An ssh that cannot be started: the shell's F4 reads as an error, as ssh() does.
+    child.on('error', (e) => { closed = true; clearTimeout(kill); reject(e) })
     child.on('close', (code) => {
       closed = true
       clearTimeout(kill)
@@ -799,7 +805,7 @@ async function f4Shell(std, data) {
  *  the end status. Each wait is bounded, and a round whose bytes stop coming
  *  back (no new byte for 15 s) ends there and says so. */
 function echoRound(std, form, status, data) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const s = script(callForm(form, `$aiccEcho ${status}`), { values: VALUES() })
     const child = sshSpawn(std, wrapper(encode(s.text)))
     const got = []
@@ -821,6 +827,8 @@ function echoRound(std, form, status, data) {
     }
     const result = { form, status }
     const kill = setTimeout(() => { result.timedOut = true; child.kill() }, 120_000)
+    // An ssh that cannot be started: the shell's F5.1 reads as an error, as ssh() does.
+    child.on('error', (e) => { closed = true; clearTimeout(kill); reject(e) })
     child.on('close', (code) => {
       closed = true
       clearTimeout(kill)

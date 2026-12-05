@@ -1742,6 +1742,21 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(order.indexOf('F8')).toBeGreaterThan(-1)
     expect(driver.indexOf("await fact('F8', f8)")).toBeLessThan(driver.indexOf('shells = await perShell()'))
   })
+
+  it('reads an ssh that cannot be started as a fact not measured, never a crash: each place that starts ssh listens for its error event', () => {
+    // Node reports ENOENT and the like as an 'error' event, not a throw; with
+    // no listener the driver crashed and every fact after it went unrecorded.
+    // (The accounts script's own case is run in windows-host-accounts.test.ts.)
+    const driver = read(FACTS_DRIVER)
+    const bodies = [...driver.matchAll(/\nfunction (\w+)\([^)]*\) \{[\s\S]*?\n\}\n/g)].filter((m) => m[1] !== 'sshSpawn' && m[0].includes('sshSpawn('))
+    expect(bodies.map((m) => m[1])).toEqual(['ssh', 'uploadRound', 'echoRound'])
+    for (const [body, name] of bodies) {
+      expect(body, name).toContain('new Promise((resolve, reject) => {')
+      expect(body, name).toMatch(/child\.on\('error', \(e\) => \{ [^}]*reject\(e\) \}\)/)
+    }
+    // F7 still tells a command this client cannot start ssh.exe with (a throw) from any other failure.
+    expect(driver).toContain("if (err?.code !== 'ENAMETOOLONG') throw err")
+  })
 })
 
 // Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
