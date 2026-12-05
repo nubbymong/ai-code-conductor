@@ -8,9 +8,13 @@
 // - S3: the address small and muted beside the name; one quiet system line
 //   ("Windows 11 24H2", the architecture, "SSH shell PowerShell 7"); one
 //   quiet line of what runs there (the CLIs, then the helper's version), and
-//   no helper-route line; every line on the one text edge; the kept line
-//   quiet (data-tone none), the not-kept line a warning with its triangle
-//   (data-tone warn); a Linux card has no shell fact.
+//   no helper-route line; every line on the one text edge; the architecture
+//   plain quiet text after a dot (no chip); the shell and helper facts say
+//   what they are on hover; the kept line quiet (data-tone none); the
+//   not-kept line (data-tone warn) the short sentence in the quiet colour
+//   after a triangle in the warning colour, the rest its hover text and read
+//   after it; a note 4 px under the facts; a Linux card has no shell fact;
+//   Remove's questions name the Windows folder, AppData\Local\aicc.
 // - S4: a config set to Windows: "Remote OS set to Windows" as its system
 //   line, the question, its two Windows lines, Details closed by default;
 //   asked again: the machine's mark and system line, and the sentence why,
@@ -30,7 +34,8 @@ const { default: RemoteMachinesSection } = await import('../../../src/renderer/c
 /** The approved page's words (screens S3 and S4 v2). */
 const APPROVED = {
   kept: 'SSH Persistent tabs are kept here after a disconnect, until you end them.',
-  notKept: 'SSH Persistent tabs are not kept here (no re-attach). This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.',
+  notKept: 'SSH Persistent tabs are not kept here (no re-attach).',
+  notKeptMore: 'This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.',
   lead: ['Three files go into a private folder in your account\'s local application data folder there.', 'The app puts them there with PowerShell commands.'],
   remoteOs: 'Remote OS set to Windows',
   again: 'render-box is a Windows machine, so different files go there. Nothing was installed yet.',
@@ -93,14 +98,6 @@ async function click(b: HTMLButtonElement | undefined) {
   await settle()
 }
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-
-afterEach(() => {
-  act(() => root?.unmount())
-  container?.remove()
-  delete (window as any).electronAPI
-})
-
-describe('S3: a Windows machine\'s card', () => {
 /** What is on screen: the text without what only a screen reader hears. */
 const shown = (el: Element | null) => {
   if (!el) return ''
@@ -109,6 +106,14 @@ const shown = (el: Element | null) => {
   return text(c)
 }
 const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/)
+
+afterEach(() => {
+  act(() => root?.unmount())
+  container?.remove()
+  delete (window as any).electronAPI
+})
+
+describe('S3: a Windows machine\'s card', () => {
   it('the address beside the name; one system line with the ssh shell; one line of what runs there; the kept line quiet', async () => {
     install(state({ machines: [windowsCard()] }))
     await mount()
@@ -124,7 +129,14 @@ const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(
     expect(lines).toHaveLength(2)
     expect(system.closest('.machine-facts')).toBe(lines[0])
     expect(text(q('[data-testid="remote-machine-arch"]', card))).toBe('arm64')
+    // The architecture is plain quiet text after a dot, a fact of the line: no chip.
+    const arch = q('[data-testid="remote-machine-arch"]', card)!
+    expect(classes(arch)).toEqual(['machine-fact'])
+    expect(arch.getAttribute('style')).toBeNull()
+    expect([...system.children].map(text)).toEqual(['Windows 11 24H2', 'arm64'])
     expect(text(q('[data-testid="remote-machine-shell"]', card))).toBe('SSH shell PowerShell 7')
+    expect(q('[data-testid="remote-machine-shell"]', card)!.title).toBe('The shell its ssh server starts')
+    expect(q('[data-testid="remote-machine-helper"]', card)!.title).toBe('The session helper on this machine')
     expect(q('[data-testid="remote-machine-shell"]', card)!.closest('.machine-facts')).toBe(lines[0])
     expect(q('[data-testid="remote-machine-clis"]', card)!.closest('.machine-facts')).toBe(lines[1])
     expect(q('[data-testid="remote-machine-helper"]', card)!.closest('.machine-facts')).toBe(lines[1])
@@ -132,38 +144,57 @@ const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(
     const note = q('[data-testid="remote-machine-persistent"]', card)!
     expect(note.getAttribute('data-tone')).toBe('none')
     expect(text(note)).toBe(APPROVED.kept)
-    // The architecture is plain quiet text after a dot, a fact of the line: no chip.
-    const arch = q('[data-testid="remote-machine-arch"]', card)!
-    expect(classes(arch)).toEqual(['machine-fact'])
-    expect(arch.getAttribute('style')).toBeNull()
-    expect([...system.children].map(text)).toEqual(['Windows 11 24H2', 'arm64'])
     expect(note.querySelector('svg')).toBeNull()
-    expect(q('[data-testid="remote-machine-shell"]', card)!.title).toBe('The shell its ssh server starts')
-    expect(q('[data-testid="remote-machine-helper"]', card)!.title).toBe('The session helper on this machine')
     // No helper-route line on the card.
     expect(text(card)).not.toMatch(/helper route|through the helper here/i)
   })
 
-  it('the not-kept line is a warning with its triangle; a Linux card has no shell fact', async () => {
-    install(state({ machines: [windowsCard({ shell: 'cmd.exe', persistentNote: APPROVED.notKept, persistentTone: 'warn' }), windowsCard({ did: 'a'.repeat(32), label: 'build-box', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', shell: undefined, persistentNote: undefined, persistentTone: undefined })] }))
+  it('the not-kept line: the short sentence, quiet, after a triangle in the warning colour; the rest on hover and read after it; a Linux card has no shell fact', async () => {
+    install(state({ machines: [windowsCard({ shell: 'cmd.exe', persistentNote: APPROVED.notKept, persistentMore: APPROVED.notKeptMore, persistentTone: 'warn' }), windowsCard({ did: 'a'.repeat(32), label: 'build-box', kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', shell: undefined, persistentNote: undefined, persistentTone: undefined })] }))
     await mount()
     const win = q(`[data-did="${DID}"]`)!
     const linux = q(`[data-did="${'a'.repeat(32)}"]`)!
     const note = q('[data-testid="remote-machine-persistent"]', win)!
     expect(note.getAttribute('data-tone')).toBe('warn')
-    expect(note.querySelector('svg')).not.toBeNull()
-    expect(text(note)).toBe(APPROVED.notKept)
+    expect(shown(note)).toBe(APPROVED.notKept)
+    expect(note.title).toBe(APPROVED.notKeptMore)
+    expect(text(note.querySelector('.sr-only'))).toBe(APPROVED.notKeptMore)
+    expect(text(note)).toBe(`${APPROVED.notKept} ${APPROVED.notKeptMore}`)
+    // The line is quiet; only its triangle takes the warning colour.
+    expect(note.style.color).toBe('var(--text-muted)')
+    const mark = note.querySelector('svg')!
+    expect(mark).not.toBeNull()
+    expect(mark.style.color).toBe('var(--status-warning)')
+    expect(mark.getAttribute('class')).toContain('mr-1.5')
     expect(text(q('[data-testid="remote-machine-shell"]', win))).toBe('SSH shell cmd.exe')
     expect(q('[data-testid="remote-machine-shell"]', linux)).toBeNull()
     expect(q('[data-testid="remote-machine-persistent"]', linux)).toBeNull()
   })
 
-  it('one spacing scale: a note sits 12 px under the facts, the facts 4 px apart', async () => {
+  it('one spacing scale: a note is a line of the head, 4 px under the facts, the facts 4 px apart', async () => {
     install(state({ machines: [windowsCard()] }))
     await mount()
     const card = q('[data-testid="remote-machine"]')!
-    expect(q('[data-testid="remote-machine-persistent"]', card)!.className).toContain('mt-3')
+    const note = q('[data-testid="remote-machine-persistent"]', card)!
+    expect(classes(note)).toContain('mt-1')
+    expect(classes(note)).not.toContain('mt-3')
+    // Right under the last facts line.
+    expect(note.previousElementSibling).toBe([...card.querySelectorAll('.machine-facts')].pop())
     for (const line of card.querySelectorAll('.machine-facts')) expect(line.className).toContain('mt-1')
+  })
+
+  it('Remove asks in the Windows folder\'s name, AppData\\Local\\aicc, both when it answers and when it does not', async () => {
+    const remote = install(state({ machines: [windowsCard()] }))
+    remote.remove.mockResolvedValueOnce({ ok: false, notAnswering: true, message: '' } as never)
+    await mount()
+    await click(button('Remove'))
+    const ask = q('[aria-label="Confirm removing surface-dev"]')!
+    expect(text(ask)).toContain('Its folder in AppData\\Local\\aicc there is deleted.')
+    expect(text(ask)).not.toContain('~/.aicc')
+    await click([...ask.querySelectorAll('button')].find((b) => b.textContent === 'Remove'))
+    const down = q('[data-testid="remote-remove-not-answering"]')!
+    expect(text(down)).toContain('its folder in AppData\\Local\\aicc stays.')
+    expect(text(down)).not.toContain('~/.aicc')
   })
 })
 

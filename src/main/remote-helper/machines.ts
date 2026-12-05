@@ -79,7 +79,7 @@ import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, windowsShellName } from '../../shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, type WindowsLanguageMode } from './windows-probe'
@@ -265,10 +265,11 @@ export const WINDOWS_NOT_KEPT_NOTE = 'SSH Persistent tabs are not kept here (no 
 /** The rest of the not-kept line (screen S3): its title and its screen-reader text. */
 export const WINDOWS_NOT_KEPT_MORE = 'This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.'
 /** 2.1.3-beta.30 (screens S3 and S5): where a Windows machine's folder is,
- *  in the words its card and its answers use; `~/.aicc` on any other. */
-export const WINDOWS_AICC_FOLDER = 'AppData\\Local\\aicc'
+ *  in the words its card and its answers use (shared remoteAiccFolder, which
+ *  the card's Remove question uses too); `~/.aicc` on any other. */
+export const WINDOWS_AICC_FOLDER = remoteAiccFolder(true)
 export function aiccFolderOf(m: Pick<RemoteMachineRecord, 'flavour'>): string {
-  return m.flavour === 'windows' ? WINDOWS_AICC_FOLDER : '~/.aicc'
+  return remoteAiccFolder(m.flavour === 'windows')
 }
 
 /** The card's line for a machine where SSH Persistent tabs are not kept

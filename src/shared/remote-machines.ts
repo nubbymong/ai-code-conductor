@@ -71,6 +71,13 @@ export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this 
  *  starts nothing and says so on the tab where only the helper may take
  *  it); the owner's rule: a fallback says why on the tab or on the card. */
 export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+/** 2.1.3-beta.30 (screens S3 and S5): where the app's folder is on a
+ *  machine, in the words its card and its answers use: under the local
+ *  application data folder on a Windows machine, ~/.aicc on any other. */
+export function remoteAiccFolder(windows: boolean): string {
+  return windows ? 'AppData\\Local\\aicc' : '~/.aicc'
+}
+
 /** The same line on a Windows machine, which has no login shell: its probe
  *  looks on the logon's Path and in the usual install folders. */
 export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'

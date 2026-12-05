@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
-import { REMOTE_ROUTE_POINTS, machineCliList, type RemoteActionResult, type RemoteConsentAsk, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, machineCliList, remoteAiccFolder, type RemoteActionResult, type RemoteConsentAsk, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useConfigStore } from '../stores/configStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -238,10 +238,10 @@ function Pill({ tone, title, testId, children }: { tone: 'ok' | 'warn' | 'off'; 
 }
 
 /** A short line under a card's facts (its SSH Persistent note, why its
- *  sessions were not listed). 2.1.3-beta.30 (screens S3/S4): one spacing
- *  scale, 4 px inside a part and 12 px between parts, so a note is 12 px
- *  under the facts. */
-const NOTE_CLASS = 'mt-3 text-[12px] leading-5'
+ *  sessions were not listed). 2.1.3-beta.30 (screens S3 and S4 v2, as
+ *  approved): one spacing scale, 4 px between the head's lines and 12 px
+ *  between parts; a note is a line of the head, 4 px under the facts. */
+const NOTE_CLASS = 'mt-1 text-[12px] leading-5'
 
 /** 2.1.3-beta.30 (screens S3/S4): a machine's address, small and muted
  *  beside its name. */
@@ -250,10 +250,10 @@ function MachineAddress({ target, testId = 'remote-machine-address' }: { target:
 }
 
 /** 2.1.3-beta.30 (screen S3): the warning triangle before a Windows card's
- *  not-kept line. */
+ *  not-kept line, the one part of the line in the warning colour. */
 function WarnTriangle() {
   return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="inline-block mr-1.5 -mt-0.5 align-middle" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="inline-block mr-1.5 -mt-0.5 align-middle" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent-mark" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
       <path d="M6 1.5 11 10.5H1Z" />
       <path d="M6 5v2.5M6 9v.01" strokeLinecap="round" />
     </svg>
@@ -332,6 +332,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   // How many accounts Remove signs out there first (its counted item counts each).
   const signingOut = listingCount(listing)
   const down = !m.reachable
+  // 2.1.3-beta.30: where the app's folder is there, in that machine's words.
+  const folder = remoteAiccFolder(m.kind === 'windows')
   const remove = async (forget: boolean) => {
     setConfirming(false)
     const r = await onRemove(forget)
@@ -447,10 +449,20 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         )}
       >
         {switchOn && m.persistentNote && (
-          // 2.1.3-beta.30 (screen S3): a Windows card's kept line is quiet; a line that says they are not kept is a warning, a Windows one with its triangle.
-          <p className={NOTE_CLASS} style={{ color: m.persistentTone === 'none' ? 'var(--text-muted)' : 'var(--status-warning)' }} data-testid="remote-machine-persistent" data-tone={m.persistentTone ?? 'warn'}>
+          // 2.1.3-beta.30 (screen S3 v2, as approved): a Windows card's line is
+          // quiet text; its not-kept line is the short sentence after a
+          // triangle in the warning colour, with the rest as its title and
+          // for a screen reader. Any other card's line is a warning, as before.
+          <p
+            className={NOTE_CLASS}
+            style={{ color: m.kind === 'windows' || m.persistentTone === 'none' ? 'var(--text-muted)' : 'var(--status-warning)' }}
+            title={m.persistentMore}
+            data-testid="remote-machine-persistent"
+            data-tone={m.persistentTone ?? 'warn'}
+          >
             {m.kind === 'windows' && m.persistentTone !== 'none' && <WarnTriangle />}
-            {m.persistentNote}
+            <span>{m.persistentNote}</span>
+            {m.persistentMore && <span className="sr-only">{` ${m.persistentMore}`}</span>}
           </p>
         )}
         {switchOn && m.wslNote && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-machine-wsl">{m.wslNote}</p>}
@@ -475,7 +487,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
               Remove {m.name}? {signingOut === 1 ? 'This account is' : 'These accounts are'} signed in there and {signingOut === 1 ? 'is' : 'are'} signed out first:
               <ul className="list-disc my-1 ml-4">{listing.signedIn.map((x) => <li key={x.key}>{x.name}</li>)}</ul>
               {listing.own && <>{ownStaysText(listing.own, label, listing.ownCount)} </>}
-              Then the session helper and its folder in ~/.aicc are deleted.
+              Then the session helper and its folder in {folder} are deleted.
               {/* Round 1 (MINOR-2): folders the app on another computer made there stay. */}
               {listing.elsewhere > 0 && <> {elsewhereStayText(listing.elsewhere)}</>}
               {/* Round 2 (R2-1): folders that may be this computer's own, and an earlier build's for accounts it does not hold, in main's words. */}
@@ -484,7 +496,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
             </div>
           ) : (
             <span className="text-xs flex-1 min-w-[12rem]" style={{ color: 'var(--text-primary)' }}>
-              Remove the session helper from {m.name}? Its folder in ~/.aicc there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label, listing.ownCount)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
+              Remove the session helper from {m.name}? Its folder in {folder} there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label, listing.ownCount)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
             </span>
           )}
           <DialogButton variant="danger-solid" onClick={() => { void remove(false) }} disabled={busy}>{signingOut > 0 ? 'Sign out and remove' : 'Remove'}</DialogButton>
@@ -493,7 +505,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
       )}
       {confirming === 'not-answering' && (
         <div role="group" aria-label={`Confirm removing ${m.label}, not reachable`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE} data-testid="remote-remove-not-answering">
-          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts)}</span>
+          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts, folder)}</span>
           <DialogButton variant="danger-solid" onClick={() => { void remove(true) }} disabled={busy}>Remove anyway</DialogButton>
           <DialogButton variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Keep it</DialogButton>
         </div>
