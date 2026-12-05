@@ -1305,9 +1305,11 @@ helper; it still runs, as the helper's own user; it was made at least 6 s
 before the helper (node-pty gives a program 5 s to start in its pseudoconsole,
 and until then a running terminal's host has no program); and it is the console
 host of no process that still runs (each listed process's
-`ProcessConsoleHostProcess`; a process with no console can answer its maker's
-pid, which only ever keeps a host). The widened time can hold the host of a
-terminal started just before or after. What keeps a running terminal's host is
+`ProcessConsoleHostProcess`; a process with no console answers its maker's pid
+instead, which keeps a host only when the host was made no later than that
+process: a host made after it was given the pid of a maker that had gone). The
+widened time can hold the host of a terminal started just before or after.
+What keeps a running terminal's host is
 those last two rules, not the time. Two terminals started within about 50 ms of
 each other whose programs have both ended get both hosts ended. Each host is
 held open from its check to its end. It ends nothing when no process meets all

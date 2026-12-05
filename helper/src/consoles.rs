@@ -83,8 +83,11 @@
 //!   - made at least `NEW_HOST_WAIT` (6 s) before this mode (`old_enough`):
 //!     node-pty gives a terminal's program 5 s to start in its pseudoconsole,
 //!     and until it has, a running terminal's host has no program;
-//!   - the console host of no process that still runs (`host_pid_of`): a
-//!     host that still has a program is never ended.
+//!   - the console host of no process that still runs (`keeps_host`): a
+//!     host that still has a program is never ended. A process with no
+//!     console names the process that made it instead, and that pid keeps
+//!     the host only when the host could be that maker: made no later than
+//!     that process.
 //! Each is held open from its check to its end, so its pid cannot pass to
 //! another process in between. Each one passes every rule by itself, so two
 //! terminals started in that time whose programs have both ended have both
@@ -333,9 +336,9 @@ pub fn old_enough(made: u64, self_made: u64) -> bool {
 /// which are flags, cleared. For a program attached to a console it is its
 /// console host's pid. A process with no console does not always answer 0: on
 /// Windows 11 build 26320 it answers the pid of the process that made it, with
-/// flag bit 0 clear. `end-console-host` counts that pid too: it can only keep a
-/// host, never end one. 0: it names no process (a value too big for a pid
-/// names none either).
+/// flag bit 0 clear. `end-console-host` counts that pid only for a host that
+/// could be that maker (`keeps_host`). 0: it names no process (a value too big
+/// for a pid names none either).
 pub fn host_pid_of(value: usize) -> u32 {
     u32::try_from(value & !3).unwrap_or(0)
 }
@@ -354,12 +357,35 @@ pub struct HostAnswer {
     pub value: usize,
 }
 
+/// Flag bit 0 of a `ProcessConsoleHostProcess` answer: set when the process
+/// is attached to a console, whose host the answer names; clear for a process
+/// with no console, whose answer names the process that made it (`host_pid_of`).
+/// Read on each CI Windows runner by `helper/tests/console_hosts.rs`.
+pub const ATTACHED_TO_A_CONSOLE: usize = 1;
+
 /// Whether `answer` keeps the console host `host` (its pid), made at
 /// `host_made` (steps of 100 ns since 1601, UTC): the pid it names
-/// (`host_pid_of`) is the host's, and not the answering process's own.
-pub fn keeps_host(answer: &HostAnswer, host: u32, _host_made: u64) -> bool {
+/// (`host_pid_of`) is the host's, and not the answering process's own, and it
+/// is not a maker's pid that cannot be this host's.
+///
+/// A process with no console names the process that made it (flag bit 0
+/// clear). That maker was running when it made the process, so a host made
+/// after the process is not its maker: the pid it names was a maker's that
+/// has gone, and has since passed to the host. Such an answer from a process
+/// made before the host does not keep it, or a host whose program has ended
+/// would be kept whenever Windows gave it a gone maker's pid. Every other
+/// answer that names the host keeps it: one from a process attached to its
+/// console, however long before the host that process was made (a program
+/// can attach to a console after its own start), and a maker's pid from a
+/// process made after the host, at the same time, or at a time that could
+/// not be read. So a host that still has a program is never ended.
+pub fn keeps_host(answer: &HostAnswer, host: u32, host_made: u64) -> bool {
     let named = host_pid_of(answer.value);
-    named != 0 && named != answer.pid && named == host
+    if named == 0 || named == answer.pid || named != host {
+        return false;
+    }
+    let makers_pid = answer.value & ATTACHED_TO_A_CONSOLE == 0;
+    !(makers_pid && answer.made.is_some_and(|made| made < host_made))
 }
 
 /// A mode's answer, or why it has none, as its output and exit status.
@@ -722,12 +748,13 @@ mod win {
                 return Ok((answer(0), notes));
             }
         };
-        found.retain(|(pid, made, _)| {
-            let has_program = answers.iter().any(|a| keeps_host(a, *pid, *made));
-            if has_program {
-                notes.push(format!("the console host made in that time (process {pid}) still has a program, so it was not ended"));
+        found.retain(|(pid, made, _)| match answers.iter().find(|a| keeps_host(a, *pid, *made)) {
+            Some(a) => {
+                // Which process kept it goes in the note, for the app's log.
+                notes.push(format!("the console host made in that time (process {pid}) still has a program (process {}), so it was not ended", a.pid));
+                false
             }
-            !has_program
+            None => true,
         });
         // Each one left has passed every rule by itself: two terminals started
         // together whose programs have both ended have both hosts ended.

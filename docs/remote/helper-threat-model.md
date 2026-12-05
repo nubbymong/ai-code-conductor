@@ -912,8 +912,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   program 5 s to start in its pseudoconsole, and until then a running
   terminal's host has no program), and is the console host of no process that
   still runs (each listed process's `ProcessConsoleHostProcess`, where a
-  process with no console can answer its maker's pid, which only ever keeps a
-  host; a process the helper cannot open is not read, and one that runs but
+  process with no console answers its maker's pid instead, flag bit 0 clear,
+  which keeps a host only when the host was made no later than that process,
+  as a host made after it was given the pid of a maker that had gone, while a
+  process attached to the host's console keeps it whenever that process was
+  made; a process the helper cannot open is not read, and one that runs but
   cannot be read stops the mode from ending anything). It ends each one that
   is, so two terminals started within about 50 ms of each other whose
   programs have both ended have both hosts ended, and holds each open from its check to its end. A time
@@ -926,8 +929,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `a_terminal_whose_program_still_runs_keeps_its_host_when_asked_for_with_its_own_start`,
   `a_time_that_holds_a_running_terminal_and_an_ended_one_ends_only_the_ended_ones_host`,
   `two_ended_terminals_in_one_time_have_both_hosts_ended_by_one_ask_and_a_running_one_keeps_its_host`
-  (an ended terminal's host made before the time is kept) and
-  `a_start_time_it_cannot_take_is_refused`, the bounds by the unit tests in
+  (an ended terminal's host made before the time is kept),
+  `a_start_time_it_cannot_take_is_refused` and
+  `a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_console_names_its_maker_with_it_clear`
+  (what the maker's pid rule rests on, read on each CI Windows runner), the
+  bounds and that rule (`keeps_host`) by the unit tests in
   `helper/src/consoles.rs`, and the app's side in
   `tests/unit/main/console-host-end.test.ts`. Its adversarial pass is owed to
   the security round before 2.1 stable (aicc_planning #320).
