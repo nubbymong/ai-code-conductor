@@ -291,8 +291,8 @@ describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s s
 describe('a Windows machine: no session there is under tmux', () => {
   const { logind: _none, ...posix } = MACHINE
   const WINDOWS: RemoteMachineRecord = {
-    ...posix, os: 'Windows', arch: 'AMD64', home: 'C:\Users\ops', shell: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', shellIsSh: false,
-    claudePath: 'C:\Users\ops\.local\bin\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\Windows', jobReading: 'left',
+    ...posix, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
   }
   const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
   /** The tab was routed past the standing rules: through the helper, or the usual path for a later reason. */
