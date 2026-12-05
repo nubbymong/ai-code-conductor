@@ -743,8 +743,7 @@ mod sys {
         let app = wide(&request.argv[0]);
         // The request's exact line (cmd.exe from the system folder alone,
         // plan step L4.10), else one built from argv as the holder builds one.
-        // MUTANT M3 (lane L8 part 1, step L4.10): the line is read and then not used; a later commit restores it.
-        let cmdline = build_command_line(&request.argv);
+        let cmdline = request.line.clone().unwrap_or_else(|| build_command_line(&request.argv));
         let cwd = wide(&request.cwd);
         // SAFETY: `new_job` has no precondition; the handle it returns is owned
         // by the `Owned` made here.
