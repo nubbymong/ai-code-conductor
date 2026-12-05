@@ -125,13 +125,24 @@ fn hold_from(program: &Path, store_dir: &Path, sid: &str, away: u64) -> Record {
     // process's job, or, where the job forbids that, inside it with a note on
     // stderr. The note must say where the holder is, and a test process in no
     // job starts it the first way.
+    // From 2.1.3-beta.30 (plan step L4.4) it also gives the job reading, one
+    // line after the record, and the word must say the same.
     #[cfg(windows)]
     {
         let inside = win::in_a_job(rec.pid);
         let noted = ran.stderr.contains(IN_JOB_NOTE);
-        if inside != noted || (inside && !win::this_process_in_a_job()) {
+        let read = job_said(&ran.stderr);
+        if inside != noted || (inside && !win::this_process_in_a_job()) || read != vec![job_word(inside)] {
             end_quietly(&rec);
             panic!("the holder (process {}) is {}in a job, and hold --detach said: {:?}", rec.pid, if inside { "" } else { "not " }, ran.stderr);
+        }
+    }
+    // macOS and Linux have no job, and no reading.
+    #[cfg(unix)]
+    {
+        if ran.stderr.contains(JOB_LINE) {
+            end_quietly(&rec);
+            panic!("hold --detach gave a job reading on a system with no job: {:?}", ran.stderr);
         }
     }
     rec
@@ -1175,6 +1186,29 @@ fn on_the_bundled_conpty_with_no_usable_conpty_dll_beside_the_holder_a_launch_an
 #[cfg(windows)]
 const IN_JOB_NOTE: &str = "the holder runs inside the job";
 
+/// The first word of the job reading's line (2.1.3-beta.30, plan step L4.4):
+/// on Windows `hold --detach` writes `AICC-JOB inside` or `AICC-JOB outside`
+/// on stderr once it printed the record; macOS and Linux have no job, and
+/// no such line.
+const JOB_LINE: &str = "AICC-JOB";
+
+/// Every job reading in `stderr`, in order: the word after `AICC-JOB` on
+/// each line that starts with it.
+#[cfg(windows)]
+fn job_said(stderr: &str) -> Vec<&str> {
+    stderr.lines().filter_map(|l| l.strip_prefix(JOB_LINE)).filter_map(|rest| rest.strip_prefix(' ')).collect()
+}
+
+/// The word for a holder that is, or is not, in its starter's job.
+#[cfg(windows)]
+fn job_word(inside: bool) -> &'static str {
+    if inside {
+        "inside"
+    } else {
+        "outside"
+    }
+}
+
 /// Windows only: jobs, and `hold --detach` started inside one, for the
 /// holder's way out of its starter's job (`detach.rs`, probe P7).
 #[cfg(windows)]
@@ -1372,6 +1406,7 @@ fn inside_a_job_that_forbids_leaving_it_the_holder_runs_in_the_job_and_keeps_non
     let held = Held(record_of(&ran));
     let pid = held.0.pid;
     assert!(ran.stderr.contains(IN_JOB_NOTE), "hold --detach did not say the holder runs inside the job: {:?}", ran.stderr);
+    assert_eq!(job_said(&ran.stderr), vec!["inside"], "hold --detach did not read the job as inside: {:?}", ran.stderr);
     assert!(job.holds(pid), "the holder (process {pid}) is not in the job its starter ran in");
     assert!(passed.control_held, "the pipe ended while a child that inherited it still ran: this test cannot see a handle that was passed on");
     if let Err(why) = passed.ended() {
@@ -1396,6 +1431,8 @@ fn inside_a_job_that_lets_a_process_leave_it_the_holder_leaves_the_job() {
     let pid = held.0.pid;
     let inside = job.holds(pid);
     let noted = ran.stderr.contains(IN_JOB_NOTE);
+    // The job reading says where the holder is, whichever way it went.
+    assert_eq!(job_said(&ran.stderr), vec![job_word(inside)], "the holder (process {pid}) is {}in the job, and hold --detach read: {:?}", if inside { "" } else { "not " }, ran.stderr);
     if win::this_process_in_a_job() {
         // A job around this test may itself forbid leaving it; then the
         // holder stays, and the note must say so.
@@ -1520,19 +1557,63 @@ fn a_frame_sent_a_byte_at_a_time_must_still_come_whole_in_time() {
     let _ = fs::remove_dir_all(&store_dir);
 }
 
+/// The body of the self-test's one `AICC-RESULT` line.
+fn selftest_body(ran: &Ran) -> Value {
+    let line = ran.stdout.trim();
+    let prefix = format!("AICC-RESULT {NONCE} ");
+    assert!(line.starts_with(&prefix), "{line:?} / stderr {:?}", ran.stderr);
+    json::parse(line[prefix.len()..].as_bytes()).expect("the result is JSON")
+}
+
 #[test]
 fn selftest_passes_and_prints_one_result_line() {
     let _serial = one_at_a_time();
     let ran = helper(&["selftest", "--nonce", NONCE]);
     assert!(ran.ok, "selftest failed: {} / {}", ran.stdout, ran.stderr);
-    let line = ran.stdout.trim();
-    let prefix = format!("AICC-RESULT {NONCE} ");
-    assert!(line.starts_with(&prefix), "{line:?}");
-    let body = json::parse(line[prefix.len()..].as_bytes()).expect("the result is JSON");
+    let body = selftest_body(&ran);
     assert_eq!(field(&body, "ok").as_bool(), Some(true));
     let checks = field(&body, "checks").as_array().expect("checks");
     let names: Vec<&str> = checks.iter().map(|c| field(c, "name").as_str().expect("name")).collect();
     assert_eq!(names, vec!["frame-codec", "hello", "ring", "terminal-hold-attach", "local-transport"]);
+    // The job reading (2.1.3-beta.30, plan step L4.4): on Windows one word
+    // for where a holder that `hold --detach` started from here would run;
+    // a test process in no job leaves it nothing to stay in. macOS and Linux
+    // have no job, and no reading.
+    #[cfg(windows)]
+    {
+        let job = field(&body, "job").as_str().expect("the job reading is a word");
+        if win::this_process_in_a_job() {
+            assert!(job == "inside" || job == "outside", "the job reading is {job:?}");
+        } else {
+            assert_eq!(job, "outside", "the self-test, in no job, read {job:?}");
+        }
+    }
+    #[cfg(unix)]
+    assert!(body.get("job").is_none(), "a job reading on a system with no job: {}", body.to_json());
+}
+
+/// The self-test's job reading (plan step L4.4) gives a Check, before any
+/// session, the word `hold --detach` gives at each start: started in a job
+/// that forbids leaving it, `inside`; in one that lets a process leave,
+/// `outside` (unless a job around this test itself keeps it in).
+#[cfg(windows)]
+#[test]
+fn the_selftest_reads_the_job_it_was_started_in_as_hold_detach_does() {
+    let _serial = one_at_a_time();
+    for may_leave in [false, true] {
+        let job = win::Job::new(may_leave);
+        let ran = win::run_in_job(&job, &["selftest", "--nonce", NONCE], if may_leave { "selftest-leave" } else { "selftest-stay" });
+        assert!(ran.ok, "selftest in a job (may leave: {may_leave}) failed ({:?}): {} / {}", ran.code, ran.stdout, ran.stderr);
+        let body = selftest_body(&ran);
+        let read = field(&body, "job").as_str().unwrap_or_else(|| panic!("no job reading: {}", body.to_json())).to_string();
+        if !may_leave {
+            assert_eq!(read, "inside", "in a job that forbids leaving it, the self-test read {read:?}");
+        } else if win::this_process_in_a_job() {
+            assert!(read == "inside" || read == "outside", "the job reading is {read:?}");
+        } else {
+            assert_eq!(read, "outside", "in a job that lets a process leave, the self-test read {read:?}");
+        }
+    }
 }
 
 #[test]
