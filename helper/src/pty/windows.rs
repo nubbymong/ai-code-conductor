@@ -51,7 +51,7 @@
 //! still waits.
 #![allow(unsafe_code)]
 
-use super::{check_argv, check_cwd, check_env, check_windows_fields, is_batch_file, is_renamed_by_windows, Conpty, PtySize, SpawnOptions};
+use super::{check_argv, check_cwd, check_env, check_windows_fields, is_batch_file, is_renamed_by_windows, merge_env, Conpty, PtySize, SpawnOptions};
 use crate::cmdline::build_command_line;
 use crate::winproc::{self, close, os_error, wide, AttrList, EXTENDED_STARTUPINFO_PRESENT, STARTF_USESTDHANDLES, WAIT_OBJECT_0};
 use std::ffi::c_void;
@@ -410,6 +410,13 @@ pub(crate) fn env_block(env: &[(String, String)]) -> Vec<u16> {
     block
 }
 
+/// The holder's own environment, as `merge_env` takes it (plan step L4.7),
+/// read at each start: on a Windows host it is the ssh logon's, built on the
+/// host. A variable whose name or value is not Unicode is left out.
+fn own_vars() -> Vec<(String, String)> {
+    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).collect()
+}
+
 /// A job object that ends its processes when its last handle closes.
 unsafe fn new_job() -> io::Result<usize> {
     let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -497,7 +504,7 @@ fn ctrl_c_on_for_children() -> io::Result<()> {
 impl Pty {
     /// Start `argv` with the holder's own folder and environment.
     pub fn spawn(argv: &[String], size: PtySize) -> io::Result<(Pty, Box<dyn Read + Send>)> {
-        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System })
+        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None })
     }
 
     pub fn spawn_with(opts: &SpawnOptions) -> io::Result<(Pty, Box<dyn Read + Send>)> {
@@ -515,6 +522,17 @@ impl Pty {
             check_full_name(&opts.argv[0])?;
         }
         check_windows_fields(opts)?;
+        // A launch on the holder's own environment (step L4.7): the holder's
+        // read at this start, the launch's over it, its folders in front of
+        // Path; merged and checked before anything is made.
+        let merged: Option<Vec<(String, String)>> = match opts.own_env {
+            Some(folders) => {
+                let env = merge_env(&own_vars(), opts.env.unwrap_or(&[]), folders);
+                check_env(&env)?;
+                Some(env)
+            }
+            None => None,
+        };
         // Before anything is made, so a failure leaves nothing to undo.
         ctrl_c_on_for_children()?;
         // Loaded first: a bundled ConPTY that cannot be used fails the start
@@ -535,7 +553,11 @@ impl Pty {
             None => wide(&build_command_line(opts.argv)),
         };
         let cwd: Option<Vec<u16>> = opts.cwd.map(wide);
-        let block: Option<Vec<u16>> = opts.env.map(env_block);
+        // The launch's whole environment, or the merge above on the holder's.
+        let block: Option<Vec<u16>> = match &merged {
+            Some(env) => Some(env_block(env)),
+            None => opts.env.map(env_block),
+        };
         unsafe {
             let job = new_job()?;
             let mut in_read: HANDLE = std::mem::zeroed();

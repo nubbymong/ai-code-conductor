@@ -14,7 +14,7 @@
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>
-//! aicc-helper bridge --store <folder> --session <sid>                (macOS and Linux only)
+//! aicc-helper bridge --store <folder> --session <sid>
 //! aicc-helper run --nonce <32 hex> --timeout <seconds>               (macOS and Linux only)
 //! aicc-helper start [--hide] --cwd <folder> -- <program> [args...]   (Windows only)
 //! aicc-helper end --pid <n> --created <t>                            (Windows only)
@@ -48,7 +48,7 @@
 //! one connection to a session's holder over its standard input and output,
 //! byte for byte, as the app reaches a holder on another machine through
 //! `ssh -T`: it exits 0 when the holder closes the connection, 3 with no
-//! holder for the session, 2 on a usage error, and 1 otherwise and on Windows
+//! holder for the session, 2 on a usage error, and 1 otherwise
 //! (`bridge.rs`). `clip` (from 2.1.3-beta.21) is the clipboard stand-in a
 //! remote session's CLI runs as `xclip` or `wl-paste`: the session's current
 //! picture for a list or a read of its type, the real tool for anything else
@@ -280,15 +280,25 @@ fn cmd_selftest(args: &[String]) -> ExitCode {
         Err(e) => return usage(&e),
     };
     let nonce = a.get("--nonce").map(str::to_string).unwrap_or_else(|| "0".repeat(32));
-    // Before the self-test starts anything: see `end_children_with_this_process`.
-    #[cfg(windows)]
-    end_children_with_selftest();
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return fail(&format!("cannot find this program: {e}")),
     };
+    // The job reading first (plan step L4.4): the self-test's own job, made
+    // next, lets no process leave it, and the reading is of the job the
+    // self-test was started in, as `hold --detach`'s is. Nothing else runs
+    // yet, as `spawn_detached` needs, and the copy it starts has ended
+    // before this goes on. Without a reading the result has no `job`.
+    #[cfg(windows)]
+    let job = selftest::job_reading(&exe).map_err(|e| eprintln!("aicc-helper: note: the self-test has no job reading: {e}")).ok();
+    #[cfg(not(windows))]
+    let job = None;
+    // Before the self-test starts anything else: see
+    // `end_children_with_this_process`.
+    #[cfg(windows)]
+    end_children_with_selftest();
     let checks = selftest::run(&exe);
-    let body = selftest::report(&checks);
+    let body = selftest::report(&checks, job);
     match hello::result_line(&nonce, &body) {
         Ok(line) => println!("{line}"),
         Err(e) => return fail(&format!("{}: {}", e.code, e.why)),
@@ -412,6 +422,8 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     if started.in_starters_job {
         eprintln!("aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does");
     }
+    #[cfg(windows)]
+    let job_line = detach::job_line(started.in_starters_job);
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
@@ -431,6 +443,12 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
+                // The job reading (Windows, plan step L4.4), only once the
+                // holder is ready: a start that fails gives no reading, so
+                // nothing new stands in front of the holder's reason. The
+                // second-holder test in `tests/probe_transport.rs` pins it.
+                #[cfg(windows)]
+                eprintln!("{job_line}");
                 return ExitCode::SUCCESS;
             }
         }
@@ -514,10 +532,9 @@ fn cmd_mcp(raw: &[OsString]) -> ExitCode {
     ExitCode::from(code)
 }
 
-/// The bridge (macOS and Linux): exit 2 on a command line it does not take,
-/// an argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The bridge (`bridge.rs`; on Windows too from 2.1.3-beta.30, plan step
+/// L4.3.2): exit 2 on a command line it does not take, an argument that is
+/// not Unicode included.
 fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -537,11 +554,6 @@ fn cmd_bridge(raw: &[OsString]) -> ExitCode {
         None => return usage("bridge needs --session"),
     };
     ExitCode::from(aicc_helper::bridge::run(&store_dir, sid))
-}
-
-#[cfg(windows)]
-fn cmd_bridge(_raw: &[OsString]) -> ExitCode {
-    fail("bridge runs on macOS and Linux only")
 }
 
 /// The run mode (macOS and Linux, `run.rs`): `--nonce` and `--timeout`, each

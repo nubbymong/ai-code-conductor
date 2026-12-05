@@ -241,7 +241,7 @@ impl Holder {
     /// Start `argv` on a new terminal with the holder's own folder and
     /// environment, and hold it. `ring_bytes` is the size of the output ring.
     pub fn start(argv: &[String], size: PtySize, ring_bytes: usize) -> io::Result<Holder> {
-        Holder::start_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System }, ring_bytes)
+        Holder::start_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None }, ring_bytes)
     }
 
     /// Start what `opts` names on a new terminal and hold it.

@@ -7,14 +7,15 @@
 //! `SSH_ASKPASS_REQUIRE=force`, and two variables of that one ssh:
 //! `AICC_ASKPASS_ENDPOINT`, the app's askpass server for its run (a named
 //! pipe, `\\.\pipe\aicc-askpass-<32 hex>`, on Windows; a socket named
-//! `askpass.sock` in a private folder on Linux), and `AICC_ASKPASS_TOKEN`,
-//! 64 lower-case hex, that ssh's own. ssh runs this program with its prompt
-//! as the argument. This mode sends one line, `AICC-ASKPASS 1 <token>
-//! <prompt as hex>`, and reads one line back: `ok <answer as hex>` prints
-//! the answer and a line end and exits 0; anything else (`no`, nothing, a
-//! line it does not take, no server) prints nothing and exits 1, which ssh
-//! takes as no answer. The answer is never in an argument, a variable or a
-//! file, and this mode writes nothing to standard error.
+//! `askpass.sock` in a private folder on macOS and Linux), and
+//! `AICC_ASKPASS_TOKEN`, 64 lower-case hex, that ssh's own. ssh runs this
+//! program with its prompt as the argument. This mode sends one line,
+//! `AICC-ASKPASS 1 <token> <prompt as hex>`, and reads one line back:
+//! `ok <answer as hex>` prints the answer and a line end and exits 0;
+//! anything else (`no`, nothing, a line it does not take, no server) prints
+//! nothing and exits 1, which ssh takes as no answer. The answer is never
+//! in an argument, a variable or a file, and this mode writes nothing to
+//! standard error.
 //!
 //! What is answered is the app's decision alone (src/main/remote-helper/
 //! askpass.ts): the saved password, once per ssh, at ssh's own password
@@ -30,7 +31,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::time::Duration;
 
 /// The variable that carries this ssh's token, and chooses the mode.
@@ -45,11 +46,11 @@ pub const ANSWER_MAX: usize = 1024;
 const LINE_MAX: usize = 3 + 2 * ANSWER_MAX + 1;
 /// How long the server has to answer: longer than the app's dialog waits on
 /// the user (90 s, shared/remote-sign-in.ts REMOTE_SIGN_IN_WAIT_MS).
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const WAIT: Duration = Duration::from_secs(120);
 /// The name of a Windows endpoint, before its 32 hex.
 pub const PIPE_PREFIX: &str = r"\\.\pipe\aicc-askpass-";
-/// The name of a Linux endpoint, in its private folder.
+/// The name of a macOS or Linux endpoint, in its private folder.
 pub const SOCKET_NAME: &str = "askpass.sock";
 
 /// The helper's own commands: with one of them first, the program runs as
@@ -217,8 +218,10 @@ fn connect(endpoint: &str) -> io::Result<crate::transport::Stream> {
 }
 
 /// The app's socket, only in a real folder of this user's that no one else
-/// may open, and only to a server that runs as the folder's owner.
-#[cfg(target_os = "linux")]
+/// may open, and only to a server that runs as the folder's owner. macOS has
+/// the same body from 2.1.3-beta.30 (step L4.1): its peer's user id comes from
+/// `getpeereid` where Linux reads `SO_PEERCRED` (`transport/unix.rs` `peer_uid`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn connect(endpoint: &str) -> io::Result<std::os::unix::net::UnixStream> {
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::io::AsRawFd;
@@ -235,11 +238,11 @@ fn connect(endpoint: &str) -> io::Result<std::os::unix::net::UnixStream> {
     Ok(s)
 }
 
-/// Not on macOS in this preview: the app's password sign-in runs from
-/// Windows, and its CI check from Linux.
-#[cfg(all(unix, not(target_os = "linux")))]
+/// Any other Unix: the helper is not built for one, and its transport cannot
+/// say who a peer is there, so the mode answers nothing.
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn connect(_endpoint: &str) -> io::Result<std::os::unix::net::UnixStream> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "the askpass mode runs on Windows and Linux only"))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "the askpass mode runs on Windows, macOS and Linux only"))
 }
 
 #[cfg(test)]

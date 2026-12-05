@@ -2419,6 +2419,9 @@ impl Serve {
             size: l.size,
             line: l.line.as_deref(),
             conpty: l.conpty,
+            // Windows (`envBase`, plan step L4.7): the holder's own
+            // environment with `env` over it, read where the block is built.
+            own_env: l.own_env.as_deref(),
         };
         match Holder::start_with(&opts, self.opts.ring_bytes) {
             Ok(h) => {

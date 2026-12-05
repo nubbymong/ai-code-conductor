@@ -299,6 +299,19 @@ impl Stream {
         }
     }
 
+    /// End this side's writing. A named pipe has no half-close, so on Windows
+    /// this is the whole `shutdown` (2.1.3-beta.30 step L4.2), not a mirror of
+    /// the Unix call: a read waiting on any clone ends as the end of the
+    /// stream, and the peer sees the connection go when the last clone's
+    /// handle closes. The bridge (`bridge.rs`) does this when its standard
+    /// input ends; the holder treats it as any connection that went and keeps
+    /// the session. What was read before still reaches the bridge's standard
+    /// output; what the holder sends after it is not promised here, and the
+    /// next attach replays the ring.
+    pub fn shutdown_write(&self) {
+        self.shutdown();
+    }
+
     /// End the connection after what was written. A pipe keeps what was
     /// written for the client after the holder's handle closes, so this is
     /// `shutdown`.
@@ -669,6 +682,46 @@ mod tests {
             }
             Err(e) => panic!("could not make a pipe that Administrators owns: {e}"),
         }
+    }
+
+    /// `shutdown_write` on a pipe (step L4.2): a read waiting on another
+    /// clone ends as the end of the stream, a later write fails, and the
+    /// server reads what was written and then the end, once the client's
+    /// last handle has closed.
+    #[test]
+    fn shutdown_write_ends_a_pipe_both_ways_and_the_server_reads_what_came_then_the_end() {
+        let l = Arc::new(Listener::bind("transport-halfclose-01").unwrap());
+        let server = Arc::clone(&l);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut s = server.accept().expect("accept");
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 16];
+            let end = loop {
+                match s.read(&mut buf) {
+                    Ok(0) => break Ok(()),
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                    Err(e) => break Err(e),
+                }
+            };
+            let _ = tx.send((got, end));
+        });
+        let mut c = connect(l.endpoint(), Duration::from_secs(10)).expect("connect");
+        c.write_all_within(b"last", Duration::from_secs(5)).expect("write");
+        let mut reader = c.try_clone().unwrap();
+        let waiting = std::thread::spawn(move || {
+            let mut b = [0u8; 8];
+            reader.read(&mut b)
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        c.shutdown_write();
+        assert_eq!(waiting.join().unwrap().expect("the waiting read ends"), 0, "the waiting read ends as the end of the stream");
+        assert!(c.write_all_within(b"more", Duration::from_secs(1)).is_err(), "a write after shutdown_write");
+        drop(c);
+        let (got, end) = rx.recv_timeout(Duration::from_secs(20)).expect("the server saw the end");
+        assert_eq!(got, b"last");
+        end.expect("the server's read ends as the end of the stream");
     }
 
     #[test]
