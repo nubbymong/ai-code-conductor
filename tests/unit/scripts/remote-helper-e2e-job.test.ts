@@ -2301,7 +2301,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(linesOf(step('List the checks the leg ran in its summary'))).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
   })
 
-  // Which assistant the spec names is held by the legacy name gate (tests/wp1/legacy-codex-gate.test.ts), not here.
+  // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
   it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, and the password in no reading', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
