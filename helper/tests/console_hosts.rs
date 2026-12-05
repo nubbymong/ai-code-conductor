@@ -662,14 +662,19 @@ fn a_time_that_holds_a_running_terminal_and_an_ended_one_ends_only_the_ended_one
 #[test]
 fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process_names_no_other_host() {
     // What `keeps_host` (consoles.rs) rests on, read on this runner's Windows:
-    // a program attached to a console answers its host's pid with flag bit 0
-    // set, so it keeps that host however long before the host it was made.
-    // A process with no console that names its maker answers with bit 0
-    // clear (read on the dev PC, build 26320, for 228 processes); it cannot
-    // be made here on purpose, so `keeps_host`'s unit tests cover it. A
-    // process started with no console of its own (DETACHED_PROCESS) answered
-    // 1 on the windows-2025 and windows-11-arm runners (CI run 47514845702):
-    // no pid, so it keeps no host.
+    // a terminal's program names its host's pid, and it is made after the
+    // host, so the host is kept. It names it with flag bit 0 set; `keeps_host`
+    // does not read the flag bits, this records what the runners answer.
+    // `keeps_host` reads the order in which a process and the host were made:
+    // a process made before the host never keeps it, whether it names a gone
+    // maker's pid (flag bit 0 clear, read on the dev PC, build 26320, for 228
+    // processes), or a stale pid with bit 0 set (3 processes there), or
+    // attached to the host's console from outside the terminal. The first
+    // two cannot be made here on purpose (Windows picks pids), and the third
+    // needs a process that attaches from outside, so `keeps_host`'s unit
+    // tests cover all three. A process started with no console of its own
+    // (DETACHED_PROCESS) answered 1 on the windows-2025 and windows-11-arm
+    // runners (CI run 47514845702): no pid, so it keeps no host.
     let _serial = one_at_a_time();
     let t = terminal(&keeps_running());
     let host = host_made_in(t.from, t.to);
@@ -688,6 +693,9 @@ fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process
     // A run started with no console of its own (DETACHED_PROCESS), made by
     // this process; its handle is held, so its pid is its own.
     let run = start_run();
+    // Its terminal's host, held so that dropping it ends it, as in every other
+    // test here that starts a run.
+    let _host = host_of(&run);
     let value = console_host_answer(run.0.id());
     let me = std::process::id() as usize;
     assert!(value & !3 == 0 || value & !3 == me, "a process with no console (process {}) named neither no process nor this process, its maker ({me}): {value:#x}", run.0.id());
