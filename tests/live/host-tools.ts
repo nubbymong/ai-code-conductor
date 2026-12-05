@@ -289,7 +289,7 @@ export interface WindowsHostTools {
   readCommandLine(out: Buffer | string): ReadonlyMap<number, string | null>
 }
 
-const WINDOWS_TOOLS: WindowsHostTools = Object.freeze({
+const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
   hostFacts: Object.freeze([
     "$me = [Security.Principal.WindowsIdentity]::GetCurrent()",
     `[Console]::Out.WriteLine('AICC-HOST arch ' + ${hexOf("([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE'))")})`,
