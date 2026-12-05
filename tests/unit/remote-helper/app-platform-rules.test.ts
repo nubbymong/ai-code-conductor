@@ -12,6 +12,13 @@
  *
  * Red before the change: it found route.ts's `if (i.platform !== 'win32')`
  * and index.ts's `process.platform === 'win32'`.
+ *
+ * For the lanes that add code to this folder (L5, L6 and later): the guard is
+ * about the app's own system, but it reads a literal, so a line that is about
+ * the HOST's system turns it red as well. Name a host's system by L1's flavour
+ * (host-flavour.ts: 'posix' or 'windows', hostFlavour(machine)), never by
+ * 'win32'. A line that truly asks which system the app runs on, and keeps no
+ * feature to one system, is listed below with its reason.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -67,7 +74,10 @@ describe('src/main/remote-helper keeps no rule to the app on Windows', () => {
   })
 
   it('every line that asks which system the app runs on is one listed here, with why it stays', () => {
-    expect(found()).toEqual(Object.keys(KEPT).sort())
+    expect(
+      found(),
+      'A line in src/main/remote-helper asks which system the app runs on. If it keeps a feature to one system, remove it. If it is about the system of the host (the machine), use the flavour of L1 (host-flavour.ts), not a platform literal. Otherwise list it in KEPT with why it stays.',
+    ).toEqual(Object.keys(KEPT).sort())
   })
 
   it('catches the rules this beta removed, written as they were (verify the verifier)', () => {
