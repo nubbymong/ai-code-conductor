@@ -1146,6 +1146,19 @@ export function holdJobReading(stderr: string): WindowsJobReading | undefined {
   return reading
 }
 
+/** 2.1.3-beta.30 (plan step L5.7; L5's hand-off 4): an exec's end that
+ *  no remote command gives, in a tab's words, from all ssh-exec.ts
+ *  localSshEnd reads (its signal and, on a Windows machine, its status
+ *  reading): ssh's on this computer; or, for a Windows exec that ended
+ *  with no status line, either side's, as its words say (an exit outside 0
+ *  to 255 may be the machine's own shell's there). Null for a remote
+ *  command's exit. */
+export function localEndWords(r: Pick<ExecResult, 'code' | 'signal' | 'windowsStatus'>): string | null {
+  const local = localSshEnd(r)
+  if (local === null) return null
+  return !r.signal && r.windowsStatus !== undefined && r.windowsStatus.line === null ? local : `the ssh link on this computer ended: ${local}`
+}
+
 /** 2.1.3-beta.30 (plan step L6.6): a Windows hold whose own job reading
  *  disagrees with the one its machine's record keeps (from its last Check),
  *  by which the tab's route was chosen (machines.ts logoutCleanUp: a record
@@ -1402,8 +1415,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (this.anchor !== open) return
       this.anchor = undefined
       if (this.closed) return
-      const local = localSshEnd(end)
-      const why = sshFailure(end) ?? (local !== null ? `the ssh link on this computer ended: ${local}` : `it ended on the machine (exit ${end.code ?? 'unknown'})`)
+      const why = sshFailure(end) ?? localEndWords(end) ?? `it ended on the machine (exit ${end.code ?? 'unknown'})`
       this.o.log(`[remote-helper] ${sid}: the connection that holds its session on ${this.o.machine.host} ended (${why}); a session there lasts only as long as it, so the session is ended`)
       try { this.onAnchorLost?.(why) } catch { /* the app's own */ }
     })
@@ -2174,9 +2186,12 @@ export class RemoteDriver implements HelperPtyDriver {
       // (outside 0 to 255: ssh ended by force on this computer) is named as
       // the ssh link's, signed (2.1.3-beta.18 fix round, item 3).
       if (typeof r?.code === 'number') {
-        const local = localSshEnd({ code: r.code })
+        // 2.1.3-beta.30 (L5's hand-off 4): read with its signal and its
+        // Windows status, so a Windows bridge's end with no status line is
+        // named as either side's.
+        const local = localEndWords(r)
         const why = local !== null
-          ? `${(err as Error).message} (the ssh link on this computer ended: ${local})`
+          ? `${(err as Error).message} (${local})`
           : `${(err as Error).message} (the session helper's bridge on ${this.o.machine.host} exited ${r.code})`
         throw r.code === 2 ? new FinalError(why) : new Error(why)
       }
