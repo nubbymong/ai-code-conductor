@@ -39,7 +39,7 @@ describe('the two Windows reasons have their words, their helper-only words and 
     expect(Object.keys(PLAIN_WHY)).toEqual([])
   })
 
-  it('the words, as the plan has them', () => {
+  it('the words, pinned so the lanes that add the rules (L6.5, and C1 with Q8) share them', () => {
     expect(ROUTE_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path types the saved password at the prompt)')
     expect(HELPER_ONLY_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview')
     expect(HELPER_ONLY_STEP.windowsSudo).toBe('remove its config\'s saved sudo password or its post-connect command, then Restart')

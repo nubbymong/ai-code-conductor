@@ -90,19 +90,18 @@ describe('the types name a Windows system and its two rows; the table holds none
   })
 })
 
-describe('a row names its own files: its helper, and the files that go beside it', () => {
+describe('bundledHostHelperPaths for a row whose helper file is not named aicc-helper', () => {
+  // This covers bundledHostHelperPaths only. hostRow's own `file` and `extraFiles` mapping (the helper
+  // at <id>/<file>, each extra file at <id>/<its file>) is NOT tested here: hostRow is not exported, and
+  // exporting it would change the export list that manifest-old-names-scan.test.ts pins. Lane L3 (step
+  // L3.1) adds the real Windows rows and must test that mapping through them.
   const where = { resourcesPath: join('R', 'resources'), appPath: join('A', 'app') }
 
-  it('in a package each is under resources/helper at its manifest path; in a dev run the helper is at its dev place', () => {
+  it('in a package the file is under resources/helper at its manifest path; in a dev run it is at its dev place', () => {
     const packaged = bundledHostHelperPaths({ ...where, isPackaged: true }, WIN_X64)
     expect(packaged).toEqual({ manifest: join('R', 'resources', 'helper', 'manifest.json'), file: join('R', 'resources', 'helper', 'windows-x64', 'aicc-helper.exe') })
     const dev = bundledHostHelperPaths({ ...where, isPackaged: false }, WIN_ARM64)
     expect(dev.file).toBe(join('A', 'app', 'helper', 'target', 'test-windows-arm64', 'aicc-helper.exe'))
-    for (const row of WINDOWS_ROWS) {
-      expect(row.path.startsWith(`${row.id}/`), row.id).toBe(true)
-      for (const f of row.extraFiles ?? []) expect(f.path.startsWith(`${row.id}/`), f.path).toBe(true)
-      expect((row.extraFiles ?? []).map((f) => f.path.slice(row.id.length + 1))).toEqual(['conpty/conpty.dll', 'conpty/OpenConsole.exe'])
-    }
   })
 })
 
