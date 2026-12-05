@@ -12,7 +12,7 @@
  * Windows PC's own cmd.exe and Windows PowerShell for the lane's fragment.
  */
 import { describe, it, expect } from 'vitest'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, SUDO_ENV, powershellLiteral, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
+import { GIT_BASH_PLAIN_WRAPPER, GIT_BASH_TAKE_WRAPPER, GIT_BASH_WRAPPER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, SUDO_ENV, powershellLiteral, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import { HELPER_ONLY_STEP, ROUTE_WHY, postConnectShell, routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -87,9 +87,9 @@ describe('a Terminal only tab\'s post-connect command on a Windows machine', () 
     expect(POWERSHELL_PLAIN_SCRIPT).toBe('$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }')
   })
 
-  it('PowerShell 7 or Git Bash as the ssh shell runs none: a sentence (the route keeps such a tab on the usual path)', () => {
+  it('PowerShell 7 or Git Bash as the ssh shell, its program not kept, runs none: a sentence that says to press Check (the route keeps such a tab on the usual path)', () => {
     for (const outerShell of ['pwsh', 'git-bash'] as const) {
-      expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false, postCommand: 'cd C:\\work' }, TERMINAL, undefined, 80, 24)).toThrow('its Windows machine\'s ssh shell is not cmd.exe or Windows PowerShell, so its post-connect command cannot run through the session helper')
+      expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false, postCommand: 'cd C:\\work' }, TERMINAL, undefined, 80, 24)).toThrow('its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card')
     }
   })
 
@@ -212,7 +212,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
   })
 
   it('PowerShell 7 or Git Bash runs none: a sentence; the sh family\'s wrapper as before', () => {
-    expect(() => remoteLaunchSpec({ ...WINDOWS, outerShell: 'pwsh' }, CLI, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/ssh shell is not cmd\.exe or Windows PowerShell/)
+    expect(() => remoteLaunchSpec({ ...WINDOWS, outerShell: 'pwsh' }, CLI, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/record does not keep where its ssh shell is, .*press Check on its card/)
     const posix = remoteLaunchSpec(POSIX, { ...CLI, program: '/home/dev/.local/bin/claude' }, {}, '~', 100, 30, undefined, pre, SUDO)
     expect(posix.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_CLI_WRAPPER, '/bin/bash'])
     expect(posix.env[SUDO_ENV.token]).toBe(SUDO.token)
@@ -249,8 +249,8 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
     expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
     expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview')
-    expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is not cmd.exe or Windows PowerShell, and the session helper runs a post-connect command only in one of those there in this preview')
-    expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart')
+    expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell')
+    expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('press Check on the Machines page, then Restart')
     expect(ROUTE_WHY.windowsContainer).toBe('it enters a container, and the session helper enters none on a Windows machine in this preview')
     expect(HELPER_ONLY_STEP.windowsContainer).toBe('set its config\'s Runtime to On the host, then Restart')
     for (const w of [ROUTE_WHY.windowsPostCommandShell, HELPER_ONLY_STEP.windowsPostCommandShell, ROUTE_WHY.windowsContainer, HELPER_ONLY_STEP.windowsContainer]) {
@@ -320,5 +320,117 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     expect(ROUTE_WHY.windowsCmdPercent).toBe('its post-connect command holds %, and on a Windows machine whose ssh shell is cmd.exe the session helper runs it without expanding a %NAME% in it in this preview')
     expect(HELPER_ONLY_STEP.windowsCmdPercent).toBe('write its config\'s post-connect command without %, or remove it, then Restart')
     for (const w of [ROUTE_WHY.windowsCmdPercent, HELPER_ONLY_STEP.windowsCmdPercent]) expect(w).toMatch(/^[\x20-\x7e]+$/)
+  })
+})
+
+// Lane L6's second fix round (review MAJOR F5(b), plan step L6.5): a machine
+// whose ssh shell is PowerShell 7 or Git Bash, by the program its record
+// keeps (machines.ts outerShellPath): its terminal starts that program, a
+// post-connect command runs in it (PowerShell 7 as Windows PowerShell; Git
+// Bash a Terminal only tab's by the sh wrapper), and a Git Bash CLI tab's
+// command keeps the usual path with words of its own.
+describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record keeps', () => {
+  const PWSH_PATH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+  const BASH_PATH = 'C:\\Program Files\\Git\\bin\\bash.exe'
+  const PWSH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: PWSH_PATH }
+  const GIT_BASH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'git-bash', outerShellPath: BASH_PATH }
+  const PLAIN: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
+  const helper = (machine: RemoteMachineRecord) => ({ via: 'helper', machine, kind: 'away' })
+  const encoded = (s: string): string => Buffer.from(s, 'utf16le').toString('base64')
+
+  it('postConnectShell: that shell when the record keeps its program; none when it does not; cmd.exe and Windows PowerShell as before', () => {
+    expect(postConnectShell(PWSH)).toBe('pwsh')
+    expect(postConnectShell(GIT_BASH)).toBe('git-bash')
+    expect(postConnectShell({ ...PWSH, outerShellPath: undefined })).toBeUndefined()
+    expect(postConnectShell({ ...GIT_BASH, outerShellPath: '' })).toBeUndefined()
+    expect(postConnectShell({ ...WINDOWS, outerShellPath: BASH_PATH })).toBe('cmd')
+    expect(postConnectShell({ ...WINDOWS_PS, outerShellPath: PWSH_PATH })).toBe('powershell')
+  })
+
+  it('a terminal with no post-connect command starts that very program by itself, as ssh starts it; a program not that shell\'s is refused, press Check', () => {
+    for (const m of [PWSH, GIT_BASH]) {
+      const spec = remotePlainLaunchSpec(m, { partner: false }, TERMINAL, undefined, 80, 24)
+      expect(spec.argv, m.outerShell).toEqual([m.outerShellPath])
+      expect(spec.line).toBeUndefined()
+      expect(checkLaunch(spec, 'windows')).toBeNull()
+    }
+    for (const m of [{ ...PWSH, outerShellPath: BASH_PATH }, { ...GIT_BASH, outerShellPath: PWSH_PATH }, { ...PWSH, outerShellPath: 'pwsh.exe' }, { ...GIT_BASH, outerShellPath: undefined }]) {
+      expect(() => remotePlainLaunchSpec(m, { partner: false }, TERMINAL, undefined, 80, 24), String(m.outerShellPath)).toThrow(/^the record of win\.lan does not keep where its ssh shell \((PowerShell 7|Git Bash)\) is, so a terminal there does not start through the session helper; press Check on its card$/)
+    }
+  })
+
+  it('PowerShell 7: a Terminal only tab\'s command by Windows PowerShell\'s fixed script, a CLI tab\'s by its CLI script, from the kept program, with its refusals', () => {
+    const plain = remotePlainLaunchSpec(PWSH, { partner: false, postCommand: 'Set-Location C:\\work' }, TERMINAL, undefined, 80, 24)
+    expect(plain.argv).toEqual([PWSH_PATH, '-NoExit', '-EncodedCommand', encoded(POWERSHELL_PLAIN_SCRIPT)])
+    expect(plain.env[POST_CONNECT_ENV]).toBe('Set-Location C:\\work')
+    expect(checkLaunch(plain, 'windows')).toBeNull()
+    const pre = { command: 'Set-Location C:\\work', name: 'Claude Code' }
+    const cli = remoteLaunchSpec(PWSH, CLI, TERMINAL, '~', 100, 30, undefined, pre)
+    const ps = remoteLaunchSpec(WINDOWS_PS, CLI, TERMINAL, '~', 100, 30, undefined, pre)
+    expect(cli.argv[0]).toBe(PWSH_PATH)
+    expect(cli.argv.slice(1)).toEqual(ps.argv.slice(1))
+    expect(cli.argv.slice(1, 3)).toEqual(['-NoExit', '-EncodedCommand'])
+    expect(cli.env[POST_CONNECT_ENV]).toBe('Set-Location C:\\work')
+    expect(checkLaunch(cli, 'windows')).toBeNull()
+    expect(() => remoteLaunchSpec(PWSH, { ...CLI, args: [''] }, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/is empty or ends in a backslash/)
+  })
+
+  it('Git Bash: a Terminal only tab\'s command by the sh wrapper, carried in a variable, never on the command line; no sudo answer', () => {
+    const spec = remotePlainLaunchSpec(GIT_BASH, { partner: false, postCommand: 'cd /c/work && export X=1' }, TERMINAL, undefined, 80, 24, SUDO)
+    expect(spec.argv).toEqual([BASH_PATH, '-i', '-c', 'eval "$AICC_POST_CONNECT_WRAPPER"', 'bash'])
+    expect(GIT_BASH_TAKE_WRAPPER).toBe('eval "$AICC_POST_CONNECT_WRAPPER"')
+    expect(GIT_BASH_WRAPPER_ENV).toBe('AICC_POST_CONNECT_WRAPPER')
+    expect(spec.env[GIT_BASH_WRAPPER_ENV]).toBe(GIT_BASH_PLAIN_WRAPPER)
+    expect(spec.env[POST_CONNECT_ENV]).toBe('cd /c/work && export X=1')
+    expect(spec.env[SUDO_ENV.token]).toBeUndefined()
+    expect(spec.line).toBeUndefined()
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+    // Each argument after the program reads the same by Git Bash's own rules: no backslash, no single quote.
+    for (const a of spec.argv.slice(1)) expect(a).not.toMatch(/[\\']/)
+    // The sh wrapper: its own variable unset first, the shell after it started as $BASH.
+    expect(GIT_BASH_PLAIN_WRAPPER).toBe(`unset AICC_POST_CONNECT_WRAPPER; ${POST_CONNECT_WRAPPER.split('exec "$0" -i').join('exec "$BASH" -i')}`)
+    expect(GIT_BASH_PLAIN_WRAPPER.split('exec "$BASH" -i').length - 1).toBe(POST_CONNECT_WRAPPER.split('exec "$0" -i').length - 1)
+    expect(POST_CONNECT_WRAPPER.split('exec "$0" -i').length - 1).toBeGreaterThanOrEqual(2)
+    expect(GIT_BASH_PLAIN_WRAPPER).not.toContain('$0')
+    // Every command gives the same launch; only the variable holds it.
+    for (const c of SPECIALS) {
+      const s = remotePlainLaunchSpec(GIT_BASH, { partner: false, postCommand: c }, TERMINAL, undefined, 80, 24)
+      expect(s.argv, c).toEqual(spec.argv)
+      expect(s.env[POST_CONNECT_ENV], c).toBe(c)
+    }
+  })
+
+  it('Git Bash: a CLI tab\'s command is refused with a sentence; with none the CLI starts by itself, as on any Windows machine', () => {
+    const pre = { command: 'cd /c/work', name: 'Claude Code' }
+    expect(() => remoteLaunchSpec(GIT_BASH, CLI, TERMINAL, '~', 100, 30, undefined, pre)).toThrow('its post-connect command would run in Git Bash, the ssh shell of win.lan, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there')
+    expect(remoteLaunchSpec(GIT_BASH, CLI, TERMINAL, '~', 100, 30).argv).toEqual(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30).argv)
+  })
+
+  it('the route: PowerShell 7 runs any tab\'s command; Git Bash a Terminal only tab\'s, a CLI tab\'s keeps the usual path with words of its own; no program kept: press Check', () => {
+    for (const shellOnly of [false, true]) expect(route({ shellOnly, machine: PWSH, ssh: { ...PLAIN, postCommand: 'Set-Location C:\\work' } }), String(shellOnly)).toEqual(helper(PWSH))
+    expect(route({ shellOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'cd /c/work' } })).toEqual(helper(GIT_BASH))
+    for (const postCommand of ['cd /c/work', 'pwsh']) {
+      expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsGitBashCli })
+      expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsGitBashCli, step: HELPER_ONLY_STEP.windowsGitBashCli })
+    }
+    for (const m of [{ ...PWSH, outerShellPath: undefined }, { ...GIT_BASH, outerShellPath: undefined }]) {
+      expect(route({ shellOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'today', why: ROUTE_WHY.windowsPostCommandShell })
+      expect(route({ helperOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsPostCommandShell, step: 'press Check on the Machines page, then Restart' })
+    }
+    expect(ROUTE_WHY.windowsGitBashCli).toBe('its post-connect command would run in Git Bash, its Windows machine\'s ssh shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there in this preview')
+    expect(HELPER_ONLY_STEP.windowsGitBashCli).toBe('remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart')
+    for (const w of [ROUTE_WHY.windowsGitBashCli, HELPER_ONLY_STEP.windowsGitBashCli]) {
+      expect(w).toMatch(/^[\x20-\x7e]+$/)
+      expect(w).not.toMatch(/Claude Code|usual SSH path| - /)
+    }
+  })
+
+  it('the opens-a-shell rule reads a PowerShell 7 CLI tab\'s command as Windows PowerShell reads it', () => {
+    for (const postCommand of ['pwsh', 'cmd /k', 'wsl', 'powershell -NoExit -File a.ps1', 'Enter-PSSession srv', "echo 'a b'; pwsh"]) {
+      expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+      expect(route({ machine: PWSH, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
+    }
+    for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls', "echo 'pwsh'"]) expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
   })
 })

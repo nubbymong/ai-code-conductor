@@ -34,7 +34,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ChildProcess } from 'child_process'
-import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, scriptHostOf, keptShellPath, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { scriptHostOf as keptScriptHostOf } from '../../../src/main/remote-helper/kept'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
@@ -317,6 +317,39 @@ describe('C4 and C8: which system, and which row', () => {
   // it (session.ts remoteHelperCommands). An optional field: a record of an
   // earlier build has none, and one that does not read as a Windows path is
   // left out, the rest of the record read as before.
+  // Lane L6's second fix round (review MAJOR F5(b)): the program of a
+  // PowerShell 7 or Git Bash ssh shell, as the probe read it, read back
+  // strictly (keptShellPath): only that very shell's, as a Windows path.
+  it('the program of a PowerShell 7 or Git Bash ssh shell: kept in the record, read back only as that shell\'s; none for cmd.exe', async () => {
+    const store = memoryStore()
+    const m = machines(new Ssh(windowsHost()), store)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0]).toMatchObject({ outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' })
+    const saved = store.value as { machines: Array<Record<string, unknown>> }
+    const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+    const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
+    const cases: Array<[string, unknown, string | undefined]> = [
+      ['pwsh', PWSH, PWSH], ['pwsh', undefined, undefined], ['pwsh', 'pwsh.exe', undefined], ['pwsh', BASH, undefined], ['pwsh', 42, undefined],
+      ['git-bash', BASH, BASH], ['git-bash', 'C:\\Windows\\System32\\bash.exe', undefined], ['git-bash', 'C:\\msys64\\usr\\bin\\bash.exe', undefined], ['git-bash', PWSH, undefined],
+      ['cmd', 'C:\\Windows\\System32\\cmd.exe', undefined], ['powershell', PWSH, undefined],
+    ]
+    for (const [outerShell, kept, read] of cases) {
+      const { outerShellPath: _drop, ...rest } = saved.machines[0]
+      store.value = { ...saved, machines: [{ ...rest, outerShell, ...(kept !== undefined ? { outerShellPath: kept } : {}) }] }
+      const again = machines(new Ssh(windowsHost()), store).list()
+      expect(again, `${outerShell} ${String(kept)}`).toHaveLength(1)
+      expect(again[0].outerShellPath, `${outerShell} ${String(kept)}`).toBe(read)
+    }
+    for (const [shell, path, read] of [['pwsh', PWSH, PWSH], ['git-bash', BASH, BASH], ['cmd', PWSH, null], ['powershell', PWSH, null], ['git-bash', 'C:\\Windows\\Sysnative\\bash.exe', null]] as const) expect(keptShellPath(shell, path, 'C:\\Windows'), `${shell} ${path}`).toBe(read)
+    const cmd = machines(new Ssh(windowsHost({ ...WIN, shell: '' })), memoryStore())
+    expect((await addFrom(cmd, 'windows')).done.ok).toBe(true)
+    expect(cmd.list()[0].outerShell).toBe('cmd')
+    expect(cmd.list()[0].outerShellPath).toBeUndefined()
+    const gitBash = machines(new Ssh(windowsHost({ ...WIN, shell: BASH })), memoryStore())
+    expect((await addFrom(gitBash, 'windows')).done.ok).toBe(true)
+    expect(gitBash.list()[0]).toMatchObject({ outerShell: 'git-bash', outerShellPath: BASH })
+  })
+
   it('a moved local application data folder: kept in the record as the probe read it, and read back from the store', async () => {
     const store = memoryStore()
     const m = machines(new Ssh(windowsHost({ ...WIN, local: 'D:\\Profiles\\dev\\Local' })), store)

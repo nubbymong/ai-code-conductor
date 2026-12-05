@@ -369,6 +369,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
   const folder = remoteCwd(remotePath, m.home)
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
@@ -380,7 +381,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
     ? undefined
     : runsIn === 'cmd'
       ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
-      : runsIn === 'powershell'
+      : runsIn === 'powershell' || runsIn === 'pwsh'
         ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
@@ -426,15 +427,26 @@ function windowsCmdExe(m: RemoteMachineRecord): string {
  * `outerShell`), by itself and with no argument, which is what `ssh host`
  * gives there. cmd.exe is System32's under the record's SystemRoot
  * (windowsCmdExe), Windows PowerShell the record's own shell, the one every
- * script there runs in. A record keeps no path for PowerShell 7 or Git
- * Bash, so a terminal on such a machine is refused with a sentence (the
- * tab keeps the usual path), as is a record with no ssh shell read.
+ * script there runs in. Lane L6's second fix round (review MAJOR F5(b)):
+ * PowerShell 7 and Git Bash by the program the record keeps for them
+ * (machines.ts outerShellPath). A record that keeps none (one of an earlier
+ * build), or no ssh shell read, is refused with a sentence that says to
+ * press Check (the tab keeps the usual path).
  */
 export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
   if (m.outerShell === 'cmd') return windowsCmdExe(m)
   if (m.outerShell === 'powershell' && hostPathIsAbsolute(m.shell, 'windows') && /\\powershell\.exe$/i.test(m.shell)) return m.shell
+  const kept = m.outerShellPath
+  if (kept !== undefined && hostPathIsAbsolute(kept, 'windows') && ((m.outerShell === 'pwsh' && /\\pwsh\.exe$/i.test(kept)) || (m.outerShell === 'git-bash' && /\\bash\.exe$/i.test(kept)))) return kept
   const shell = m.outerShell ? windowsShellName(m.outerShell) : 'not read'
-  throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper in this preview`)
+  throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper; press Check on its card`)
+}
+
+/** Lane L6's second fix round (review MAJOR F5(b)): why a CLI tab's
+ *  post-connect command does not run in Git Bash on machine `m` (route.ts
+ *  `windowsGitBashCli` keeps such a tab on the usual path). */
+function gitBashCliRefused(m: RemoteMachineRecord): string {
+  return `its post-connect command would run in Git Bash, the ssh shell of ${m.host}, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there`
 }
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
@@ -442,7 +454,7 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
  *  (route.ts postConnectShell; the route keeps such a tab on the usual path). */
 function postConnectShellRefused(m: RemoteMachineRecord): string {
   return hostFlavour(m) === 'windows'
-    ? 'its Windows machine\'s ssh shell is not cmd.exe or Windows PowerShell, so its post-connect command cannot run through the session helper'
+    ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
     : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
 }
 
@@ -703,6 +715,27 @@ export const POST_CONNECT_WRAPPER = [
   forgetOnBash('exit logout'),
   'exec "$0" -i',
 ].join('; ')
+
+/** Lane L6's second fix round (review MAJOR F5(b)): the variable that
+ *  carries GIT_BASH_PLAIN_WRAPPER to Git Bash. */
+export const GIT_BASH_WRAPPER_ENV = 'AICC_POST_CONNECT_WRAPPER'
+
+/**
+ * Lane L6's second fix round (review MAJOR F5(b)): POST_CONNECT_WRAPPER for
+ * a Terminal only tab on a Windows machine whose ssh shell is Git Bash,
+ * which is bash: the same text, with the shell after the command started as
+ * `$BASH` (the running bash's own program), not `$0`, and its own variable
+ * unset first. It reaches Git Bash in GIT_BASH_WRAPPER_ENV, never on the
+ * command line: Git Bash reads its command line by its own rules (a single
+ * quote quotes, and a doubled backslash inside double quotes is one), which
+ * would change this text. Its `-c` text is GIT_BASH_TAKE_WRAPPER, its `$0`
+ * the word `bash`. No sudo answer goes with it (route.ts `windowsSudo`).
+ */
+export const GIT_BASH_PLAIN_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${POST_CONNECT_WRAPPER.split('exec "$0" -i').join('exec "$BASH" -i')}`
+
+/** Lane L6's second fix round (review MAJOR F5(b)): Git Bash's `-c` text
+ *  for GIT_BASH_PLAIN_WRAPPER: one word in double quotes, no backslash. */
+export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
 
 /**
  * 2.1.3-beta.26 (planning #486, its review fix round): the `-c` text that
@@ -1000,7 +1033,9 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // post-connect command, that shell's wrapper (step L6.5).
   const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
   const argv = windowsShell !== undefined
-    ? runsIn === 'powershell' ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)] : [windowsShell]
+    ? runsIn === 'powershell' || runsIn === 'pwsh'
+      ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)]
+      : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
     : postCommand !== undefined
       ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
       : [m.shell, m.shellIsSh ? '-il' : '-l']
@@ -1010,7 +1045,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 

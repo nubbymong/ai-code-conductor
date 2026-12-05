@@ -172,12 +172,19 @@ const DOCKER_RUN: Options ={ short: 'eupvwlhmcaw', long: ['--name', '--user', '-
 const KUBECTL: Options = { short: 'nsc', long: ['--namespace', '--context', '--kubeconfig', '--server', '--cluster', '--user', '--container'] }
 
 /** Whether one simple command (its words) opens a shell or a session of its own. */
-export function opensShell(input: readonly string[]): boolean {
+export function opensShell(input: readonly string[], windows = false): boolean {
   const words = [...input]
   while (words.length > 0 && (RESERVED.has(words[0]) || ASSIGNMENT.test(words[0]))) words.shift()
   if (words.length === 0) return false
-  const program = nameOf(words[0])
+  // 2.1.3-beta.30 (lane L6's second fix round, review MAJOR F5(b)): on a
+  // Windows machine whose ssh shell is Git Bash (`windows`), a program by
+  // its Windows name (`bash.exe` is bash, `SUDO` is sudo), and cmd.exe,
+  // PowerShell and WSL as windowsOpensShell reads them, with their words as
+  // Git Bash passes them on (gitBashWord). Every program this reads past
+  // (`command`, `env`, sudo and the rest) is read the same way.
+  const program = windows ? windowsNameOf(words[0]) : nameOf(words[0])
   const args = words.slice(1)
+  if (windows && GIT_BASH_WINDOWS_WAYS_IN.has(program)) return windowsOpensShell([program, ...args.map(gitBashWord)])
   const read = (o?: Options) => readOptions(args, o)
   switch (program) {
     case 'exec': {
@@ -196,23 +203,23 @@ export function opensShell(input: readonly string[]): boolean {
       return false
     }
     case 'command':
-      return args[0] === '-v' || args[0] === '-V' ? false : opensShell(args[0] === '-p' ? args.slice(1) : args)
+      return args[0] === '-v' || args[0] === '-V' ? false : opensShell(args[0] === '-p' ? args.slice(1) : args, windows)
     case 'builtin':
     case 'nohup':
-      return opensShell(args)
+      return opensShell(args, windows)
     case 'time':
-      return opensShell(args[0] === '-p' ? args.slice(1) : args)
+      return opensShell(args[0] === '-p' ? args.slice(1) : args, windows)
     case 'nice':
-      return opensShell(runsNext(args, NICE))
+      return opensShell(runsNext(args, NICE), windows)
     case 'env':
-      return opensShell(runsNext(args.filter((a) => a !== '-'), ENV))
+      return opensShell(runsNext(args.filter((a) => a !== '-'), ENV), windows)
     case 'ssh-agent':
-      return opensShell(runsNext(args, SSH_AGENT))
+      return opensShell(runsNext(args, SSH_AGENT), windows)
     case 'sudo':
     case 'doas': {
       const o = program === 'sudo' ? SUDO : DOAS
       const next = runsNext(args, o)
-      if (next.length > 0) return opensShell(next)
+      if (next.length > 0) return opensShell(next, windows)
       // No program: a login or plain shell with -i or -s (sudo -v, sudo -k: none).
       const { letters, long } = readOptions(args, o)
       return letters.has('i') || letters.has('s') || long.has('--login') || long.has('--shell')
@@ -348,7 +355,8 @@ export function opensShell(input: readonly string[]): boolean {
 
 /** Whether the post-connect command, any of its simple commands, opens a shell or a session of its own. */
 export function postCommandOpensShell(command: string): boolean {
-  return simpleCommands(command).some(opensShell)
+  // Never `.some(opensShell)`: its index would be read as `windows`.
+  return simpleCommands(command).some((c) => opensShell(c))
 }
 
 /**
@@ -374,9 +382,22 @@ export function callsSudoByName(command: string): boolean {
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): the shells of a Windows
  * machine that run a post-connect command through the session helper, its
- * ssh shell (remote-helper/route.ts postConnectShell).
+ * ssh shell (remote-helper/route.ts postConnectShell). Lane L6's second fix
+ * round (review MAJOR F5(b)): PowerShell 7 and Git Bash too, on a machine
+ * whose record keeps that shell's program.
  */
-export type WindowsPostConnectShell = 'cmd' | 'powershell'
+export type WindowsPostConnectShell = 'cmd' | 'powershell' | 'pwsh' | 'git-bash'
+
+/** Lane L6's second fix round (review MAJOR F5(b)): the Windows programs Git
+ *  Bash runs that the sh reader does not know and windowsOpensShell does. */
+const GIT_BASH_WINDOWS_WAYS_IN = new Set(['cmd', 'powershell', 'pwsh', 'wsl'])
+
+/** Lane L6's second fix round (review MAJOR F5(b)): a word as Git Bash
+ *  passes it to a Windows program (MSYS's conversion of a word that looks
+ *  like a folder; Git for Windows' own `cmd //c`): `//x` reaches it as `/x`,
+ *  and any other word that starts with one `/` as a folder (`C:/...`), never
+ *  as an option, so `cmd /c dir` there opens cmd.exe. */
+const gitBashWord = (word: string): string => (word.startsWith('//') ? word.slice(1) : word.startsWith('/') ? `C:${word}` : word)
 
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): a post-connect command's simple
@@ -389,8 +410,9 @@ export type WindowsPostConnectShell = 'cmd' | 'powershell'
  * `@` (an echo-off mark) is read without it. A reading of the text, not a
  * shell, as simpleCommands is.
  */
-export function windowsSimpleCommands(text: string, shell: WindowsPostConnectShell): string[][] {
-  const ps = shell === 'powershell'
+export function windowsSimpleCommands(text: string, shell: Exclude<WindowsPostConnectShell, 'git-bash'>): string[][] {
+  // Lane L6's second fix round (review MAJOR F5(b)): PowerShell 7 reads it as Windows PowerShell does.
+  const ps = shell !== 'cmd'
   const out: string[][] = []
   let words: string[] = []
   let word = ''
@@ -565,8 +587,12 @@ export function windowsOpensShell(input: readonly string[]): boolean {
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): whether a post-connect command that
  *  `shell` runs on a Windows machine, any of its simple commands, opens a
- *  shell or a session of its own (windowsOpensShell). */
+ *  shell or a session of its own (windowsOpensShell). Lane L6's second fix
+ *  round (review MAJOR F5(b)): PowerShell 7's read as Windows PowerShell's;
+ *  Git Bash's by the sh reader (simpleCommands, opensShell) with the Windows
+ *  programs' names. */
 export function windowsCommandOpensShell(command: string, shell: WindowsPostConnectShell): boolean {
+  if (shell === 'git-bash') return simpleCommands(command).some((c) => opensShell(c, true))
   return windowsSimpleCommands(command, shell).some(windowsOpensShell)
 }
 

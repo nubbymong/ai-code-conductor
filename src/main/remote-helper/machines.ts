@@ -82,7 +82,7 @@ import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConse
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
-import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, type WindowsLanguageMode } from './windows-probe'
+import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -182,6 +182,17 @@ export interface RemoteMachineRecord {
    *  names those paths there is refused before it starts
    *  (session.ts windowsStartGap). */
   local?: string
+  /** 2.1.3-beta.30, Windows only (lane L6's second fix round, review MAJOR
+   *  F5(b)): the program of its ssh shell when that is PowerShell 7 or Git
+   *  Bash, the two not under SystemRoot: its OpenSSH DefaultShell, as its
+   *  last Check's probe read it (windows-probe.ts shellPath), a Windows path
+   *  that names that shell (windowsShellOf). A terminal there starts it, and
+   *  a post-connect command runs in it (session.ts windowsOuterShellProgram,
+   *  route.ts postConnectShell). Absent for cmd.exe and Windows PowerShell,
+   *  and on a record no Check of this build wrote: its next Check fills it,
+   *  and until then such a terminal, and a post-connect command, keep the
+   *  usual path. */
+  outerShellPath?: string
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -562,13 +573,30 @@ export function selfTestJob(text: string, nonce: string): WindowsJobReading | un
  *  as one not read. A POSIX record's are never read. Lane L6's second fix
  *  round: its local application data folder (`local`), when it reads as a
  *  Windows path, else left out, as one not read (a record of an earlier
- *  build has none: no migration). */
-function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot' | 'local'> | null {
+ *  build has none: no migration); and (review MAJOR F5(b)) its ssh shell's
+ *  program (`outerShellPath`), only for PowerShell 7 or Git Bash and only
+ *  when it is a Windows path that names that very shell, else left out the
+ *  same way. */
+function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot' | 'local' | 'outerShellPath'> | null {
   if (!isWindowsOuterShell(r.outerShell)) return null
   const systemRoot = hostPath(r.systemRoot, 260, 'windows')
   if (!systemRoot) return null
   const local = hostPath(r.local, 1024, 'windows')
-  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot, ...(local ? { local } : {}) }
+  const outerShellPath = keptShellPath(r.outerShell, r.outerShellPath, systemRoot)
+  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot, ...(local ? { local } : {}), ...(outerShellPath ? { outerShellPath } : {}) }
+}
+
+/** Lane L6's second fix round (review MAJOR F5(b)): the ssh shell's program
+ *  a Windows record keeps (`outerShellPath`), for PowerShell 7 or Git Bash:
+ *  `path` when it is a Windows path the probe's own reader names as that
+ *  shell (windows-probe.ts windowsShellOf), else null. None for cmd.exe or
+ *  Windows PowerShell, whose programs a launch takes from SystemRoot. */
+export function keptShellPath(shell: WindowsOuterShell, path: unknown, systemRoot: string): string | null {
+  if (shell !== 'pwsh' && shell !== 'git-bash') return null
+  const p = hostPath(path, 1024, 'windows')
+  if (!p) return null
+  const read = windowsShellOf(p, systemRoot)
+  return read.kind === 'shell' && read.shell === shell ? p : null
 }
 
 /** A time a record keeps: a whole number of ms after the epoch. */
@@ -1436,6 +1464,7 @@ export class RemoteMachines {
       const hashes = files.map((f) => f.sha256)
       const launch = windowsLaunchHash(hashes)
       host = { flavour: 'windows', outerShell: p.shell.shell }
+      const outerShellPath = keptShellPath(p.shell.shell, p.shellPath, p.systemRoot)
       // 3. install the three files, unless they are there already
       const known = a.known
       const inPlace = !!known && known.helper.sha256 === helper.sha256 && known.helper.hashes?.join(',') === hashes.join(',') && known.check.ok
@@ -1498,6 +1527,8 @@ export class RemoteMachines {
         flavour: 'windows', outerShell: p.shell.shell, systemRoot: p.systemRoot,
         // Lane L6's second fix round: the folder the scripts make aicc\<did>\ in, as the probe read it.
         local: p.local,
+        // And (review MAJOR F5(b)) the program of a PowerShell 7 or Git Bash ssh shell, as the probe read it.
+        ...(outerShellPath ? { outerShellPath } : {}),
         // The job reading of a Check that did not pass is not this build's: an earlier one's stays.
         ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
       }

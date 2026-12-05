@@ -128,3 +128,32 @@ describe('cmdCommandTakesTheLine: what cmd.exe would let take the CLI\'s start w
     }
   })
 })
+
+// Lane L6's second fix round (review MAJOR F5(b)): PowerShell 7's command is
+// read as Windows PowerShell reads it; Git Bash's by the sh reader, with the
+// Windows programs by their Windows names and their words as Git Bash passes
+// them on; a POSIX machine's reading is as before.
+describe('PowerShell 7 and Git Bash as the shell that runs the command', () => {
+  it('PowerShell 7 reads a command as Windows PowerShell does', () => {
+    const cases = ['pwsh', 'cmd /k', 'wsl', 'Set-Location C:\\w; pwsh -NoLogo', "& 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'", 'echo a`; pwsh', 'pwsh -File x.ps1', 'wsl ls', "echo 'pwsh'", "echo 'a b'; pwsh", 'C:\\tools\\x.exe', 'if ($x) { wsl }']
+    for (const c of cases) {
+      expect(windowsCommandOpensShell(c, 'pwsh'), c).toBe(windowsCommandOpensShell(c, 'powershell'))
+      expect(windowsSimpleCommands(c, 'pwsh'), c).toEqual(windowsSimpleCommands(c, 'powershell'))
+    }
+    expect(windowsCommandOpensShell("echo 'pwsh'", 'pwsh')).toBe(false)
+    expect(windowsCommandOpensShell("echo 'a b'; pwsh", 'pwsh')).toBe(true)
+    expect(windowsCommandOpensShell('echo a`; pwsh', 'pwsh')).toBe(false)
+  })
+
+  it('Git Bash: the sh reader, with the Windows programs by their Windows names and their words as Git Bash passes them on', () => {
+    const opens = ['cmd', 'cmd.exe', 'CMD /k', 'cmd /c dir', '/c/Windows/System32/cmd.exe', 'pwsh', 'pwsh.exe -NoLogo', 'PowerShell -NoExit -Command x', 'wsl', 'wsl ~', 'bash', 'bash.exe', 'BASH', 'env pwsh', 'command cmd', 'nohup pwsh', 'sudo pwsh', 'cd /c/work && pwsh', 'X=1 pwsh', 'ssh host', 'exec cmd //c dir', 'time pwsh.exe']
+    const steps = ['cmd //c dir', 'cmd //C "echo hi"', 'pwsh -File a.ps1', 'pwsh -c Get-Date', 'powershell -Command x', 'wsl ls', 'wsl -e true', 'cd /c/work; export X=1', "echo 'cmd'", 'echo cmd', 'C:/tools/x.exe --go', 'bash -c true', 'ssh host true', 'command -v pwsh']
+    for (const c of opens) expect(windowsCommandOpensShell(c, 'git-bash'), c).toBe(true)
+    for (const c of steps) expect(windowsCommandOpensShell(c, 'git-bash'), c).toBe(false)
+  })
+
+  it('a POSIX machine\'s reading is as before: no Windows name in its sh reader, in any of its simple commands', () => {
+    for (const c of ['cmd', 'pwsh.exe', 'BASH', 'cd x; cmd', 'cd x; BASH', 'true; pwsh.exe', 'cd x; bash.exe', 'true; true; CMD']) expect(postCommandOpensShell(c), c).toBe(false)
+    for (const c of ['bash', 'cd x; bash', 'cd x; su -', 'true; true; zsh']) expect(postCommandOpensShell(c), c).toBe(true)
+  })
+})

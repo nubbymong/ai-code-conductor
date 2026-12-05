@@ -283,7 +283,7 @@ describe('L6.4: a plain or partner terminal on a Windows machine starts its own 
 
   it('PowerShell 7 or Git Bash, whose path the record does not keep, or no ssh shell read, is refused with a sentence that names it', () => {
     for (const [outerShell, name] of [['pwsh', 'PowerShell 7'], ['git-bash', 'Git Bash'], [undefined, 'not read']] as const) {
-      expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false }, TERMINAL, undefined, 80, 24), String(outerShell)).toThrow(`the record of win.lan does not keep where its ssh shell (${name}) is, so a terminal there does not start through the session helper in this preview`)
+      expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false }, TERMINAL, undefined, 80, 24), String(outerShell)).toThrow(`the record of win.lan does not keep where its ssh shell (${name}) is, so a terminal there does not start through the session helper; press Check on its card`)
     }
     // A record whose shell is not Windows PowerShell's full path is not trusted as it.
     expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell: 'powershell', shell: 'powershell.exe' }, { partner: false }, TERMINAL, undefined, 80, 24)).toThrow(/does not keep where its ssh shell \(Windows PowerShell\) is/)

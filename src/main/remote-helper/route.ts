@@ -269,10 +269,20 @@ export const ROUTE_WHY = {
   postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
   /** 2.1.3-beta.30 (plan C7, step L6.5; lane L6's fix round): a post-connect
    *  command on a Windows machine whose ssh shell (its OpenSSH DefaultShell,
-   *  as its last Check read it) is neither of the two the session helper
-   *  runs one in there (postConnectShell): PowerShell 7, Git Bash, or one
-   *  not read. */
-  windowsPostCommandShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is not cmd.exe or Windows PowerShell, and the session helper runs a post-connect command only in one of those there in this preview',
+   *  as its last Check read it) the session helper cannot run one in there
+   *  (postConnectShell). Lane L6's second fix round (review MAJOR F5(b)):
+   *  PowerShell 7 and Git Bash run one when the record keeps their program,
+   *  so this is a record that does not (one of an earlier build, until its
+   *  next Check). */
+  windowsPostCommandShell: 'its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell',
+  /** 2.1.3-beta.30 (lane L6's second fix round, review MAJOR F5(b)): a CLI
+   *  tab's post-connect command on a Windows machine whose ssh shell is Git
+   *  Bash. The command itself would run there (a Terminal only tab's does),
+   *  but the CLI's start after it would not be the CLI's own: Git Bash
+   *  rewrites a value that looks like a folder, and starts a command file
+   *  (a .cmd) through cmd.exe by its own quoting. Named without the CLI's
+   *  name: Claude Code's tab and the other CLI's read it alike. */
+  windowsGitBashCli: 'its post-connect command would run in Git Bash, its Windows machine\'s ssh shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there in this preview',
   /** 2.1.3-beta.30 (plan step L6.5; lane L6's fix round): a Terminal only
    *  tab's container entry on a Windows machine. The entry the app composes
    *  is sh text, which no Windows wrapper runs. */
@@ -370,7 +380,8 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
-  windowsPostCommandShell: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart',
+  windowsPostCommandShell: 'press Check on the Machines page, then Restart',
+  windowsGitBashCli: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart',
   windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
   windowsCmdPercent: 'write its config\'s post-connect command without %, or remove it, then Restart',
   windowsCmdLine: 'make its config\'s post-connect command one line without rem, if, for or a label, with its quotes and brackets closed and each command and redirection whole, or remove it, then Restart',
@@ -399,10 +410,15 @@ export const MARKED_STEP = {
  * PowerShell, the two whose program the record keeps
  * (session.ts windowsOuterShellProgram); elsewhere its login shell when
  * that is of the sh family. None otherwise: such a tab keeps the usual path
- * (`postCommandShell`).
+ * (`postCommandShell`). Lane L6's second fix round (review MAJOR F5(b)):
+ * PowerShell 7 and Git Bash too, when the record keeps that shell's program
+ * (machines.ts outerShellPath; none: `windowsPostCommandShell`, press Check).
  */
-export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'shellIsSh'>): 'sh' | WindowsPostConnectShell | undefined {
-  if (hostFlavour(m) === 'windows') return m.outerShell === 'cmd' || m.outerShell === 'powershell' ? m.outerShell : undefined
+export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'shellIsSh' | 'outerShellPath'>): 'sh' | WindowsPostConnectShell | undefined {
+  if (hostFlavour(m) === 'windows') {
+    if (m.outerShell === 'cmd' || m.outerShell === 'powershell') return m.outerShell
+    return (m.outerShell === 'pwsh' || m.outerShell === 'git-bash') && !!m.outerShellPath ? m.outerShell : undefined
+  }
   return m.shellIsSh ? 'sh' : undefined
 }
 
@@ -478,6 +494,10 @@ export function routeSshTab(i: RouteInput): Route {
   const windows = hostFlavour(i.machine) === 'windows'
   if (container && windows) return today('windowsContainer')
   if (postCommand && runsIn === undefined) return today(windows ? 'windowsPostCommandShell' : 'postCommandShell')
+  // Lane L6's second fix round (review MAJOR F5(b)): Git Bash runs a
+  // Terminal only tab's command; a CLI tab's keeps the usual path, since the
+  // CLI's start after it would not be the CLI's own (`windowsGitBashCli`).
+  if (postCommand && !i.shellOnly && runsIn === 'git-bash') return today('windowsGitBashCli')
   // D8 runs a CLI tab's command as a step before the CLI: one that opens a
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.

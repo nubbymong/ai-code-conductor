@@ -124,7 +124,7 @@ describe('the Windows probe\'s reader (C2, C8, C11)', () => {
       ok: true,
       probe: {
         arch: 'AMD64', archMachine: 'AMD64', account: 'BUILD-PC\\dev', home: 'C:\\Users\\dev', local: 'C:\\Users\\dev\\AppData\\Local',
-        systemRoot: 'C:\\Windows', missing: [], shell: { kind: 'shell', shell: 'cmd' }, powershell: '5.1.26100.2161',
+        systemRoot: 'C:\\Windows', missing: [], shell: { kind: 'shell', shell: 'cmd' }, shellPath: '', powershell: '5.1.26100.2161',
         clis: new Map([['claude', 'C:\\Users\\dev\\.local\\bin\\claude.exe']]),
       },
     })
@@ -210,6 +210,7 @@ describe('the Windows probe\'s reader (C2, C8, C11)', () => {
       expect(windowsShellOf(path, 'C:\\Windows'), path).toEqual(want)
       const r = readWindowsProbe(answer({ shell: hex(path) }), CLIS)
       expect(r.ok && r.probe.shell, path).toEqual(want)
+      expect(r.ok && r.probe.shellPath, path).toBe(path)
     }
     expect(readWindowsProbe(answer({ shell: hex('C:\\a\u0000b') }), CLIS)).toEqual({ ok: false, key: 'shell', why: 'off' })
   })
