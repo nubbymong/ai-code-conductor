@@ -274,7 +274,6 @@ export const ROUTE_WHY = {
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
-  windowsHost: 'its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview',
   /** 2.1.3-beta.30 (plan step L6.5; named by lane L1, given by no rule
    *  yet): on a Windows machine, a config that saves a sudo password and
    *  has a post-connect command of its own, whether or not the command
@@ -336,7 +335,6 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
-  windowsHost: 'point its config at a Linux or Mac machine, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -405,7 +403,11 @@ export function routeSshTab(i: RouteInput): Route {
     const problem = i.passwordSignIn === undefined ? PASSWORD_SIGN_IN_ABSENT : i.passwordSignIn
     if (problem !== null) return today('password', MARKED_STEP.end, problem)
   }
-  if (ssh.remoteOs === 'windows') return today('windowsHost')
+  // 2.1.3-beta.30 (plan step L5.6): a Windows machine is read from its
+  // record, not from its config's remote OS: its Check read the system, the
+  // ssh shell (a record keeps only one the form table has) and whether a
+  // holder there outlives its connection (logoutCleanUp, from its job
+  // reading), which the rules below use as they use any machine's.
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
   const bundled = i.bundledSha256(i.machine)

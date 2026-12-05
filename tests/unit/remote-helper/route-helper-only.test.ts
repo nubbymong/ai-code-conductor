@@ -46,7 +46,6 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   // its sudo).
   ['postCommandShell', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' }, machine: { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } }],
   ['password', { ssh: { ...PLAIN, password: 'pw' } }],
-  ['windowsHost', { ssh: { ...PLAIN, remoteOs: 'windows' } }],
   ['notAdded', { machine: undefined }],
   ['notChecked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }],
   ['noHelper', { bundledSha256: () => null }],
@@ -67,12 +66,13 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
     })
   }
 
-  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac, and a machine's helper is its row's (its
-  // system and architecture), so the Windows-host and no-helper words say so.
-  it('the Windows-host and no-helper reasons and steps name Linux and Mac machines, and a machine by its system and architecture', () => {
-    expect(ROUTE_WHY.windowsHost).toBe('its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview')
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): a machine's helper is its row's (its system and
+  // architecture), so the no-helper words say so. 2.1.3-beta.30 (plan step L5.6): a Windows machine is
+  // read from its record, so no reason names a config's remote OS.
+  it('the no-helper reason and step name a machine by its system and architecture; no reason names a remote OS', () => {
+    expect(Object.keys(ROUTE_WHY)).not.toContain('windowsHost')
+    expect(Object.values(ROUTE_WHY).some((w) => /remote OS/.test(w))).toBe(false)
     expect(ROUTE_WHY.noHelper).toBe("this build of the app carries no session helper for its machine's system and architecture")
-    expect(HELPER_ONLY_STEP.windowsHost).toBe('point its config at a Linux or Mac machine, then Restart')
     expect(HELPER_ONLY_STEP.noHelper).toBe('use a machine whose system and architecture this build carries a session helper for')
   })
 

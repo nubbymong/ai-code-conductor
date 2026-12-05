@@ -217,27 +217,26 @@ describe('remote machines: the records file', () => {
 })
 
 describe('remote machines: the Add list', () => {
-  it('offers each saved SSH config, and says why a password, Windows or broken one cannot be added', () => {
+  it('offers each saved SSH config, and says why a password or broken one cannot be added (from 2.1.3-beta.30 a Windows one is offered)', () => {
     const c = machines(new FakeSsh(linuxHost())).candidates(CONFIGS)
-    expect(c.map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', false], ['cfg-win', false], ['cfg-bad', false]])
+    expect(c.map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', false], ['cfg-win', true], ['cfg-bad', false]])
     expect(c[1].why).toMatch(/password/)
-    expect(c[2].why).toMatch(/Windows/)
+    expect(c[2].why).toBeUndefined()
     expect(c[3].why).toMatch(/host name/)
   })
 
-  // 2.1.3-beta.29 (lead's call, L7.2 review): the preview takes Linux and Mac
-  // machines, so a Windows host's refusal says so, in the words route.ts uses
-  // for its own Windows refusal. The same config with a Unix remote is
-  // addable, so its remote OS is what stops the Windows one; Add asks the list
-  // first, so the refusal comes before anything reaches the machine.
-  it('a key sign-in config whose remote OS is Windows is refused, in words that name Linux and Mac machines; the same config on a Unix remote is addable', async () => {
+  // 2.1.3-beta.30 (plan step L5.4): a config whose remote OS is Windows is
+  // offered as any other; its question is for a Windows machine (plan C12),
+  // so a build that carries no Windows helper says so at prepare, before
+  // anything reaches the machine. The same config on a Unix remote asks the
+  // question for a Linux machine or a Mac.
+  it('a key sign-in config whose remote OS is Windows is offered; a build with no Windows helper says so before anything reaches the machine', async () => {
     const config = (remoteOs: string) => [{ id: 'cfg-host', label: 'Host', sessionType: 'ssh', sshConfig: { host: 'host.lan', port: 22, username: 'dev', remoteOs } }]
-    const WHY = 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: false, why: WHY })
+    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
     expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
-    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: WHY })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' })
     expect(ssh.calls).toEqual([])
     expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
   })
@@ -253,7 +252,7 @@ describe('remote machines: a config that keeps a password (2.1.3-beta.26, planni
     const ssh = new FakeSsh(linuxHost())
     ssh.signIn = signInOf([])
     const m = machines(ssh)
-    expect(m.candidates(CONFIGS).map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', true], ['cfg-win', false], ['cfg-bad', false]])
+    expect(m.candidates(CONFIGS).map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', true], ['cfg-win', true], ['cfg-bad', false]])
     const q = await m.prepare(CONFIGS, 'cfg-pass')
     if (!q.ok) throw new Error(q.message)
     expect((await m.add(q.token)).ok).toBe(true)

@@ -65,21 +65,24 @@
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
-import { HELPER_FOLDER_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
+import { HELPER_FOLDER_RE, RESULT_PREFIX, SHA256_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
 import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, sshUserProblem, targetProblem,
-  type ExecResult, type SshRunner, type SshTarget,
+  type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
-import { readProbeRelease, readRecordRelease } from './os-release'
+import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
-import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
+import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, windowsShellName } from '../../shared/remote-machines'
+import type { ScriptHost } from './host-scripts'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, type WindowsLanguageMode } from './windows-probe'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -105,8 +108,15 @@ export interface RemoteMachineRecord {
   path: string
   lang: string | null
   /** The helper installed there: its file (its manifest path, the row of the
-   *  machine's system and architecture), version, SHA-256 and folder. */
-  helper: { path: string; version: string; sha256: string; folder: string }
+   *  machine's system and architecture), version, SHA-256 and folder.
+   *  2.1.3-beta.30 (plan step L5.3), Windows only: `hashes`, the SHA-256 of
+   *  the row's three files in WINDOWS_HELPER_FILES' order (the helper's
+   *  first), from which its launchers' one hash is made (launchHash). */
+  helper: { path: string; version: string; sha256: string; folder: string; hashes?: string[] }
+  /** 2.1.3-beta.30 (plan C4): a Linux distribution of WSL reached through
+   *  its own ssh server; its card says a session there lasts only while
+   *  Windows keeps the distribution running. */
+  wslOwnServer?: true
   /** The last Add or Check: when, whether it passed, why not, and (from
    *  2.1.3-beta.23, aicc_planning#464) `unreachable` when its ssh could not
    *  reach the machine at all (no answer, no route, refused, a name not
@@ -228,10 +238,16 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  says. 2.1.3-beta.29 (plan decision D8): a Mac has no logind and no
  *  loginctl, and a holder there outlives the login that started it (probe
  *  P3, and the CI leg's keep-through-a-quit run on every aggregate), so a
- *  Darwin record reads `off` whatever its Check read. */
+ *  Darwin record reads `off` whatever its Check read. 2.1.3-beta.30 (plan
+ *  step L5.6): a Windows machine has no logind; what decides there is
+ *  whether a holder its Check started left the ssh logon's job (its
+ *  `jobReading`): `left` reads `off`, as it outlives the connection that
+ *  started it; `stayed`, or no reading, reads `on`, so every holder there
+ *  starts from an exec kept open for it and no SSH Persistent tab is kept. */
 export type LogoutCleanUp = 'on' | 'off' | 'unknown' | 'unread'
-export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): LogoutCleanUp {
+export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): LogoutCleanUp {
   if (m.os === 'Darwin') return 'off'
+  if (m.os === WINDOWS_SYSTEM) return m.jobReading === 'left' ? 'off' : 'on'
   const l = m.logind
   if (!l) return 'unknown'
   if (l.kill === 'no') return 'off'
@@ -239,15 +255,24 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | '
   return 'unread'
 }
 
+/** A Windows card's line where its SSH Persistent tabs are kept (screen S3). */
+export const WINDOWS_KEPT_NOTE = 'SSH Persistent tabs are kept here after a disconnect, until you end them.'
+/** A Windows card's line where they are not (screen S3): its machine ends
+ *  a holder with the connection that started it. */
+export const WINDOWS_NOT_KEPT_NOTE = 'SSH Persistent tabs are not kept here (no re-attach). This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.'
+
 /** The card's line for a machine where SSH Persistent tabs are not kept
  *  until ended by the helper (logind), or undefined where they are. From
  *  planning #489 an `on` machine takes them through the helper not kept ("no
  *  re-attach"); an `unread` one keeps them on the usual path, as before
  *  (planning #489's review), but for a Codex session, which has none and goes
  *  through the helper not kept; an `unknown` one keeps them on the usual
- *  path until a Check. A Mac reads `off` (D8), so its card has no line. */
-export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): string | undefined {
+ *  path until a Check. A Mac reads `off` (D8), so its card has no line.
+ *  2.1.3-beta.30 (plan step L5.6, screen S3): a Windows card always has one,
+ *  which names no logind: kept (muted) or not kept (a warning). */
+export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): string | undefined {
   const c = logoutCleanUp(m)
+  if (m.os === WINDOWS_SYSTEM) return c === 'off' ? WINDOWS_KEPT_NOTE : WINDOWS_NOT_KEPT_NOTE
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
   if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
@@ -392,7 +417,8 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096, flavour),
     ...(r.claudePath !== null && typeof r.claudeVersion === 'string' && RECORD_VERSION_RE.test(r.claudeVersion) ? { claudeVersion: r.claudeVersion } : {}),
     path: p, lang: typeof r.lang === 'string' && LANG_RE.test(r.lang) ? r.lang : null,
-    helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder },
+    helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder, ...(windows ? readHelperHashes(helper.hashes, helper.sha256) : {}) },
+    ...(!windows && r.wslOwnServer === true ? { wslOwnServer: true as const } : {}),
     check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
@@ -403,6 +429,74 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
 
 /** The system a Windows record names (manifest.ts HostSystem). */
 const WINDOWS_SYSTEM: HostSystem = 'Windows'
+
+/** 2.1.3-beta.30 (plan step L5.3): a Windows record's three file hashes,
+ *  read strictly: three SHA-256s, the helper's first; else none (its
+ *  launchers then report a mismatch, and its next Check installs again). */
+function readHelperHashes(v: unknown, sha256: string): { hashes?: string[] } {
+  if (!Array.isArray(v) || v.length !== WINDOWS_HELPER_FILES.length || v[0] !== sha256) return {}
+  return v.every((h) => typeof h === 'string' && SHA256_RE.test(h)) ? { hashes: [...(v as string[])] } : {}
+}
+
+/** 2.1.3-beta.30 (plan step L5.5): the one hash a machine's launchers check
+ *  before every start: its helper's SHA-256 on a POSIX machine; on a Windows
+ *  one, the launch hash of its three files (scripts-windows.ts
+ *  windowsLaunchHash). Every caller that runs a launcher on a machine passes
+ *  this, never `helper.sha256` alone. */
+export function launchHash(m: Pick<RemoteMachineRecord, 'flavour' | 'helper'>): string {
+  return m.flavour === 'windows' && m.helper.hashes?.length === WINDOWS_HELPER_FILES.length ? windowsLaunchHash(m.helper.hashes) : m.helper.sha256
+}
+
+/** The same for one of this build's helpers: a row with files beside its
+ *  helper (a Windows row) by all of its files. */
+function bundledLaunchHash(h: BundledHostHelper): string {
+  return h.extras ? windowsLaunchHash([h.sha256, ...h.extras.map((e) => e.sha256)]) : h.sha256
+}
+
+/** The script host a machine's execs name (host-scripts.ts): its flavour
+ *  and, on a Windows machine, its outer shell. */
+function scriptHost(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
+  return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
+}
+
+/** The CLI names the Windows probe looks for (its `L` value, plan C4). */
+export const WINDOWS_PROBE_CLIS = 'claude,codex'
+
+/** The first Windows build the session helper runs on: Windows 10 version
+ *  1809 and Windows Server 2019, the first with the pseudo console and an
+ *  OpenSSH server of Windows' own. */
+export const WINDOWS_MIN_BUILD = 17763
+
+/** 2.1.3-beta.30 (plan step L5.6, screen S5): why a Windows machine is not
+ *  added, in short plain words. Each is the Add's or the Check's whole
+ *  answer, on its card. */
+export const WINDOWS_TEXT = {
+  oldWindows: (build: number) => `It runs Windows build ${build}. The session helper needs Windows 10 version 1809 (build ${WINDOWS_MIN_BUILD}) or later, or Windows Server 2019 or later.`,
+  language: (mode: WindowsLanguageMode | null) => `PowerShell there runs in ${mode ?? 'a restricted language mode'} (a policy there sets it), and the session helper needs FullLanguage.`,
+  unknownShell: (path: string) => `Its OpenSSH DefaultShell is ${path}, a shell the session helper does not know. Set it to cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash, then Add again.`,
+  wslShell: (path: string) => `Its OpenSSH DefaultShell starts WSL (${path}), and a session there would end when Windows stops WSL. Set the DefaultShell to cmd.exe or PowerShell to add Windows itself, or add the Linux distribution through its own ssh server.`,
+  wslFronted: 'It is WSL behind the Windows ssh server, and a session there would end when Windows stops WSL. Set the DefaultShell to cmd.exe or PowerShell to add Windows itself, or add the Linux distribution through its own ssh server.',
+  missing: (names: readonly string[]) => `Its Windows sign-in over SSH has no ${names.join(', ')} set, which the session helper needs.`,
+  posixLayer: (os: string) => `It answers as ${os}, a POSIX layer on Windows, and PowerShell there did not answer, so the session helper cannot run there.`,
+  blocked: (why: string) => `Windows there did not start the session helper from your local application data folder; a policy there may block programs in it (${why})`,
+  otherSystem: 'It is not the system it was when it was added. Remove it and add it again.',
+  unread: (key: string, why: 'missing' | 'not-hex' | 'off') => `It gave an answer the session helper does not read (its ${key} line ${why === 'missing' ? 'is missing' : why === 'not-hex' ? 'is not hex' : 'is not in its form'}).`,
+}
+
+/** The selftest result's job reading (helper selftest.rs: `outside`, it
+ *  left the ssh logon's job; `inside`, it stayed), as a record keeps it
+ *  (host-flavour.ts WindowsJobReading); undefined for none or another word. */
+export function selfTestJob(text: string, nonce: string): WindowsJobReading | undefined {
+  const prefix = `${RESULT_PREFIX} ${nonce} `
+  const line = text.split(/\r?\n/).find((l) => l.startsWith(prefix))
+  if (!line) return undefined
+  try {
+    const job = (JSON.parse(line.slice(prefix.length)) as { job?: unknown }).job
+    return job === 'outside' ? 'left' : job === 'inside' ? 'stayed' : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** 2.1.3-beta.30 (plan lane L1): a Windows record's own fields, read
  *  strictly: its outer shell and its Windows folder must read, or the
@@ -641,6 +735,14 @@ const REFUSED: Record<string, string> = {
   'cannot-link': 'a link in the account\'s folder could not be made',
   'settings-is-a-folder': 'a folder there has the name of the account\'s settings file',
   'bad-profile': 'the account\'s id is not one the app makes',
+  // 2.1.3-beta.30 (plan steps L5.3 and L5.5): the Windows table's own words (scripts-windows.ts).
+  'local-folder': 'its local application data folder is not on a drive',
+  'folder-not-private': 'the helper\'s folder there is not a private folder of yours',
+  'cannot-make-folder': 'the helper\'s folder could not be made there',
+  'no-stdin-reader': 'PowerShell there gave no way to read the upload',
+  'file-in-use': 'a file in the helper\'s folder there is in use',
+  'helper-folder-not-a-folder': 'the helper\'s folder there is not a real folder',
+  'language-mode': 'PowerShell there does not run in FullLanguage',
 }
 
 /** A refusal word a script printed, as a sentence. */
@@ -741,15 +843,35 @@ interface Pending {
   /** 2.1.3-beta.26 (planning #487): the config keeps a password itself; else
    *  the Add's first connection signs in by key as before (askpass.ts). */
   ownPassword: boolean
+  /** 2.1.3-beta.30 (plan C12): the system the question was for, and so the
+   *  probe that goes first (windows-probe.ts firstProbe). `offered` holds
+   *  only that system's rows. */
+  system: HostFlavour
+}
+
+/** 2.1.3-beta.30 (plan C12): whether a helper is for a Windows row. */
+function isWindowsHelper(h: BundledHostHelper): boolean {
+  return hostHelperRowById(h.id)?.os === WINDOWS_SYSTEM
 }
 
 /** The question asked before anything is sent, as the card of the machine
  *  being added shows it under Details (2.1.3-beta.23, aicc_planning#464; the
  *  card's question names the machine by its config's name): each file this
  *  build may send, with its size and the first 12 of its SHA-256; the
- *  machine's own answer picks one. */
-export function consentDetails(helpers: readonly BundledHostHelper[]): string[] {
+ *  machine's own answer picks one. 2.1.3-beta.30 (plan C12, screen S4): a
+ *  question for a Windows machine names the helper with its two console
+ *  files, and the folder under AppData\Local. */
+export function consentDetails(helpers: readonly BundledHostHelper[], system: HostFlavour = 'posix'): string[] {
   const size = (h: BundledHostHelper) => `${rowName(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
+  if (system === 'windows') {
+    return [
+      helpers.length > 1
+        ? `The session helper, ${helpers.map(size).join(' or ')}, whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.`
+        : `The session helper for ${size(helpers[0])}, and its two console files, conpty.dll and OpenConsole.exe.`,
+      'The folder is under AppData\\Local there. No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.',
+      `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${rowName(h)})`).join(' · ')}`,
+    ]
+  }
   const which = helpers.length > 1
     ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
     : `${size(helpers[0])}; this build carries no other, so only a machine of that kind can be added`
@@ -760,11 +882,19 @@ export function consentDetails(helpers: readonly BundledHostHelper[]): string[] 
   ]
 }
 
-/** The SHA-256 of each helper, by its row's id. */
+/** The SHA-256 of each helper, by its row's id: from 2.1.3-beta.30 its
+ *  launch hash, which for a Windows row covers its three files. */
 function hashesOf(helpers: readonly BundledHostHelper[]): Partial<Record<HostRowId, string>> {
   const out: Partial<Record<HostRowId, string>> = {}
-  for (const h of helpers) out[h.id] = h.sha256
+  for (const h of helpers) out[h.id] = bundledLaunchHash(h)
   return out
+}
+
+/** 2.1.3-beta.30 (plan C12, screen S4): the sentence a question asked again
+ *  leads with, once a machine turned out to be the other system. */
+export function askAgainText(label: string, os: string): string {
+  const kind = os === WINDOWS_SYSTEM ? 'a Windows machine' : os === 'Darwin' ? 'a Mac' : 'a Linux machine'
+  return `${label} is ${kind}, so different files go there. Nothing was installed yet.`
 }
 
 export const CONSENT_TTL_MS = 10 * 60_000
@@ -772,8 +902,11 @@ export const CONSENT_TTL_MS = 10 * 60_000
 /** When a probe last answered, and (when it was not refused) what it read of the machine's system. */
 interface ProvisionSeen { at: number; release?: HostRelease }
 /** A provision that did not pass: why; `unreachable` when its ssh reached
- *  nothing; `seen` once the machine's probe answered (2.1.3-beta.23). */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen }
+ *  nothing; `seen` once the machine's probe answered (2.1.3-beta.23).
+ *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
+ *  system its question was for, before anything was sent: the helper of the
+ *  machine's row, and what the probe read, for the question asked again. */
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease } }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -839,7 +972,11 @@ export class RemoteMachines {
         ...(board ? { board } : {}),
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
         reachable: m.check.unreachable !== true,
-        ...(persistentNote(m) ? { persistentNote: persistentNote(m) } : {}),
+        ...(persistentNote(m) ? { persistentNote: persistentNote(m), persistentTone: persistentNote(m) === WINDOWS_KEPT_NOTE ? 'none' as const : 'warn' as const } : {}),
+        // 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell, on its system line.
+        ...(m.flavour === 'windows' && m.outerShell ? { shell: windowsShellName(m.outerShell) } : {}),
+        // 2.1.3-beta.30 (plan C4): a WSL distribution through its own ssh server.
+        ...(m.wslOwnServer ? { wslNote: REMOTE_WSL_NOTE } : {}),
         // Only while its last Check passed and this build holds a file for it:
         // the line says its Terminal only tabs run through the helper, which
         // route.ts does for a checked machine holding this build's file and no
@@ -872,9 +1009,9 @@ export class RemoteMachines {
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       const why = problem ? `It cannot be added: ${problem}.`
         : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
-          : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
-            : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
-              : undefined
+          // 2.1.3-beta.30 (plan step L5.4): a config whose remote OS is Windows is added as any other.
+          : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
+            : undefined
       out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })
     }
     return out
@@ -903,10 +1040,33 @@ export class RemoteMachines {
     // (OpenSSH 10.6, a backslash); the question is not asked then.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: `It cannot be added: ${userProblem}.` }
+    // 2.1.3-beta.30 (plan C12): the question is for the system the config
+    // names (its remote OS set to Windows, or not), and names only that
+    // system's files; a machine that turns out to be the other system is
+    // asked again before anything is sent (add).
+    const system = firstProbe(s.remoteOs)
+    const helpers = b.helpers.filter((h) => isWindowsHelper(h) === (system === 'windows'))
+    if (helpers.length === 0) return { ok: false, message: system === 'windows' ? 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' : 'This build of the app carries no session helper for a Linux machine or a Mac.' }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true })
-    return { ok: true, token, target: cand.target, details: consentDetails(b.helpers) }
+    this.pending.set(token, { target, label: cand.label, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
+    return { ok: true, token, target: cand.target, details: consentDetails(helpers, system), ...(system === 'windows' ? { system, lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET } : {}) }
+  }
+
+  /** 2.1.3-beta.30 (plan C12, screen S4): the question asked again for a
+   *  machine that is not the system its first question was for: a new
+   *  one-time token for the files of the machine's own row alone. */
+  private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
+    for (const [k, q] of this.pending) if (q.expires <= this.now()) this.pending.delete(k)
+    const token = this.rand()
+    this.pending.set(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system })
+    return {
+      ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
+      details: consentDetails([again.helper], again.system),
+      ...(again.system === 'windows' ? { system: 'windows' as const, lead: [...WINDOWS_CONSENT_LEAD] } : {}),
+      seen: { kind: machineKind(again.os, again.release), os: systemName(again.os, again.release), arch: archName(again.arch) },
+      again: askAgainText(p.label, again.os),
+    }
   }
 
   /** Steps 2 to 5, on the token prepare made (the user's yes). */
@@ -928,7 +1088,13 @@ export class RemoteMachines {
       const now = hashesOf(b.helpers)
       for (const [id, sha256] of Object.entries(p.offered)) if (now[id as HostRowId] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       const did = this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
+      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
+      // 2.1.3-beta.30 (plan C12): the other system's machine: nothing was sent; the question again, for its own files.
+      if (!made.ok && made.again) {
+        const ask = this.askAgain(p, made.again)
+        this.deps.log(`[remote-helper] ${key} is ${made.again.os}, not the system its question was for; asked again`)
+        return { ok: false, message: ask.again ?? '', again: ask }
+      }
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
       const f = this.load()
@@ -1009,7 +1175,7 @@ export class RemoteMachines {
     const install = this.installId()
     // The holders first: a session still held there keeps the folder.
     const nonce = newNonce()
-    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, m.helper.sha256])
+    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, launchHash(m)], { host: scriptHost(m) })
     const failed = this.sshFailed(m.host, listed)
     // 2.1.3-beta.20 section 5: marked, so the card asks again in the
     // not-answering words, with Remove anyway (`forget`).
@@ -1028,7 +1194,7 @@ export class RemoteMachines {
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
     }
-    const removed = await this.runRemove(target, m.did, install)
+    const removed = await this.runRemove(target, m.did, install, scriptHost(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
     this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
@@ -1043,9 +1209,9 @@ export class RemoteMachines {
     try { this.deps.forgotten?.(m.did) } catch { /* the app's own */ }
   }
 
-  private async runRemove(target: SshTarget, did: string, install: string): Promise<RemoteActionResult> {
+  private async runRemove(target: SshTarget, did: string, install: string, host?: ScriptHost): Promise<RemoteActionResult> {
     const nonce = newNonce()
-    const r = await runScript(this.deps.runner, target, 'remove', [nonce, did, install])
+    const r = await runScript(this.deps.runner, target, 'remove', [nonce, did, install], host ? { host } : {})
     const failed = this.sshFailed(target.host, r)
     if (failed) return { ok: false, message: `${target.host} could not be reached: ${failed}.` }
     const res = readScriptResult(r.stdout, nonce)
@@ -1062,16 +1228,18 @@ export class RemoteMachines {
    * one named for its row). `first`: the machine's first connection (a host
    * key not known yet is kept); a failure then removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledHostHelper[]; offered?: Partial<Record<HostRowId, string>>; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledHostHelper[]; offered?: Partial<Record<HostRowId, string>>; system?: HostFlavour; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
     // 2.1.3-beta.23: set once the probe answered, so every refusal after it
     // says when the machine last answered, and what it read of its system.
     let seen: ProvisionSeen | undefined
+    // 2.1.3-beta.30: the scripts' table once the machine is known to be Windows.
+    let host: ScriptHost | undefined
     const no = (message: string): ProvisionRefused => ({ ok: false, message, ...(seen ? { seen } : {}) })
     const fail = async (message: string, cleanUp: boolean): Promise<ProvisionRefused> => {
       if (cleanUp) {
-        const gone = await this.runRemove(target, did, install).catch(() => ({ ok: false, message: '' }))
+        const gone = await this.runRemove(target, did, install, host).catch(() => ({ ok: false, message: '' }))
         if (!gone.ok) this.deps.log(`[remote-helper] ${target.host}: what the failed Add made could not be removed (${gone.message})`)
       }
       return no(message)
@@ -1080,18 +1248,153 @@ export class RemoteMachines {
     // to one that refuses its user name says so, in the app's words.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: `${target.host} could not be reached: ${userProblem}.` }
-    // 2. probe
+    // 2. probe, in the C4 order (2.1.3-beta.30, plan step L5.4;
+    // windows-probe.ts): the sh probe first, unless the question was for a
+    // Windows machine or the record is one. A second probe reuses the first
+    // one's sign-in and the host key it kept: it is never a first connection.
     let nonce = newNonce()
     // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
     // password only from the config it is from (askpass.ts LeaseOptions).
-    const probed = await runScript(this.deps.runner, target, 'probe', [nonce, did, install], { firstConnection: a.first, ...(a.first && a.ownPassword ? { ownPassword: true } : {}) })
-    const pf = this.sshFailed(target.host, probed)
+    const firstOpts = { firstConnection: a.first, ...(a.first && a.ownPassword ? { ownPassword: true } : {}) }
+    const againOpts = a.first && a.ownPassword ? { ownPassword: true } : {}
+    const probeAs = async (system: HostFlavour, opts: { firstConnection?: boolean; ownPassword?: boolean }): Promise<{ r: ExecResult; res: ScriptResult | null }> => {
+      const n = newNonce()
+      const r = system === 'windows'
+        ? await runScript(this.deps.runner, target, 'probe', [n, did, install, WINDOWS_PROBE_CLIS], { ...opts, host: { flavour: 'windows' } })
+        : await runScript(this.deps.runner, target, 'probe', [n, did, install], opts)
+      return { r, res: sshFailure(r) ? null : readScriptResult(r.stdout, n) }
+    }
+    const startWindows = (a.system ?? a.known?.flavour ?? 'posix') === 'windows'
+    const probed = await probeAs(startWindows ? 'windows' : 'posix', firstOpts)
+    const pf = this.sshFailed(target.host, probed.r)
     // Its ssh reached nothing (no answer, no route, refused, a name not
     // found): the card reads Not reachable. One this computer could not start,
     // or a sign-in or host key the machine refused, had an answer or none to have.
-    if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.`, ...(!probed.notStarted && !isFinalSshFailure(probed) ? { unreachable: true as const } : {}) }
-    const probe = readScriptResult(probed.stdout, nonce)
-    if (!probe) return no(`${target.host} did not answer the session helper's questions (is /bin/sh there?).`)
+    if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.`, ...(!probed.r.notStarted && !isFinalSshFailure(probed.r) ? { unreachable: true as const } : {}) }
+    let probe: ScriptResult | null = null
+    let windows: ScriptResult | null = null
+    let wsl = false
+    if (!startWindows) {
+      const reading = readPosixProbe(probed.res)
+      if (reading.next === 'refuse') { seen = { at: this.now() }; return no(WINDOWS_TEXT.wslFronted) }
+      if (reading.next === 'posix') {
+        probe = probed.res
+        wsl = reading.wsl === 'own-server'
+      } else {
+        const w = await probeAs('windows', againOpts)
+        if (readWindowsAnswer(w.res).next === 'windows') windows = w.res
+        else if (reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(probed.res?.values.get('os'), 64) ?? 'MINGW')) }
+        // The sh probe's own refusal stands (a home folder check), or there was no answer at all.
+        else probe = probed.res
+      }
+    } else if (readWindowsAnswer(probed.res).next === 'windows') {
+      windows = probed.res
+    } else {
+      const sh = await probeAs('posix', againOpts)
+      const reading = readPosixProbe(sh.res)
+      if (reading.next === 'refuse') { seen = { at: this.now() }; return no(WINDOWS_TEXT.wslFronted) }
+      if (reading.next === 'windows' && reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(sh.res?.values.get('os'), 64) ?? 'MINGW')) }
+      probe = sh.res
+      wsl = reading.next === 'posix' && reading.wsl === 'own-server'
+    }
+    if (a.known && (a.known.flavour === 'windows') !== (windows !== null) && (windows !== null || probe?.ok === true)) { seen = { at: this.now() }; return no(WINDOWS_TEXT.otherSystem) }
+    if (windows) {
+      // 2.1.3-beta.30 (plan steps L5.3 to L5.6): a Windows machine.
+      const w = windows
+      seen = w.ok ? { at: this.now(), release: readProbeRelease(w.values) } : { at: this.now() }
+      if (!w.ok) return no(w.refused === 'language-mode' ? WINDOWS_TEXT.language(windowsLanguageOf(w.values)) : `${target.host} was not used: ${refusalText(w.refused)}.`)
+      const build = Number(hexText(w.values.get('CurrentBuildNumber'), 16) ?? '')
+      if (Number.isSafeInteger(build) && build > 0 && build < WINDOWS_MIN_BUILD) return no(WINDOWS_TEXT.oldWindows(build))
+      const read = readWindowsProbe(w.values, WINDOWS_PROBE_CLIS)
+      if (!read.ok) return no(WINDOWS_TEXT.unread(read.key, read.why))
+      const p = read.probe
+      if (p.shell.kind === 'wsl') return no(WINDOWS_TEXT.wslShell(p.shell.path))
+      if (p.shell.kind === 'unknown') return no(WINDOWS_TEXT.unknownShell(p.shell.path))
+      if (p.missing.length > 0) return no(WINDOWS_TEXT.missing(p.missing))
+      // C8: the machine's own architecture answer (an x64 PowerShell on an
+      // arm64 machine answers AMD64 for itself), else the process's, selects
+      // a row by equality.
+      const arch = p.archMachine || p.arch
+      const row = hostHelperRow(WINDOWS_SYSTEM, arch)
+      if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
+      const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
+      if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
+      if (a.offered && a.system !== undefined && a.system !== 'windows') return { ok: false, message: '', seen, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}) } }
+      if (a.offered && a.offered[row.id] !== bundledLaunchHash(helper)) return no(MACHINE_TEXT.changed)
+      if (a.known && a.known.home.toLowerCase() !== p.home.toLowerCase()) return no(`Its home folder is not the one it had when it was added (${a.known.home}). Remove it and add it again.`)
+      const hashes = [helper.sha256, ...(helper.extras ?? []).map((e) => e.sha256)]
+      if (hashes.length !== WINDOWS_HELPER_FILES.length) return no(MACHINE_TEXT.noArchHelper(row.name))
+      const launch = windowsLaunchHash(hashes)
+      host = { flavour: 'windows', outerShell: p.shell.shell }
+      // 3. install the three files, unless they are there already
+      const known = a.known
+      const inPlace = !!known && known.helper.sha256 === helper.sha256 && known.helper.hashes?.join(',') === hashes.join(',') && known.check.ok
+      if (!inPlace) {
+        const files = [{ file: helper.file, size: helper.size, sha256: helper.sha256 }, ...(helper.extras ?? [])]
+        let staged = ''
+        for (let i = 0; i < files.length; i++) {
+          nonce = newNonce()
+          if (i === 0) staged = nonce
+          const f = files[i]
+          const bytes = await (this.deps.readFile ?? fs.promises.readFile)(f.file)
+          const gone = async (message: string): Promise<ProvisionRefused> => {
+            if (i > 0) await this.discard(target, did, install, staged, host)
+            return fail(message, a.first)
+          }
+          if (bytes.length !== f.size) return gone('The app\'s session helper changed while it was being read. Try again.')
+          // Its file's own name: the script puts a console file under conpty\ itself (scripts-windows.ts install).
+          const part = WINDOWS_HELPER_FILES[i].slice(WINDOWS_HELPER_FILES[i].lastIndexOf('\\') + 1)
+          const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(f.size), part, staged], { stdin: windowsUploadLines(bytes), timeoutMs: 180_000, host })
+          const uf = this.sshFailed(target.host, up)
+          if (uf) return gone(`${target.host} could not be reached: ${uf}.`)
+          const res = readScriptResult(up.stdout, nonce)
+          if (!res) return gone(`${target.host} did not say whether the upload arrived.`)
+          if (!res.ok) {
+            // A staging folder this upload did not make (busy) is never removed.
+            if (res.refused !== 'busy') await this.discard(target, did, install, staged, host)
+            return fail(`Nothing was installed: ${refusalText(res.refused)}.`, a.first)
+          }
+          const reported = res.values.get('hash') ?? 'none'
+          // Each file's hash against the installer's manifest for that file: never against host data.
+          if (reported !== f.sha256) {
+            await this.discard(target, did, install, staged, host)
+            this.deps.log(`[remote-helper] ${target.host}: the uploaded ${WINDOWS_HELPER_FILES[i]}'s hash was ${reported.slice(0, 12)}, not the manifest's ${f.sha256.slice(0, 12)}; removed`)
+            return fail(MACHINE_TEXT.hashMismatch(reported), a.first)
+          }
+        }
+        nonce = newNonce()
+        const put = await runScript(this.deps.runner, target, 'commit', [nonce, did, install, helper.folder, staged], { host })
+        const cf = this.sshFailed(target.host, put)
+        if (cf) return fail(`${target.host} could not be reached: ${cf}.`, a.first)
+        const cr = readScriptResult(put.stdout, nonce)
+        if (!cr?.ok) return fail(`The files could not be put in place: ${refusalText(cr?.refused ?? null)}.`, a.first)
+      }
+      // 4. version and self-test, through the launcher (which hashes the three files first)
+      const checked = await this.selfCheck(target, did, install, helper, launch, host)
+      // 5. at a Check, the earlier builds' folders and the ended sessions' (after `list`)
+      const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper, launch, host) : NO_SWEEP
+      const claudePath = p.clis.get('claude') ?? null
+      const codexPath = p.clis.get('codex') ?? null
+      const job = checked.ok ? checked.job : undefined
+      const record: RemoteMachineRecord = {
+        did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
+        os: WINDOWS_SYSTEM, arch, home: p.home,
+        // The shell every script and launch there runs in (C1), under any outer shell.
+        shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
+        ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
+        // C11: a Windows record keeps no Path; a session there gets the account's own environment.
+        path: '', lang: null,
+        helper: { path: helper.path, version: helper.version, sha256: helper.sha256, folder: helper.folder, hashes },
+        check: { at: this.now(), ok: checked.ok, ...(checked.ok ? {} : { detail: checked.why }) },
+        ...(codexPath ? { codex: { path: codexPath, version: null } } : {}),
+        flavour: 'windows', outerShell: p.shell.shell, systemRoot: p.systemRoot,
+        // The job reading of a Check that did not pass is not this build's: an earlier one's stays.
+        ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
+      }
+      if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
+      return { ok: true, record, installed: !inPlace, swept }
+    }
+    if (!probe) return no(`${target.host} did not answer the session helper's questions (is ${startWindows ? 'PowerShell' : '/bin/sh'} there?).`)
     // A refused probe stops at its first checks, before its system reads: what the record had stays.
     seen = probe.ok ? { at: this.now(), release: readProbeRelease(probe.values) } : { at: this.now() }
     if (!probe.ok) return no(`${target.host} was not used: ${refusalText(probe.refused)}.`)
@@ -1108,7 +1411,9 @@ export class RemoteMachines {
     if (!row) return no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
-    if (a.offered && a.offered[row.id] !== helper.sha256) return no(MACHINE_TEXT.changed)
+    // 2.1.3-beta.30 (plan C12): a question for a Windows machine, and this is not one: asked again, nothing sent.
+    if (a.offered && a.system === 'windows') return { ok: false, message: '', seen, again: { system: 'posix', helper, os, arch, ...(seen.release ? { release: seen.release } : {}) } }
+    if (a.offered && a.offered[row.id] !== bundledLaunchHash(helper)) return no(MACHINE_TEXT.changed)
     const home = hostPath(probe.values.get('home'))
     const shell = hostPath(probe.values.get('shell'), 4096)
     if (!home || !shell) return no(`${target.host} gave a home folder or login shell the session helper does not take.`)
@@ -1161,12 +1466,12 @@ export class RemoteMachines {
       if (!cr?.ok) return fail(`The file could not be put in place: ${refusalText(cr?.refused ?? null)}.`, a.first)
     }
     // 4. version and self-test, through the launcher
-    const checked = await this.selfCheck(target, did, install, helper)
+    const checked = await this.selfCheck(target, did, install, helper, helper.sha256)
     // 5. at a Check, the session folders whose holder is gone (2.1.3-beta.18
     // section 3.2; named, per folder, from 2.1.3-beta.25), and the earlier
     // builds' helper folders that no kept session uses (2.1.3-beta.19; named,
     // per folder, from 2.1.3-beta.24)
-    const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper) : NO_SWEEP
+    const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper, helper.sha256) : NO_SWEEP
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       os, arch, home, shell, shellIsSh, claudePath,
@@ -1178,6 +1483,7 @@ export class RemoteMachines {
       check: { at: this.now(), ok: checked.ok, ...(checked.ok ? {} : { detail: checked.why }) },
       logind: readLogind(probe.values.get('logind-kill'), probe.values.get('logind-exclude'), probe.values.get('linger')),
       ...(git ? { git } : {}),
+      ...(wsl ? { wslOwnServer: true as const } : {}),
     }
     if (codexPath) {
       // The model list is read only from a Codex this app can use, with the helper checked there.
@@ -1240,9 +1546,9 @@ export class RemoteMachines {
     return sshFailure(r)
   }
 
-  private async discard(target: SshTarget, did: string, install: string, staged: string): Promise<void> {
+  private async discard(target: SshTarget, did: string, install: string, staged: string, host?: ScriptHost): Promise<void> {
     const nonce = newNonce()
-    const r = await runScript(this.deps.runner, target, 'discard', [nonce, did, install, staged]).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
+    const r = await runScript(this.deps.runner, target, 'discard', [nonce, did, install, staged], host ? { host } : {}).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
     const res = readScriptResult(r.stdout, nonce)
     if (!res?.ok) this.deps.log(`[remote-helper] ${target.host}: the upload that did not match could not be removed (${refusalText(res?.refused ?? null)})`)
   }
@@ -1261,9 +1567,17 @@ export class RemoteMachines {
    *  it answers both, for the Check's answer to name. An answer cut short
    *  says in the log how far it came (sweepCutText). A failure changes
    *  nothing else of the Check's answer. */
-  private async sweep(target: SshTarget, did: string, install: string, helper: BundledHostHelper): Promise<Swept> {
+  private async sweep(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, host?: ScriptHost): Promise<Swept> {
+    // 2.1.3-beta.30 (plan step L5.5): a Windows machine's sweep starts no
+    // program, so `list` runs first, through the launcher, to drop the
+    // records of holders that are gone; its answer is not read here.
+    if (host?.flavour === 'windows') {
+      const ln = newNonce()
+      await runScript(this.deps.runner, target, 'list', [ln, did, install, helper.folder, launch], { host }).catch(() => null)
+    }
     const nonce = newNonce()
-    const r = await runScript(this.deps.runner, target, 'sweep', [nonce, did, install, helper.folder, helper.sha256]).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
+    const values = host?.flavour === 'windows' ? [nonce, did, install, helper.folder] : [nonce, did, install, helper.folder, launch]
+    const r = await runScript(this.deps.runner, target, 'sweep', values, host ? { host } : {}).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
     const failed = sshFailure(r)
     const res = failed ? null : readScriptResult(r.stdout, nonce)
     // What it removed is named even from an answer cut short after it (a link
@@ -1289,18 +1603,25 @@ export class RemoteMachines {
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept } }
   }
 
-  /** `version` then `selftest`, both through the launcher's checks (launchFailure). */
-  private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledHostHelper): Promise<{ ok: true } | { ok: false; why: string }> {
+  /** `version` then `selftest`, both through the launcher's checks
+   *  (launchFailure), each given the machine's launch hash (`launch`).
+   *  2.1.3-beta.30: on a Windows machine (`host`), the self-test's job
+   *  reading (selfTestJob), and a launch Windows refused (a trap after a hash
+   *  that passed, with no version) said as a policy there may block it. */
+  private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, host?: ScriptHost): Promise<{ ok: true; job?: WindowsJobReading } | { ok: false; why: string }> {
     let nonce = newNonce()
-    const v = await runScript(this.deps.runner, target, 'version', [nonce, did, install, helper.folder, helper.sha256])
+    const opts = host ? { host } : {}
+    const v = await runScript(this.deps.runner, target, 'version', [nonce, did, install, helper.folder, launch], opts)
     const vf = this.sshFailed(target.host, v)
     if (vf) return { ok: false, why: `it could not be reached (${vf})` }
     const vl = launchFailure(v.stdout, nonce, CHECK_LAUNCH_WORDS)
     if (vl) return { ok: false, why: vl }
     const version = parseVersionLine(afterHashLine(v.stdout, nonce).split(/\r?\n/)[0] ?? '')
+    const trap = host?.flavour === 'windows' && version === null ? v.stderr.split(/\r?\n/).find((l) => l.startsWith('AICC-TRAP ')) : undefined
+    if (trap) return { ok: false, why: WINDOWS_TEXT.blocked(trap.slice('AICC-TRAP '.length, 200).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()) }
     if (version !== helper.version) return { ok: false, why: `the helper there reports version ${version ?? 'nothing'}, not ${helper.version}` }
     nonce = newNonce()
-    const s = await runScript(this.deps.runner, target, 'selftest', [nonce, did, install, helper.folder, helper.sha256])
+    const s = await runScript(this.deps.runner, target, 'selftest', [nonce, did, install, helper.folder, launch], opts)
     const sf = this.sshFailed(target.host, s)
     if (sf) return { ok: false, why: `it could not be reached (${sf})` }
     const sl = launchFailure(s.stdout, nonce, CHECK_LAUNCH_WORDS)
@@ -1311,6 +1632,7 @@ export class RemoteMachines {
       const bad = report.checks.filter((c) => !c.ok).map((c) => c.name).join(', ')
       return { ok: false, why: `its self-test failed (${bad || 'no check named'})` }
     }
-    return { ok: true }
+    const job = host?.flavour === 'windows' ? selfTestJob(afterHashLine(s.stdout, nonce), nonce) : undefined
+    return { ok: true, ...(job ? { job } : {}) }
   }
 }

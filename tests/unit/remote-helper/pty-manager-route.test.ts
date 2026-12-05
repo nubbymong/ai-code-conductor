@@ -175,7 +175,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a saved sudo password and a post-connect command whose sudo is in a script', { ...SSH_TAB, postCommand: './bring-up.sh', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudoNotByName],
     // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-    ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, ROUTE_WHY.windowsHost],
     ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
     ['a machine with another helper', SSH_TAB, true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, ROUTE_WHY.oldHelper],
