@@ -2442,63 +2442,140 @@ function runtimeBareImports(root: string, readSource: (abs: string) => string | 
  */
 const joinWrappedComment = (comment: string): string => comment.replace(/(?:[ \t]*\r?\n[ \t]*\*?)+[ \t]*/g, ' ')
 
+/** What a name that the check below flags is to be made into. */
+const NAME_ADVICE = 'quote the name, or keep it on one line'
+
 /**
- * The plain (unquoted) `name:` values of a workflow's text that a YAML comment
- * cuts (a " #" in the name), as "line: name". A plain name may wrap onto the
- * lines under it, each indented deeper than its key: the cut is looked for on
- * every one of them, not on the key's line alone. A comment line under it ends
- * it, and a block scalar (`name: |`) is not a plain name.
+ * The `name:` keys of a workflow's text (a step's, a job's, any other) that YAML
+ * may read as something other than what is written, as "line: why; quote the
+ * name, or keep it on one line". It does not model how YAML folds a plain value
+ * over lines: a wrap can land anywhere (mid-line, on the space before a " #",
+ * right after the key), and each shape that is modelled is one a wrap gets past.
+ * So a PLAIN name must hold its whole value on the key's own line:
+ *   (a) an empty value is flagged, and so is a next non-blank line that is
+ *       indented deeper than the key (a continuation, or a comment);
+ *   (b) a value that holds " #", or starts with "#", is flagged: YAML ends it there;
+ *   (c) for each plain name that passes (a) and (b), the name js-yaml reads must
+ *       be the text on the key's line (a tag, an anchor, a number or a flow value
+ *       fails). The key lines are paired in order with the names js-yaml reads, so
+ *       a differing count is flagged too: a `name:` line inside a script is no key.
+ * A quoted value (even one that continues) and a block scalar (`|`, `>`) are
+ * exempt from (a), (b) and (c): their text is read as it is written.
  */
-function namesCutByAComment(workflow: string): string[] {
-  const lines = workflow.split('\n')
-  const cut: string[] = []
-  lines.forEach((line, i) => {
-    const key = /^(\s*)(-\s+)?name:\s+([^'"\s][^\n]*)$/.exec(line)
-    if (!key || /^[|>]/.test(key[3])) return
-    const keyColumn = key[1].length + (key[2]?.length ?? 0)
-    const parts = [key[3]]
-    for (const next of lines.slice(i + 1)) {
-      if (next.trim() === '') continue
-      if (next.trim().startsWith('#') || next.length - next.trimStart().length <= keyColumn) break
-      parts.push(next.trim())
+function plainNameFaults(workflow: string): string[] {
+  const lines = workflow.replace(/\r\n/g, '\n').split('\n')
+  const faults: Array<{ line: number; text: string }> = []
+  const keys: Array<{ line: number; value: string; checked: boolean }> = []
+  lines.forEach((text, i) => {
+    const key = /^([ \t]*)(-[ \t]+)?name:(?:[ \t]+(.*?))?[ \t]*$/.exec(text)
+    if (!key) return
+    const value = key[3] ?? ''
+    if (/^['"|>]/.test(value)) {
+      keys.push({ line: i + 1, value, checked: false })
+      return
     }
-    if (parts.some((part) => /\s#/.test(part))) cut.push(`${i + 1}: ${parts.join(' ')}`)
+    let next = i + 1
+    while (next < lines.length && lines[next].trim() === '') next++
+    const keyColumn = key[1].length + (key[2]?.length ?? 0)
+    const deeper = next < lines.length && lines[next].length - lines[next].trimStart().length > keyColumn
+    const why = value === '' ? 'has no value on its own line' : deeper ? `goes on under its own line (${value})` : /(?:^|[ \t])#/.test(value) ? `holds a " #", where YAML ends it (${value})` : ''
+    if (why) faults.push({ line: i + 1, text: `${i + 1}: ${why}; ${NAME_ADVICE}` })
+    keys.push({ line: i + 1, value, checked: why === '' })
   })
-  return cut
+  const read: unknown[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk)
+    else if (node !== null && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === 'name') read.push(v)
+        walk(v)
+      }
+    }
+  }
+  try {
+    walk(yaml.load(lines.join('\n')))
+  } catch (e) {
+    const at = (e as { mark?: { line: number } }).mark?.line ?? -1
+    faults.push({ line: at + 1, text: `${at + 1}: YAML cannot read the workflow: ${String((e as Error).message).split('\n')[0]}` })
+    return faults.sort((a, b) => a.line - b.line).map((f) => f.text)
+  }
+  if (read.length !== keys.length) {
+    faults.push({ line: 0, text: `0: ${keys.length} name: key line(s) in the text, ${read.length} name(s) read by YAML; a name: line inside a script or a flow mapping is not a key to YAML` })
+  } else {
+    keys.forEach((k, i) => {
+      if (k.checked && read[i] !== k.value) faults.push({ line: k.line, text: `${k.line}: is read by YAML as ${JSON.stringify(read[i])} (${k.value}); ${NAME_ADVICE}` })
+    })
+  }
+  return faults.sort((a, b) => a.line - b.line).map((f) => f.text)
 }
 
 describe('ci.yml: names read as they are written, and the Mac\'s password check (fix round of the first review of steps L7.6 and L7.9)', () => {
-  it('has no step or job name that a YAML comment cuts: a plain (unquoted) name holds no " #", or the Actions UI shows it cut there', () => {
-    expect(namesCutByAComment(read('.github/workflows/ci.yml'))).toEqual([])
+  it('has no step or job name that YAML may read as cut: a plain (unquoted) name holds its whole value on its own line, with no " #" in it, or the Actions UI shows it cut', () => {
+    expect(plainNameFaults(read('.github/workflows/ci.yml'))).toEqual([])
     // The password check's name, as YAML reads it, is the whole of it on both jobs.
     for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
   })
 
-  it('the name-cut check sees a cut on the line a wrapped name continues on, and flags neither a whole name, a quoted one, a comment line under one nor a block scalar', () => {
-    const workflow = [
-      'jobs:',
-      '  a:',
-      '    steps:',
-      '      - name: Run the password',
-      '          check # planning #487',
-      '        run: echo hi',
-      '      - name: Wrapped but whole',
-      '          across two lines',
-      '        run: echo hi',
-      '      - name: Cut on its own line # a comment',
-      '        run: echo hi',
-      "      - name: 'Quoted # is not a comment'",
-      '        run: echo hi',
-      '      - name: A comment line under it',
-      '        # not a part of the name # at all',
-      '        run: echo hi',
-      '      - name: |',
-      '          a block # scalar',
-      '        run: echo hi',
-    ].join('\n')
-    // The cut is real: YAML reads the first name as ending at the comment.
-    expect((yaml.load(workflow) as { jobs: { a: { steps: Array<{ name: string }> } } }).jobs.a.steps[0].name).toBe('Run the password check')
-    expect(namesCutByAComment(workflow)).toEqual(['4: Run the password check # planning #487', '10: Cut on its own line # a comment'])
+  // Control fixtures for the name check: a workflow of one job, with one step's name lines (or the job's) in it.
+  const stepWith = (...nameLines: string[]): string => ['jobs:', '  a:', '    steps:', ...nameLines, '        run: echo hi'].join('\n')
+  const jobWith = (...jobLines: string[]): string => ['jobs:', '  a:', ...jobLines, '    steps:', '      - run: echo hi'].join('\n')
+  const stepName = (workflow: string): unknown => (yaml.load(workflow) as { jobs: { a: { steps: Array<{ name?: unknown }> } } }).jobs.a.steps[0].name
+  const fault = (line: number, why: string): string => `${line}: ${why}; ${NAME_ADVICE}`
+  const CUT = 'Run the password sign-in check on the machine (planning'
+
+  const wraps: Array<{ shape: string; lines: string[]; flagged: string }> = [
+    { shape: 'A, cut mid-line on the line it continues on', lines: ['      - name: Run the password sign-in check on the machine', '          (planning #487)'], flagged: fault(4, 'goes on under its own line (Run the password sign-in check on the machine)') },
+    { shape: 'B, the wrap lands on the space before the " #"', lines: ['      - name: Run the password sign-in check on the machine (planning', '          #487)'], flagged: fault(4, `goes on under its own line (${CUT})`) },
+    { shape: 'C, an empty key with the whole name on the line under it', lines: ['      - name:', '          Run the password sign-in check on the machine (planning #487)'], flagged: fault(4, 'has no value on its own line') },
+  ]
+  for (const w of wraps) {
+    it(`flags wrap shape ${w.shape}: YAML reads the name cut at "(planning"`, () => {
+      const workflow = stepWith(...w.lines)
+      expect(stepName(workflow)).toBe(CUT)
+      expect(plainNameFaults(workflow)).toEqual([w.flagged])
+    })
+  }
+
+  const exempt: Array<{ title: string; lines: string[]; name: string }> = [
+    { title: 'a clean one-line name', lines: ['      - name: Run the check (planning)'], name: 'Run the check (planning)' },
+    { title: 'a "#" with no space before it', lines: ['      - name: See issue#487 at https://example.test/a#b'], name: 'See issue#487 at https://example.test/a#b' },
+    { title: 'a double-quoted name that holds " #"', lines: ['      - name: "Run the check (planning #487)"'], name: 'Run the check (planning #487)' },
+    { title: 'a single-quoted name that holds " #"', lines: ["      - name: 'Run the check (planning #487)'"], name: 'Run the check (planning #487)' },
+    { title: 'a quoted name that continues on the next line', lines: ["      - name: 'Quoted and", "          continued # not a comment'"], name: 'Quoted and continued # not a comment' },
+    { title: 'a block-scalar name', lines: ['      - name: |', '          a block # scalar'], name: 'a block # scalar\n' },
+    { title: 'a folded block-scalar name', lines: ['      - name: >-', '          a folded # scalar'], name: 'a folded # scalar' },
+    { title: "a comment line at the key's own column under a name", lines: ['      - name: A comment line under it', '        # not a part of the name # at all'], name: 'A comment line under it' },
+  ]
+  for (const e of exempt) {
+    it(`flags nothing for ${e.title}, which YAML reads as it is written`, () => {
+      const workflow = stepWith(...e.lines)
+      expect(stepName(workflow)).toBe(e.name)
+      expect(plainNameFaults(workflow)).toEqual([])
+    })
+  }
+
+  const others: Array<{ title: string; workflow: string; flagged: string[] }> = [
+    { title: 'a name that wraps whole onto a second line (read whole by YAML, but a wrap is not modelled)', workflow: stepWith('      - name: Wrapped but whole', '          across two lines'), flagged: [fault(4, 'goes on under its own line (Wrapped but whole)')] },
+    { title: 'a comment line under a name that is deeper than its key', workflow: stepWith('      - name: Whole name', '          # a comment, deeper than the key'), flagged: [fault(4, 'goes on under its own line (Whole name)')] },
+    { title: 'a name with " #" on its own line', workflow: stepWith('      - name: Cut on its own line # a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut on its own line # a comment)')] },
+    { title: 'a name cut by a tab before the "#"', workflow: stepWith('      - name: Cut by a tab\t# a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut by a tab\t# a comment)')] },
+    { title: 'a name that starts with "#" (YAML reads it empty)', workflow: stepWith('      - name: #only a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (#only a comment)')] },
+    { title: 'a job name cut by a comment', workflow: jobWith('    name: Job # cut'), flagged: [fault(3, 'holds a " #", where YAML ends it (Job # cut)')] },
+    { title: 'a job name with an empty value', workflow: jobWith('    name:'), flagged: [fault(3, 'has no value on its own line')] },
+    { title: 'a name with an anchor, which YAML reads without it', workflow: stepWith('      - name: &tag Tagged'), flagged: [fault(4, 'is read by YAML as "Tagged" (&tag Tagged)')] },
+    { title: 'a name that YAML reads as a number', workflow: stepWith('      - name: 2026'), flagged: [fault(4, 'is read by YAML as 2026 (2026)')] },
+  ]
+  for (const o of others) {
+    it(`flags ${o.title}`, () => {
+      expect(plainNameFaults(o.workflow)).toEqual(o.flagged)
+    })
+  }
+
+  it('flags a workflow that YAML cannot read, and a name: line that YAML does not read as a key', () => {
+    expect(plainNameFaults(stepWith('      - name: Foo: bar'))).toEqual([expect.stringMatching(/^4: YAML cannot read the workflow: /)])
+    expect(plainNameFaults(['jobs:', '  a:', '    steps:', '      - run: |', '          name: inside a script', '          echo hi'].join('\n'))).toEqual([
+      '0: 1 name: key line(s) in the text, 0 name(s) read by YAML; a name: line inside a script or a flow mapping is not a key to YAML',
+    ])
   })
 
   it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {

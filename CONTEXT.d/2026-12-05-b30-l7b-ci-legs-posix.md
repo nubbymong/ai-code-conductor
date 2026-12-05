@@ -128,3 +128,5 @@ NIT round after the recheck of that fix round (one NIT, fixed; test-only):
   step name is cut by a YAML comment, looked at the key's line only; a name that wraps onto a
   second line, with the cut there, passed. It now reads the lines a name continues on. Proved the
   same way, with a control case for it. The block's import walk already reads wrapped imports.
+
+Second NIT round after the recheck of that round (two NITs, test-only): the name-cut check no longer models how YAML folds a plain name over lines, which a wrap kept getting past (a wrap on the space before a " #", a name whose whole value sits under an empty key). A plain step or job name must now hold its whole value on its own key line, with no " #", and js-yaml must read it as written; the author is told to quote the name or keep it on one line. Proved red on each wrap shape and on each rule dropped alone, green on quoted, block-scalar and one-line names and on ci.yml.
