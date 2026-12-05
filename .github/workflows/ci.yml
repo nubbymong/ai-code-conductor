@@ -4076,7 +4076,10 @@ jobs:
       # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E7 through the
       # Machines page and the app's own tabs), as the Linux job's linux-x64
       # entry runs it; its saved password case is Linux only, and a Mac's
-      # askpass is proved by the password check after it. The unpackaged app
+      # askpass is proved by the password check after it. What neither proves
+      # is the app's read of a saved password from the Keychain: the password
+      # check gives the askpass its password itself, and Playwright's Electron
+      # runs with a mock keychain (the summary says so). The unpackaged app
       # reads the entry's helper, its manifest and its own helper beside
       # out/main, where the build step puts them, each keeping its ad hoc
       # signature. Then step L7.9: the password check
@@ -4266,6 +4269,7 @@ jobs:
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
             echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+            echo '- not proved on a Mac entry: the read of a saved password from the Keychain by the app (the password check gives the askpass its password itself, and the real app under Playwright runs with a mock keychain)'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings

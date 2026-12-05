@@ -8,8 +8,10 @@
  * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml, after
  * the device, review and paste checks, and (plan 2.1.3-beta.30, step L7.9)
  * the `remote-helper-e2e-macos` job's macos-arm64 entry, after its app
- * machine check, the direct proof of the app's askpass on macOS (step L4.1):
- * a second localhost sshd on the
+ * machine check, the direct proof of the app's askpass on macOS (step L4.1).
+ * It does not prove the app's read of a saved password from the macOS Keychain:
+ * the askpass broker is given the password here, and the real app under
+ * Playwright runs with a mock keychain. It uses a second localhost sshd on the
  * runner, on its own port, with password sign-in on and key sign-in off,
  * its host key known here (ssh-keyscan) and the account's password a random
  * one of the run's, in a file only the account reads. It is not part of any

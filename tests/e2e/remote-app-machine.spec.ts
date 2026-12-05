@@ -61,8 +61,13 @@
  * each host row); the Windows app machine (step L7.6's windows-x64 run waits
  * for lane L6); a packaged app (the release dry run); a real Claude Code turn
  * (the restart check, with the model stand-in); the macOS Local Network
- * permission (localhost is exempt, #448); a saved password on a macOS app
- * machine (the macOS job's password check, under Node: plan step L7.9).
+ * permission (localhost is exempt, #448). Also not proved in CI, and held by
+ * no check at all: the app's read of a saved password from the macOS Keychain
+ * (credential-store.ts through Electron's safeStorage). The macOS job's password
+ * check (under Node: plan step L7.9) proves the askpass on a Mac, but it hands
+ * the askpass its password itself, and Playwright's Electron loader launches
+ * every app with --use-mock-keychain, so this spec reads no real Keychain
+ * either. It stays with the pre-stable pass on a real Mac (#320).
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'child_process'

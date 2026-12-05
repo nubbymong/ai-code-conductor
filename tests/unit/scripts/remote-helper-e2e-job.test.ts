@@ -2473,4 +2473,19 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     const typeOnly = runtimeBareImports('/r/a.ts', (abs) => (abs.replace(/\\/g, '/').endsWith('/a.ts') ? "import type { IPty } from 'node-pty'\nimport { b } from './b'\n" : "export type { X } from 'better-sqlite3'\n"))
     expect([...typeOnly.bare]).toEqual([])
   })
+
+  it('says the app\'s read of a saved password from the macOS Keychain is not proved in CI: the spec\'s header, the check\'s header and the Mac entry\'s summary, with Playwright\'s mock keychain as the reason', () => {
+    const spec = read(APP_SPEC)
+    const header = spec.slice(0, spec.indexOf('*/'))
+    expect(header).toContain("the app's read of a saved password from the macOS Keychain")
+    expect(header).toContain('not proved in CI')
+    expect(header).not.toMatch(/a saved password on a macOS app machine \(the macOS job's password check/)
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live.slice(0, live.indexOf('*/'))).toContain("does not prove the app's read of a saved password from the macOS Keychain")
+    const lines = linesOf(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
+    expect(lines.some((l) => l.startsWith("echo '- not proved on a Mac entry: ") && l.includes('read of a saved password from the Keychain') && l.includes('mock keychain'))).toBe(true)
+    // The reason holds: Playwright's Electron loader gives every app it launches the mock keychain, and the check hands the askpass its password itself.
+    expect(read('node_modules/playwright-core/lib/server/electron/loader.js')).toContain('"--use-mock-keychain"')
+    expect(live).toContain('password: (t) => (!typed && ')
+  })
 })
