@@ -245,13 +245,14 @@ describe('the review round on lane L6', () => {
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
 
-  // The switch's label and a Windows host's Add refusal name the Mac (the lead's call at plan step L7.2, after
+  // The switch's label and a Windows host's Add refusal named the Mac (the lead's call at plan step L7.2, after
   // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30 (planning #491,
-  // screen S1) the switch shows on every system and its label names no host system at all.
-  it('keeps the remote switch\'s label off a Linux-only reading, names the Mac in a Windows host\'s Add refusal, and keeps a Mac out of the logind no-answer sentences', () => {
+  // screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
+  // is now added (beta.30, lane L5, planning #492), so the beta.29 refusal for a Windows host no longer exists.
+  it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
-    expect(read('src/main/remote-helper/machines.ts')).toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
+    expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')
     expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
