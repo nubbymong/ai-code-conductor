@@ -13,7 +13,7 @@ import {
   WINDOWS_PROBE_CLIS_RE, WINDOWS_REQUIRED_NAMES, WINDOWS_VERSION_VALUES, windowsScriptText,
 } from '../../../src/main/remote-helper/scripts-windows'
 import {
-  firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsShellOf, windowsLanguageOf, POSIX_HOME_REFUSALS,
+  firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsShellOf, windowsLanguageOf, POSIX_HOME_SHAPE_REFUSALS, POSIX_OWNER_REFUSALS,
 } from '../../../src/main/remote-helper/windows-probe'
 import { readProbeRelease, readRecordRelease, windowsRelease } from '../../../src/main/remote-helper/os-release'
 import type { ScriptResult } from '../../../src/main/remote-helper/ssh-exec'
@@ -258,9 +258,22 @@ describe('which probe, and what its answer means (C4)', () => {
     for (const os of ['MINGW64_NT-10.0-26100', 'MSYS_NT-10.0-19045', 'CYGWIN_NT-10.0-19045', 'mingw32_nt-6.1']) expect(readPosixProbe(result({ os })), os).toEqual({ next: 'windows', why: 'posix-layer' })
   })
 
-  it('a refusal at a home folder check: the Windows probe next; any other refusal stands', () => {
-    for (const word of POSIX_HOME_REFUSALS) expect(readPosixProbe(result({}, { refused: word })), word).toEqual({ next: 'windows', why: 'home-refused' })
-    for (const word of ['bad-device-id', 'aicc-folder-not-private', 'unknown']) expect(readPosixProbe(result({}, { refused: word })), word).toEqual({ next: 'posix', wsl: 'no' })
+  // The review's MINOR (fix round): only the home checks that read a
+  // folder's owner or access, which Git Bash's mapping of a Windows folder
+  // can fail before the os line (fact F9: an administrator's profile is
+  // owned by BUILTINAdministrators), send the next step to the Windows
+  // probe; the home checks of the folder's shape refuse at once, as before.
+  it('a refusal at a home folder check that reads an owner or access: the Windows probe next; any other refusal stands', () => {
+    expect(POSIX_OWNER_REFUSALS).toEqual(['home-not-yours', 'home-open-to-others', 'home-folder-owner'])
+    for (const word of POSIX_OWNER_REFUSALS) expect(readPosixProbe(result({}, { refused: word })), word).toEqual({ next: 'windows', why: 'home-refused' })
+    for (const word of [...POSIX_HOME_SHAPE_REFUSALS, 'bad-device-id', 'aicc-folder-not-private', 'unknown']) expect(readPosixProbe(result({}, { refused: word })), word).toEqual({ next: 'posix', wsl: 'no' })
+  })
+
+  it('every home check of the sh probe is in one of the two lists, and the owner checks come before its os line', () => {
+    const t = scriptText('probe')
+    const words = [...t.matchAll(/no (home-[a-z-]+)/g)].map((m) => m[1])
+    expect(new Set(words)).toEqual(new Set([...POSIX_OWNER_REFUSALS, ...POSIX_HOME_SHAPE_REFUSALS]))
+    for (const word of POSIX_OWNER_REFUSALS) expect(t.indexOf(`no ${word}`), word).toBeLessThan(t.indexOf('r os "$(uname -s)"'))
   })
 
   it('WSL behind a Windows ssh server (a Microsoft kernel, no ssh connection variable): refused', () => {

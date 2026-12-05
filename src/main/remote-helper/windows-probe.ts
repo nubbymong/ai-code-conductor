@@ -10,12 +10,21 @@
  *     none): the Windows probe next;
  *   - a system that names MINGW, MSYS or CYGWIN (Git Bash or another POSIX
  *     layer on Windows as the ssh shell): the Windows probe next;
- *   - a refusal at one of its home folder checks: the Windows probe next as
- *     well. Git Bash reads a Windows folder's owner and access through its
- *     own mapping, so a Windows machine whose ssh shell is Git Bash can stop
- *     there, before the sh probe reads its system. On a POSIX machine the
- *     Windows probe finds no PowerShell and gives no answer, and the sh
- *     probe's refusal stands (the caller's rule, step L5.4);
+ *   - a refusal at one of its three home folder checks that read a folder's
+ *     owner or access (POSIX_OWNER_REFUSALS): the Windows probe next as well.
+ *     This is beyond C4's text (a decision of this lane, recorded for the
+ *     plan's owner): the sh probe makes those checks (scripts.ts CHECKS)
+ *     before it prints its `os` line, Git Bash reads a Windows folder's owner
+ *     and access through its own mapping, and an administrator's profile
+ *     folder is owned by BUILTIN\Administrators, not by the account (fact
+ *     F9). So a Windows machine whose ssh shell is Git Bash can stop there,
+ *     and C4's MINGW branch would never be reached. Its other home checks
+ *     (not absolute, the root, not a folder) do not read an owner, and their
+ *     refusal stands at once. On a POSIX machine the Windows probe finds no
+ *     PowerShell and gives no answer, and the sh probe's refusal stands. The
+ *     caller's rule (step L5.4): that second exec reuses the first exec's
+ *     sign-in (its held key or password, askpass.ts) and never asks the user
+ *     again; one that would ask is not run, and the sh refusal stands;
  *   - Linux on a Microsoft kernel (the probe's `kernel` read) with no ssh
  *     connection variable (`ssh-connection`): WSL behind a Windows ssh
  *     server (its DefaultShell is wsl.exe or the System32 bash.exe), whose
@@ -54,10 +63,14 @@ export function firstProbe(remoteOs: unknown): HostFlavour {
   return remoteOs === 'windows' ? 'windows' : 'posix'
 }
 
-/** The sh probe's home folder checks (scripts.ts CHECKS), by refusal word. */
-export const POSIX_HOME_REFUSALS: readonly string[] = Object.freeze([
-  'home-not-absolute', 'home-is-root', 'home-not-a-folder', 'home-not-yours', 'home-open-to-others', 'home-folder-owner',
-])
+/** The sh probe's home folder checks that read a folder's owner or access
+ *  (scripts.ts CHECKS), by refusal word: the ones Git Bash's mapping of a
+ *  Windows folder can fail (fact F9). */
+export const POSIX_OWNER_REFUSALS: readonly string[] = Object.freeze(['home-not-yours', 'home-open-to-others', 'home-folder-owner'])
+
+/** The sh probe's other home folder checks, which read no owner: their
+ *  refusal stands. */
+export const POSIX_HOME_SHAPE_REFUSALS: readonly string[] = Object.freeze(['home-not-absolute', 'home-is-root', 'home-not-a-folder'])
 
 /** The systems `uname -s` names for a POSIX layer on Windows (as
  *  src/shared/machine-kinds.ts reads them). */
@@ -75,7 +88,7 @@ export type PosixProbeReading =
 /** What the sh probe's answer (ssh-exec.ts readScriptResult) means (C4). */
 export function readPosixProbe(r: ScriptResult | null): PosixProbeReading {
   if (r === null) return { next: 'windows', why: 'no-answer' }
-  if (!r.ok) return r.refused !== null && POSIX_HOME_REFUSALS.includes(r.refused) ? { next: 'windows', why: 'home-refused' } : { next: 'posix', wsl: 'no' }
+  if (!r.ok) return r.refused !== null && POSIX_OWNER_REFUSALS.includes(r.refused) ? { next: 'windows', why: 'home-refused' } : { next: 'posix', wsl: 'no' }
   const os = r.values.get('os') ?? ''
   if (WINDOWS_POSIX_LAYER.test(os)) return { next: 'windows', why: 'posix-layer' }
   const kernel = hexText(r.values.get('kernel'), KERNEL_MAX)
