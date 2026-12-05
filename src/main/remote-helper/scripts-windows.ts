@@ -84,15 +84,19 @@
  * before the script reads, and a helper that inherits the handle (the
  * bridge) cannot follow a loader that has read ahead of it. So every Windows
  * script keeps within the budget, and a step whose work does not fit splits
- * it over more execs, as L5.3's upload in checked chunks does (F4's
- * fallback). A loader, if one is ever needed, is for a script that reads no
- * standard input of its own, on L5.3's reader of it (F4); a script that can
- * do neither is a plan change.
+ * it over more execs: part 2's upload takes one exec per file of the row,
+ * each read whole by the overlapped reader F4 measured right (W_READER), and
+ * a Check's sweep runs `list` first in its own exec. Every script fits in
+ * both launch forms with its longest values (the unit tests build each). A
+ * loader, if one is ever needed, is for a script that reads no standard
+ * input of its own, on that reader; a script that can do neither is a plan
+ * change.
  *
  * Pure: no files, no Electron, nothing read from a host.
  */
-import { NONCE_RE } from '../session-helper/protocol'
-import { DID_RE, INSTALL_ID_RE, SCRIPT_NAMES, type ScriptName } from './scripts'
+import { createHash } from 'crypto'
+import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
+import { ANCHOR_HELD, DID_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -216,11 +220,14 @@ export function windowsValuesLine(script: string, spec: Pick<WindowsScriptSpec, 
   }).join('; ')
 }
 
-/** A script's whole text, in C3's order, joined with line ends. Throws when
- *  a value breaks its pattern or the text is over WINDOWS_SCRIPT_MAX. */
-export function buildWindowsScript(script: string, spec: WindowsScriptSpec, values: readonly string[]): string {
+/** A script's whole text, in C3's order, joined with line ends, with its
+ *  helper start (WINDOWS_LAUNCH_MARK) in `form` (C1's form table: 1 unless
+ *  the machine's outer shell's row says 2). Throws when a value breaks its
+ *  pattern or the text is over WINDOWS_SCRIPT_MAX. */
+export function buildWindowsScript(script: string, spec: WindowsScriptSpec, values: readonly string[], form: 1 | 2 = 1): string {
   const valuesLine = windowsValuesLine(script, spec, values)
   const nonce = values[0]
+  let launches = 0
   const text = [
     WINDOWS_FIRST_STATEMENT,
     ...closingStep(nonce),
@@ -229,7 +236,7 @@ export function buildWindowsScript(script: string, spec: WindowsScriptSpec, valu
     languageCheck(nonce),
     ENCODING,
     valuesLine,
-    ...spec.body,
+    ...spec.body.flatMap((line) => (line === WINDOWS_LAUNCH_MARK ? windowsLaunchLines(form, launches++) : [line])),
     'AiccEnd 0',
   ].join('\n')
   if (text.length > WINDOWS_SCRIPT_MAX) throw new Error(`remote-helper Windows script ${script} is ${text.length} characters, over the ${WINDOWS_SCRIPT_MAX} its command may hold`)
@@ -269,6 +276,230 @@ export const WINDOWS_VERSION_VALUES: readonly string[] = Object.freeze(['Product
 /** A list of fixed names as one PowerShell string the script splits at its
  *  commas (shorter than a list of quoted names, for the budget). */
 const listOf = (names: readonly string[]): string => `'${names.join(',')}'.Split(',')`
+
+// ── part 2's parts (2.1.3-beta.30, steps L5.3 and L5.5) ─────────────────────
+//
+// The layout on a Windows machine, the sh table's ~/.aicc in the account's
+// local application data folder (plan C1, C6): `<local>\aicc\<did>\` holds
+// `owner` (`aicc-owner 1 <did> <install id>`, no line end), `helper\<folder>\`
+// with the row's three files (aicc-helper.exe, conpty\conpty.dll,
+// conpty\OpenConsole.exe), `store\` and `sessions\<sid>\`. The helper keeps
+// its store and session files as on every system; a script only reads their
+// names. Every folder a script reads or removes is checked first (AiccPv).
+
+/** The three files of a Windows row, by their path in its helper folder on
+ *  the machine, in the manifest's order (manifest.ts windowsRow): the helper,
+ *  then its two console files. */
+export const WINDOWS_HELPER_FILES: readonly string[] = Object.freeze(['aicc-helper.exe', 'conpty\\conpty.dll', 'conpty\\OpenConsole.exe'])
+
+/** The upload's one file a time (install's `E`): a file's own name, the
+ *  last part of its WINDOWS_HELPER_FILES path. */
+export const WINDOWS_PART_RE = /^(aicc-helper\.exe|conpty\.dll|OpenConsole\.exe)$/
+
+
+/** A file's SHA-256 as .NET's BitConverter writes it: upper case hex, a
+ *  dash between bytes. */
+const dotNetHex = (sha256: string): string => sha256.toUpperCase().match(/../g)!.join('-')
+
+/**
+ * A launcher's expected hash (`H`, plan section 13): the SHA-256, in lower
+ * case hex, of the three files' own SHA-256s in WINDOWS_HELPER_FILES' order,
+ * each as .NET's BitConverter writes it, joined by commas, as ASCII. The
+ * launcher hashes each of the three files before every start and makes the
+ * same; one value keeps the values line within the budget (C3), and a
+ * change to any file changes it.
+ */
+export function windowsLaunchHash(fileHashes: readonly string[]): string {
+  if (fileHashes.length !== WINDOWS_HELPER_FILES.length || !fileHashes.every((h) => /^[0-9a-f]{64}$/.test(h))) throw new Error('a Windows launch hash takes the three files\' SHA-256s')
+  return createHash('sha256').update(fileHashes.map(dotNetHex).join(','), 'ascii').digest('hex')
+}
+
+/** The upload's size, as the sh table's (scripts.ts SIZE_RE). */
+const WINDOWS_SIZE_RE = /^[1-9][0-9]{0,8}$/
+
+/** How long commit waits, once, when a file of the folder it replaces or
+ *  moves is in use (a session that runs it, or a scanner reading the new
+ *  file), before it tries again and then refuses (`file-in-use`). */
+export const WINDOWS_IN_USE_WAIT_MS = 3000
+
+/** The bytes of the upload each base64 line carries (plan C1, fact F4's
+ *  measured chunk). */
+export const WINDOWS_UPLOAD_LINE_BYTES = 3072
+
+/** A file's bytes as install reads them on standard input: base64 lines of
+ *  WINDOWS_UPLOAD_LINE_BYTES each, every line ended. */
+export function windowsUploadLines(bytes: Uint8Array): Buffer {
+  const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const lines: string[] = []
+  for (let at = 0; at < b.length; at += WINDOWS_UPLOAD_LINE_BYTES) lines.push(b.subarray(at, at + WINDOWS_UPLOAD_LINE_BYTES).toString('base64'))
+  return Buffer.from(lines.map((l) => `${l}\n`).join(''), 'ascii')
+}
+
+/** `AiccOut`: one result line, as the probe's (WINDOWS_OUT_HELPERS), with
+ *  parameter names no value of a part 2 script has (each shadows the
+ *  script's own `$A` and `$B` inside the function only, which reads neither).
+ *  A script that prints no result line but its end has none (the budget). */
+const W_OUT = "function AiccOut($a,$b){$o.WriteLine('AICC-RESULT '+$N+' '+$a+' '+$b)}"
+
+/** `$o`, the console's writer every part 2 line is printed with, taken
+ *  after the header set its encoding (a new encoding makes a new writer);
+ *  `AiccPv` and `AiccGo` have their own `$o` inside. `AiccNo`: a refusal,
+ *  the sh table's `no`: its end line (`AICC-RESULT <N> end refused <word>`,
+ *  as AiccOut prints one), then the closing step with 0. A word is written
+ *  quoted (a dash would read as a name). */
+const W_NO = "$o=[Console]::Out;function AiccNo($w){$o.WriteLine('AICC-RESULT '+$N+' end refused '+$w);AiccEnd 0}"
+
+/**
+ * `AiccPv`'s two patterns over a folder's security descriptor in SDDL (its
+ * owner and access list, `O:<owner>D:<flags>(<ace>)...`), once the
+ * account's own SID in it is written `LA`: every entry for SYSTEM (SY), the
+ * Administrators group (BA), the machine's built-in administrator or the
+ * account (LA; SDDL writes the built-in administrator's SID so itself, and
+ * it is a member of BA) or CREATOR OWNER (CO) is dropped, and what is left
+ * must be the owner one of the first three, the list's flags (P, AI, AR:
+ * never NO_ACCESS_CONTROL, which lets anyone in and holds a character
+ * outside A to Z), and deny entries alone. An entry this does not read (one
+ * with a condition in brackets) fails it, as does any other account or
+ * group, and a SID that only starts with the account's (it reads `LA`
+ * with more after it).
+ */
+export const WINDOWS_PRIVATE_DROP = String.raw`\([^)]*;(SY|BA|LA|CO)\)`
+export const WINDOWS_PRIVATE_LEFT = String.raw`^O:(SY|BA|LA)D:[A-Z]*(\([OX]?D;[^)]*\))*$`
+
+/**
+ * `AiccPv`: a private folder of the account's (plan section 9, item 3; the
+ * sh table's `pv`), by .NET alone: a real folder, not a link or junction
+ * (no reparse point), owned by the account, by SYSTEM or by the
+ * Administrators group (an elevated account's new folders are, fact F9),
+ * with an access list that lets no one else in (WINDOWS_PRIVATE_DROP and
+ * WINDOWS_PRIVATE_LEFT). `$u` is the account's own SID. The sections read
+ * are the owner and the access list (4 + 2).
+ */
+const W_PRIVATE = [
+  // The account's SecurityIdentifier; -creplace reads it as its text (S-1-5-...).
+  '$u=[Security.Principal.WindowsIdentity]::GetCurrent().User',
+  // Attributes: a real folder (16) that is no reparse point (1024); a path that is not there reads -1.
+  `function AiccPv($p){$o=[IO.DirectoryInfo]$p;($o.Attributes -band 1040) -eq 16 -and ($o.GetAccessControl().GetSecurityDescriptorSddlForm(6) -creplace $u,'LA' -creplace '${WINDOWS_PRIVATE_DROP}') -cmatch '${WINDOWS_PRIVATE_LEFT}'}`,
+]
+
+/** `$B`, the aicc folder in the account's local application data folder (a
+ *  drive path, or the script refuses); `$A`, the device folder. */
+const W_LAYOUT =
+  // 28: Environment.SpecialFolder.LocalApplicationData.
+  String.raw`$B=[Environment]::GetFolderPath(28);if($B -notlike '?:\*'){AiccNo 'local-folder'};$B+='\aicc';$A=$B+'\'+$D`
+
+/** The device folder's owner file's text for this install (the sh table's marker). */
+// No brackets: + binds tighter than a comparison, and a comma ends a method's argument.
+const W_MARK = "'aicc-owner 1 '+$D+' '+$I"
+const W_OWNER = String.raw`($A+'\owner')`
+
+/** What every part 2 script starts its body with. */
+const W_BASE: readonly string[] = [W_NO, ...W_PRIVATE, W_LAYOUT]
+
+/** The aicc and device folders are there and private, and the device
+ *  folder is this install's (the sh table's EXISTING). `$s` is the owner
+ *  file's text, none when it does not read. */
+const W_EXISTING = `foreach($v in $B,$A){if(!(AiccPv $v)){AiccNo 'folder-not-private'}};try{$s=[IO.File]::ReadAllText${W_OWNER}}catch{};if($s -cne ${W_MARK}){AiccNo 'not-this-install'}`
+
+/** WINDOWS_HELPER_FILES as a PowerShell list. */
+const W_FILES = WINDOWS_HELPER_FILES.map((f) => `'${f}'`).join(',')
+
+/** The three files' paths in the helper folder `$q`, the helper's being `$P`. */
+const W_FILES_AT_Q = ['$P', ...WINDOWS_HELPER_FILES.slice(1).map((f) => `($q+'${f}')`)].join(',')
+
+/** BitConverter's hex of `<b>`'s SHA-256, by the SHA-256 object `$c`. */
+const hexOf = (b: string): string => `[BitConverter]::ToString($c.ComputeHash(${b}))`
+
+/**
+ * The launcher (plan section 13, C1): the three files of the folder `F` are
+ * hashed before every start, each a plain file and not a link, and the
+ * helper runs only when their launch hash (windowsLaunchHash) is the one the
+ * app gave (`H`). It prints the sh launcher's hash line (`AICC-HASH <N>
+ * ok|missing|mismatch <launch hash>`) and, on a failure, ends with 97.
+ * Nothing it prints before the hash line is the helper's.
+ */
+const W_LAUNCH = [
+  W_EXISTING,
+  String.raw`$q=$A+'\helper\'+$F+'\';$P=$q+'aicc-helper.exe';$c=[Security.Cryptography.SHA256]::Create();$v='ok';$y=@()`,
+  `foreach($t in ${W_FILES_AT_Q}){if(([IO.FileInfo]$t).Attributes -band 1040){$v='missing'}else{$y+=${hexOf('[IO.File]::ReadAllBytes($t)')}}}`,
+  `$y=(${hexOf("[byte[]][char[]]($y -join ',')")} -replace '-').ToLower();if($v -eq 'ok' -and $y -cne $H){$v='mismatch'};$o.WriteLine('AICC-HASH '+$N+' '+$v+' '+$y);if($v -ne 'ok'){AiccEnd 97}`,
+]
+
+/** Where a launcher starts the helper with its arguments (`$g`, set on the
+ *  line before): buildWindowsScript puts the form's lines here, and the
+ *  helper's status in `$c`. A script may start it more than once. */
+export const WINDOWS_LAUNCH_MARK = '@launch'
+
+/** Form 1 (C1's form table, every row today): the call operator, the one
+ *  statement of a Windows script that is not a keyword or an Aicc function.
+ *  The helper takes the exec's standard input, output and error as they
+ *  are (fact F5.1); its arguments are `$g`'s items. It stays a statement of
+ *  the script itself: in a function, the helper's output would be the
+ *  function's. */
+export const WINDOWS_FORM1_LAUNCH = '& $P $g;$c=$LASTEXITCODE'
+
+/**
+ * Form 2's quoting (C1; no row takes form 2 today), of one argument `$v`:
+ * in double quotes, a run of backslashes before a quote doubled and the
+ * quote escaped, and a run at the end doubled, as the program's runtime
+ * splits its command line (CommandLineToArgvW's rules). windowsArgQuote is
+ * the same rule in the app, which the unit tests read against those rules.
+ */
+export const WINDOWS_ARG_QUOTE = String.raw`'"'+($v -replace '(\\*)"','$1$1\"' -replace '(\\+)$','$1$1')+'"'`
+
+/** WINDOWS_ARG_QUOTE's rule, as the app reads it (for tests and the plan's
+ *  record): the argument as one quoted word of a Windows command line. */
+export function windowsArgQuote(arg: string): string {
+  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
+}
+
+/** Form 2: `AiccGo`, the one function that quotes (each of `$g`'s items by
+ *  WINDOWS_ARG_QUOTE, joined by spaces) and starts the helper by .NET's
+ *  process start as fact F2 measured it, with no shell and the exec's
+ *  streams inherited (nothing is redirected, so none of the helper's output
+ *  passes through the function); its answer is the helper's status. */
+export const WINDOWS_FORM2_START = `function AiccGo{$o=[Diagnostics.ProcessStartInfo]::new($P,(@(foreach($v in $g){${WINDOWS_ARG_QUOTE}}) -join ' '));$o.UseShellExecute=0;$o=[Diagnostics.Process]::Start($o);$o.WaitForExit();$o.ExitCode}`
+
+/** Form 2's launch statement. */
+export const WINDOWS_FORM2_LAUNCH = '$c=AiccGo'
+
+/** The lines a script's `at`th launch mark (from 0) stands for, in `form`:
+ *  form 2 defines its function at the first. No form 3 (plan C1). */
+export function windowsLaunchLines(form: 1 | 2, at = 0): string[] {
+  if (form === 1) return [WINDOWS_FORM1_LAUNCH]
+  return at === 0 ? [WINDOWS_FORM2_START, WINDOWS_FORM2_LAUNCH] : [WINDOWS_FORM2_LAUNCH]
+}
+
+/**
+ * The stdin reader (plan C1, fact F4): an overlapped FileStream over the
+ * process's standard input handle, which Windows PowerShell 5.1 (every C1
+ * command's) gives from mscorlib's own Win32Native.GetStdHandle; a handle
+ * that is not open for overlapped reads (an overlapped stream refuses it:
+ * "Handle does not support asynchronous operations") is read by a
+ * synchronous FileStream on the same handle. Never the console stream: F4
+ * measured it unreliable. A runtime without that member refuses
+ * (`no-stdin-reader`) before anything is read. The binding flags are
+ * NonPublic and Static (32 + 8); -10 is STD_INPUT_HANDLE; the stream is
+ * FileStream(handle, access, ownsHandle, bufferSize, isAsync), the handle
+ * not its to close. `$r` is the stream, then its text read to the end (the
+ * upload's base64 lines).
+ */
+const W_READER = [
+  "$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.GetMethod('GetStdHandle',40).Invoke($null,@(-10))",
+  "try{$r=[IO.FileStream]::new($m,'Read',0,4096,1)}catch{$r=[IO.FileStream]::new($m,'Read',0,4096,0)};$r=[IO.StreamReader]::new($r).ReadToEnd()",
+]
+
+/** The longest helper folder name a Windows script takes (its version and
+ *  hash: today's are near 25 characters), for the budget. */
+export const WINDOWS_FOLDER_MAX = 40
+
+/** The helper folder value (`F`), the launch hash (`H`) and a session (`X`), as the Windows table names them. */
+const W_FOLDER: WindowsValue = { name: 'helper folder', variable: 'F', re: new RegExp(`^(?=.{1,${WINDOWS_FOLDER_MAX}}$)${HELPER_FOLDER_RE.source.slice(1)}`) }
+const W_HASHES: WindowsValue = { name: 'launch hash', variable: 'H', re: SHA256_RE }
+const W_SESSION: WindowsValue = { name: 'session id', variable: 'X', re: SID_RE }
+/** The store and a session's arguments, for `$g`. */
+const W_STORE = String.raw`'--store',($A+'\store')`
+
 
 const WINDOWS_SPECS = {
   /**
@@ -316,27 +547,199 @@ const WINDOWS_SPECS = {
       'AiccOut end ok',
     ],
   },
+  /**
+   * Plan step L5.3, the upload: one exec for each of the row's three files
+   * (`E`, its name), each `Z` bytes as base64 lines on standard input
+   * (W_READER), into the staging folder `helper\.new-<K>\` (`K`, the first
+   * file's exec's nonce). An existing device folder must be private and
+   * this install's first; what is missing of the folders is made (the owner
+   * file with the device folder), the staging folder only by the helper's
+   * exec (one there already is `busy`), and every one of them is then
+   * checked private. The text is decoded whole and its length checked
+   * (`short-upload`) before anything is written; the file written is read
+   * back and its SHA-256 reported (`hash`), which the app compares with the
+   * manifest's for that file.
+   */
+  install: {
+    values: [{ name: 'size', variable: 'Z', re: WINDOWS_SIZE_RE }, { name: 'file', variable: 'E', re: WINDOWS_PART_RE }, { name: 'staging key', variable: 'K', re: NONCE_RE }],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      `function AiccMk{try{[IO.File]::ReadAllText${W_OWNER} -ceq ${W_MARK}}catch{0}}`,
+      String.raw`$G=$A+'\helper\.new-'+$K;$t=$G+'\conpty\'+$E;$x=[IO.Directory]::Exists($G);if('aicc-helper.exe' -ceq $E){$t=$G+'\'+$E;if($x){AiccNo busy}}elseif(!$x){AiccNo 'nothing-staged'}`,
+      "if([IO.Directory]::Exists($A) -and !(AiccMk)){AiccNo 'not-this-install'}",
+      String.raw`try{[void][IO.Directory]::CreateDirectory($G+'\conpty');if(!(AiccMk)){[IO.File]::WriteAllText` + `(${W_OWNER},${W_MARK})}}catch{AiccNo 'cannot-make-folder'}`,
+      String.raw`foreach($v in $B,$A,($A+'\helper'),$G,($G+'\conpty')){if(!(AiccPv $v)){AiccNo 'folder-not-private'}};if(!(AiccMk)){AiccNo 'not-this-install'}`,
+      ...W_READER,
+      "try{$j=[Convert]::FromBase64String($r)}catch{$j=@()};if($j.Length -ne [long]$Z){AiccNo 'short-upload'}",
+      `[IO.File]::WriteAllBytes($t,$j);$c=[Security.Cryptography.SHA256]::Create();AiccOut hash (${hexOf('[IO.File]::ReadAllBytes($t)')} -replace '-').ToLower();AiccOut end ok`,
+    ],
+  },
+  /**
+   * Step L5.3, the upload's commit: the staging folder `K`, with its three
+   * files, becomes the helper folder `F`. One there by that name already (a
+   * Check that installs this build again) is kept when its three files are
+   * the staged ones (AiccHs: each file's hash, `-` for one that does not
+   * read), and the staging folder goes: a session running that helper keeps
+   * running and the Check passes. Otherwise it is removed first, as the sh
+   * table's is. A file in use there (a session running that folder's
+   * helper) or in the staging folder (a scanner still reading a new file),
+   * which Windows answers as a sharing violation, gets one bounded wait
+   * (WINDOWS_IN_USE_WAIT_MS) and one more try, then `file-in-use`.
+   */
+  commit: {
+    values: [W_FOLDER, { name: 'staged nonce', variable: 'K', re: NONCE_RE }],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$G=$A+'\helper\.new-'+$K;$Q=$A+'\helper\'+$F;foreach($t in ${W_FILES}){if(!(AiccPv $G) -or ![IO.File]::Exists($G+'\'+$t)){AiccNo 'nothing-staged'}}`,
+      String.raw`$c=[Security.Cryptography.SHA256]::Create();function AiccHs($p){$y=@();foreach($t in ${W_FILES}){try{$y+=${hexOf(String.raw`[IO.File]::ReadAllBytes($p+'\'+$t)`)}}catch{$y+='-'}};$y -join ','}`,
+      "if([IO.Directory]::Exists($Q)){if(!(AiccPv $Q)){AiccNo 'helper-folder-not-a-folder'};if((AiccHs $Q) -ceq (AiccHs $G)){try{[IO.Directory]::Delete($G,1)}catch{};AiccOut end ok;AiccEnd 0}}",
+      "function AiccMv{try{if([IO.Directory]::Exists($Q)){[IO.Directory]::Delete($Q,1)};[IO.Directory]::Move($G,$Q);1}catch{0}}",
+      `if(!(AiccMv)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccMv)){AiccNo 'file-in-use'}};AiccOut end ok`,
+    ],
+  },
+  /** Step L5.3: the staging folder the app did not take (a file's hash was
+   *  not the manifest's, or a later file did not arrive) is removed. */
+  discard: {
+    values: [{ name: 'staged nonce', variable: 'K', re: NONCE_RE }],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$G=$A+'\helper\.new-'+$K;if(AiccPv $G){try{[IO.Directory]::Delete($G,1)}catch{}};if([IO.Directory]::Exists($G)){AiccNo 'still-there'};AiccOut end ok`,
+    ],
+  },
+  /** Step L5.3: `aicc-helper version`, through the launcher. */
+  version: {
+    values: [W_FOLDER, W_HASHES],
+    body: [...W_BASE, ...W_LAUNCH, "$g='version'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /** Step L5.3: `aicc-helper selftest --nonce <N>`, through the launcher: its
+   *  result line carries this exec's nonce, and on Windows its last member
+   *  `job`, whether a holder started from an exec here left its job (L4.4). */
+  selftest: {
+    values: [W_FOLDER, W_HASHES],
+    body: [...W_BASE, ...W_LAUNCH, "$g='selftest','--nonce',$N", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /** Step L5.5: Remove, the sh table's: the device folder alone, after its
+   *  marker is read as this install's, then the aicc folder when it is left
+   *  empty. */
+  remove: {
+    values: [],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      "if(![IO.Directory]::Exists($A)){AiccOut gone yes;AiccOut end ok;AiccEnd 0}",
+      W_EXISTING,
+      "try{[IO.Directory]::Delete($A,1)}catch{AiccNo 'cannot-remove'};try{[IO.Directory]::Delete($B)}catch{};if([IO.Directory]::Exists($A)){AiccNo 'still-there'};AiccOut end ok",
+    ],
+  },
+  /** Step L5.5: `aicc-helper list --store <device>\store`, through the launcher. */
+  list: {
+    values: [W_FOLDER, W_HASHES],
+    body: [...W_BASE, ...W_LAUNCH, `$g='list',${W_STORE}`, WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /** Step L5.5: `aicc-helper hold --detach` for one session, through the
+   *  launcher, of the kind `K` (`away`: the away clock; `until-ended`: none).
+   *  On Windows the helper writes its job reading (`AICC-JOB inside|outside`)
+   *  on standard error once the record is printed (L4.4). */
+  hold: {
+    values: [W_FOLDER, W_HASHES, W_SESSION, { name: 'label', variable: 'L', re: LABEL_RE }, { name: 'holder kind', variable: 'K', re: HOLDER_KIND_RE }],
+    body: [
+      ...W_BASE,
+      ...W_LAUNCH,
+      `$g='hold',${W_STORE},'--session',$X,'--label',$L,('--'+$K);if('away' -ceq $K){$g+='${REMOTE_AWAY_SECS}'};$g+='--detach'`,
+      WINDOWS_LAUNCH_MARK,
+      'AiccEnd $c',
+    ],
+  },
+  /**
+   * Step L5.5: the hold with the away clock in an exec that stays open
+   * (planning #489): once the record is out it prints ANCHOR_HELD and waits
+   * until the app ends the exec's standard input with the tab. A machine
+   * whose holders stay in the ssh logon's job (L4.4's `inside`) starts every
+   * tab's holder so: the holder lives as long as this exec.
+   *
+   * The wait is the helper's own standard input reader, the one its bridge
+   * reads the exec's standard input with (Rust's, which reads a handle
+   * opened for overlapped reads as F4 needs): the second start runs the
+   * helper's line echo (`__echo`, the self-test's child, which answers each
+   * line it is given and ends at the input's end), files the first start
+   * hashed. The app writes the anchor nothing, so it prints nothing. The
+   * script reader (W_READER) would hold it as well and does not fit the
+   * budget with the start in form 2.
+   */
+  anchor: {
+    values: [W_FOLDER, W_HASHES, W_SESSION, { name: 'label', variable: 'L', re: LABEL_RE }],
+    body: [
+      ...W_BASE,
+      ...W_LAUNCH,
+      `$g='hold',${W_STORE},'--session',$X,'--label',$L,'--away','${REMOTE_AWAY_SECS}','--detach'`,
+      WINDOWS_LAUNCH_MARK,
+      `if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='__echo'`,
+      WINDOWS_LAUNCH_MARK,
+    ],
+  },
+  /** Step L5.5: `aicc-helper bridge` for one session, through the launcher:
+   *  after the hash line the exec's standard input and output are the
+   *  holder's connection, which the helper takes as they are. */
+  bridge: {
+    values: [W_FOLDER, W_HASHES, W_SESSION],
+    body: [...W_BASE, ...W_LAUNCH, `$g='bridge',${W_STORE},'--session',$X`, WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /** Step L5.5: a session's own folder goes at its end, the sh table's: one
+   *  whose holder still has a record is kept (`held`). */
+  unsession: {
+    values: [W_SESSION],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$Q=$A+'\sessions\'+$X;if(![IO.Directory]::Exists($Q)){AiccOut gone yes;AiccOut end ok;AiccEnd 0}`,
+      String.raw`if([IO.File]::Exists($A+'\store\'+$X+'.json')){AiccNo held};if(!(AiccPv $Q)){AiccNo 'session-folder-not-private'}`,
+      "try{[IO.Directory]::Delete($Q,1)}catch{AiccNo 'cannot-remove'};if([IO.Directory]::Exists($Q)){AiccNo 'still-there'};AiccOut end ok",
+    ],
+  },
+  /**
+   * Step L5.5, at a Check only: the sh table's sweep, split over two execs to
+   * keep within the budget (C3). The app runs `list` first, through the
+   * launcher, which drops the records of holders that are gone; this one
+   * starts no program. The earlier builds' helper folders go, each named
+   * with its files' size (`helpers-removed <folder>:<bytes>`), never this
+   * build's (`F`) and none while the store holds any record or entry at all
+   * (each is then named kept: a session kept there may still use it; the sh
+   * table reads which folder each kept session names, which a Windows
+   * session's own files write in a form this budget does not read). Then
+   * every session folder whose holder has no record goes, at most
+   * SWEEP_SESSIONS_MAX, each named with its size, and those with one are
+   * named kept. A folder is read only when it and its parent are private
+   * (AiccPv) and its name is a helper folder's or a session id's.
+   */
+  sweep: {
+    values: [W_FOLDER],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      // AiccRm: a folder's files' size, then the folder; ` <name>:<bytes>` once it is gone, else nothing.
+      String.raw`function AiccRm($p){$z=0;foreach($y in [IO.Directory]::GetFiles($p,'*',1)){$z+=[IO.FileInfo]::new($y).Length};try{[IO.Directory]::Delete($p,1);' '+[IO.Path]::GetFileName($p)+':'+$z}catch{}}`,
+      String.raw`$S=$A+'\store';$k=0;if([IO.Directory]::Exists($S)){$k=1;try{$k=[IO.Directory]::GetFileSystemEntries($S).Length}catch{}};$r='';$j='';$Q=$A+'\helper'`,
+      `if(AiccPv $Q){foreach($V in [IO.Directory]::GetDirectories($Q)){$t=[IO.Path]::GetFileName($V);if($t -cne $F -and $t -cmatch '${HELPER_FOLDER_RE.source}' -and (AiccPv $V)){if($k){$j+=' '+$t}else{$r+=AiccRm $V}}}};AiccOut 'helpers-removed' $r;AiccOut 'helpers-kept' $j`,
+      String.raw`$e='';$w='';$c=0;$S=$A+'\sessions';if(AiccPv $S){foreach($V in [IO.Directory]::GetDirectories($S)){$t=[IO.Path]::GetFileName($V);if($c -lt ${SWEEP_SESSIONS_MAX} -and $t -cmatch '${SID_RE.source}' -and (AiccPv $V)){if([IO.File]::Exists($A+'\store\'+$t+'.json')){$w+=' '+$t}else{$e+=AiccRm $V;$c++}}}};AiccOut 'sessions-removed' $e;AiccOut 'sessions-kept' $w;AiccOut end ok`,
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
 export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
 
 /** The sh scripts the Windows table does not have yet, each with the plan
- *  step that adds it (2.1.3-beta.30: lane L5's part 2, steps L5.3 and L5.5;
- *  lane L8). A Windows machine asked for one is refused before ssh starts. */
+ *  step that adds it (2.1.3-beta.30: lane L8; lane L5's part 2 added steps
+ *  L5.3's and L5.5's). A Windows machine asked for one is refused before ssh
+ *  starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
-  install: 'part 2 (L5.3)',
-  commit: 'part 2 (L5.3)',
-  discard: 'part 2 (L5.3)',
-  version: 'part 2 (L5.3)',
-  selftest: 'part 2 (L5.3)',
-  remove: 'part 2 (L5.5)',
-  list: 'part 2 (L5.5)',
-  hold: 'part 2 (L5.5)',
-  anchor: 'part 2 (L5.5)',
-  bridge: 'part 2 (L5.5)',
-  unsession: 'part 2 (L5.5)',
-  sweep: 'part 2 (L5.5)',
   accounts: 'L8.1',
   account: 'L8.1',
   signout: 'L8.1',
@@ -364,15 +767,22 @@ export function windowsScriptSpec(name: WindowsScriptName): WindowsScriptSpec {
 }
 
 /** A Windows script's text with these values (nonce, device id, install id,
- *  then its own). Throws as buildWindowsScript does. */
-export function windowsScriptText(name: WindowsScriptName, values: readonly string[]): string {
-  return buildWindowsScript(name, windowsScriptSpec(name), values)
+ *  then its own), its helper start in `form`. Throws as buildWindowsScript
+ *  does. */
+export function windowsScriptText(name: WindowsScriptName, values: readonly string[], form: 1 | 2 = 1): string {
+  return buildWindowsScript(name, windowsScriptSpec(name), values, form)
 }
 
-/** The command ssh runs for `name` on a Windows machine (C1). Throws, naming
- *  the value, when one breaks its pattern, and when the text is over budget. */
-export function windowsScriptCommand(name: WindowsScriptName, values: readonly string[]): string {
-  return windowsCommandOf(windowsScriptText(name, values))
+/** The command ssh runs for `name` on a Windows machine (C1), its helper
+ *  start in `form`. Throws, naming the value, when one breaks its pattern,
+ *  and when the text is over budget. */
+export function windowsScriptCommand(name: WindowsScriptName, values: readonly string[], form: 1 | 2 = 1): string {
+  return windowsCommandOf(windowsScriptText(name, values, form))
+}
+
+/** Whether a Windows script starts the helper (a launcher). */
+export function windowsScriptLaunches(name: WindowsScriptName): boolean {
+  return windowsScriptSpec(name).body.includes(WINDOWS_LAUNCH_MARK)
 }
 
 // ── the status line ──────────────────────────────────────────────────────────

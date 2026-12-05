@@ -39,6 +39,8 @@ export type ScriptStatusReading =
 export function hostScriptCommand(name: ScriptName, values: readonly string[], host?: ScriptHost): { command: string; status: ScriptStatusReading } {
   if (hostFlavour(host ?? {}) === 'posix') return { command: scriptCommand(name, values), status: { kind: 'posix' } }
   if (!hasWindowsScript(name)) throw new Error(`remote-helper script ${name} has no Windows script in this build (${(WINDOWS_LATER as Record<string, string>)[name] ?? 'unknown'})`)
-  const command = windowsScriptCommand(name, values)
-  return { command, status: { kind: 'windows', nonce: values[0], carrier: windowsForm(host?.outerShell).carrier } }
+  // The row for the machine's outer shell names the status's carrier and the helper start's form (C1).
+  const row = windowsForm(host?.outerShell)
+  const command = windowsScriptCommand(name, values, row.form)
+  return { command, status: { kind: 'windows', nonce: values[0], carrier: row.carrier } }
 }
