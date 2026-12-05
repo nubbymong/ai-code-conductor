@@ -1,4 +1,4 @@
-## 2026-12-05 -- beta.30 helper fix H1: a stale pid kept an ended terminal's console host (two rounds)
+## 2026-12-05 -- beta.30 helper fix H1: a stale pid kept an ended terminal's console host (two code rounds, a docs round and a text sweep)
 
 **The failure.** CI run 47511657396 (head ee2850c56, lane L3's tip), job
 Helper (windows-2025), Test step: `helper/tests/console_hosts.rs`
@@ -97,6 +97,23 @@ change).* 067a3f58f states the assumption and what is given up in the
 threat model's end-console-host bullet, states the assumption in protocol
 section 15, and corrects the module comment in `src/main/console-host-end.ts`
 to round 2's rule (no running process made no earlier than the host).
+
+*Swept once for every sentence (round 4, text only, no code change).* The
+round 2 and round 3 rechecks each found one more out-of-date sentence, so
+round 4 searched the whole tree (`src/`, `helper/`, `docs/`, `tests/`,
+`CONTEXT.d/`, `architecture/`, `scripts/`, `.github/`) for every place that
+says which console hosts the helper ends or keeps, and read each hit. Two
+were out of date and now agree with the rule: the Console hosts row of the
+modes table in `helper/README.md`, and the reason text of the
+`console-host-leftovers.ts` execFile(helper entry in
+`tests/unit/main/spawn-site-inventory.json` (the reviewed list the #320 pass
+reads). Three were loose: the shorthand "still has a program" in comments in
+`helper/src/consoles.rs`, `helper/tests/console_hosts.rs` and
+`tests/unit/main/console-host-end.test.ts` now says "of its terminal", as the
+module comment does. The threat model, protocol section 15, the module
+comments, `console-host-end.ts`, the Feature Guide line and the changelog
+entry already agreed or speak only of a terminal's own program, and older
+fragments and the ADR record what was true then, so they stand.
 
 **Proof, round 1.** The regression unit test
 `a_makers_pid_from_a_process_made_before_the_host_does_not_keep_it` was
