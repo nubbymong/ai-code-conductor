@@ -234,7 +234,75 @@ export function windowsCommandOf(text: string): string {
 
 // ── the table ────────────────────────────────────────────────────────────────
 
-const WINDOWS_SPECS = {} satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
+/** The variables every program started on a Windows machine needs (plan
+ *  C11), by name. The probe reads which of them the ssh logon lacks, never a
+ *  value but SystemRoot's; a missing one refuses the Add (step L5.6). */
+export const WINDOWS_REQUIRED_NAMES: readonly string[] = Object.freeze([
+  'SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'Path', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+  'TEMP', 'TMP', 'ProgramData', 'ALLUSERSPROFILE', 'ProgramFiles', 'CommonProgramFiles', 'USERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS',
+])
+
+/** The CLI names the Windows probe looks for (`L`), given by the caller: at
+ *  most four, each a CLI's own command name (scripts.ts CLI_WORD_RE, shorter). */
+export const WINDOWS_PROBE_CLIS_RE = /^[a-z][a-z0-9-]{0,15}(?:,[a-z][a-z0-9-]{0,15}){0,3}$/
+
+/** The registry key Windows keeps its own name and build under. */
+const WINDOWS_VERSION_KEY = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
+
+/** That key's values the probe reads, each printed with its own name as its key. */
+export const WINDOWS_VERSION_VALUES: readonly string[] = Object.freeze(['ProductName', 'CurrentBuildNumber', 'DisplayVersion', 'InstallationType'])
+
+/** A list of fixed names as one PowerShell string the script splits at its
+ *  commas (shorter than a list of quoted names, for the budget). */
+const listOf = (names: readonly string[]): string => `'${names.join(',')}'.Split(',')`
+
+const WINDOWS_SPECS = {
+  /**
+   * What the machine is (2.1.3-beta.30, step L5.2): the Windows probe, the
+   * sh probe's counterpart. Writes nothing and starts nothing: every read is
+   * a .NET call, a variable or the registry, and a CLI is found by its file
+   * alone, never run. It prints, each host value as hex (C2):
+   *   - `os Windows`, the probe's own word, and `arch`, the process's
+   *     architecture answer (`AMD64`, `ARM64`: plan C8, by equality), with
+   *     `arch-machine`, the machine's own (an x64 answer on an arm64 PC is
+   *     legitimate: the x64 files run there);
+   *   - Windows' name and build (WINDOWS_VERSION_VALUES), for the card
+   *     (os-release.ts readProbeRelease);
+   *   - the account (`account`), its profile folder (`home`) and its local
+   *     application data folder (`local`);
+   *   - SystemRoot, the one host value a launch keeps (plan C11), and which
+   *     of the required variable names the logon lacks (`missing`, by name
+   *     from WINDOWS_REQUIRED_NAMES; Path's value is never read out);
+   *   - the OpenSSH server's DefaultShell (`shell`; none set: cmd.exe) and
+   *     the inner PowerShell's version (`powershell`). Its language mode is
+   *     the check every script makes first, which prints the mode
+   *     (`language`) only when it refuses: past it, the mode is FullLanguage;
+   *   - for each CLI name in `L`, the first `<name>.exe` or `<name>.cmd` in a
+   *     drive folder of the logon's Path, then in `%USERPROFILE%\.local\bin`
+   *     and `%APPDATA%\npm` (`cli-<name>`, '' for none), by File.Exists,
+   *     which answers false for a name it cannot read.
+   * The reader is windows-probe.ts.
+   */
+  probe: {
+    values: [{ name: 'CLI names', variable: 'L', re: WINDOWS_PROBE_CLIS_RE }],
+    body: [
+      ...WINDOWS_OUT_HELPERS,
+      'AiccOut os Windows',
+      'AiccOut arch (AiccHex $env:PROCESSOR_ARCHITECTURE)',
+      "AiccOut 'arch-machine' (AiccHex ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine')))",
+      `foreach ($p in ${listOf(WINDOWS_VERSION_VALUES)}) { AiccOut $p (AiccHex ([Microsoft.Win32.Registry]::GetValue('${WINDOWS_VERSION_KEY}', $p, ''))) }`,
+      'AiccOut account (AiccHex ([Security.Principal.WindowsIdentity]::GetCurrent().Name))',
+      "AiccOut home (AiccHex ([Environment]::GetFolderPath('UserProfile')))",
+      "AiccOut local (AiccHex ([Environment]::GetFolderPath('LocalApplicationData')))",
+      'AiccOut systemroot (AiccHex $env:SystemRoot)',
+      `$m = @(); foreach ($x in ${listOf(WINDOWS_REQUIRED_NAMES)}) { if (![Environment]::GetEnvironmentVariable($x)) { $m += $x } }; AiccOut missing ($m -join ',')`,
+      "AiccOut shell (AiccHex ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SOFTWARE\\OpenSSH', 'DefaultShell', '')))",
+      'AiccOut powershell (AiccHex $PSVersionTable.PSVersion)',
+      "foreach ($a in $L.Split(',')) { $f = ''; foreach ($o in ([string] $env:Path).Split(';') + ($env:USERPROFILE + '\\.local\\bin'), ($env:APPDATA + '\\npm')) { foreach ($e in '.exe', '.cmd') { $q = $o.TrimEnd('\\') + '\\' + $a + $e; if (!$f -and $o -like '?:\\*' -and [IO.File]::Exists($q)) { $f = $q } } }; AiccOut ('cli-' + $a) (AiccHex $f) }",
+      'AiccOut end ok',
+    ],
+  },
+} satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
 export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
@@ -243,7 +311,6 @@ export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
  *  step that adds it (2.1.3-beta.30: lane L5's part 2, steps L5.3 and L5.5;
  *  lane L8). A Windows machine asked for one is refused before ssh starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
-  probe: 'L5.2',
   install: 'part 2 (L5.3)',
   commit: 'part 2 (L5.3)',
   discard: 'part 2 (L5.3)',

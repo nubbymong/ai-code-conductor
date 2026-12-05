@@ -546,6 +546,16 @@ export const SYSTEM_READS: readonly string[] = [
   '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
+/** 2.1.3-beta.30 (plan section 4.3 C4, step L5.2): the probe's two reads that
+ *  tell WSL behind a Windows ssh server from a distribution's own ssh server
+ *  (windows-probe.ts readPosixProbe): the kernel release, the first 256 bytes
+ *  of `uname -r`'s answer as hex (`hx`, SYSTEM_READS), and whether the exec
+ *  has ssh's own connection variable (`yes`, else empty). They only read. */
+export const WSL_READS: readonly string[] = [
+  'r kernel "$(uname -r 2>/dev/null | head -c 256 | hx)"',
+  'r ssh-connection "${SSH_CONNECTION:+yes}"',
+]
+
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
 
 /** The probe's reads for a review on the machine (aicc_planning#446): where
@@ -681,7 +691,9 @@ const SPECS = {
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
-   *  its card (SYSTEM_READS). Writes nothing. */
+   *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
+   *  Windows ssh server (WSL_READS). Writes nothing. A Windows machine has
+   *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
     text: join([
@@ -690,6 +702,7 @@ const SPECS = {
       'r os "$(uname -s)"',
       'r arch "$(uname -m)"',
       ...SYSTEM_READS,
+      ...WSL_READS,
       'r home "$HOME"',
       'r user "$(id -un)"',
       'S=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$S" ] || S=${SHELL:-/bin/sh}',

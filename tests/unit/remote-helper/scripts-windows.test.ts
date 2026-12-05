@@ -15,7 +15,7 @@ import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_FIRST_STATEMENT, WINDOWS_SCRIPT_MAX, WINDOWS_COMMAND_LIMIT, WINDOWS_VALUE_RE,
   WINDOWS_FORMS, WINDOWS_FORM_UNREAD, WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_OUT_HELPERS, WINDOWS_FIRST_VALUES,
   windowsForm, buildWindowsScript, encodeWindowsScript, windowsCommandOf, windowsValuesLine, windowsScriptText,
-  windowsScriptCommand, hasWindowsScript, statusLineOf, type WindowsScriptSpec,
+  windowsScriptCommand, windowsScriptSpec, hasWindowsScript, statusLineOf, type WindowsScriptSpec, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
 import { WINDOWS_OUTER_SHELLS } from '../../../src/main/remote-helper/host-flavour'
@@ -59,7 +59,11 @@ function callProblems(text: string): string[] {
 }
 
 /** Every script text the table makes, with sample values. */
-const tableTexts = (): Array<[string, string]> => WINDOWS_SCRIPT_NAMES.map((n) => [n, windowsScriptText(n, [N, D, I])])
+/** Each table script's values: sample ones, and its longest. */
+const VALUES: Record<WindowsScriptName, string[]> = { probe: [N, D, I, 'claude,tool'] }
+const LONGEST: Record<WindowsScriptName, string[]> = { probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')] }
+
+const tableTexts = (): Array<[string, string]> => WINDOWS_SCRIPT_NAMES.map((n) => [n, windowsScriptText(n, VALUES[n])])
 
 describe('the Windows command (C1)', () => {
   it('is powershell.exe with no profile, no prompt, no input format and the script as base64 of its UTF-16LE text', () => {
@@ -80,7 +84,7 @@ describe('the Windows command (C1)', () => {
       const b64 = windowsCommandOf(text).slice(WINDOWS_COMMAND_PREFIX.length)
       expect(b64.slice(0, 16)).toBe('JABFAHIAcgBvAHIA')
     }
-    for (const n of WINDOWS_SCRIPT_NAMES) expect(windowsScriptCommand(n, [N, D, I]).slice(WINDOWS_COMMAND_PREFIX.length, WINDOWS_COMMAND_PREFIX.length + 16), n).toBe('JABFAHIAcgBvAHIA')
+    for (const n of WINDOWS_SCRIPT_NAMES) expect(windowsScriptCommand(n, VALUES[n]).slice(WINDOWS_COMMAND_PREFIX.length, WINDOWS_COMMAND_PREFIX.length + 16), n).toBe('JABFAHIAcgBvAHIA')
   })
 })
 
@@ -175,7 +179,8 @@ describe('the statement order, the closing step and the one way out (C1, C3)', (
   it('the body never sets a value\'s variable again (PowerShell names have no case)', () => {
     for (const [name, text] of all()) {
       const body = text.split('\n').slice(8).map(bare).join('\n')
-      for (const v of ['N', 'D', 'I']) {
+      const own = name === 'sample' ? SAMPLE.values : windowsScriptSpec(name as WindowsScriptName).values
+      for (const v of ['N', 'D', 'I', ...own.map((x) => x.variable)]) {
         expect(body, `${name} ${v}`).not.toMatch(new RegExp(`\\$${v}\\s*[-+*/]?=(?!=)`, 'i'))
         expect(body, `${name} ${v}`).not.toMatch(new RegExp(`foreach\\s*\\(\\s*\\$${v}\\b`, 'i'))
         expect(body, `${name} ${v}`).not.toMatch(new RegExp(`\\(\\[?[a-z]*\\]?\\s*\\$${v}\\b[^)]*\\)\\s*\\{`, 'i'))
@@ -219,7 +224,10 @@ describe('the length budget (C3, fact F7)', () => {
   })
 
   it('every script of the table is within the budget with its longest values', () => {
-    for (const n of WINDOWS_SCRIPT_NAMES) expect(windowsScriptText(n, [N, D, I]).length, n).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)
+    for (const n of WINDOWS_SCRIPT_NAMES) {
+      expect(LONGEST[n].every((v, i) => [...WINDOWS_FIRST_VALUES, ...windowsScriptSpec(n).values][i].re.test(v)), n).toBe(true)
+      expect(windowsScriptText(n, LONGEST[n]).length, n).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)
+    }
   })
 })
 
@@ -286,11 +294,11 @@ describe('the dispatcher: the table by the machine\'s flavour', () => {
   it('a Windows machine gets the Windows command, and the status by its outer shell\'s carrier with the exec\'s nonce', () => {
     for (const n of WINDOWS_SCRIPT_NAMES) {
       for (const outerShell of [undefined, ...WINDOWS_OUTER_SHELLS]) {
-        const got = hostScriptCommand(n, [N, D, I], { flavour: 'windows', ...(outerShell ? { outerShell } : {}) })
-        expect(got.command).toBe(windowsScriptCommand(n, [N, D, I]))
+        const got = hostScriptCommand(n, VALUES[n], { flavour: 'windows', ...(outerShell ? { outerShell } : {}) })
+        expect(got.command).toBe(windowsScriptCommand(n, VALUES[n]))
         expect(got.status).toEqual({ kind: 'windows', nonce: N, carrier: 'line' })
       }
-      expect(() => hostScriptCommand(n, ['x', D, I], { flavour: 'windows' })).toThrow(/nonce/)
+      expect(() => hostScriptCommand(n, ['x', ...VALUES[n].slice(1)], { flavour: 'windows' })).toThrow(/nonce/)
     }
   })
 })
