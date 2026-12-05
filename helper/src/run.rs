@@ -29,6 +29,18 @@
 //! holder's own is (plan step L4.7): a Windows host has no login shell to
 //! build a program's environment.
 //!
+//! On Windows the request may also hold `line` (from 2.1.3-beta.30, plan
+//! step L4.10), the exact command line the program reads, passed to
+//! `CreateProcessW` whole in place of one built from `argv`. It is taken
+//! only with `argv` holding cmd.exe from the system folder alone
+//! (`<SystemRoot>\System32\cmd.exe`, by that full path, SystemRoot read
+//! from this process's own environment, its ASCII letters in any case), so
+//! that a command file such as an npm-installed CLI, which Windows starts only
+//! through cmd.exe and the rule above refuses as `argv[0]`, can run on the
+//! line the app built for it (the launch's shim rule). cmd.exe runs what its
+//! line says, so the line gives nothing `argv` could not. Anywhere else, and
+//! with any other program, it is refused.
+//!
 //! On macOS and Linux the program leads a new session (and so a new process
 //! group). On Windows it is created suspended, put in a job object of this
 //! mode's that ends every process in it when its last handle closes, and
@@ -91,7 +103,7 @@
 use crate::hello::{valid_nonce, RESULT_PREFIX};
 use crate::json::{self, Value};
 use crate::pty::is_batch_file;
-use crate::request::{MAX_ARGV_ITEMS, MAX_ARG_CHARS, MAX_CWD_CHARS, MAX_ENV_ENTRIES, MAX_ENV_NAME_CHARS, MAX_ENV_VALUE_CHARS};
+use crate::request::{MAX_ARGV_ITEMS, MAX_ARG_CHARS, MAX_CWD_CHARS, MAX_ENV_ENTRIES, MAX_ENV_NAME_CHARS, MAX_ENV_VALUE_CHARS, MAX_LINE_UNITS};
 use crate::start::{drive_absolute, renamed};
 use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -142,6 +154,9 @@ pub struct Request {
     pub argv: Vec<String>,
     pub cwd: String,
     pub env: Vec<(String, String)>,
+    /// Windows only (plan step L4.10): the exact command line cmd.exe from
+    /// the system folder is given, in place of one built from `argv`.
+    pub line: Option<String>,
 }
 
 /// How the program's run ended, as the result line says it.
@@ -215,19 +230,40 @@ fn folder_refused(cwd: &str, windows: bool) -> bool {
 /// fields, each once, each by `term.launch`'s rules, the paths by this
 /// system's rule.
 pub fn parse_request(line: &[u8]) -> Result<Request, String> {
-    parse_request_on(line, cfg!(windows))
+    parse_request_on(line, cfg!(windows), system_cmd_exe().as_deref())
 }
 
+/// cmd.exe in the system folder, by its full path, from this process's own
+/// SystemRoot: the one program a request's `line` may be given to (plan
+/// step L4.10). None off Windows, and when SystemRoot is not set, is not a
+/// drive-absolute folder, or makes a name Windows would open as another.
+fn system_cmd_exe() -> Option<String> {
+    if cfg!(not(windows)) {
+        return None;
+    }
+    let root = std::env::var("SystemRoot").ok()?;
+    let root = root.trim_end_matches(['\\', '/']);
+    let cmd = format!("{root}\\System32\\cmd.exe");
+    (drive_absolute(&cmd) && !renamed(&cmd) && !cmd.contains('"')).then_some(cmd)
+}
+
+/// The fields a request holds: each of these exactly once ...
+const FIELDS: [&str; 3] = ["argv", "cwd", "env"];
+/// ... and this one at most once (Windows only, plan step L4.10).
+const LINE_FIELD: &str = "line";
+
 /// `parse_request` by the path rules of Windows (`windows`) or of macOS and
-/// Linux, on any system.
-fn parse_request_on(line: &[u8], windows: bool) -> Result<Request, String> {
+/// Linux, on any system; `cmd_exe` is the one program a `line` may be
+/// given to (`system_cmd_exe`), None for none.
+fn parse_request_on(line: &[u8], windows: bool, cmd_exe: Option<&str>) -> Result<Request, String> {
     let v = json::parse(line).map_err(|_| "the request is not one JSON value".to_string())?;
     let keys = match v.keys() {
         Some(k) => k,
         None => return Err("the request is not a JSON object".to_string()),
     };
-    if keys.len() != 3 || ["argv", "cwd", "env"].iter().any(|name| keys.iter().filter(|k| *k == name).count() != 1) {
-        return Err("the request must hold exactly argv, cwd and env, each once".to_string());
+    let count = |name: &str| keys.iter().filter(|k| **k == name).count();
+    if keys.iter().any(|k| !FIELDS.contains(k) && *k != LINE_FIELD) || FIELDS.into_iter().any(|name| count(name) != 1) || count(LINE_FIELD) > 1 {
+        return Err("the request must hold exactly argv, cwd and env, each once, and besides them at most one line".to_string());
     }
     let items = match v.get("argv").and_then(Value::as_array) {
         Some(items) => items,
@@ -250,6 +286,10 @@ fn parse_request_on(line: &[u8], windows: bool) -> Result<Request, String> {
     if let Some(why) = program_refused(&argv[0], windows) {
         return Err(why.to_string());
     }
+    let exact = match v.get(LINE_FIELD) {
+        Some(value) => Some(parse_line(value, &argv, windows, cmd_exe)?),
+        None => None,
+    };
     let cwd = match v.get("cwd").and_then(Value::as_str) {
         Some(s) => s,
         None => return Err("cwd must be a string".to_string()),
@@ -286,7 +326,40 @@ fn parse_request_on(line: &[u8], windows: bool) -> Result<Request, String> {
         folded.push(key);
         env.push((name.clone(), value.to_string()));
     }
-    Ok(Request { argv, cwd: cwd.to_string(), env })
+    Ok(Request { argv, cwd: cwd.to_string(), env, line: exact })
+}
+
+/// `line` (plan step L4.10), as the launch's is read (`request.rs`
+/// `parse_line`), and given only to `cmd_exe` alone: a non-empty string of
+/// at most `MAX_LINE_UNITS` UTF-16 units with no NUL, on Windows, with
+/// `argv` holding that program by that full path and nothing else. The
+/// path's ASCII letters are compared in any case, as Windows opens it; a
+/// path written otherwise (with `/`, another folder's cmd.exe) is refused.
+fn parse_line(v: &Value, argv: &[String], windows: bool, cmd_exe: Option<&str>) -> Result<String, String> {
+    let line = match v.as_str() {
+        Some(s) => s,
+        None => return Err("line must be a string".to_string()),
+    };
+    if !windows {
+        return Err("line is for Windows only".to_string());
+    }
+    if line.encode_utf16().count() > MAX_LINE_UNITS {
+        return Err(format!("line is over {MAX_LINE_UNITS} UTF-16 units"));
+    }
+    if line.contains('\0') {
+        return Err("line holds a NUL character".to_string());
+    }
+    if line.is_empty() {
+        return Err("line is empty".to_string());
+    }
+    if argv.len() != 1 {
+        return Err("with line, argv holds the program alone".to_string());
+    }
+    match cmd_exe {
+        Some(cmd) if argv[0].eq_ignore_ascii_case(cmd) => Ok(line.to_string()),
+        Some(cmd) => Err(format!("line is given only to cmd.exe in the system folder, named {cmd}")),
+        None => Err("line is given only to cmd.exe in the system folder, and SystemRoot does not name a drive-absolute folder here".to_string()),
+    }
 }
 
 /// The request line and the program's input, from `from`, each within its
@@ -668,7 +741,9 @@ mod sys {
         check_env(&env).map_err(failed)?;
         let block = env_block(&env);
         let app = wide(&request.argv[0]);
-        let cmdline = build_command_line(&request.argv);
+        // The request's exact line (cmd.exe from the system folder alone,
+        // plan step L4.10), else one built from argv as the holder builds one.
+        let cmdline = request.line.clone().unwrap_or_else(|| build_command_line(&request.argv));
         let cwd = wide(&request.cwd);
         // SAFETY: `new_job` has no precondition; the handle it returns is owned
         // by the `Owned` made here.
@@ -906,6 +981,63 @@ mod tests {
     /// through `read_request`.
     const PROGRAM: &str = if cfg!(windows) { "C:\\\\bin\\\\cat.exe" } else { "/bin/cat" };
     const FOLDER: &str = if cfg!(windows) { "C:\\\\" } else { "/" };
+    /// cmd.exe in a system folder, as `system_cmd_exe` makes it there.
+    const CMD: &str = "C:\\Windows\\System32\\cmd.exe";
+
+    /// Plan step L4.10: a Windows request with `line` and cmd.exe from the
+    /// system folder alone reads, the path's ASCII letters in any case; the
+    /// line is kept as it is. Off Windows, with no such cmd.exe, with any
+    /// other program, with arguments beside it, and for a line that is not a
+    /// non-empty string within its bound with no NUL, it is refused, each
+    /// with its own words; a request with no line has none.
+    #[test]
+    fn a_line_is_taken_only_with_cmd_exe_from_the_system_folder_alone() {
+        let with = |argv: &[&str], line: Value| {
+            let argv = Value::Arr(argv.iter().map(|a| Value::str(a)).collect());
+            Value::obj(vec![("argv", argv), ("cwd", Value::str("C:\\")), ("env", Value::Obj(Vec::new())), ("line", line)]).to_json()
+        };
+        let shim = "\"C:\\Windows\\System32\\cmd.exe\" /d /v:off /s /c \"\"C:\\npm\\codex.cmd\" \"a b\" \"c&d\"\"";
+        for program in [CMD, "c:\\windows\\system32\\CMD.EXE"] {
+            let r = parse_request_on(with(&[program], Value::str(shim)).as_bytes(), true, Some(CMD)).unwrap_or_else(|e| panic!("{program}: {e}"));
+            assert_eq!(r.line.as_deref(), Some(shim));
+            assert_eq!(r.argv, vec![program.to_string()]);
+        }
+        let none = parse_request_on(br#"{"argv":["C:\\x\\tool.exe"],"cwd":"C:\\","env":{}}"#, true, Some(CMD)).unwrap();
+        assert_eq!(none.line, None);
+        let refused = |argv: &[&str], line: Value, windows: bool, cmd: Option<&str>| parse_request_on(with(argv, line).as_bytes(), windows, cmd).expect_err("refused");
+        assert!(refused(&["/bin/sh"], Value::str("/bin/sh -c x"), false, None).contains("line is for Windows only"));
+        assert!(refused(&[CMD], Value::str(shim), true, None).contains("SystemRoot does not name a drive-absolute folder"));
+        for other in ["C:\\Windows\\SysWOW64\\cmd.exe", "C:/Windows/System32/cmd.exe", "D:\\Windows\\System32\\cmd.exe", "C:\\x\\tool.exe", "C:\\Windows\\System32\\cmd.com"] {
+            let why = refused(&[other], Value::str(shim), true, Some(CMD));
+            assert!(why.contains("line is given only to cmd.exe in the system folder, named C:\\Windows\\System32\\cmd.exe"), "{other}: {why}");
+        }
+        assert!(refused(&[CMD, "/d"], Value::str(shim), true, Some(CMD)).contains("argv holds the program alone"));
+        assert!(refused(&[CMD], Value::str(""), true, Some(CMD)).contains("line is empty"));
+        assert!(refused(&[CMD], Value::str("a\u{0}b"), true, Some(CMD)).contains("NUL"));
+        assert!(refused(&[CMD], Value::Num("1".into()), true, Some(CMD)).contains("line must be a string"));
+        assert!(refused(&[CMD], Value::str(&"x".repeat(MAX_LINE_UNITS + 1)), true, Some(CMD)).contains("over 32766 UTF-16 units"));
+        // At its bound, in UTF-16 units: a letter outside the BMP is two.
+        assert!(parse_request_on(with(&[CMD], Value::str(&"x".repeat(MAX_LINE_UNITS))).as_bytes(), true, Some(CMD)).is_ok());
+        assert!(refused(&[CMD], Value::str(&format!("{}\u{1F600}", "x".repeat(MAX_LINE_UNITS - 1))), true, Some(CMD)).contains("UTF-16 units"));
+        // Given twice, or beside a field the request does not take.
+        let twice = format!(r#"{{"argv":["{0}"],"cwd":"C:\\","env":{{}},"line":"a","line":"b"}}"#, CMD.replace('\\', "\\\\"));
+        assert!(parse_request_on(twice.as_bytes(), true, Some(CMD)).unwrap_err().contains("exactly argv, cwd and env"));
+        let extra = format!(r#"{{"argv":["{0}"],"cwd":"C:\\","env":{{}},"line":"a","shell":"x"}}"#, CMD.replace('\\', "\\\\"));
+        assert!(parse_request_on(extra.as_bytes(), true, Some(CMD)).unwrap_err().contains("exactly argv, cwd and env"));
+    }
+
+    /// Plan step L4.10: cmd.exe in the system folder is made from this
+    /// process's SystemRoot on Windows, and there is none elsewhere.
+    #[test]
+    fn the_system_cmd_exe_is_windows_own() {
+        let got = system_cmd_exe();
+        if cfg!(windows) {
+            let root = std::env::var("SystemRoot").expect("SystemRoot is set");
+            assert_eq!(got, Some(format!("{}\\System32\\cmd.exe", root.trim_end_matches(['\\', '/']))));
+        } else {
+            assert_eq!(got, None);
+        }
+    }
 
     #[test]
     fn the_exit_statuses_and_limits_are_the_protocols() {
@@ -935,13 +1067,13 @@ mod tests {
 
     #[test]
     fn a_request_of_the_three_fields_reads() {
-        let r = parse_request_on(br#"{"argv":["/bin/echo","a b","$(x)"],"cwd":"/tmp","env":{"HOME":"/h","A_1":""}}"#, false).unwrap();
+        let r = parse_request_on(br#"{"argv":["/bin/echo","a b","$(x)"],"cwd":"/tmp","env":{"HOME":"/h","A_1":""}}"#, false, None).unwrap();
         assert_eq!(r.argv, vec!["/bin/echo", "a b", "$(x)"]);
         assert_eq!(r.cwd, "/tmp");
         assert_eq!(r.env, vec![("HOME".to_string(), "/h".to_string()), ("A_1".to_string(), String::new())]);
         // The bounds term.launch has, at the bound.
         let at = format!(r#"{{"argv":["/{}"],"cwd":"/{}","env":{{"{}":"{}"}}}}"#, "a".repeat(MAX_ARG_CHARS - 1), "c".repeat(MAX_CWD_CHARS - 1), "N".repeat(MAX_ENV_NAME_CHARS), "v".repeat(MAX_ENV_VALUE_CHARS));
-        assert!(parse_request_on(at.as_bytes(), false).is_ok());
+        assert!(parse_request_on(at.as_bytes(), false, None).is_ok());
     }
 
     #[test]
@@ -969,7 +1101,7 @@ mod tests {
             br#"{"argv":["/bin/ec\u0000ho"],"cwd":"/","env":{}}"#,
             br#"{"argv":["/bin/echo"],"cwd":"/","env":{"A":"x\u0000"}}"#,
         ] {
-            assert!(parse_request_on(bad, false).is_err(), "{}", String::from_utf8_lossy(bad));
+            assert!(parse_request_on(bad, false, None).is_err(), "{}", String::from_utf8_lossy(bad));
         }
         let over = |argv: String, cwd: String, env: String| format!(r#"{{"argv":[{argv}],"cwd":"{cwd}","env":{{{env}}}}}"#);
         let many: Vec<String> = (0..=MAX_ARGV_ITEMS).map(|i| format!("\"/a{i}\"")).collect();
@@ -981,7 +1113,7 @@ mod tests {
             over("\"/x\"".into(), "/".into(), format!("\"N\":\"{}\"", "v".repeat(MAX_ENV_VALUE_CHARS + 1))),
             over("\"/x\"".into(), "/".into(), (0..=MAX_ENV_ENTRIES).map(|i| format!("\"N{i}\":\"\"")).collect::<Vec<_>>().join(",")),
         ] {
-            assert!(parse_request_on(line.as_bytes(), false).is_err(), "{} bytes", line.len());
+            assert!(parse_request_on(line.as_bytes(), false, None).is_err(), "{} bytes", line.len());
         }
     }
 
@@ -990,13 +1122,13 @@ mod tests {
     /// (the rule `start` keeps); the rest of the request reads as elsewhere.
     #[test]
     fn a_windows_request_names_drive_absolute_paths_and_no_batch_file() {
-        let r = parse_request_on(br#"{"argv":["C:\\Program Files\\x\\tool.exe","a b"],"cwd":"D:/work","env":{"Path":"C:\\bin"}}"#, true).unwrap();
+        let r = parse_request_on(br#"{"argv":["C:\\Program Files\\x\\tool.exe","a b"],"cwd":"D:/work","env":{"Path":"C:\\bin"}}"#, true, Some(CMD)).unwrap();
         assert_eq!(r.argv, vec!["C:\\Program Files\\x\\tool.exe", "a b"]);
         assert_eq!(r.cwd, "D:/work");
         assert_eq!(r.env, vec![("Path".to_string(), "C:\\bin".to_string())]);
         let refused = |program: &str, cwd: &str| {
             let line = format!(r#"{{"argv":[{}],"cwd":{},"env":{{}}}}"#, Value::str(program).to_json(), Value::str(cwd).to_json());
-            parse_request_on(line.as_bytes(), true).err()
+            parse_request_on(line.as_bytes(), true, Some(CMD)).err()
         };
         for program in ["tool.exe", "C:tool.exe", "\\x\\tool.exe", "/bin/echo", "\\\\server\\share\\tool.exe", "\\\\?\\C:\\x\\tool.exe", "\\\\.\\C:\\x\\tool.exe"] {
             let why = refused(program, "C:\\").unwrap_or_else(|| panic!("{program:?} was taken"));
@@ -1015,8 +1147,8 @@ mod tests {
             assert!(why.contains("cwd must be a drive-absolute path"), "{cwd:?}: {why}");
         }
         // And a Windows path is no path on macOS and Linux.
-        assert!(parse_request_on(br#"{"argv":["C:\\x\\tool.exe"],"cwd":"/","env":{}}"#, false).is_err());
-        assert!(parse_request_on(br#"{"argv":["/bin/echo"],"cwd":"C:\\","env":{}}"#, false).is_err());
+        assert!(parse_request_on(br#"{"argv":["C:\\x\\tool.exe"],"cwd":"/","env":{}}"#, false, None).is_err());
+        assert!(parse_request_on(br#"{"argv":["/bin/echo"],"cwd":"C:\\","env":{}}"#, false, None).is_err());
     }
 
     #[test]

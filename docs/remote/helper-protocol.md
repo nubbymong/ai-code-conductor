@@ -446,9 +446,10 @@ the tab's own connection. `--timeout` is the review's own timeout, 30 to 900
 seconds (300 by default; `src/main/review-request.ts:15`, `:20-21`, `:43`); each
 option is given once, and nothing else is taken. No value a host reported is
 put on the command line: the run mode reads its request from standard input,
-one line holding a JSON object with exactly `argv`, `cwd` and `env`, at most
-64 KiB, and then the rest of its standard input, at most 2 MiB, is the
-program's standard input (the review's prompt). A request that is not one
+one line holding a JSON object with exactly `argv`, `cwd` and `env` (and, on
+Windows only, at most one `line` besides them, below), at most 64 KiB, and
+then the rest of its standard input, at most 2 MiB, is the program's
+standard input (the review's prompt). A request that is not one
 line, is over 64 KiB, or is not exactly that object is refused. The run mode
 reads the whole prompt before it starts the program, and a prompt over 2 MiB
 is refused, never cut. `argv`, `cwd` and `env` follow
@@ -496,7 +497,26 @@ share are refused), and `argv[0]` is never a batch file, which Windows would
 run through cmd.exe, nor a name Windows opens as another (a part of dots
 alone, a trailing separator, dot or space): the rule `start` keeps (section
 15, "Starting a program"). The program is started by that exact path, with a
-command line built from `argv` as the holder builds one. `env` is laid over
+command line built from `argv` as the holder builds one, or with the
+request's `line` (from 2.1.3-beta.30, plan step L4.10). `line` is the exact
+command line the program reads, passed to `CreateProcessW` whole, for a
+command file (an npm-installed CLI's `.cmd` shim), which Windows starts only
+through cmd.exe and which `argv[0]` may never be. It is taken only with
+`argv` holding one item, cmd.exe in the system folder by its full path,
+`<SystemRoot>\System32\cmd.exe`, with SystemRoot read from the run mode's
+own environment (trailing separators dropped) and compared with its ASCII
+letters in any case; the path written any other way (with `/`, or another
+folder's cmd.exe) is refused. The line is a string of 1 to 32766 UTF-16
+units with no NUL, given once, as `term.launch`'s `line` is (section 15).
+On macOS and Linux a request with `line` is refused ("line is for Windows
+only"), and so is one whose `line` names any other program; nothing starts.
+cmd.exe runs what its line says, so the field gives nothing `argv` could
+not. The app builds it by the launch's shim rule
+(`src/main/remote-helper/session.ts` `windowsProgramStart`):
+`"<cmd.exe>" /d /v:off /s /c ""<file>" "<arg>" ..."`, no AutoRun, no `!`
+expansion, the file and each value in double quotes; a file whose path holds
+`" % & ^` or a control character, and a value that holds `%`, `"` or a
+control character, are refused there before anything is sent. `env` is laid over
 the run mode's own environment, names compared without case, as a launch on
 the holder's own is (the launch field `envBase` "own", plan step L4.7,
 `helper/src/request.rs`), with no folder put
