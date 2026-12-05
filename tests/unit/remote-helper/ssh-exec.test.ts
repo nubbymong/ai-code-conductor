@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
-  USER_NAME_REFUSED, USER_MAX, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, userNameFits,
+  USER_BACKSLASH_REFUSED, USER_NAME_REFUSED, USER_MAX, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, userNameFits,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
@@ -684,5 +684,27 @@ describe('ssh exec: a Windows exec\'s end status (C1)', () => {
       message: 'the session helper on the machine ended before it answered (exit 1)',
       final: false,
     })
+  })
+})
+
+// ── 2.1.3-beta.30, plan C14, step L5.7's recheck (part 1's Opus MINOR) ──────
+
+// OpenSSH from 10.6 refuses a backslash in a user name given on its command
+// line. The app refuses such a name for that ssh before it starts, in its own
+// words, where ssh's would read as the machine's; the user@domain form signs in.
+describe('ssh exec: a backslash in a user name and the ssh on this computer', () => {
+  it('is taken by an ssh before 10.6 and refused, before anything starts, by 10.6 and later', () => {
+    const user = 'CORP\\dev'
+    expect(user).toHaveLength(8)
+    expect(execArgv({ ...T, user }, { version: [10, 5] }, 'C').slice(-5)).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
+    expect(execArgv({ ...T, user }, { version: [9, 6] }, 'C')).toContain(user)
+    for (const version of [[10, 6], [10, 7], [11, 0]] as Array<[number, number]>) {
+      expect(() => execArgv({ ...T, user }, { version }, 'C'), String(version)).toThrow(`The machine cannot be reached through the session helper: ${USER_BACKSLASH_REFUSED}.`)
+    }
+    // A version ssh -V did not give is not read as 10.6: ssh says its own words then.
+    expect(execArgv({ ...T, user }, { version: null }, 'C')).toContain(user)
+    // A name with no backslash is untouched by 10.6.
+    expect(execArgv({ ...T, user: 'dev@corp' }, { version: [10, 6] }, 'C')).toContain('dev@corp')
+    expect(USER_BACKSLASH_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too')
   })
 })

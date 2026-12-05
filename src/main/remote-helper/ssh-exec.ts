@@ -132,6 +132,19 @@ export function parseSshVersion(text: string): [number, number] | null {
 const atLeast = (v: [number, number] | null, major: number, minor: number): boolean =>
   !!v && (v[0] > major || (v[0] === major && v[1] >= minor))
 
+/** 2.1.3-beta.30 (plan C14; part 1's recheck, MINOR): OpenSSH from 10.6
+ *  refuses a backslash in a user name given on its command line, in its own
+ *  words, which read as the machine's. The app says why before ssh starts;
+ *  the user@domain form, which USER_RE takes too, signs in. */
+export const USER_BACKSLASH_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too'
+
+/** Why the ssh on this computer (its `major.minor`, or null where `ssh -V`
+ *  gave none) cannot take this target's user name, or null when it can. A
+ *  version that did not read is not taken as 10.6: ssh says its own words. */
+export function sshUserProblem(user: string, version: [number, number] | null): string | null {
+  return atLeast(version, 10, 6) && user.includes('\\') ? USER_BACKSLASH_REFUSED : null
+}
+
 /** One fixed option and the ssh version that brought it. */
 interface FixedOption { opt: string; since?: [number, number] }
 
@@ -210,7 +223,7 @@ export const NO_PASSWORD_OPTION = 'PasswordAuthentication=no'
  * target breaks its patterns, before anything starts.
  */
 export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: string): string[] {
-  const problem = targetProblem(target)
+  const problem = targetProblem(target) ?? sshUserProblem(target.user, opts.version)
   if (problem) throw new Error(`The machine cannot be reached through the session helper: ${problem}.`)
   const args = ['-a', '-x', '-T', '-e', 'none']
   for (const f of FIXED) {

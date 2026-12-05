@@ -22,7 +22,7 @@ import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-la
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
-import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { KEY_SIGN_IN_REFUSED, USER_BACKSLASH_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
@@ -1633,5 +1633,35 @@ describe('a Windows record\'s Codex is read with the Windows path rules', () => 
     const posix = { ...WIN_REC, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', path: '/usr/bin', helper: { ...WIN_REC.helper, path: 'linux-x64/aicc-helper' }, flavour: undefined }
     expect(listOf({ ...posix, codex: { path: '/usr/bin/codex', version: null } })[0].codex).toEqual({ path: '/usr/bin/codex', version: null })
     expect(listOf({ ...posix, codex: { path: 'C:\\Users\\dev\\codex.cmd', version: null } })[0].codex).toBeUndefined()
+  })
+})
+
+describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.1.3-beta.30, C14)', () => {
+  const CORP = [{ id: 'cfg-corp', label: 'Corp', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: 'CORP\\dev' } }]
+
+  it('Add asks its question with an ssh before 10.6, and with 10.6 says why in the app\'s words, reaching nothing', async () => {
+    const old = new FakeSsh(linuxHost())
+    old.version = async () => [10, 5]
+    expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
+    const ssh = new FakeSsh(linuxHost())
+    ssh.version = async () => [10, 6]
+    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.` })
+    expect(ssh.calls).toEqual([])
+  })
+
+  it('a Check of such a machine after ssh was updated to 10.6 fails with those words, not a thrown error', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    const q = await m.prepare(CORP, 'cfg-corp')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    const calls = ssh.calls.length
+    ssh.version = async () => [10, 6]
+    const did = m.list()[0].did
+    const r = await m.check(did)
+    expect(r.ok).toBe(false)
+    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.`), r.message).toBe(true)
+    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.` })
+    expect(ssh.calls).toHaveLength(calls)
   })
 })

@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scrip
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
+  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -899,6 +899,10 @@ export class RemoteMachines {
     if (!b.ok) return { ok: false, message: b.why }
     const s = (configs as SavedConfigLike[]).find((c) => c && c.id === configId)!.sshConfig!
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
+    // 2.1.3-beta.30 (C14): the ssh on this computer may refuse its user name
+    // (OpenSSH 10.6, a backslash); the question is not asked then.
+    const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
+    if (userProblem) return { ok: false, message: `It cannot be added: ${userProblem}.` }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
     this.pending.set(token, { target, label: cand.label, offered: hashesOf(b.helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true })
@@ -1072,6 +1076,10 @@ export class RemoteMachines {
       }
       return no(message)
     }
+    // 2.1.3-beta.30 (C14): a Check after the ssh on this computer was updated
+    // to one that refuses its user name says so, in the app's words.
+    const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
+    if (userProblem) return { ok: false, message: `${target.host} could not be reached: ${userProblem}.` }
     // 2. probe
     let nonce = newNonce()
     // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
