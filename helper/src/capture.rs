@@ -34,9 +34,11 @@
 //! and nothing on the screen: no window is made.
 //!
 //! The window-manager DLLs this mode calls (user32, gdi32, shcore) are
-//! delay-loaded (helper/.cargo/config.toml): they load only when the mode
-//! runs, and no other mode loads them. scripts/check-pe-imports.mjs fails a
-//! build that imports one at load time.
+//! delay-loaded (helper/.cargo/config.toml): they load only when a mode that
+//! calls one runs, this mode (all three) or the clipboard mode (`__clipboard`,
+//! src/hostclip.rs: user32 alone, in its own short-lived process), and no
+//! other mode loads them. scripts/check-pe-imports.mjs fails a build that
+//! imports one at load time.
 #![allow(unsafe_code)]
 
 use std::fs::OpenOptions;
