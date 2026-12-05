@@ -141,9 +141,10 @@
  * command runs in its ssh shell, cmd.exe or Windows PowerShell
  * (postConnectShell), and the opens-a-shell rule reads it as that shell
  * does (post-connect-shape.ts windowsCommandOpensShell). Any other ssh shell
- * there, and a Terminal only tab's container entry (sh text), keeps the
- * usual path (`postCommandShell`). A CLI tab's command that cmd.exe would
- * let take the CLI's start with it keeps the usual path (`windowsCmdLine`).
+ * there keeps the usual path (`windowsPostCommandShell`), as does a
+ * Terminal only tab's container entry (sh text: `windowsContainer`). A CLI
+ * tab's command that cmd.exe would let take the CLI's start with it keeps
+ * the usual path (`windowsCmdLine`).
  *
  * This file imports nothing of Electron.
  */
@@ -265,7 +266,17 @@ export const ROUTE_WHY = {
    *  command, or (planning #488) a Terminal only tab's container entry, on a
    *  machine whose login shell is not of the sh family (fish, tcsh), as the
    *  machine's Check reads it (machines.ts shellIsSh). */
-  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview (on a Windows machine, a post-connect command in cmd.exe or Windows PowerShell as its ssh shell, and no container entry)',
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
+  /** 2.1.3-beta.30 (plan C7, step L6.5; lane L6's fix round): a post-connect
+   *  command on a Windows machine whose ssh shell (its OpenSSH DefaultShell,
+   *  as its last Check read it) is neither of the two the session helper
+   *  runs one in there (postConnectShell): PowerShell 7, Git Bash, or one
+   *  not read. */
+  windowsPostCommandShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is not cmd.exe or Windows PowerShell, and the session helper runs a post-connect command only in one of those there in this preview',
+  /** 2.1.3-beta.30 (plan step L6.5; lane L6's fix round): a Terminal only
+   *  tab's container entry on a Windows machine. The entry the app composes
+   *  is sh text, which no Windows wrapper runs. */
+  windowsContainer: 'it enters a container, and the session helper enters none on a Windows machine in this preview',
   /** 2.1.3-beta.30 (plan C7, step L6.5): a CLI tab's post-connect command on
    *  a Windows machine whose ssh shell is cmd.exe, which cmd.exe would let
    *  take the CLI's start, on the same line after it, with it
@@ -351,6 +362,8 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
+  windowsPostCommandShell: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart',
+  windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
   windowsCmdLine: 'make its config\'s post-connect command one without rem, if or for, with its quotes and brackets closed, or remove it, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -449,9 +462,13 @@ export function routeSshTab(i: RouteInput): Route {
   // 2.1.3-beta.30, plan C7 and step L6.5, the cmd.exe and Windows PowerShell
   // ones on a Windows machine, by its ssh shell: postConnectShell). A
   // container entry the app composes is sh text, so a Terminal only tab
-  // that enters one on a Windows machine keeps the usual path too.
+  // that enters one on a Windows machine keeps the usual path too. Lane L6's
+  // fix round: each Windows case with words of its own, so a POSIX machine's
+  // are as before.
   const runsIn = postConnectShell(i.machine)
-  if (postCommand && (runsIn === undefined || (container && runsIn !== 'sh'))) return today('postCommandShell')
+  const windows = hostFlavour(i.machine) === 'windows'
+  if (container && windows) return today('windowsContainer')
+  if (postCommand && runsIn === undefined) return today(windows ? 'windowsPostCommandShell' : 'postCommandShell')
   // D8 runs a CLI tab's command as a step before the CLI: one that opens a
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.

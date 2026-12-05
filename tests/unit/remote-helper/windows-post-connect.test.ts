@@ -229,16 +229,34 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
       expect(route({ shellOnly, ssh: { ...PLAIN, postCommand: 'cd /d C:\\work' } })).toEqual(helper(WINDOWS))
       expect(route({ shellOnly, machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand: 'Set-Location C:\\work' } })).toEqual(helper(WINDOWS_PS))
       for (const outerShell of ['pwsh', 'git-bash', undefined] as const) {
-        expect(route({ shellOnly, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+        expect(route({ shellOnly, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'today', why: ROUTE_WHY.windowsPostCommandShell })
+        expect(route({ shellOnly, helperOnly: true, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsPostCommandShell, step: HELPER_ONLY_STEP.windowsPostCommandShell })
       }
     }
   })
 
-  it('a Terminal only tab\'s container entry is sh text: it keeps the usual path on a Windows machine, as on a non-sh one', () => {
-    for (const machine of [WINDOWS, WINDOWS_PS]) {
-      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+  it('a Terminal only tab\'s container entry is sh text: it keeps the usual path on a Windows machine, with words of its own', () => {
+    for (const machine of [WINDOWS, WINDOWS_PS, { ...WINDOWS, outerShell: 'pwsh' as const }]) {
+      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.windowsContainer })
     }
     expect(route({ shellOnly: true, machine: POSIX, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual(helper(POSIX))
+  })
+
+  // Lane L6's fix round (review MINOR): the POSIX words are as before the
+  // lane, and each Windows case says what is true on a Windows machine.
+  it('a POSIX machine outside the sh family keeps its words; the two Windows reasons are pinned, plain ASCII, each with its step', () => {
+    const FISH = { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }
+    expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview')
+    expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is not cmd.exe or Windows PowerShell, and the session helper runs a post-connect command only in one of those there in this preview')
+    expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart')
+    expect(ROUTE_WHY.windowsContainer).toBe('it enters a container, and the session helper enters none on a Windows machine in this preview')
+    expect(HELPER_ONLY_STEP.windowsContainer).toBe('set its config\'s Runtime to On the host, then Restart')
+    for (const w of [ROUTE_WHY.windowsPostCommandShell, HELPER_ONLY_STEP.windowsPostCommandShell, ROUTE_WHY.windowsContainer, HELPER_ONLY_STEP.windowsContainer]) {
+      expect(w).toMatch(/^[\x20-\x7e]+$/)
+      expect(w).not.toMatch(/Claude Code|usual SSH path| - /)
+    }
   })
 
   it('the opens-a-shell rule reads a CLI tab\'s command as cmd.exe or PowerShell reads it', () => {
