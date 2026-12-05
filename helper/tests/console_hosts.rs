@@ -35,6 +35,7 @@
 #![cfg(windows)]
 
 use aicc_helper::pty::{Pty, PtySize};
+use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -46,9 +47,18 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next, PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessIdOfThread, GetProcessTimes, OpenProcess, OpenThread, SuspendThread, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    GetProcessIdOfThread, GetProcessTimes, OpenProcess, OpenThread, SuspendThread, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
 };
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
+}
+
+/// `ProcessConsoleHostProcess`: the information class NtQueryInformationProcess
+/// answers a process's console host for, as `end-console-host` reads it.
+const PROCESS_CONSOLE_HOST_PROCESS: u32 = 49;
 
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
 /// `DETACHED_PROCESS`: no console of its own, so no console host but its terminal's.
@@ -114,6 +124,22 @@ fn made_at(handle: HANDLE) -> Option<u64> {
         return None;
     }
     Some((u64::from(made.dwHighDateTime) << 32) | u64::from(made.dwLowDateTime))
+}
+
+/// What process `pid` answers for its console host
+/// (`ProcessConsoleHostProcess`), its two flag bits included. The caller
+/// holds a handle to it, so its pid is its own.
+fn console_host_answer(pid: u32) -> usize {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_INFORMATION, 0, pid);
+        assert!(!process.is_null(), "process {pid} could not be opened to read its console host");
+        let mut value: usize = 0;
+        let size = std::mem::size_of::<usize>() as u32;
+        let status = NtQueryInformationProcess(process, PROCESS_CONSOLE_HOST_PROCESS, (&mut value as *mut usize).cast(), size, std::ptr::null_mut());
+        CloseHandle(process);
+        assert!(status >= 0, "the console host of process {pid} could not be read (status {status:#x})");
+        value
+    }
 }
 
 /// A process held open from the moment it was seen. Ended when dropped, so
@@ -631,6 +657,38 @@ fn a_time_that_holds_a_running_terminal_and_an_ended_one_ends_only_the_ended_one
     assert!(host.gone_within(Duration::from_secs(5)), "the host of the terminal whose program ended (process {}) still ran", host.pid);
     assert!(live_host.running(), "the host of a terminal whose program still runs (process {}) was ended", live_host.pid);
     assert!(err.contains(&format!("(process {}) still has a program", live_host.pid)), "no note for the host that still has a program: {err}");
+}
+
+#[test]
+fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_console_names_its_maker_with_it_clear() {
+    // What `keeps_host` (consoles.rs) rests on, read on this runner's Windows:
+    // a program attached to a console answers its host's pid with flag bit 0
+    // set, so it keeps that host however long before the host it was made;
+    // a process with no console answers with bit 0 clear, naming the process
+    // that made it (or nothing), so its answer keeps a host only when that
+    // host could be its maker.
+    let _serial = one_at_a_time();
+    let t = terminal(&keeps_running());
+    let host = host_made_in(t.from, t.to);
+    // The terminal holds its program's handle, so its pid is its own. The
+    // program names its host once it has started in the pseudoconsole.
+    let program = t.pty.pid();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut value = console_host_answer(program);
+    while value & !3 != host.pid as usize {
+        assert!(Instant::now() < deadline, "the terminal's program (process {program}) never named its host (process {}): it answered {value:#x}", host.pid);
+        std::thread::sleep(Duration::from_millis(50));
+        value = console_host_answer(program);
+    }
+    assert_eq!(value & 1, 1, "the terminal's program (process {program}) named its host (process {}) with flag bit 0 clear: {value:#x}", host.pid);
+
+    // A run started with no console of its own (DETACHED_PROCESS), made by
+    // this process; its handle is held, so its pid is its own.
+    let run = start_run();
+    let value = console_host_answer(run.0.id());
+    assert_eq!(value & 1, 0, "a process with no console (process {}) answered with flag bit 0 set: {value:#x}", run.0.id());
+    let me = std::process::id() as usize;
+    assert!(value & !3 == 0 || value & !3 == me, "a process with no console (process {}) named neither nothing nor this process, its maker ({me}): {value:#x}", run.0.id());
 }
 
 #[test]

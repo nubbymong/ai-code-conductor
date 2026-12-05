@@ -1062,6 +1062,20 @@ mod tests {
     }
 
     #[test]
+    fn a_makers_pid_from_a_process_made_before_the_host_does_not_keep_it() {
+        // CI run 47511657396 (windows-2025): an ended terminal's host,
+        // process 708, was kept as one that "still has a program" though its
+        // program had exited. A process with no console names the process
+        // that made it (flag bit 0 clear), and that maker ran when it made
+        // it. A host made after that process is not its maker: the pid it
+        // names had passed on from a maker that had gone, to the host.
+        assert!(!keeps_host(&answer(600, Some(HOST_MADE - 1), 708), 708, HOST_MADE));
+        assert!(!keeps_host(&answer(600, Some(1), 708), 708, HOST_MADE));
+        // The same process attached to the host's console keeps it.
+        assert!(keeps_host(&answer(600, Some(1), 708 | 1), 708, HOST_MADE));
+    }
+
+    #[test]
     fn a_record_from_before_windows_started_counts_for_nothing() {
         let boot: u64 = 200 * 10_000_000;
         assert!(before_boot(100 * 10_000_000, boot));
