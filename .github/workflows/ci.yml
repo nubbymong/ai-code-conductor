@@ -1196,15 +1196,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The path and size of every file of each app the installer carries, as
+      # packaged (2.1.3-beta.30, plan step L10.5), as release.yml's
+      # build-windows records them: the install and update jobs compare the
+      # installed folder with it, because the installer's extractor can leave
+      # a file out and still exit 0 (run 47524548245).
+      - name: Record each app's files
+        run: node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json
+
+      - name: Upload each app's file list
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files/windows-app-files.json
+          if-no-files-found: error
+          retention-days: 14
+
   # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the release/*
   # test installer installed silently on x64 and on Windows on Arm, and checked
   # as release.yml's install-windows checks a release before it is published
-  # (scripts/ci/windows-install-check.mjs: every file's machine type, the
-  # helper's version and self-test, a terminal under the bundled console, a
-  # database, the screenshot module, and the app's own start). Same condition
-  # as the installer job; a dispatch with `windows_installer` runs it too.
+  # (scripts/ci/windows-install-check.mjs: the install record and folder of
+  # its scope, every packaged file present with its size, every file's
+  # machine type, the helper's version and self-test, a terminal under the
+  # bundled console, a database, the screenshot module, and the app's own
+  # start). Each architecture is installed for this user, and the arm64 app
+  # once more for all users (/allusers; the runner is an administrator),
+  # whose folder must be under the 64-bit Program Files (plan step L10.4).
+  # Same condition as the installer job; a dispatch with `windows_installer`
+  # runs it too.
   release-windows-install:
-    name: Install the test installer on ${{ matrix.os }} (${{ matrix.arch }})
+    name: Install the test installer on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})
     needs: [release-windows-installer]
     if: |
       startsWith(github.head_ref, 'release/') &&
@@ -1219,8 +1240,13 @@ jobs:
         include:
           - os: windows-2025
             arch: x64
+            scope: per-user
           - os: windows-11-arm
             arch: arm64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-machine
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -1240,15 +1266,22 @@ jobs:
           name: windows-installer-${{ github.sha }}
           path: installer
 
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files
+
       - name: Install silently and check the install
         shell: pwsh
         env:
           ARCH: ${{ matrix.arch }}
+          SCOPE: ${{ matrix.scope }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
           if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)" }
-          node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH
+          node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH --scope $env:SCOPE --files app-files/windows-app-files.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # 2.1.3-beta.30 (plan step L10.6, planning #530): the update paths, one
@@ -1257,11 +1290,14 @@ jobs:
   #   - x64 to the new build on Windows on Arm becomes arm64;
   #   - arm64 to a later build stays arm64: the new build over itself stands in
   #     for the later build, which does not exist yet (the job's line says so).
-  # Each keeps a settings file planted in the app's default data folder, byte
-  # for byte, and the updated app starts. The x64 build is 2.1.3-beta.29's
-  # published installer, downloaded from its release and refused unless its
-  # SHA-256 is the one pinned here. A session kept across the update is not
-  # held by these jobs; each says so.
+  # Each updated install holds every file packaged for its architecture
+  # (windows-app-files), a settings file planted in the app's default data
+  # folder is still there unchanged (only that: the updated app starts on a
+  # fresh data folder, so whether it reads the file is not shown), and the
+  # updated app starts. The x64 build is 2.1.3-beta.29's published installer,
+  # downloaded from its release and refused unless its SHA-256 is the one
+  # pinned here. A session kept across the update is not held by these jobs;
+  # each says so.
   release-windows-update:
     name: Update ${{ matrix.path }} on ${{ matrix.os }}
     needs: [release-windows-installer]
@@ -1310,6 +1346,12 @@ jobs:
           name: windows-installer-${{ github.sha }}
           path: installer
 
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files
+
       - name: Update and check the install
         shell: pwsh
         env:
@@ -1330,7 +1372,7 @@ jobs:
             $from = $to
             $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
           }
-          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH
+          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The required check `Test (windows-2025)`, for the Windows suite jobs above

@@ -8,19 +8,29 @@ import { Script } from 'vm'
 import yaml from 'js-yaml'
 import { buildPe } from './pe-image'
 import {
+  APP_DIRS,
   BETA29,
   PROBE_SOURCE,
   UNINSTALLER,
+  appFileLists,
   bootLine,
   cleanEnv,
+  completenessProblems,
+  extraFiles,
+  fileListOf,
   folderOfUninstallString,
+  hiveOf,
   installedMachineProblems,
   isSqliteHeader,
+  parseAppFileLists,
   parseArgs,
   probeProblems,
   recordProblems,
+  scopeProblems,
+  settingsFileOf,
   versionOfInstaller,
 } from '../../../scripts/ci/windows-install-check.mjs'
+import { packageOfAppDir } from '../../../scripts/verify-native-unpack.mjs'
 
 /**
  * 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13, planning #530): the
@@ -64,20 +74,29 @@ const armInstall = (over: Record<string, Buffer> = {}) => installFolder({
 })
 
 describe('windows-install-check: the install job and the update paths (L10.5, L10.6)', () => {
-  it('takes install and update with exactly their arguments', () => {
-    expect(parseArgs(['install', '--installer', 'installer/AI-Code-Conductor-2.1.3-beta.30.exe', '--arch', 'arm64'])).toEqual({ command: 'install', installer: 'installer/AI-Code-Conductor-2.1.3-beta.30.exe', arch: 'arm64' })
+  it('takes files, install and update with exactly their arguments', () => {
+    const lists = 'app-files/windows-app-files.json'
+    expect(parseArgs(['install', '--installer', 'installer/AI-Code-Conductor-2.1.3-beta.30.exe', '--arch', 'arm64', '--scope', 'per-machine', '--files', lists])).toEqual({ command: 'install', installer: 'installer/AI-Code-Conductor-2.1.3-beta.30.exe', arch: 'arm64', scope: 'per-machine', files: lists })
     const sum = 'a'.repeat(64)
-    expect(parseArgs(['update', '--from', 'old/AI-Code-Conductor-2.1.3-beta.29.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-2.1.3-beta.30.exe', '--before', 'x64', '--arch', 'arm64'])).toEqual({ command: 'update', from: 'old/AI-Code-Conductor-2.1.3-beta.29.exe', 'from-sha256': sum, to: 'AI-Code-Conductor-2.1.3-beta.30.exe', before: 'x64', arch: 'arm64' })
+    expect(parseArgs(['update', '--from', 'old/AI-Code-Conductor-2.1.3-beta.29.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-2.1.3-beta.30.exe', '--before', 'x64', '--arch', 'arm64', '--files', lists])).toEqual({ command: 'update', from: 'old/AI-Code-Conductor-2.1.3-beta.29.exe', 'from-sha256': sum, to: 'AI-Code-Conductor-2.1.3-beta.30.exe', before: 'x64', arch: 'arm64', files: lists })
+    expect(parseArgs(['files', '--dist', 'dist', '--out', lists])).toEqual({ command: 'files', dist: 'dist', out: lists })
+    const install = ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'x64']
     for (const bad of [
       [],
       ['uninstall'],
       ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe'],
-      ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'ia32'],
-      ['install', '--installer', 'setup.exe', '--arch', 'x64'],
-      ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'x64', '--arch', 'x64'],
-      ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'x64', '--again'],
-      ['update', '--from', 'AI-Code-Conductor-1.0.0.exe', '--from-sha256', 'ABC', '--to', 'AI-Code-Conductor-1.0.1.exe', '--before', 'x64', '--arch', 'x64'],
-      ['update', '--from', 'AI-Code-Conductor-1.0.0.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-1.0.1.exe', '--arch', 'x64'],
+      ['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'ia32', '--scope', 'per-user', '--files', lists],
+      ['install', '--installer', 'setup.exe', '--arch', 'x64', '--scope', 'per-user', '--files', lists],
+      [...install, '--arch', 'x64', '--scope', 'per-user', '--files', lists],
+      [...install, '--scope', 'per-user', '--files', lists, '--again'],
+      // The scope and the package's file list are never left to a default.
+      [...install, '--files', lists],
+      [...install, '--scope', 'per-user'],
+      [...install, '--scope', 'everyone', '--files', lists],
+      ['update', '--from', 'AI-Code-Conductor-1.0.0.exe', '--from-sha256', 'ABC', '--to', 'AI-Code-Conductor-1.0.1.exe', '--before', 'x64', '--arch', 'x64', '--files', lists],
+      ['update', '--from', 'AI-Code-Conductor-1.0.0.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-1.0.1.exe', '--arch', 'x64', '--files', lists],
+      ['update', '--from', 'AI-Code-Conductor-1.0.0.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-1.0.1.exe', '--before', 'x64', '--arch', 'x64'],
+      ['files', '--dist', 'dist'],
     ]) expect(parseArgs(bad), bad.join(' ')).toHaveProperty('problem')
     expect(versionOfInstaller('C:\\a\\AI-Code-Conductor-2.1.3-beta.30.exe')).toBe('2.1.3-beta.30')
     expect(versionOfInstaller('AI-Code-Conductor-2.1.3-beta.30-store.appx')).toBeNull()
@@ -106,6 +125,81 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(recordProblems({ DisplayVersion: '2.1.3-beta.29', folder: 'C:\\x' }, '2.1.3-beta.30')).toEqual(['the install record says version "2.1.3-beta.29", not 2.1.3-beta.30'])
     expect(recordProblems(null, '2.1.3-beta.30')).toHaveLength(1)
     expect(recordProblems({ DisplayVersion: '2.1.3-beta.30', folder: null, UninstallString: '' }, '2.1.3-beta.30')).toHaveLength(1)
+  })
+
+  it('reads which hive an install record is in, and holds each install to its scope: per-user under this user\'s Programs, per-machine under the 64-bit Program Files (L10.4)', () => {
+    const hklm = 'Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\x'
+    const hkcu = 'Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\x'
+    expect(hiveOf(hklm)).toBe('HKLM')
+    expect(hiveOf(hkcu)).toBe('HKCU')
+    expect(hiveOf(undefined)).toBeNull()
+    const env = { ProgramW6432: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\r\\AppData\\Local' }
+    const machine = { PSPath: hklm, folder: 'C:\\Program Files\\AI Code Conductor' }
+    const user = { PSPath: hkcu, folder: 'C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor' }
+    expect(scopeProblems(machine, 'per-machine', env)).toEqual([])
+    expect(scopeProblems({ ...machine, folder: 'c:\\program files\\AI Code Conductor' }, 'per-machine', env)).toEqual([])
+    expect(scopeProblems(user, 'per-user', env)).toEqual([])
+    // The 32-bit Program Files, a folder that only starts with the right name, and the wrong hive.
+    expect(scopeProblems({ ...machine, folder: 'C:\\Program Files (x86)\\AI Code Conductor' }, 'per-machine', env)).toEqual(['a per-machine install is in C:\\Program Files (x86)\\AI Code Conductor, not under the 64-bit Program Files (C:\\Program Files)'])
+    expect(scopeProblems({ ...machine, folder: 'C:\\Program Files2\\AI Code Conductor' }, 'per-machine', env)).toHaveLength(1)
+    expect(scopeProblems({ ...machine, PSPath: hkcu }, 'per-machine', env)).toEqual([`a per-machine install is recorded under HKCU (${hkcu}), not HKLM`])
+    expect(scopeProblems(machine, 'per-user', env)).toHaveLength(2)
+    // A root that is not a full path is never guessed at.
+    expect(scopeProblems(machine, 'per-machine', {})).toEqual(['ProgramW6432 is not set to a full path (null), so the 64-bit Program Files is not known'])
+    expect(scopeProblems(user, 'per-user', { LOCALAPPDATA: 'AppData\\Local' })).toEqual(['LOCALAPPDATA is not set to a full path ("AppData\\\\Local"), so this user\'s Programs folder is not known'])
+    // No record: recordProblems says so.
+    expect(scopeProblems(null, 'per-machine', env)).toEqual([])
+  })
+
+  it('the update plants its settings file only under a LOCALAPPDATA that is a full path, never relative to the checkout', () => {
+    expect(settingsFileOf({ LOCALAPPDATA: 'C:\\Users\\r\\AppData\\Local' })).toBe(win32.join('C:\\Users\\r\\AppData\\Local', 'AI Code Conductor', 'resources', 'CONFIG', 'settings.json'))
+    expect(settingsFileOf({})).toBeNull()
+    expect(settingsFileOf({ LOCALAPPDATA: '' })).toBeNull()
+    expect(settingsFileOf({ LOCALAPPDATA: 'AppData\\Local' })).toBeNull()
+    expect(settingsFileOf({ LOCALAPPDATA: '\\AppData\\Local' })).toBeNull()
+    // What the reading claims: the file is still there, unchanged; the updated app is started on a fresh data folder and never reads it.
+    const src = readFileSync(join(ROOT, 'scripts', 'ci', 'windows-install-check.mjs'), 'utf8')
+    expect(src).not.toMatch(/byte for byte/)
+    expect(src).toContain('is still there, unchanged by the update')
+  })
+
+  it('records each packaged app\'s files (path and size), and finds a file the installer left out or cut short (run 47524548245)', () => {
+    // The two app folders electron-builder writes, by the architecture verify-native-unpack.mjs reads from their names.
+    for (const [arch, name] of Object.entries(APP_DIRS)) expect(packageOfAppDir(name), name).toEqual({ platform: 'win32', arch })
+    const dist = mkdtempSync(join(tmpdir(), 'ccc-install-files-'))
+    made.push(dist)
+    for (const [name, files] of [['win-unpacked', { 'AI Code Conductor.exe': 'x64-app', 'resources/app.asar': 'asar' }], ['win-arm64-unpacked', { 'AI Code Conductor.exe': 'arm64-app!', 'resources/app.asar': 'asar', 'ffmpeg.dll': 'dll' }]] as const) {
+      for (const [rel, text] of Object.entries(files)) {
+        const f = join(dist, name, ...rel.split('/'))
+        mkdirSync(dirname(f), { recursive: true })
+        writeFileSync(f, text)
+      }
+    }
+    expect(fileListOf(join(dist, 'win-arm64-unpacked'))).toEqual([['AI Code Conductor.exe', 10], ['ffmpeg.dll', 3], ['resources/app.asar', 4]])
+    const got = appFileLists(dist)
+    expect(got).toEqual({ lists: { x64: [['AI Code Conductor.exe', 7], ['resources/app.asar', 4]], arm64: [['AI Code Conductor.exe', 10], ['ffmpeg.dll', 3], ['resources/app.asar', 4]] } })
+    // Both apps or nothing.
+    rmSync(join(dist, 'win-arm64-unpacked'), { recursive: true, force: true })
+    expect(appFileLists(dist)).toEqual({ problems: [`no win-arm64-unpacked under ${dist}: the installer carries the x64 and the arm64 app, and both are listed`] })
+    // The JSON the packaging job writes reads back, and nothing else does.
+    const lists = { x64: [['a.exe', 1]], arm64: [['a.exe', 2]] }
+    expect(parseAppFileLists(JSON.stringify(lists))).toEqual({ lists })
+    for (const bad of ['', 'null', '[]', '{"x64":[["a.exe",1]]}', '{"x64":[],"arm64":[["a.exe",1]]}', '{"x64":[["a.exe","1"]],"arm64":[["a.exe",1]]}', '{"x64":[["../a.exe",1]],"arm64":[["a.exe",1]]}', '{"x64":[["C:/a.exe",1]],"arm64":[["a.exe",1]]}']) {
+      expect(parseAppFileLists(bad), bad).toHaveProperty('problem')
+    }
+
+    const listed: Array<[string, number]> = [['AI Code Conductor.exe', 10], ['ffmpeg.dll', 3], ['resources/app.asar', 4]]
+    const installed: Array<[string, number]> = [...listed, [UNINSTALLER, 9]]
+    expect(completenessProblems(listed, installed)).toEqual([])
+    expect(extraFiles(listed, installed)).toEqual([UNINSTALLER])
+    // Windows file names: the case may differ.
+    expect(completenessProblems(listed, installed.map(([r, b]) => [r.toUpperCase(), b] as [string, number]))).toEqual([])
+    // The silent failure of run 47524548245: arm64 programs and libraries left out, the install still exiting 0.
+    expect(completenessProblems(listed, installed.filter(([r]) => !/\.(exe|dll)$/.test(r) || r === UNINSTALLER))).toEqual(['2 of the package\'s 3 files are not in the install (the installer left them out): AI Code Conductor.exe, ffmpeg.dll'])
+    expect(completenessProblems(listed, installed.map(([r, b]) => [r, r === 'ffmpeg.dll' ? 1 : b] as [string, number]))).toEqual(['1 of the package\'s 3 files is not the size the package holds: ffmpeg.dll is 1 bytes, the package\'s 3'])
+    const many: Array<[string, number]> = Array.from({ length: 8 }, (_, i) => [`f${i}.dll`, 1])
+    expect(completenessProblems(many, [])).toEqual(['8 of the package\'s 8 files are not in the install (the installer left them out): f0.dll, f1.dll, f2.dll, f3.dll, f4.dll, and 3 more'])
+    expect(completenessProblems([], installed)).toEqual(['the package\'s file list is empty, so the install cannot be checked against it'])
   })
 
   it('passes an arm64 install whose every program and module is arm64 (the uninstaller and elevate.exe x86, the copies named for x64 x64), and fails a wrong one', () => {
@@ -150,26 +244,53 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     const load = (f: string) => (yaml.load(readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, Job> }).jobs
     const release = load('.github/workflows/release.yml')
     const ci = load('.github/workflows/ci.yml')
-    const BOTH = [{ os: 'windows-2025', arch: 'x64' }, { os: 'windows-11-arm', arch: 'arm64' }]
+    // Each architecture installed for this user, and the arm64 app once more
+    // for all users (/allusers; plan step L10.4): its folder must be under the
+    // 64-bit Program Files. A runner is an administrator, so that install
+    // needs no elevation there.
+    const INSTALLS = [
+      { os: 'windows-2025', arch: 'x64', scope: 'per-user' },
+      { os: 'windows-11-arm', arch: 'arm64', scope: 'per-user' },
+      { os: 'windows-11-arm', arch: 'arm64', scope: 'per-machine' },
+    ]
+    const downloads = (job: Job) => job.steps.filter((s) => s.uses?.startsWith('actions/download-artifact@')).map((s) => s.with)
 
     const inst = release['install-windows']
+    expect(inst.name).toBe('Install on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})')
     expect(inst.needs).toEqual(['build-windows'])
     expect(inst.if).toBeUndefined()
-    expect(inst.strategy).toEqual({ 'fail-fast': false, matrix: { include: BOTH } })
+    expect(inst.strategy).toEqual({ 'fail-fast': false, matrix: { include: INSTALLS } })
     expect(inst['runs-on']).toBe('${{ matrix.os }}')
     expect(inst.permissions).toEqual({ contents: 'read' })
-    expect(inst.steps.find((s) => s.uses?.startsWith('actions/download-artifact@'))?.with).toEqual({ name: 'windows-installer', path: 'installer' })
+    // The installer, and the list of every file of each app as build-windows packaged it.
+    expect(downloads(inst)).toEqual([{ name: 'windows-installer', path: 'installer' }, { name: 'windows-app-files', path: 'app-files' }])
     const run = inst.steps.at(-1)!
-    expect(run.env).toEqual({ INSTALLER: 'installer/${{ needs.build-windows.outputs.installer }}', ARCH: '${{ matrix.arch }}' })
-    expect(run.run).toBe('node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH"')
+    expect(run.env).toEqual({ INSTALLER: 'installer/${{ needs.build-windows.outputs.installer }}', ARCH: '${{ matrix.arch }}', SCOPE: '${{ matrix.scope }}' })
+    expect(run.run).toBe('node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH" --scope "$env:SCOPE" --files app-files/windows-app-files.json')
     expect(release.release.needs).toContain('install-windows')
     // The job holds no secret.
     expect(JSON.stringify(inst)).not.toMatch(/secrets\./)
+    // build-windows lists each app's files after packaging, signing and
+    // checking them, and before the Store package (a second electron-builder
+    // run, which writes win-unpacked again, unsigned), in an artifact of its
+    // own: the release job publishes the windows-installer artifact only.
+    const bw = release['build-windows'].steps
+    const listAt = bw.findIndex((s) => s.name === "Record each app's files")
+    expect(bw[listAt]?.run).toBe('node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json')
+    expect(listAt).toBeGreaterThan(bw.findIndex((s) => s.name === 'Verify Windows signature'))
+    expect(listAt).toBeLessThan(bw.findIndex((s) => s.name === 'Package Microsoft Store MSIX'))
+    const listUp = bw.findIndex((s) => s.name === "Upload each app's file list")
+    expect(listUp).toBeGreaterThan(listAt)
+    expect(bw[listUp].with).toEqual({ name: 'windows-app-files', path: 'app-files/windows-app-files.json', 'if-no-files-found': 'error' })
+    expect(JSON.stringify(release.release.steps)).not.toContain('windows-app-files')
 
     const ciInst = ci['release-windows-install']
-    expect(ciInst.strategy).toEqual({ 'fail-fast': false, matrix: { include: BOTH } })
-    expect(ciInst.steps.find((s) => s.uses?.startsWith('actions/download-artifact@'))?.with).toEqual({ name: 'windows-installer-${{ github.sha }}', path: 'installer' })
-    expect(ciInst.steps.at(-1)!.run).toContain('node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH')
+    expect(ciInst.name).toBe('Install the test installer on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})')
+    expect(ciInst.strategy).toEqual({ 'fail-fast': false, matrix: { include: INSTALLS } })
+    const ciLists = { name: 'windows-app-files-${{ github.sha }}', path: 'app-files' }
+    expect(downloads(ciInst)).toEqual([{ name: 'windows-installer-${{ github.sha }}', path: 'installer' }, ciLists])
+    expect(ciInst.steps.at(-1)!.env).toEqual({ ARCH: '${{ matrix.arch }}', SCOPE: '${{ matrix.scope }}' })
+    expect(ciInst.steps.at(-1)!.run).toContain('node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH --scope $env:SCOPE --files app-files/windows-app-files.json')
     const upd = ci['release-windows-update']
     expect(upd.strategy!.matrix.include).toEqual([
       { path: 'x64 to x64', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64' },
@@ -179,7 +300,8 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     const updRun = upd.steps.at(-1)!.run!
     expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
     expect(updRun).toContain(`$sum = '${BETA29.sha256}'`)
-    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH')
+    expect(downloads(upd)).toEqual([{ name: 'windows-installer-${{ github.sha }}', path: 'installer' }, ciLists])
+    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json')
     for (const job of [ciInst, upd]) expect(JSON.stringify(job)).not.toMatch(/secrets\.|GH_TOKEN/)
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
@@ -190,6 +312,13 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(size).toBeGreaterThan(pack)
     expect(size).toBeLessThan(steps.findIndex((s) => s.name === 'Upload Windows installer'))
     expect(steps[size].run).toContain(`$old = ${BETA29.bytes}`)
+    // Each app's files, listed after packaging and uploaded beside the installer for the install and update jobs.
+    const ciListAt = steps.findIndex((s) => s.name === "Record each app's files")
+    expect(steps[ciListAt]?.run).toBe('node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json')
+    expect(ciListAt).toBeGreaterThan(pack)
+    const ciListUp = steps.findIndex((s) => s.name === "Upload each app's file list")
+    expect(ciListUp).toBeGreaterThan(ciListAt)
+    expect(steps[ciListUp].with).toEqual({ name: 'windows-app-files-${{ github.sha }}', path: 'app-files/windows-app-files.json', 'if-no-files-found': 'error', 'retention-days': 14 })
   })
 
   it('release.yml\'s signature check takes both apps and every program in each', () => {

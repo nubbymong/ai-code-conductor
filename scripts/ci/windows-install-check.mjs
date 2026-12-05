@@ -7,39 +7,59 @@
 // published) and by ci.yml's release-branch test installer jobs. It runs only
 // with the runner's own Node and this checkout's scripts: no npm install.
 //
-//   node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64
+//   node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>
 //
-// installs silently (/S) and proves, each with a printed line:
-//   1. the install record names this installer's version and a folder;
-//   2. every program, library and native module in that folder is of the
+// runs on the packaging job, after electron-builder: it writes the path and
+// size of every file of each app the installer carries (dist/win-unpacked for
+// x64, dist/win-arm64-unpacked for arm64) to <json>, which the install and
+// update jobs read. Both apps must be there.
+//
+//   node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64
+//        --scope per-user|per-machine --files <json>
+//
+// installs silently (/S; per-machine adds /allusers, which a runner, an
+// administrator, takes without elevating) and proves, each with a printed line:
+//   1. the install record names this installer's version and a folder, and
+//      is the scope's: per-user in HKCU under this user's Programs folder
+//      (LOCALAPPDATA\Programs), per-machine in HKLM under the 64-bit Program
+//      Files (ProgramW6432; plan step L10.4);
+//   2. every file of the package for `arch` (from <json>) is in that folder
+//      with the size the package holds: the installer's extractor can leave a
+//      file out and still exit 0 (run 47524548245), and a file left out is
+//      one no machine-type read would ever see;
+//   3. every program, library and native module in that folder is of the
 //      machine type it must be (verify-native-unpack.mjs
 //      packageMachineProblems: `arch`, or the architecture its path names;
 //      elevate.exe and the uninstaller x86), with the inventory printed;
-//   3. the app's own helper and the host rows pass verify-bundled-helper.mjs
+//   4. the app's own helper and the host rows pass verify-bundled-helper.mjs
 //      for the installed app, its `version` says the version helper/Cargo.toml
 //      names (run here: this runner can run the file), and `selftest` passes;
-//   4. the installed program, run as Node (ELECTRON_RUN_AS_NODE), is
+//   5. the installed program, run as Node (ELECTRON_RUN_AS_NODE), is
 //      `arch`; in it node-pty starts a terminal under the console it bundles
 //      for `arch` (the OpenConsole.exe started for it is that file, of that
 //      machine type, and the terminal answers), better-sqlite3 opens a
 //      database, and node-screenshots loads (an arm64 program cannot load an
 //      x64 module, so loading proves the module's architecture);
-//   5. the app itself starts (with a fresh data folder, CCC_E2E_DATA_DIR),
+//   6. the app itself starts (with a fresh data folder, CCC_E2E_DATA_DIR),
 //      writes "[boot] AI Code Conductor <version> running as win32-<arch>" to
 //      its app.log and creates its log database (transcripts.db, a SQLite
 //      file), and is then stopped.
 //
 //   node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex>
-//        --to <new.exe> --before x64|arm64 --arch x64|arm64
+//        --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json>
 //
-// installs the old build (its SHA-256 must be the one given), checks its
-// architecture, plants a settings file in the app's default data folder,
-// installs the new build over it, and proves the new install is of `arch`
-// (every file, as in 2), names the new version, kept the settings file byte
-// for byte, and starts (as in 5). When the old and the new installer are the
-// same file, the new build over itself stands in for a later build (none
-// exists when this one is made), and the line says so. A session kept across
-// the update is not held by this job; its reading says so.
+// installs the old build for this user (its SHA-256 must be the one given),
+// checks its architecture, plants a settings file in the app's default data
+// folder (under LOCALAPPDATA, which must be a full path), installs the new
+// build over it, and proves the new install is per-user (as in 1), holds
+// every file of the package for `arch` (as in 2), is of `arch` (every file,
+// as in 3), names the new version, left the settings file there unchanged,
+// and starts (as in 6). That reading shows only that the update did not
+// delete or change the file: the updated app is started on a fresh data
+// folder, so whether it reads the file is not shown. When the old and the
+// new installer are the same file, the new build over itself stands in for a
+// later build (none exists when this one is made), and the line says so. A
+// session kept across the update is not held by this job; its reading says so.
 //
 // Exit 0: every check passed. Exit 1: one failed; each failure is printed.
 // Exit 2: the arguments are not ones it takes.
@@ -50,7 +70,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint, machineName } from '../check-pe-imports.mjs'
-import { ELEVATE, MACHINE_OF_ARCH, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
+import { ELEVATE, MACHINE_OF_ARCH, filesUnder, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
 import { bundledHelperProblems, cargoVersion } from '../verify-bundled-helper.mjs'
 
 export const PRODUCT = 'AI Code Conductor'
@@ -58,6 +78,10 @@ export const APP_EXE = `${PRODUCT}.exe`
 /** The NSIS uninstaller electron-builder writes into the install folder: an x86 program. */
 export const UNINSTALLER = `Uninstall ${PRODUCT}.exe`
 export const ARCHS = Object.freeze(['x64', 'arm64'])
+/** Who an install is for: this user (/S), or every user of the PC (/S /allusers). */
+export const SCOPES = Object.freeze(['per-user', 'per-machine'])
+/** The folder under dist/ electron-builder packs each app of the one installer from. */
+export const APP_DIRS = Object.freeze({ x64: 'win-unpacked', arm64: 'win-arm64-unpacked' })
 /** The last build before the two-architecture installer (2.1.3-beta.29): its installer's name, size and SHA-256 (fact F23's baseline). */
 export const BETA29 = Object.freeze({ version: '2.1.3-beta.29', file: 'AI-Code-Conductor-2.1.3-beta.29.exe', bytes: 197430704, sha256: '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5' })
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1')
@@ -65,18 +89,20 @@ const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1')
 export const ENV_KEEP = Object.freeze(['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATH', 'Path', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'NUMBER_OF_PROCESSORS', 'OS', 'COMPUTERNAME', 'PUBLIC', 'ALLUSERSPROFILE', 'PSModulePath'])
 
 const USAGE = [
-  'usage: node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64',
-  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64',
+  'usage: node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>',
+  '       node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64 --scope per-user|per-machine --files <json>',
+  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json>',
 ].join('\n')
 
 /** The arguments of one command; `{ problem }` for any it does not take. */
 export function parseArgs(argv) {
   const [command, ...rest] = argv
   const takes = {
-    install: { values: ['installer', 'arch'], flags: [] },
-    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch'], flags: [] },
+    files: { values: ['dist', 'out'], flags: [] },
+    install: { values: ['installer', 'arch', 'scope', 'files'], flags: [] },
+    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: [] },
   }[command]
-  if (!takes) return { problem: `the command is install or update, not ${JSON.stringify(command ?? null)}` }
+  if (!takes) return { problem: `the command is files, install or update, not ${JSON.stringify(command ?? null)}` }
   const out = { command }
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]
@@ -94,6 +120,7 @@ export function parseArgs(argv) {
   }
   for (const key of takes.values) if (!(key in out)) return { problem: `${command} needs --${key}` }
   for (const key of ['arch', 'before']) if (key in out && !ARCHS.includes(out[key])) return { problem: `--${key} takes ${ARCHS.join(' or ')}, not ${JSON.stringify(out[key])}` }
+  if ('scope' in out && !SCOPES.includes(out.scope)) return { problem: `--scope takes ${SCOPES.join(' or ')}, not ${JSON.stringify(out.scope)}` }
   if ('from-sha256' in out && !/^[0-9a-f]{64}$/.test(out['from-sha256'])) return { problem: '--from-sha256 takes a SHA-256 in lower-case hex' }
   for (const key of ['installer', 'from', 'to']) if (key in out && versionOfInstaller(out[key]) === null) return { problem: `--${key} must name an installer AI-Code-Conductor-<version>.exe, not ${JSON.stringify(out[key])}` }
   return out
@@ -127,6 +154,121 @@ export function folderOfUninstallString(s) {
 /** The installed files' machine-type check: the package's rules, with the NSIS uninstaller x86. */
 export function installedMachineProblems(installDir, arch, opts = {}) {
   return packageMachineProblems(installDir, arch, { x86Files: [ELEVATE, UNINSTALLER], ...opts })
+}
+
+/** Whether `p` is a full Windows path (a drive and a backslash): a root this check never guesses at. */
+const isFullWindowsPath = (p) => typeof p === 'string' && /^[A-Za-z]:\\/.test(p)
+
+/** Whether `child` is inside `parent`, by Windows path rules (case does not count). */
+function isUnder(child, parent) {
+  if (typeof child !== 'string' || typeof parent !== 'string') return false
+  const c = win32.normalize(child).toLowerCase()
+  const p = win32.normalize(parent).toLowerCase().replace(/\\+$/, '')
+  return c.startsWith(`${p}\\`)
+}
+
+/** The hive of an install record, from its PSPath: 'HKLM', 'HKCU', or null. */
+export function hiveOf(psPath) {
+  const p = String(psPath ?? '')
+  if (/::HKEY_LOCAL_MACHINE\\/i.test(p)) return 'HKLM'
+  if (/::HKEY_CURRENT_USER\\/i.test(p)) return 'HKCU'
+  return null
+}
+
+/**
+ * What is wrong with where an install of `scope` went (`record`, from the
+ * registry), with the folders `env` names: a per-user install is recorded in
+ * HKCU and lives under this user's Programs folder (LOCALAPPDATA\Programs, as
+ * multiUser.nsh's setInstallModePerUser picks it); a per-machine one is
+ * recorded in HKLM and lives under the 64-bit Program Files (ProgramW6432):
+ * on Windows on Arm too, where the installer is an x86 program and the arm64
+ * app must still not go to the 32-bit Program Files (plan step L10.4).
+ * No record: recordProblems says so.
+ */
+export function scopeProblems(record, scope, env) {
+  if (!record) return []
+  const problems = []
+  const hive = hiveOf(record.PSPath)
+  const [wantHive, rootName, root, what] = scope === 'per-machine'
+    ? ['HKLM', 'ProgramW6432', env.ProgramW6432, 'the 64-bit Program Files']
+    : ['HKCU', 'LOCALAPPDATA', isFullWindowsPath(env.LOCALAPPDATA) ? win32.join(env.LOCALAPPDATA, 'Programs') : env.LOCALAPPDATA, 'this user\'s Programs folder']
+  if (hive !== wantHive) problems.push(`a ${scope} install is recorded under ${hive ?? 'no known hive'} (${record.PSPath}), not ${wantHive}`)
+  if (!isFullWindowsPath(env[rootName])) problems.push(`${rootName} is not set to a full path (${JSON.stringify(env[rootName] ?? null)}), so ${what} is not known`)
+  else if (!isUnder(record.folder, root)) problems.push(`a ${scope} install is in ${record.folder}, not under ${what} (${root})`)
+  return problems
+}
+
+/** Every file of an app folder: [path from the folder with forward slashes, bytes], sorted by path. */
+export function fileListOf(dir) {
+  return filesUnder(dir).map((rel) => [rel, statSync(join(dir, ...rel.split('/'))).size])
+}
+
+/**
+ * The file list of each app the installer carries, from the packaged folders
+ * under `dist` (APP_DIRS): `{ lists: { x64, arm64 } }`, or `{ problems }`
+ * when either folder is missing or empty.
+ */
+export function appFileLists(dist) {
+  const lists = {}
+  const problems = []
+  for (const [arch, name] of Object.entries(APP_DIRS)) {
+    const dir = join(dist, name)
+    let isDir = false
+    try { isDir = statSync(dir).isDirectory() } catch { isDir = false }
+    if (!isDir) { problems.push(`no ${name} under ${dist}: the installer carries the x64 and the arm64 app, and both are listed`); continue }
+    lists[arch] = fileListOf(dir)
+    if (lists[arch].length === 0) problems.push(`${join(dist, name)} holds no file`)
+  }
+  return problems.length > 0 ? { problems } : { lists }
+}
+
+/** The file lists the packaging job wrote (appFileLists), read back: `{ lists }`, or `{ problem }`. */
+export function parseAppFileLists(text) {
+  let v
+  try { v = JSON.parse(text) } catch (err) { return { problem: `the file list is not JSON: ${err.message}` } }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { problem: 'the file list is not an object of one list per architecture' }
+  for (const arch of Object.keys(APP_DIRS)) {
+    const list = v[arch]
+    if (!Array.isArray(list) || list.length === 0) return { problem: `the file list holds no files for ${arch}` }
+    for (const e of list) {
+      if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string' || !Number.isSafeInteger(e[1]) || e[1] < 0) return { problem: `an ${arch} entry is not [path, bytes]: ${JSON.stringify(e)}` }
+      if (e[0] === '' || e[0].startsWith('/') || /^[A-Za-z]:/.test(e[0]) || e[0].includes('\\') || e[0].split('/').includes('..')) return { problem: `an ${arch} entry is not a path inside the app: ${JSON.stringify(e[0])}` }
+    }
+  }
+  return { lists: Object.fromEntries(Object.keys(APP_DIRS).map((arch) => [arch, v[arch]])) }
+}
+
+/** The names of up to `show` items, and how many more. */
+const someOf = (items, show) => `${items.slice(0, show).join(', ')}${items.length > show ? `, and ${items.length - show} more` : ''}`
+
+/**
+ * What the install lacks of its package: each file of `listed` (the
+ * package's [path, bytes]) must be in `installed` (the install folder's) with
+ * the same size. Windows file names, so case does not count. Files of the
+ * install that the package does not hold (the uninstaller the installer
+ * writes) are extraFiles, not problems here.
+ */
+export function completenessProblems(listed, installed, show = 5) {
+  if (listed.length === 0) return ['the package\'s file list is empty, so the install cannot be checked against it']
+  const have = new Map(installed.map(([rel, bytes]) => [rel.toLowerCase(), bytes]))
+  const missing = []
+  const resized = []
+  for (const [rel, bytes] of listed) {
+    const got = have.get(rel.toLowerCase())
+    if (got === undefined) missing.push(rel)
+    else if (got !== bytes) resized.push(`${rel} is ${got} bytes, the package's ${bytes}`)
+  }
+  const problems = []
+  const n = (count, one, many) => `${count} of the package's ${listed.length} files ${count === 1 ? one : many}`
+  if (missing.length > 0) problems.push(`${n(missing.length, 'is', 'are')} not in the install (the installer left ${missing.length === 1 ? 'it' : 'them'} out): ${someOf(missing, show)}`)
+  if (resized.length > 0) problems.push(`${n(resized.length, 'is not the size', 'are not the size')} the package holds: ${someOf(resized, show)}`)
+  return problems
+}
+
+/** The files of the install the package does not hold, by path. */
+export function extraFiles(listed, installed) {
+  const known = new Set(listed.map(([rel]) => rel.toLowerCase()))
+  return installed.map(([rel]) => rel).filter((rel) => !known.has(rel.toLowerCase()))
 }
 
 /** What is wrong with an install record (`record`, from the registry) for `version`. */
@@ -230,11 +372,12 @@ if ($r) { $r | ConvertTo-Json -Compress } else { 'null' }`
   return { ...record, folder: record.InstallLocation || folderOfUninstallString(record.UninstallString) }
 }
 
-/** Run an installer silently and return its exit status. */
-function runInstaller(file, log) {
+/** Run an installer silently, for this user or (per-machine) for every user, and return its exit status. */
+function runInstaller(file, log, scope = 'per-user') {
   const t = Date.now()
-  const r = spawnSync(file, ['/S'], { stdio: 'inherit', timeout: 15 * 60_000, windowsHide: true, env: cleanEnv(process.env) })
-  log(`installer ${basename(file)} /S exited ${r.status}${r.error ? ` (${r.error.message})` : ''} after ${Math.round((Date.now() - t) / 1000)} s`)
+  const args = scope === 'per-machine' ? ['/S', '/allusers'] : ['/S']
+  const r = spawnSync(file, args, { stdio: 'inherit', timeout: 15 * 60_000, windowsHide: true, env: cleanEnv(process.env) })
+  log(`installer ${basename(file)} ${args.join(' ')} exited ${r.status}${r.error ? ` (${r.error.message})` : ''} after ${Math.round((Date.now() - t) / 1000)} s`)
   return r.status
 }
 
@@ -262,7 +405,16 @@ function stopTree(pid) {
   spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
 }
 
-/** Check 2: every file of the install, by machine type. */
+/** Check 2: every file of the package is in the install, with the package's size. */
+function checkComplete(installDir, arch, listed, log) {
+  const installed = fileListOf(installDir)
+  const problems = completenessProblems(listed, installed)
+  const extra = extraFiles(listed, installed)
+  log(`files: ${problems.length === 0 ? `all ${listed.length} files of the ${arch} package are in ${installDir} with the package's sizes` : `the install does not hold the ${arch} package's ${listed.length} files as packaged`}; ${extra.length} file${extra.length === 1 ? '' : 's'} the package does not hold${extra.length > 0 ? `: ${someOf(extra, 20)}` : ''}`)
+  return problems
+}
+
+/** Check 3: every file of the install, by machine type. */
 function checkFiles(installDir, arch, log) {
   const { problems, inventory } = installedMachineProblems(installDir, arch)
   const counts = {}
@@ -279,7 +431,7 @@ function checkFiles(installDir, arch, log) {
   return problems
 }
 
-/** Check 3: the installed helper, its version and its self-test. */
+/** Check 4: the installed helper, its version and its self-test. */
 function checkHelper(installDir, arch, root, log) {
   const expectedVersion = cargoVersion(readFileSync(join(root, 'helper', 'Cargo.toml'), 'utf8'))
   const res = join(installDir, 'resources')
@@ -306,7 +458,7 @@ function checkHelper(installDir, arch, root, log) {
   return problems
 }
 
-/** Check 4: the installed program as Node, with the app's own native modules. */
+/** Check 5: the installed program as Node, with the app's own native modules. */
 function checkProbe(installDir, arch, log) {
   const work = mkdtempSync(join(tmpdir(), 'aicc-install-probe-'))
   const probe = join(work, 'probe.cjs')
@@ -327,7 +479,7 @@ function checkProbe(installDir, arch, log) {
   return problems
 }
 
-/** Check 5: the app starts, says its version and architecture, and opens its log database. */
+/** Check 6: the app starts, says its version and architecture, and opens its log database. */
 async function checkAppStarts(installDir, arch, version, log) {
   const data = mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
   const appLog = join(data, 'debug', 'app.log')
@@ -365,24 +517,52 @@ async function checkAppStarts(installDir, arch, version, log) {
   return problems
 }
 
-/** The app's default settings file for this user (data folder, then resources/CONFIG). */
-function settingsFile() {
-  return join(process.env.LOCALAPPDATA ?? '', PRODUCT, 'resources', 'CONFIG', 'settings.json')
+/**
+ * The app's default settings file for this user (its data folder under
+ * LOCALAPPDATA, then resources/CONFIG), or null when LOCALAPPDATA is not a
+ * full path: never a folder relative to where this runs.
+ */
+export function settingsFileOf(env) {
+  return isFullWindowsPath(env.LOCALAPPDATA) ? win32.join(env.LOCALAPPDATA, PRODUCT, 'resources', 'CONFIG', 'settings.json') : null
 }
 
-async function install({ installer, arch }, root, log) {
+/** The packaging job's file lists (appFileLists), read from `file`: `{ lists }` or `{ problem }`. */
+function readAppFileLists(file) {
+  let text
+  try { text = readFileSync(file, 'utf8') } catch (err) { return { problem: `the file list ${file} cannot be read: ${err.message}` } }
+  const got = parseAppFileLists(text)
+  return 'problem' in got ? { problem: `${file}: ${got.problem}` } : got
+}
+
+/** `files`: write each packaged app's file list for the install and update jobs. */
+function files({ dist, out }, log) {
+  const got = appFileLists(dist)
+  if ('problems' in got) return got.problems
+  mkdirSync(dirname(resolve(out)), { recursive: true })
+  writeFileSync(out, `${JSON.stringify(got.lists)}\n`)
+  log(`files: wrote ${out}: ${Object.entries(got.lists).map(([arch, list]) => `${arch} ${list.length} files (${APP_DIRS[arch]})`).join(', ')}`)
+  return []
+}
+
+async function install({ installer, arch, scope, files: listFile }, root, log) {
   const version = versionOfInstaller(installer)
+  const read = readAppFileLists(listFile)
+  if ('problem' in read) return [`${read.problem}: refused, nothing installed`]
   const bytes = statSync(installer).size
   log(`installer: ${basename(installer)} is ${bytes} bytes (${BETA29.version}'s was ${BETA29.bytes}: ${(bytes / BETA29.bytes).toFixed(2)} times); SHA-256 ${sha256Of(installer)}`)
-  log(`runner: Node runs as ${process.platform}-${process.arch}; PROCESSOR_ARCHITECTURE=${process.env.PROCESSOR_ARCHITECTURE}`)
+  log(`runner: Node runs as ${process.platform}-${process.arch}; PROCESSOR_ARCHITECTURE=${process.env.PROCESSOR_ARCHITECTURE}; ProgramW6432=${process.env.ProgramW6432}; installing ${scope}`)
   const problems = []
-  const status = runInstaller(installer, log)
+  const status = runInstaller(installer, log, scope)
   if (status !== 0) return [`the installer exited ${status}`]
   const record = readInstallRecord()
   log(`record: ${JSON.stringify(record)}`)
   problems.push(...recordProblems(record, version))
   if (!record?.folder) return problems
+  const where = scopeProblems(record, scope, process.env)
+  log(`scope: ${where.length === 0 ? `a ${scope} install, recorded under ${hiveOf(record.PSPath)}, in ${record.folder}` : 'NOT the scope asked for'}`)
+  problems.push(...where)
   const dir = record.folder
+  problems.push(...checkComplete(dir, arch, read.lists[arch], log))
   problems.push(...checkFiles(dir, arch, log))
   problems.push(...checkHelper(dir, arch, root, log))
   problems.push(...checkProbe(dir, arch, log))
@@ -390,8 +570,8 @@ async function install({ installer, arch }, root, log) {
   return problems
 }
 
-/** One install over the one before: the record, the architecture of every file, the settings, the start. */
-async function updateOnto(file, arch, planted, log) {
+/** One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. */
+async function updateOnto(file, arch, listed, planted, log) {
   const version = versionOfInstaller(file)
   const status = runInstaller(file, log)
   if (status !== 0) return [`the installer ${basename(file)} exited ${status}`]
@@ -399,15 +579,26 @@ async function updateOnto(file, arch, planted, log) {
   log(`record: ${JSON.stringify(record)}`)
   const problems = recordProblems(record, version)
   if (!record?.folder) return problems
+  problems.push(...scopeProblems(record, 'per-user', process.env))
+  problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
-  const kept = existsSync(planted.file) && readFileSync(planted.file).equals(planted.bytes)
-  log(`settings: ${planted.file} ${kept ? 'kept byte for byte' : existsSync(planted.file) ? 'CHANGED' : 'GONE'}`)
-  if (!kept) problems.push(`the settings file ${planted.file} was not kept`)
+  // Only that the update did not delete or change it: no installer writes
+  // there, and the updated app below starts on a fresh data folder
+  // (CCC_E2E_DATA_DIR), so it never reads this file.
+  const same = existsSync(planted.file) && readFileSync(planted.file).equals(planted.bytes)
+  log(`settings: ${planted.file} ${same ? 'is still there, unchanged by the update (the updated app starts on a fresh data folder below, so whether it reads this file is not shown)' : existsSync(planted.file) ? 'was CHANGED by the update' : 'is GONE after the update'}`)
+  if (!same) problems.push(`the settings file ${planted.file} did not stay as it was`)
   problems.push(...(await checkAppStarts(record.folder, arch, version, log)))
   return problems
 }
 
 async function update(args, log) {
+  // A settings file in the app's default data folder, as the app keeps it:
+  // under a LOCALAPPDATA that is a full path, or nowhere.
+  const file = settingsFileOf(process.env)
+  if (file === null) return [`LOCALAPPDATA is not set to a full path (${JSON.stringify(process.env.LOCALAPPDATA ?? null)}): refused, nothing installed`]
+  const read = readAppFileLists(args.files)
+  if ('problem' in read) return [`${read.problem}: refused, nothing installed`]
   const from = args.from
   const sum = sha256Of(from)
   log(`from: ${basename(from)}, ${statSync(from).size} bytes, SHA-256 ${sum}`)
@@ -421,15 +612,13 @@ async function update(args, log) {
   const m = machineOfFile(join(before.folder, APP_EXE))
   log(`before: ${APP_EXE} is ${m === null ? 'not a Windows program' : machineName(m)}`)
   if (m !== MACHINE_OF_ARCH[args.before]) return [`the old install is ${m === null ? 'not a Windows program' : machineName(m)}, not ${args.before}`]
-  // A settings file in the app's default data folder, as the app keeps it.
-  const file = settingsFile()
   mkdirSync(dirname(file), { recursive: true })
   const bytes = Buffer.from(`${JSON.stringify({ installCheckMarker: randomBytes(8).toString('hex') }, null, 2)}\n`)
   writeFileSync(file, bytes)
   log(`settings: planted ${file} (${bytes.length} bytes)`)
   const planted = { file, bytes }
   if (sha256Of(args.to) === sum) log(`later build: ${basename(args.to)} is installed over itself, standing in for a later build (none exists when this one is made)`)
-  problems.push(...(await updateOnto(args.to, args.arch, planted, log)))
+  problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log)))
   log('kept session: NOT SHOWN. This job holds no session across the update: no terminal is kept by the session helper while the installer runs, so whether one survives is not read here.')
   return problems
 }
@@ -440,16 +629,21 @@ async function main(argv = process.argv.slice(2)) {
     console.error(`[install-check] ${args.problem}\n${USAGE}`)
     return 2
   }
+  const log = (l) => console.log(`[install-check] ${l}`)
+  if (args.command === 'files') {
+    const problems = files(args, log)
+    for (const p of problems) console.log(`[install-check] FAIL: ${p}`)
+    return problems.length > 0 ? 1 : 0
+  }
   if (process.platform !== 'win32') {
     console.error('[install-check] runs on Windows only')
     return 2
   }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-  const log = (l) => console.log(`[install-check] ${l}`)
   const problems = args.command === 'install' ? await install(args, root, log) : await update(args, log)
   for (const p of problems) console.log(`[install-check] FAIL: ${p}`)
   if (problems.length > 0) return 1
-  console.log(`[install-check] PASS: ${args.command} on win32-${args.arch} (${relative(root, args.installer ?? args.to)})`)
+  console.log(`[install-check] PASS: ${args.command}${args.scope ? ` ${args.scope}` : ''} on win32-${args.arch} (${relative(root, args.installer ?? args.to)})`)
   return 0
 }
 

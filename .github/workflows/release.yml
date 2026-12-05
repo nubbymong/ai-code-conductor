@@ -1022,6 +1022,25 @@ jobs:
             Write-Host 'dev build left unsigned (signing secrets not configured)'
           }
 
+      # The path and size of every file of each app the installer carries
+      # (dist/win-unpacked and dist/win-arm64-unpacked), as packaged, signed
+      # and checked above (2.1.3-beta.30, plan step L10.5). install-windows
+      # compares the installed folder with it: the installer's extractor can
+      # leave a file out and still exit 0 (run 47524548245), and a file left
+      # out is one no machine-type read sees. Listed before the Store package,
+      # whose second electron-builder run writes win-unpacked again, unsigned.
+      # An artifact of its own: the release job publishes windows-installer
+      # only.
+      - name: Record each app's files
+        run: node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json
+
+      - name: Upload each app's file list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-app-files
+          path: app-files/windows-app-files.json
+          if-no-files-found: error
+
       # ── MSIX/AppX for the Microsoft Store (#225) ──
       # A SEPARATE electron-builder invocation, deliberately: folding `appx` into
       # build.win.target would put it inside the same run as nsis, where a Store
@@ -1097,16 +1116,22 @@ jobs:
   # installer carries an x64 app and an arm64 app. Before anything is
   # published (`release` needs this job), it is installed silently on an x64
   # runner and on a Windows on Arm runner, and
-  # scripts/ci/windows-install-check.mjs proves on each: every program,
-  # library and native module of the install is of that runner's machine
-  # type (or the one its path names), the app's helper says its version and
-  # passes its self-test, the installed program runs as that architecture
-  # with a terminal under the console it bundles, a database opened and the
-  # screenshot module loaded, and the app itself starts, says its version and
-  # architecture in app.log and opens its log database. The x64 entry is the
-  # x64 install path, unchanged. It needs no secret and writes nothing.
+  # scripts/ci/windows-install-check.mjs proves on each: the install record
+  # and its folder are the scope's, every file build-windows packaged for
+  # that architecture is in the install with its size (windows-app-files),
+  # every program, library and native module of the install is of that
+  # runner's machine type (or the one its path names), the app's helper says
+  # its version and passes its self-test, the installed program runs as that
+  # architecture with a terminal under the console it bundles, a database
+  # opened and the screenshot module loaded, and the app itself starts, says
+  # its version and architecture in app.log and opens its log database. Each
+  # architecture is installed for this user; the arm64 app is installed once
+  # more for all users (/allusers; the runner is an administrator), whose
+  # folder must be under the 64-bit Program Files (plan step L10.4). The x64
+  # entry is the x64 install path, unchanged. It needs no secret and writes
+  # nothing.
   install-windows:
-    name: Install on ${{ matrix.os }} (${{ matrix.arch }})
+    name: Install on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})
     needs: [build-windows]
     strategy:
       fail-fast: false
@@ -1114,8 +1139,13 @@ jobs:
         include:
           - os: windows-2025
             arch: x64
+            scope: per-user
           - os: windows-11-arm
             arch: arm64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-machine
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -1135,11 +1165,18 @@ jobs:
           name: windows-installer
           path: installer
 
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files
+          path: app-files
+
       - name: Install silently and check the install
         env:
           INSTALLER: installer/${{ needs.build-windows.outputs.installer }}
           ARCH: ${{ matrix.arch }}
-        run: node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH"
+          SCOPE: ${{ matrix.scope }}
+        run: node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH" --scope "$env:SCOPE" --files app-files/windows-app-files.json
 
   # ── Build macOS app ──
   # From 2.1.3-beta.30 (plan C5) the macOS package carries every host row's
