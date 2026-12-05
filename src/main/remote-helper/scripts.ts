@@ -575,16 +575,16 @@ export function cliLookup(cli: string): string {
 }
 
 /** The probe's read of where `cli` is on the exec's PATH (planning #531). */
-const cliPathRead = (cli: string): string => `r ${cli} "$( ${cliLookup(cli)})"`
+export const cliPathRead = (cli: string): string => `r ${cli} "$( ${cliLookup(cli)})"`
 /** The probe's read of the version of the `cli` that lookup found, when it
  *  found one. `$W` runs the program, never a function or an alias of the same
  *  name: `timeout 10`, or `command` where the machine has no timeout. */
-const cliVersionRead = (cli: string): string => `${cliLookup(cli)} >/dev/null && r ${cli}-version "$($W ${cli} --version </dev/null 2>/dev/null | head -n 1)"`
+export const cliVersionRead = (cli: string): string => `${cliLookup(cli)} >/dev/null && r ${cli}-version "$($W ${cli} --version </dev/null 2>/dev/null | head -n 1)"`
 /** The same two reads in the login shell's `-il` run, inside its double
  *  quotes: `${v}` is a `$` the login shell expands, and `$W` is this exec's
  *  (planning #531: in an interactive shell an alias is in force too, and the
  *  name after `command` or `timeout 10` is never read as one). */
-const ilCliReads = (cli: string): string =>
+export const ilCliReads = (cli: string): string =>
   'echo AICC-RESULT $N il-' + cli + ' ${v}( ' + cliLookup(cli) + '); ' +
   'echo AICC-RESULT $N il-' + cli + '-version ${v}( ' + cliLookup(cli) + ' >/dev/null && $W ' + cli + ' --version </dev/null 2>/dev/null | head -n 1)'
 
