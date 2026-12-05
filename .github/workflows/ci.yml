@@ -1009,7 +1009,7 @@ jobs:
           path: helper/target/helper-darwin-x64
 
       - name: Write the session helper manifest
-        run: node scripts/write-helper-manifest.mjs
+        run: node scripts/write-helper-manifest.mjs --package win
 
       - name: Package Windows installer (release/* branches only)
         # --config.npmRebuild=false: Windows uses the prebuilds as-is (see above

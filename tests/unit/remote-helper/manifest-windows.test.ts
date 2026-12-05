@@ -1,31 +1,38 @@
 /**
- * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6; planning #492
- * and #530): the host table's contract for Windows machines, before any
- * Windows row is in it (lane L3, step L3.1, adds the two).
+ * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6; lane L3,
+ * step L3.1; planning #492 and #530): the host table's Windows rows.
  *
- * - The types name a Windows system and two row ids, `windows-x64` and
- *   `windows-arm64`; the table itself holds the four rows of beta.29, each at
- *   its own path `<id>/aicc-helper`, none with extra files, and no Windows
- *   answer selects a row yet.
+ * - The table holds the four rows of beta.29, each at its own path
+ *   `<id>/aicc-helper` with no extra files, then the two Windows rows,
+ *   `windows-x64` and `windows-arm64`. Each Windows row's helper is
+ *   `<id>/aicc-helper.exe` and its two console files are
+ *   `<id>/conpty/conpty.dll` and `<id>/conpty/OpenConsole.exe`, each with its
+ *   dev place under `helper/target/helper-<id>/` (hostRow's `file` and
+ *   `extraFiles` mapping, tested here through the real rows). x64 has a
+ *   vendor CLI; arm64 has none until fact F12 says so.
+ * - A Windows machine's `AMD64` selects the x64 row and `ARM64` the arm64
+ *   row, by equality only: no other spelling selects either.
  * - bundledHostHelperPaths finds a row's helper file when it is not named
- *   aicc-helper, in a package and in a dev run. hostRow's file and
- *   extraFiles mapping is lane L3.1's to test, through the real rows.
+ *   aicc-helper, in a package and in a dev run.
  * - A Windows file is checked by its PE header, read from fixed offsets: a
  *   64-bit program or library (PE32+) whose machine type is the row's (x64
  *   0x8664, arm64 0xAA64). A wrong machine, a short file, a file that is not
  *   PE, an ELF file and a Mach-O file are refused, and the reading agrees
- *   with the packaging check's own (scripts/check-pe-imports.mjs).
+ *   with the packaging checks' own (scripts/check-pe-imports.mjs readImports,
+ *   scripts/verify-bundled-helper.mjs pe64Problems).
  *
  * PURE: byte buffers built in memory (tests/unit/scripts/pe-image.ts); nothing
  * is written or run.
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
 import { join } from 'path'
 import {
   HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperFileFits, hostHelperRow, hostHelperRowById, manifestSha256ForHost,
   type HostHelperRow, type HostRowId, type HostSystem,
 } from '../../../src/main/remote-helper/manifest'
 import { readImports } from '../../../scripts/check-pe-imports.mjs'
+import { pe64Problems } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildPe } from '../scripts/pe-image'
 import { buildElf } from '../scripts/elf-image'
 import { buildMacho, MACHO_CPU_X86_64 } from '../scripts/macho-image'
@@ -33,23 +40,13 @@ import { buildMacho, MACHO_CPU_X86_64 } from '../scripts/macho-image'
 const X64 = 0x8664
 const ARM64 = 0xaa64
 
-/** The two Windows rows as lane L3 is to write them, made here by hand: they are not in the table yet. */
-const WIN_X64: HostHelperRow = {
-  id: 'windows-x64', os: 'Windows', arches: ['AMD64'], name: 'Windows x64', path: 'windows-x64/aicc-helper.exe',
-  dev: 'helper/target/test-windows-x64/aicc-helper.exe', check: { kind: 'pe64', machine: X64 }, vendorCli: true,
-  extraFiles: [
-    { path: 'windows-x64/conpty/conpty.dll', dev: 'helper/target/test-windows-x64/conpty/conpty.dll' },
-    { path: 'windows-x64/conpty/OpenConsole.exe', dev: 'helper/target/test-windows-x64/conpty/OpenConsole.exe' },
-  ],
+function row(id: string): HostHelperRow {
+  const found = hostHelperRowById(id)
+  if (!found) throw new Error(`no row ${id}`)
+  return found
 }
-const WIN_ARM64: HostHelperRow = {
-  ...WIN_X64, id: 'windows-arm64', arches: ['ARM64'], name: 'Windows arm64', path: 'windows-arm64/aicc-helper.exe',
-  dev: 'helper/target/test-windows-arm64/aicc-helper.exe', check: { kind: 'pe64', machine: ARM64 },
-  extraFiles: [
-    { path: 'windows-arm64/conpty/conpty.dll', dev: 'helper/target/test-windows-arm64/conpty/conpty.dll' },
-    { path: 'windows-arm64/conpty/OpenConsole.exe', dev: 'helper/target/test-windows-arm64/conpty/OpenConsole.exe' },
-  ],
-}
+const WIN_X64 = row('windows-x64')
+const WIN_ARM64 = row('windows-arm64')
 const WINDOWS_ROWS = [WIN_X64, WIN_ARM64]
 
 const buf = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength)
@@ -68,41 +65,78 @@ function edited(b: Buffer, edit: (c: Buffer) => void): Buffer {
   return c
 }
 
-describe('the types name a Windows system and its two rows; the table holds none of them yet', () => {
+describe('the table: the four rows of 2.1.3-beta.29, then the two Windows rows, each with its three files (plan step L3.1)', () => {
   it('a Windows system and both Windows row ids are names the types take', () => {
     const system: HostSystem = 'Windows'
     const ids: HostRowId[] = ['windows-x64', 'windows-arm64']
     expect([system, ...ids]).toEqual(['Windows', 'windows-x64', 'windows-arm64'])
   })
 
-  it('the table is the four rows of 2.1.3-beta.29, each at <id>/aicc-helper, none with extra files', () => {
-    expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64'])
-    for (const row of HOST_HELPER_ROWS) {
-      expect(row.path, row.id).toBe(`${row.id}/aicc-helper`)
-      expect('extraFiles' in row, row.id).toBe(false)
-      expect(Object.keys(row).sort(), row.id).toEqual(['arches', 'check', 'dev', 'id', 'name', 'os', 'path', 'vendorCli'])
+  it('the four rows of 2.1.3-beta.29 come first, unchanged: each at <id>/aicc-helper, none with extra files', () => {
+    expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'windows-x64', 'windows-arm64'])
+    for (const r of HOST_HELPER_ROWS.slice(0, 4)) {
+      expect(r.path, r.id).toBe(`${r.id}/aicc-helper`)
+      expect('extraFiles' in r, r.id).toBe(false)
+      expect(Object.keys(r).sort(), r.id).toEqual(['arches', 'check', 'dev', 'id', 'name', 'os', 'path', 'vendorCli'])
     }
   })
 
-  it('no Windows answer selects a row, and no Windows id is a row, until lane L3 adds them', () => {
-    for (const arch of ['AMD64', 'ARM64', 'x86', 'x86_64', 'aarch64', 'arm64']) expect(hostHelperRow('Windows', arch), arch).toBeNull()
-    for (const id of ['windows-x64', 'windows-arm64']) expect(hostHelperRowById(id), id).toBeNull()
-    expect(manifestSha256ForHost({ v: 1, files: [{ path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: 'a'.repeat(64) }] }, { os: 'Windows', arch: 'AMD64' })).toBeNull()
+  it('each Windows row: its helper at <id>/aicc-helper.exe, its two console files under <id>/conpty/, each with its dev place under helper/target/helper-<id>/', () => {
+    expect(WIN_X64).toEqual({
+      id: 'windows-x64', os: 'Windows', arches: ['AMD64'], name: 'Windows x86-64', path: 'windows-x64/aicc-helper.exe',
+      dev: 'helper/target/helper-windows-x64/aicc-helper.exe', check: { kind: 'pe64', machine: X64 }, vendorCli: true,
+      extraFiles: [
+        { path: 'windows-x64/conpty/conpty.dll', dev: 'helper/target/helper-windows-x64/conpty/conpty.dll' },
+        { path: 'windows-x64/conpty/OpenConsole.exe', dev: 'helper/target/helper-windows-x64/conpty/OpenConsole.exe' },
+      ],
+    })
+    expect(WIN_ARM64).toEqual({
+      id: 'windows-arm64', os: 'Windows', arches: ['ARM64'], name: 'Windows arm64', path: 'windows-arm64/aicc-helper.exe',
+      dev: 'helper/target/helper-windows-arm64/aicc-helper.exe', check: { kind: 'pe64', machine: ARM64 }, vendorCli: false,
+      extraFiles: [
+        { path: 'windows-arm64/conpty/conpty.dll', dev: 'helper/target/helper-windows-arm64/conpty/conpty.dll' },
+        { path: 'windows-arm64/conpty/OpenConsole.exe', dev: 'helper/target/helper-windows-arm64/conpty/OpenConsole.exe' },
+      ],
+    })
+    // Frozen to the leaves, as every row is.
+    for (const r of WINDOWS_ROWS) {
+      expect(Object.isFrozen(r) && Object.isFrozen(r.arches) && Object.isFrozen(r.check) && Object.isFrozen(r.extraFiles), r.id).toBe(true)
+      for (const f of r.extraFiles ?? []) expect(Object.isFrozen(f), f.path).toBe(true)
+    }
+  })
+
+  it('the arm64 row has no vendor CLI until fact F12 proves one, and says so where it is set', () => {
+    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual(['windows-arm64'])
+    const src = readFileSync(join(__dirname, '../../../src/main/remote-helper/manifest.ts'), 'utf-8').replace(/\r\n/g, '\n')
+    // The lines between the x64 row and the arm64 row: the comment that says why it is false.
+    const x64 = src.indexOf("hostRow(windowsRow('windows-x64'")
+    const arm = src.indexOf("hostRow(windowsRow('windows-arm64'")
+    expect(x64).toBeGreaterThan(0)
+    expect(arm).toBeGreaterThan(x64)
+    expect(src.slice(x64, arm)).toMatch(/\/\/[^\n]*F12/)
+  })
+
+  it('AMD64 selects the x64 row and ARM64 the arm64 row, by equality: no other answer selects either', () => {
+    expect(hostHelperRow('Windows', 'AMD64')).toBe(WIN_X64)
+    expect(hostHelperRow('Windows', 'ARM64')).toBe(WIN_ARM64)
+    for (const arch of ['x86', 'X86', 'amd64', 'arm64', 'Arm64', 'x86_64', 'aarch64', 'AMD64 ', ' ARM64', 'ARM', 'IA64', '']) expect(hostHelperRow('Windows', arch), JSON.stringify(arch)).toBeNull()
+    for (const os of ['windows', 'WINDOWS', 'Windows_NT', 'Linux', 'Darwin']) for (const arch of ['AMD64', 'ARM64']) expect(hostHelperRow(os, arch), `${os} ${arch}`).toBeNull()
+    expect(hostHelperRowById('windows-x64')).toBe(WIN_X64)
+    expect(hostHelperRowById('windows-arm64')).toBe(WIN_ARM64)
+    const sha = 'a'.repeat(64)
+    expect(manifestSha256ForHost({ v: 1, files: [{ path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: sha }] }, { os: 'Windows', arch: 'AMD64' })).toBe(sha)
+    expect(manifestSha256ForHost({ v: 1, files: [{ path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: sha }] }, { os: 'Windows', arch: 'ARM64' })).toBeNull()
   })
 })
 
 describe('bundledHostHelperPaths for a row whose helper file is not named aicc-helper', () => {
-  // This covers bundledHostHelperPaths only. hostRow's own `file` and `extraFiles` mapping (the helper
-  // at <id>/<file>, each extra file at <id>/<its file>) is NOT tested here: hostRow is not exported, and
-  // exporting it would change the export list that manifest-old-names-scan.test.ts pins. Lane L3 (step
-  // L3.1) adds the real Windows rows and must test that mapping through them.
   const where = { resourcesPath: join('R', 'resources'), appPath: join('A', 'app') }
 
   it('in a package the file is under resources/helper at its manifest path; in a dev run it is at its dev place', () => {
     const packaged = bundledHostHelperPaths({ ...where, isPackaged: true }, WIN_X64)
     expect(packaged).toEqual({ manifest: join('R', 'resources', 'helper', 'manifest.json'), file: join('R', 'resources', 'helper', 'windows-x64', 'aicc-helper.exe') })
     const dev = bundledHostHelperPaths({ ...where, isPackaged: false }, WIN_ARM64)
-    expect(dev.file).toBe(join('A', 'app', 'helper', 'target', 'test-windows-arm64', 'aicc-helper.exe'))
+    expect(dev.file).toBe(join('A', 'app', 'helper', 'target', 'helper-windows-arm64', 'aicc-helper.exe'))
   })
 })
 
@@ -167,10 +201,10 @@ describe('a Windows file is checked by its PE header, read from fixed offsets', 
     expect(hostHelperFileFits(Buffer.from('MZ is not a header\n'.repeat(40)), WIN_X64)).toBe(false)
   })
 
-  it('ELF and Mach-O files are refused by both Windows rows, and PE files by every row of the table', () => {
+  it('ELF and Mach-O files are refused by both Windows rows, and PE files by every other row of the table', () => {
     const others = [buildElf({ body: [1] }), buildElf({ machine: 183, body: [2] }), buildMacho({ body: [3] }), buildMacho({ cpu: MACHO_CPU_X86_64, body: [4] })]
     for (const row of WINDOWS_ROWS) for (const [i, b] of others.entries()) expect(hostHelperFileFits(b, row), `file ${i} on ${row.id}`).toBe(false)
-    for (const row of HOST_HELPER_ROWS) for (const b of [program(X64), program(ARM64), library(X64), library(ARM64)]) expect(hostHelperFileFits(b, row), row.id).toBe(false)
+    for (const row of HOST_HELPER_ROWS.filter((r) => r.os !== 'Windows')) for (const b of [program(X64), program(ARM64), library(X64), library(ARM64)]) expect(hostHelperFileFits(b, row), row.id).toBe(false)
   })
 
   it('it agrees with the packaging check\'s reading of the same files (scripts/check-pe-imports.mjs readImports)', () => {
@@ -182,5 +216,28 @@ describe('a Windows file is checked by its PE header, read from fixed offsets', 
         expect(hostHelperFileFits(b, row), `file ${i} on ${row.id}`).toBe(read.format === 'PE32+' && read.machine === machine)
       }
     }
+  })
+
+  it('the packaging\'s own copy of the check (scripts/verify-bundled-helper.mjs pe64Problems) gives the same answer for every file, whole, cut or edited', () => {
+    const whole = program(X64)
+    const files: Buffer[] = [
+      whole, program(ARM64), library(X64), library(ARM64), program(0x14c), program(0x1c4), buf(buildPe({ plus: false }).bytes), buf(buildPe({ plus: false, machine: X64 }).bytes),
+      ...[0, 2, 63, 64, 0x40 + 4, 0x40 + 24, 0x40 + 24 + 111, 0x40 + 24 + 239, 0x40 + 24 + 240].map((n) => whole.subarray(0, n)),
+      ...[0xffffffff, 0, 8, whole.length, whole.length - 25].map((at) => edited(whole, (c) => c.writeUInt32LE(at, 0x3c))),
+      ...[0, 111, 112, 0xffff].map((size) => edited(whole, (c) => c.writeUInt16LE(size, 0x40 + 20))),
+      edited(whole, (c) => { c[1] = 0x00 }), edited(whole, (c) => c.writeUInt32LE(0x00004551, 0x40)), edited(whole, (c) => c.writeUInt16LE(0x10b, 0x40 + 24)),
+      buildElf({ body: [1] }), buildMacho({ body: [3] }), Buffer.from('MZ is not a header\n'.repeat(40)),
+    ]
+    let fits = 0
+    for (const [i, b] of files.entries()) {
+      for (const r of WINDOWS_ROWS) {
+        const machine = r.check.kind === 'pe64' ? r.check.machine : -1
+        const app = hostHelperFileFits(b, r)
+        if (app) fits++
+        expect((pe64Problems(b, machine) as string[]).length === 0, `file ${i} on ${r.id}`).toBe(app)
+      }
+    }
+    // Both answers were seen: the loop would prove nothing if every file failed.
+    expect(fits).toBeGreaterThan(3)
   })
 })

@@ -647,7 +647,7 @@ jobs:
           path: helper/target/helper-darwin-x64
 
       - name: Write the session helper manifest
-        run: node scripts/write-helper-manifest.mjs
+        run: node scripts/write-helper-manifest.mjs --package win
 
       # ── Windows code signing: SSL.com eSigner CKA (cloud HSM) ──
       # The signing key lives in SSL.com's cloud HSM and never exists as a file

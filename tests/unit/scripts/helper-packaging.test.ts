@@ -399,7 +399,7 @@ describe('the installer ships the release session helper and nothing else of hel
       { name: 'helper-darwin-arm64-installer', path: 'helper/target/helper-darwin-arm64' },
       { name: 'helper-darwin-x64-installer', path: 'helper/target/helper-darwin-x64' },
     ])
-    const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs', 'the manifest')
+    const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     for (const i of newDownloads) expect(i, ws[i].name).toBeLessThan(manifest)
     const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
     const wverify = wat((s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
@@ -435,8 +435,8 @@ describe('the installer ships the release session helper and nothing else of hel
     expect(packaging.sort()).toEqual(['package', 'package:linux', 'package:mac', 'package:store', 'package:win'])
     for (const name of packaging) {
       expect(pkg.scripts[name], name).toMatch(/&& npm run verify:helper$/)
-      // A Windows package writes the Linux helper's manifest before electron-builder runs.
-      const writes = pkg.scripts[name].indexOf('node scripts/write-helper-manifest.mjs && ')
+      // A Windows package writes its host helpers' manifest, for the win package, before electron-builder runs.
+      const writes = pkg.scripts[name].indexOf('node scripts/write-helper-manifest.mjs --package win && ')
       if (/electron-builder --win\b/.test(pkg.scripts[name])) {
         expect(writes, name).toBeGreaterThan(-1)
         expect(writes, name).toBeLessThan(pkg.scripts[name].indexOf('electron-builder --win'))

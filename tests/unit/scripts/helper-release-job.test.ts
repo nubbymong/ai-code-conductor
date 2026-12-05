@@ -230,7 +230,7 @@ describe('release.yml: build-windows packages the static Linux helper and its ma
   it('downloads the file to where package.json takes it, writes the manifest, then signs and packages: in that order, each with no condition', () => {
     const helperBuild = indexOf(win, (s) => s.name === 'Build the session helper', 'the helper build')
     const download = indexOf(win, (s) => /^actions\/download-artifact@/.test(s.uses ?? ''), 'the download')
-    const manifest = indexOf(win, (s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs', 'the manifest')
+    const manifest = indexOf(win, (s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     const signing = indexOf(win, (s) => /eSigner/.test(s.name ?? ''), 'the signing setup')
     const pack = indexOf(win, (s) => /npx electron-builder --win --publish never/.test(s.run ?? ''), 'the packaging')
     const verify = indexOf(win, (s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
@@ -298,7 +298,7 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
     expect(win.steps[download].with).toEqual({ name: step(linux, 'Upload the static Linux helper').with!.name, path: posix.dirname(LINUX_HELPER_SOURCE) })
     const armDownload = indexOf(win, (s) => s.name === 'Download the static arm64 Linux helper', 'the arm64 download')
     expect(win.steps[armDownload].with).toEqual({ name: step(arm, 'Upload the static arm64 Linux helper').with!.name, path: posix.dirname(LINUX_ARM64_HELPER_SOURCE) })
-    const manifest = indexOf(win, (s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs', 'the manifest')
+    const manifest = indexOf(win, (s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     const pack = indexOf(win, (s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
     expect(download).toBeLessThan(manifest)
     expect(armDownload).toBeLessThan(manifest)

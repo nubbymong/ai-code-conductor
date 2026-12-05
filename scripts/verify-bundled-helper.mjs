@@ -42,6 +42,28 @@
 // The host helpers cannot run here, so their version is the manifest's,
 // checked against helper/Cargo.toml.
 //
+// From 2.1.3-beta.30 (plan steps L3.1 and L3.3, planning #491, #492 and
+// #530) every package carries the host files and a manifest, the macOS and
+// Linux packages too, so a Mac or Linux app can add a machine. Two Windows
+// rows join the table, windows-x64 and windows-arm64, three files each:
+// aicc-helper.exe, conpty/conpty.dll and conpty/OpenConsole.exe, every one a
+// 64-bit Windows file (PE32+) of the row's machine type (pe64Problems), and
+// each Windows host helper's imports pass scripts/check-pe-imports.mjs for
+// that machine type. They are checked by reading, never run, so any runner
+// checks every row. The manifest names the package it was written for:
+//
+//   {"v":1,"package":"win"|"mac"|"linux","files":[...each row's files, in the table's order...]}
+//
+// since the mac package's two Mac rows are signed with the Developer ID
+// and the others' are not (plan choice C5): a manifest written for another
+// package fails. The rule that keeps the app's own helper out of the
+// manifest is keyed by its path, `aicc-helper(.exe)` at the top of
+// resources/helper/; a Windows row's helper in its own folder is listed. The
+// import rule and the version run below stay for the app's own helper.
+// `--app-helper-only` checks the app's helper alone, for a macOS or Linux
+// test package built without the host files (ci.yml's release-branch test
+// job); it is refused for Windows, whose package always carries them.
+//
 // Run after `npm run verify:package` in every release packaging job, and at
 // the end of every package script (`npm run verify:helper`). The checks
 // themselves (bundledHelperProblems, elfStaticProblems, elf32ArmStaticProblems,
@@ -50,9 +72,9 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importProblems, isEntryPoint, readImports } from './check-pe-imports.mjs'
+import { importProblems, isEntryPoint, machineName, readImports } from './check-pe-imports.mjs'
 
 export const helperExeName = (platform = process.platform) => (platform === 'win32' ? 'aicc-helper.exe' : 'aicc-helper')
 
@@ -76,6 +98,18 @@ export const DARWIN_X64_HELPER = 'darwin-x64/aicc-helper'
 export const DARWIN_ARM64_HELPER_SOURCE = 'helper/target/helper-darwin-arm64/aicc-helper'
 /** Where the release job puts the x86-64 macOS helper before packaging (the helper-darwin-x64 artifact). */
 export const DARWIN_X64_HELPER_SOURCE = 'helper/target/helper-darwin-x64/aicc-helper'
+/** The x64 Windows host helper, relative to resources/helper/ (2.1.3-beta.30, plan step L3.1). */
+export const WINDOWS_X64_HELPER = 'windows-x64/aicc-helper.exe'
+/** The arm64 Windows host helper, relative to resources/helper/ (2.1.3-beta.30, planning #530). */
+export const WINDOWS_ARM64_HELPER = 'windows-arm64/aicc-helper.exe'
+/** Where build-windows puts the signed x64 Windows host helper before packaging (2.1.3-beta.30). */
+export const WINDOWS_X64_HELPER_SOURCE = 'helper/target/helper-windows-x64/aicc-helper.exe'
+/** Where build-windows puts the signed arm64 Windows host helper before packaging (the helper-windows-arm64 job's file, signed). */
+export const WINDOWS_ARM64_HELPER_SOURCE = 'helper/target/helper-windows-arm64/aicc-helper.exe'
+/** The two console files a Windows row carries beside its helper, by their
+ *  path in the row's folder (2.1.3-beta.30, plan C6): the bundled console
+ *  node-pty ships for that architecture. */
+export const WINDOWS_CONSOLE_FILES = Object.freeze(['conpty/conpty.dll', 'conpty/OpenConsole.exe'])
 
 const EM_X86_64 = 62
 const EM_AARCH64 = 183
@@ -86,27 +120,78 @@ const MACHINE_NAMES = { [EM_X86_64]: 'x86-64', [EM_AARCH64]: 'AArch64', [EM_ARM]
 const MACHO_ARM64 = 0x0100000c
 const MACHO_X86_64 = 0x01000007
 const CPU_NAMES = { [MACHO_ARM64]: 'arm64', [MACHO_X86_64]: 'x86-64' }
+/** The PE machine types a Windows host helper is built for (x64, arm64). */
+const PE_X64 = 0x8664
+const PE_ARM64 = 0xaa64
+
+/**
+ * A Windows row (2.1.3-beta.30, plan step L3.1): its helper, aicc-helper.exe,
+ * and its two console files (`extraFiles`), each with its path under
+ * resources/helper/ and where the packaging puts it before packaging
+ * (helper/target/helper-<id>/). All three must be PE32+ files of the row's
+ * machine type; the helper must also pass the import check for it
+ * (scripts/check-pe-imports.mjs).
+ */
+function windowsRow(id, machine, what) {
+  const source = `helper/target/helper-${id}`
+  return Object.freeze({
+    id, os: 'Windows', path: `${id}/aicc-helper.exe`, source: `${source}/aicc-helper.exe`, check: Object.freeze({ kind: 'pe64', machine }), what,
+    extraFiles: Object.freeze(WINDOWS_CONSOLE_FILES.map((f) => Object.freeze({ path: `${id}/${f}`, source: `${source}/${f}`, what: `${f.split('/').pop()} of the ${what}` }))),
+  })
+}
 
 /**
  * The host helpers the Windows package carries from 2.1.3-beta.29 (plan
  * section 5.1), one per host row, in the manifest's order: each row's id (its
- * folder under resources/helper/), its system as `uname -s` names it, its path
- * under resources/helper/, where the release job puts it before packaging,
- * the file check it must pass, and how a problem names it.
- * src/main/remote-helper/manifest.ts (HOST_HELPER_ROWS) holds the app's side
- * of the same table.
+ * folder under resources/helper/), its system as the host names it
+ * (`uname -s`; `Windows` for a Windows row), its path under
+ * resources/helper/, where the release job puts it before packaging, the
+ * file check it must pass, how a problem names it, and (from 2.1.3-beta.30,
+ * plan step L3.1) the files it carries beside its helper (`extraFiles`, a
+ * Windows row's two console files; absent for the others), each checked as
+ * its helper is. src/main/remote-helper/manifest.ts (HOST_HELPER_ROWS) holds
+ * the app's side of the same table.
  */
 export const HOST_HELPERS = Object.freeze([
   Object.freeze({ id: 'linux-x64', os: 'Linux', path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_X86_64 }), what: 'static x86-64 Linux helper' }),
   Object.freeze({ id: 'linux-arm64', os: 'Linux', path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_AARCH64 }), what: 'static AArch64 Linux helper' }),
   Object.freeze({ id: 'darwin-arm64', os: 'Darwin', path: DARWIN_ARM64_HELPER, source: DARWIN_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_ARM64 }), what: 'arm64 macOS helper' }),
   Object.freeze({ id: 'darwin-x64', os: 'Darwin', path: DARWIN_X64_HELPER, source: DARWIN_X64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_X86_64 }), what: 'x86-64 macOS helper' }),
+  windowsRow('windows-x64', PE_X64, 'x64 Windows helper'),
+  windowsRow('windows-arm64', PE_ARM64, 'arm64 Windows helper'),
 ])
 
-/** What each OS's resources/helper/ holds, and nothing else: on Windows the
- *  helper, one folder per host row (its id), and the manifest. */
-export function expectedEntries(platform) {
-  return platform === 'win32' ? [helperExeName(platform), ...HOST_HELPERS.map((h) => h.path.split('/')[0]), MANIFEST] : [helperExeName(platform)]
+/**
+ * Every file the manifest lists, in its order: each row's helper, then the
+ * files it carries beside it (2.1.3-beta.30). Each names its row, its path
+ * under resources/helper/, its source, how a problem names it, and whether it
+ * is the row's helper (a Windows helper also passes the import check).
+ */
+export const HOST_FILES = Object.freeze(HOST_HELPERS.flatMap((row) => [
+  Object.freeze({ row, path: row.path, source: row.source, what: row.what, helper: true }),
+  ...(row.extraFiles ?? []).map((f) => Object.freeze({ row, path: f.path, source: f.source, what: f.what, helper: false })),
+]))
+
+/**
+ * The package each OS's build makes (2.1.3-beta.30): the name the manifest
+ * records and scripts/write-helper-manifest.mjs takes (`--package`), and
+ * how a problem names it.
+ */
+export const PACKAGES = Object.freeze({
+  win32: Object.freeze({ id: 'win', name: 'Windows' }),
+  darwin: Object.freeze({ id: 'mac', name: 'macOS' }),
+  linux: Object.freeze({ id: 'linux', name: 'Linux' }),
+})
+
+/** The manifest's package names, in PACKAGES' order. */
+export const PACKAGE_IDS = Object.freeze(Object.values(PACKAGES).map((p) => p.id))
+
+/** What each OS's resources/helper/ holds, and nothing else: the helper, one
+ *  folder per host row (its id), and the manifest; on every OS from
+ *  2.1.3-beta.30. With `appHelperOnly` (a macOS or Linux test package built
+ *  without the host files) the helper alone. */
+export function expectedEntries(platform, { appHelperOnly = false } = {}) {
+  return appHelperOnly ? [helperExeName(platform)] : [helperExeName(platform), ...HOST_HELPERS.map((h) => h.id), MANIFEST]
 }
 
 /** The first bytes a program for each OS starts with. */
@@ -275,36 +360,104 @@ export function machoProblems(bytes, cpu) {
   return []
 }
 
+const PE_SIGNATURE = 0x00004550
+const PE32_PLUS = 0x20b
+/** PE32+'s optional header up to its data directories, in bytes. */
+const PE32_PLUS_OPTIONAL_MIN = 112
+
+/**
+ * Why `bytes` is not a 64-bit Windows program or library (PE32+) for
+ * `machine` (0x8664 x64, 0xaa64 arm64): an empty list when it is one
+ * (2.1.3-beta.30, plan step L3.3). A Windows row's three files are each
+ * checked by it: a console library has the same header as a program. Read
+ * from fixed offsets only, the rule of the app's own check
+ * (src/main/remote-helper/manifest.ts, `pe64`), which cannot import this
+ * script: at least the 64-byte DOS header with `MZ` at 0; at 0x3c the PE
+ * header's offset, past the DOS header, with the header and PE32+'s 112
+ * bytes of optional header inside the file; there the signature `PE\0\0`,
+ * the machine type (+4), the optional header's size (+20, at least 112 and
+ * inside the file) and its magic (+24, 0x20b). The two copies are held to
+ * one answer by a shared test (tests/unit/remote-helper/manifest.test.ts).
+ */
+export function pe64Problems(bytes, machine) {
+  const b = Buffer.from(bytes)
+  if (b.length < 64 || b[0] !== 0x4d || b[1] !== 0x5a) return ['is not a Windows program (no MZ header)']
+  const pe = b.readUInt32LE(0x3c)
+  if (pe < 64 || pe + 24 + PE32_PLUS_OPTIONAL_MIN > b.length) return [`has its PE header at offset ${pe}, inside its DOS header or too near the end of the file to hold it`]
+  if (b.readUInt32LE(pe) !== PE_SIGNATURE) return [`has no PE signature at offset ${pe}`]
+  const built = b.readUInt16LE(pe + 4)
+  if (built !== machine) return [`is built for ${machineName(built)}, not ${machineName(machine)}`]
+  const optional = b.readUInt16LE(pe + 20)
+  if (optional < PE32_PLUS_OPTIONAL_MIN || pe + 24 + optional > b.length) return [`has an optional header of ${optional} bytes, less than PE32+'s ${PE32_PLUS_OPTIONAL_MIN} or past the end of the file`]
+  if (b.readUInt16LE(pe + 24) !== PE32_PLUS) return ['is not a 64-bit Windows program (PE32+)']
+  return []
+}
+
 /** Why `bytes` fails a host row's file check (`check`, a row of HOST_HELPERS'
  *  check): an empty list when it passes. */
 export function hostFileProblems(bytes, check) {
   if (check?.kind === 'elf64') return elfStaticProblems(bytes, check.machine)
   if (check?.kind === 'elf32-arm-hard-float') return elf32ArmStaticProblems(bytes, check.machine)
   if (check?.kind === 'mach-o') return machoProblems(bytes, check.cpu)
+  if (check?.kind === 'pe64') return pe64Problems(bytes, check.machine)
   return [`has no file check of kind ${JSON.stringify(check?.kind)}`]
 }
 
+/**
+ * Why one file a host row carries (`file`, an entry of HOST_FILES) is not
+ * the one it must be: its row's file check, and for a Windows row's helper,
+ * once that passes, the import check for the row's machine type
+ * (scripts/check-pe-imports.mjs importProblems: its own C runtime, the
+ * window-manager DLLs delay-loaded, at least one DLL named). A console file
+ * ships as node-pty ships it, so only its machine type is its row's rule.
+ * Read only; never run, so any runner checks any row.
+ */
+export function hostFileCheckProblems(bytes, file) {
+  const kind = hostFileProblems(bytes, file.row.check)
+  if (kind.length > 0 || !file.helper || file.row.check.kind !== 'pe64') return kind
+  let found
+  try {
+    found = readImports(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+  } catch (err) {
+    return [`cannot be read as a Windows program: ${err?.message ?? err}`]
+  }
+  return importProblems(found, file.row.check.machine)
+}
+
 /** The manifest for the host helpers of this version: `sha256` gives each
- *  one's SHA-256 by its path, and the entries keep HOST_HELPERS' order (a
- *  path that is not in the table is never listed). */
-export function makeManifest({ version, sha256 }) {
-  return { v: 1, files: HOST_HELPERS.filter((h) => typeof sha256[h.path] === 'string').map((h) => ({ path: h.path, version, sha256: sha256[h.path] })) }
+ *  file's SHA-256 by its path, and the entries keep HOST_FILES' order, each
+ *  row's helper then the files beside it (a path that is not in the table is
+ *  never listed). A package's manifest names its package (`package`, one of
+ *  PACKAGE_IDS; 2.1.3-beta.30); a dev run's names none. */
+export function makeManifest({ version, sha256, package: pkg }) {
+  const files = HOST_FILES.filter((f) => typeof sha256[f.path] === 'string').map((f) => ({ path: f.path, version, sha256: sha256[f.path] }))
+  return pkg === undefined ? { v: 1, files } : { v: 1, package: pkg, files }
 }
 
 /** The manifest as written: two-space JSON and a line end. */
 export const manifestText = (manifest) => `${JSON.stringify(manifest, null, 2)}\n`
 
-const isWindowsHelper = (p) => typeof p === 'string' && /(^|[\\/])aicc-helper\.exe$/i.test(p)
+/**
+ * The app's own helper, keyed by its path (2.1.3-beta.30, plan step L3.3):
+ * `aicc-helper.exe` or `aicc-helper` at the top of resources/helper/, in any
+ * letter case, after `./` and with either slash. It is never listed:
+ * electron-builder signs the Windows one in the package after the manifest is
+ * written. A host row's helper in its own folder (`windows-x64/aicc-helper.exe`)
+ * is listed like any other host file.
+ */
+const isAppHelper = (p) => typeof p === 'string' && /^(?:\.[\\/])*aicc-helper(?:\.exe)?$/i.test(p)
 
 /**
  * What is wrong with a manifest's text, against the version helper/Cargo.toml
- * names and the SHA-256 of each packaged host helper (`sha256`, by its
- * path): an empty list when it is right. Exactly
- * `{v: 1, files: [{path, version, sha256}, ...]}`, one entry per host helper
- * in HOST_HELPERS' order, four in all; one that names the Windows helper is
+ * names, the SHA-256 of each packaged host file (`sha256`, by its path) and
+ * the package it is in (`package`, one of PACKAGE_IDS): an empty list when it
+ * is right. Exactly `{v: 1, package, files: [{path, version, sha256}, ...]}`
+ * (without `package` when none is given), one entry per host file in
+ * HOST_FILES' order (each row's helper, then a Windows row's two console
+ * files); one that names the app's own helper, or another package, is
  * refused.
  */
-export function manifestProblems(text, { expectedVersion, sha256 }) {
+export function manifestProblems(text, { expectedVersion, sha256, package: pkg }) {
   let m
   try {
     m = JSON.parse(text)
@@ -313,14 +466,16 @@ export function manifestProblems(text, { expectedVersion, sha256 }) {
   }
   if (!m || typeof m !== 'object' || Array.isArray(m)) return ['is not a JSON object']
   const keys = Object.keys(m).sort()
-  if (keys.join(',') !== 'files,v') return [`has the fields ${keys.join(', ') || '(none)'}, not exactly v and files`]
+  if (pkg === undefined && keys.join(',') !== 'files,v') return [`has the fields ${keys.join(', ') || '(none)'}, not exactly v and files`]
+  if (pkg !== undefined && keys.join(',') !== 'files,package,v') return [`has the fields ${keys.join(', ') || '(none)'}, not exactly v, package and files`]
   if (m.v !== 1) return [`is version ${JSON.stringify(m.v)}, not 1`]
+  if (pkg !== undefined && m.package !== pkg) return [`was written for the ${JSON.stringify(m.package)} package, not ${JSON.stringify(pkg)}: the Mac rows' bytes differ between packages, so each package's manifest is its own (node scripts/write-helper-manifest.mjs --package ${pkg})`]
   if (!Array.isArray(m.files)) return ['files is not a list']
-  if (m.files.some((f) => isWindowsHelper(f?.path))) return ['lists the Windows helper, which electron-builder signs in the package after the manifest is written, so its hash could never hold: only the host helpers are listed']
-  if (m.files.length !== HOST_HELPERS.length) return [`lists ${m.files.length} files, not exactly ${HOST_HELPERS.length} (the host helpers ${HOST_HELPERS.map((h) => h.path).join(', ')}, in that order)`]
+  if (m.files.some((f) => isAppHelper(f?.path))) return ["lists the app's own helper, which electron-builder signs in the package after the manifest is written, so its hash could never hold: only the host files are listed"]
+  if (m.files.length !== HOST_FILES.length) return [`lists ${m.files.length} files, not exactly ${HOST_FILES.length} (the host files ${HOST_FILES.map((h) => h.path).join(', ')}, in that order)`]
   const problems = []
   m.files.forEach((f, i) => {
-    const want = HOST_HELPERS[i]
+    const want = HOST_FILES[i]
     const at = `its entry ${i + 1}`
     const fields = f && typeof f === 'object' && !Array.isArray(f) ? Object.keys(f).sort() : []
     if (fields.join(',') !== 'path,sha256,version') {
@@ -335,45 +490,77 @@ export function manifestProblems(text, { expectedVersion, sha256 }) {
   return problems
 }
 
+/** How a problem names what a row's folder may hold: its helper, and a
+ *  Windows row's console files beside it. */
+const rowHolds = (want) => (want.os === 'Windows' ? 'the Windows helper and its console files' : `the ${want.os === 'Darwin' ? 'macOS' : 'Linux'} helper`)
+
 /**
- * What is wrong with one host helper (`want`, a row of HOST_HELPERS) in a
- * Windows package's resources/helper/ (`folder`): its problems, and its bytes
- * once it is there to read.
+ * What is wrong with one host row (`want`, a row of HOST_HELPERS) in a
+ * package's resources/helper/ (`folder`; `packageName` names the package):
+ * its problems, and the bytes of each of its files that is there to read, by
+ * its path. The row's folder holds its files and nothing else, at every
+ * depth (a Windows row's `conpty` folder holds its two console files alone),
+ * and each file passes its check (hostFileCheckProblems).
  */
-function oneHostHelper(folder, want, fs) {
-  const [sub, name] = want.path.split('/')
-  const subFolder = join(folder, sub)
-  const file = join(folder, sub, name)
-  const entries = fs.list(subFolder)
-  if (entries === null) return { problems: [`${subFolder} is missing: the Windows package carries the ${want.what} there`] }
+function oneHostHelper(folder, want, fs, packageName) {
+  const files = HOST_FILES.filter((f) => f.row === want)
+  const rowFolder = join(folder, want.id)
+  if (fs.list(rowFolder) === null) return { problems: [`${rowFolder} is missing: the ${packageName} package carries the ${want.what} there`], bytes: {} }
   const problems = []
-  const others = entries.filter((n) => n !== name)
-  if (others.length > 0) problems.push(`${subFolder} holds more than the ${want.os === 'Darwin' ? 'macOS' : 'Linux'} helper: ${others.join(', ')}`)
-  if (!entries.includes(name)) return { problems: [...problems, `${file} is missing`] }
-  if (!fs.size(file)) return { problems: [...problems, `${file} is empty or not a file`] }
-  const bytes = fs.read(file)
-  for (const p of hostFileProblems(bytes, want.check)) problems.push(`${file} ${p}`)
+  // Each folder of the row, by its path under resources/helper/, with the names it may hold.
+  const holds = new Map()
+  for (const f of files) {
+    const parts = f.path.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const dir = parts.slice(0, i).join('/')
+      if (!holds.has(dir)) holds.set(dir, new Set())
+      holds.get(dir).add(parts[i])
+    }
+  }
+  for (const [dir, names] of holds) {
+    const at = join(folder, ...dir.split('/'))
+    const entries = fs.list(at)
+    if (entries === null) continue
+    const others = entries.filter((n) => !names.has(n))
+    if (others.length > 0) problems.push(`${at} holds more than ${rowHolds(want)}: ${others.join(', ')}`)
+  }
+  const bytes = {}
+  for (const f of files) {
+    const file = join(folder, ...f.path.split('/'))
+    const inside = fs.list(dirname(file))
+    if (inside === null || !inside.includes(basename(file))) {
+      problems.push(`${file} is missing`)
+      continue
+    }
+    if (!fs.size(file)) {
+      problems.push(`${file} is empty or not a file`)
+      continue
+    }
+    bytes[f.path] = fs.read(file)
+    for (const p of hostFileCheckProblems(bytes[f.path], f)) problems.push(`${file} ${p}`)
+  }
   return { problems, bytes }
 }
 
 /**
- * What is wrong with the host helpers and the manifest in a Windows package's
- * resources/helper/ (`folder`): an empty list when all are right. Each helper
- * is checked for its own row's kind of file, and a package without any one of
- * the four fails.
+ * What is wrong with the host helpers and the manifest in a package's
+ * resources/helper/ (`folder`; `pkg`, an entry of PACKAGES): an empty list
+ * when all are right. Each file is checked for its own row's kind of file,
+ * and a package without any one of them fails; the manifest must be the one
+ * written for this package.
  */
-function hostHelperProblems(folder, { expectedVersion, fs }) {
+function hostHelperProblems(folder, { expectedVersion, fs, pkg }) {
   const problems = []
   const sha256 = {}
   for (const want of HOST_HELPERS) {
-    const one = oneHostHelper(folder, want, fs)
+    const one = oneHostHelper(folder, want, fs, pkg.name)
     problems.push(...one.problems)
-    if (one.bytes) sha256[want.path] = sha256Hex(one.bytes)
+    for (const [p, b] of Object.entries(one.bytes)) sha256[p] = sha256Hex(b)
   }
   if (problems.length > 0) return problems
   const manifestFile = join(folder, MANIFEST)
   if (!fs.size(manifestFile)) return [`${manifestFile} is missing or empty`]
-  for (const p of manifestProblems(fs.read(manifestFile).toString('utf8'), { expectedVersion, sha256 })) problems.push(`${manifestFile} ${p}`)
+  for (const p of manifestProblems(fs.read(manifestFile).toString('utf8'), { expectedVersion, sha256, package: pkg.id })) problems.push(`${manifestFile} ${p}`)
   return problems
 }
 
@@ -381,17 +568,23 @@ function hostHelperProblems(folder, { expectedVersion, fs }) {
  * What is wrong with the helper in one packaged resources folder: an empty
  * list when it is right. `fs` gives the folder's entries, a file's first
  * bytes and size, and a file's whole bytes (the Windows helper's imports, the
- * Linux helpers and the manifest); `version` runs the packaged helper's
- * `version` command, only once everything else is right.
+ * host files and the manifest); `version` runs the packaged helper's
+ * `version` command, only once everything else is right. From 2.1.3-beta.30
+ * the host files and the manifest are checked in every package, before
+ * anything runs; `appHelperOnly` leaves them out of a macOS or Linux test
+ * package, and is refused for Windows.
  */
 export function bundledHelperProblems(resourcesDir, opts) {
-  const { platform, expectedVersion, fs, version } = opts
+  const { platform, expectedVersion, fs, version, appHelperOnly = false } = opts
   const exe = helperExeName(platform)
   const folder = join(resourcesDir, 'helper')
+  const pkg = PACKAGES[platform]
+  if (!pkg) return [`no package is made on ${JSON.stringify(platform)}: only on ${Object.keys(PACKAGES).join(', ')}`]
+  if (appHelperOnly && platform === 'win32') return ['the Windows package always carries the host helpers, so --app-helper-only is refused for it: it is for a macOS or Linux test package built without them']
   const problems = []
   const entries = fs.list(folder)
   if (entries === null) return [`${folder} is missing`]
-  const allowed = expectedEntries(platform)
+  const allowed = expectedEntries(platform, { appHelperOnly })
   const others = entries.filter((n) => !allowed.includes(n))
   if (others.length > 0) problems.push(`${folder} holds more than the helper: ${others.join(', ')}`)
   if (!entries.includes(exe)) return [...problems, `${join(folder, exe)} is missing`]
@@ -411,7 +604,9 @@ export function bundledHelperProblems(resourcesDir, opts) {
     }
     const wrong = importProblems(found)
     if (wrong.length > 0) return wrong.map((p) => `${file} ${p}`)
-    const hosts = hostHelperProblems(folder, { expectedVersion, fs })
+  }
+  if (!appHelperOnly) {
+    const hosts = hostHelperProblems(folder, { expectedVersion, fs, pkg })
     if (hosts.length > 0) return hosts
   }
   let said = ''
@@ -453,7 +648,29 @@ const diskFs = {
   read: (file) => readFileSync(file),
 }
 
-function main() {
+/**
+ * The options the command takes: `--app-helper-only` alone (2.1.3-beta.30).
+ * Anything else is refused, so a mistyped option never checks less than it
+ * says.
+ * @returns {{ appHelperOnly: boolean } | { problem: string }}
+ */
+export function parseArgs(argv) {
+  const unknown = argv.filter((a) => a !== '--app-helper-only')
+  if (unknown.length > 0) return { problem: `it takes no argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}; usage: node scripts/verify-bundled-helper.mjs [--app-helper-only]` }
+  return { appHelperOnly: argv.includes('--app-helper-only') }
+}
+
+function main(argv = process.argv.slice(2)) {
+  const args = parseArgs(argv)
+  if ('problem' in args) {
+    console.error(`[verify-bundled-helper] ${args.problem}`)
+    process.exit(2)
+  }
+  const { appHelperOnly } = args
+  if (appHelperOnly && process.platform === 'win32') {
+    console.error('[verify-bundled-helper] the Windows package always carries the host helpers: --app-helper-only is for a macOS or Linux test package only')
+    process.exit(2)
+  }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const dist = join(root, 'dist')
   const expectedVersion = cargoVersion(readFileSync(join(root, 'helper', 'Cargo.toml'), 'utf8'))
@@ -473,9 +690,10 @@ function main() {
       expectedVersion,
       fs: diskFs,
       version: (file) => execFileSync(file, ['version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }),
+      appHelperOnly,
     })
     if (problems.length === 0) {
-      const extra = process.platform === 'win32' ? `, with ${HOST_HELPERS.map((h) => h.path).join(', ')} and ${MANIFEST}` : ''
+      const extra = appHelperOnly ? ', the app\'s helper alone (--app-helper-only: a test package without the host files)' : `, with ${HOST_FILES.map((h) => h.path).join(', ')} and ${MANIFEST}`
       console.log(`[verify-bundled-helper] ${join(dir, 'helper', helperExeName())}: OK (aicc-helper ${expectedVersion}${extra})`)
     }
     for (const p of problems) {
@@ -484,8 +702,9 @@ function main() {
     }
   }
   if (!ok) {
-    const linux = process.platform === 'win32'
-      ? ` The Windows package also carries the four host helpers: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, then run node scripts/write-helper-manifest.mjs before packaging.`
+    const pkg = PACKAGES[process.platform]
+    const linux = !appHelperOnly && pkg
+      ? ` The ${pkg.name} package also carries every host row's files: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, and each Windows row's signed helper with node-pty's two console files for its architecture at ${HOST_FILES.filter((f) => f.row.os === 'Windows').map((f) => f.source).join(', ')} (release.yml's build-windows signs them and uploads them for the other packages), then run node scripts/write-helper-manifest.mjs --package ${pkg.id} before packaging.`
       : ''
     console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${linux}`)
     process.exit(1)
