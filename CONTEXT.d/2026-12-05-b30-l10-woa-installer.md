@@ -25,17 +25,33 @@ What changed, and why:
   native module in it by machine type: the package's own architecture, or the one its path
   names (node-pty and better-sqlite3 ship every architecture's prebuild; the arm64 app loads only
   the arm64 ones), with the NSIS uninstaller and electron-builder's `elevate.exe` x86 by name.
-  `verify-bundled-helper.mjs` (L3's file, changed where L10.3 names it) checks the app helper
-  for the package's machine type and runs its version only on a runner of that architecture;
-  the install job runs the arm64 one. `check-pe-imports.mjs` changed in a comment only.
-- L10.4 build/installer.nsh: an arm64 app installs under the 64-bit Program Files
-  (`$PROGRAMFILES64` on a native arm64 PC); `multiUser.nsh` sets that only under `APP_64`. The
-  macro refuses to build an arm64 app without the x64 one rather than fall back to the 32-bit
-  folder.
+  `verify-bundled-helper.mjs` (L3's file) checks the app helper for the package's machine type
+  and runs its version only on a runner of that architecture; the install job runs the arm64
+  one. The plan names `:405-413` and `:475`; the change also needed this wiring, all of it for
+  L10.3: the imports (`:75`, `:77-78`), `bundledHelperProblems`' `arch` option (`:579`) and
+  its machine type for `importProblems` (`:604`, `:612`), a `version` of null for a package
+  this machine cannot run (`:622`), two new exports, `resourcesArch` and `runsHere`
+  (`:640`, `:650`), `main()` checking each package by its own architecture (`:722-734`), and
+  one more sentence in its FAIL hint (`:747`). `check-pe-imports.mjs` changed in a comment only.
+- L10.4 build/installer.nsh: an arm64 app installs under the 64-bit Program Files. The inner
+  instance's folder rule restates `multiUser.nsh`'s `setInstallModePerAllUsers`, which keys
+  `$PROGRAMFILES64` on `APP_64` and `RunningX64`; the installer is an x86 program, and its
+  `RunningX64` (NSIS x64.nsh: IsWow64Process2, or IsWow64Process) is true under emulation on
+  arm64, so that rule already gives the arm64 app the 64-bit folder. An `IsNativeARM64` branch
+  the lane first added changed nothing and is gone (review round 1). The macro refuses to build
+  an arm64 app without the x64 one, where both rules would fall back to the 32-bit folder. A
+  per-machine install on windows-11-arm (`/S /allusers`) now reads where it went: the record in
+  HKLM, the folder under `ProgramW6432`. A runner is an administrator, so that install runs no
+  elevated inner instance: it proves `multiUser.nsh`'s folder, which the inner instance's rule
+  restates, not that rule's own run.
 - L10.5 release.yml: `install-windows`, on windows-2025 and windows-11-arm, installs the built
   installer silently before anything is published (the release job needs it), with
-  `scripts/ci/windows-install-check.mjs`: the install record's version; every file of the
-  install by machine type; the helper's checks, version and self-test; the installed program run
+  `scripts/ci/windows-install-check.mjs`: the install record's version, hive and folder for its
+  scope (each architecture for this user; the arm64 app once more for all users); every file
+  build-windows packaged for that architecture present in the install with its size (the
+  `windows-app-files` list, recorded after signing and before the Store package, in an artifact
+  the release job does not publish); every file of the install by machine type; the helper's
+  checks, version and self-test; the installed program run
   as Node is the expected architecture, starts a terminal under the bundled console (the
   OpenConsole.exe it starts is the package's own), opens a SQLite database and loads the
   screenshot module; and the app itself starts, writes its boot line and opens its log database.
@@ -46,9 +62,13 @@ What changed, and why:
 - L10.6 ci.yml `release-windows-update`: x64 to new on an x64 PC stays x64; x64 to new on an
   arm64 PC becomes arm64; arm64 to a later build stays arm64 (the new build over itself stands in
   for a later one, which does not exist yet; the job says so). The x64 build is 2.1.3-beta.29's
-  published installer, refused unless its SHA-256 is the pinned one. Each path keeps a planted
-  settings file byte for byte and starts the app. A session kept across the update is not held
-  by these jobs, and each says "kept session: NOT SHOWN". The update picker is unchanged; a unit
+  published installer, refused unless its SHA-256 is the pinned one. Each updated install holds
+  every packaged file of its architecture, and the app starts. A settings file planted in the
+  app's default data folder (under LOCALAPPDATA, which must be a full path, or nothing is
+  planted) is still there unchanged after the update. That is all the reading shows: no
+  installer writes there, and the updated app starts on a fresh data folder, so whether it reads
+  the file is not shown. A session kept across the update is not held by these jobs, and each
+  says "kept session: NOT SHOWN". The update picker is unchanged; a unit
   test (windows-installer-pick.test.ts) shows, with the shipped picker's own code and this one's,
   that a release carries exactly one file it can take.
 - L10.7 test-windows-part and test-windows-build run on windows-11-arm as a second entry, so the
@@ -61,8 +81,11 @@ What the CI runs on the lane branch found, and what changed for it:
   still exited 0. The 7-Zip that electron-builder packs with applies its ARM64 filter to arm64
   programs, and the installer's extractor (the Nsis7z plugin) cannot undo that filter, so it
   skipped them. Both packaging steps (release.yml and the release/* test installer) now set
-  `ELECTRON_BUILDER_7Z_FILTER: BCJ`, a filter the extractor knows. A local `npm run package:win`
-  does not set it; an installer built that way must not ship.
+  `ELECTRON_BUILDER_7Z_FILTER: BCJ`, a filter the extractor knows. A local `npm run package` or
+  `package:win` runs electron-builder through `scripts/with-7z-filter.mjs`, which sets the same
+  filter and refuses any other; CONTRIBUTING.md says what else a local Windows package needs
+  (both app helpers, the fetched arm64 package). An installer made by running electron-builder
+  any other way must not ship.
 - The release/* test installer, run on a dispatch, tried to publish and failed for want of a
   token: it now packages with `--publish never`.
 - On windows-11-arm a Windows PowerShell start whose line runs a cmdlet by its bare name (Get-Acl,
@@ -72,8 +95,11 @@ What the CI runs on the lane branch found, and what changed for it:
   The real-rights tests are run, not skipped: their own reads now name no bare cmdlet
   (`[IO.File]::GetAccessControl`, the descriptor's own constructor) and owner-only-folders-real's
   round 5 reads its 22 folders in one start (the file: 1173 s there before, 85 s after).
-  secret-ref-shell-parse.test.ts must run lines that start with no command, so the test budget
-  there is 120 s (vitest.config.ts); x64 and every other system keep 30 s.
+  Other suites must still start such lines, so the test budget there is 120 s
+  (vitest.config.ts); x64 and every other system keep 30 s. The cases over 30 s there without a
+  timeout of their own, in run 47531909140: two of secret-ref-shell-parse.test.ts (31.6 s and
+  30.7 s) and one each of spawn-claude-launcher-lookup-powershell-2 and -3 (30.7 s);
+  vitest.config.ts lists them.
 
 Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
 
@@ -94,12 +120,36 @@ Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
   every file's machine type, and the install job reads the installed files and the running
   program's architecture.
 - The install and update jobs hold no secret (contents: read, no token in the environment of
-  the programs they start); the 2.1.3-beta.29 download is pinned by SHA-256.
-- installer.nsh's folder rule (L10.4) changes where a per-machine arm64 install goes.
+  the programs they start); the 2.1.3-beta.29 download is pinned by SHA-256. The file list they
+  read comes from the packaging job of the same run, as its own artifact; the release job
+  downloads `windows-installer` by name and never publishes the list.
+- installer.nsh's folder rule (L10.4) decides where a per-machine arm64 install goes. It now
+  restates multiUser.nsh with no arm64 branch of its own (the one first added was a no-op) and
+  keeps its refusal of an arm64-only installer. The per-machine install job reads the folder
+  (HKLM, under ProgramW6432); it does not run the elevated inner instance, whose copy of the
+  rule is proven by reading only.
 - The 7z filter setting changes how every program in the installer is packed. The install jobs
-  read every installed file's machine type, so a program the extractor skipped fails them.
+  compare the installed folder with each app's packaged file list (path and size), so a file the
+  extractor skipped or cut short fails them; they also read every installed file's machine type.
+  Locally `scripts/with-7z-filter.mjs` sets the filter, refuses another, and starts
+  electron-builder's own CLI with node and the line's arguments as they are.
+
+First proof still owed, for the cut list (these did not run on the lane's dispatches, which ran
+the Windows jobs only):
+
+- the aggregate ci-run's Linux and macOS unit legs on a tip that holds this lane;
+- the rewritten `verify:package` on a real macOS and Linux package (folder-name architecture,
+  `pty.node` required by name), first run by the integration owner's release dry run;
+- the release signature sweep of every .exe in both app folders on a signed build, and
+  release.yml's `install-windows` (with its per-machine entry and the file list), both first run
+  by that dry run.
 
 Open points: the other architecture's prebuilds ride in each app (node-pty, better-sqlite3 and
 node-screenshots packages for both), named for their architecture; trimming them is a size
-change for later. The release dry run (the integration owner's) is the first full signing of
-both apps.
+change for later. The x64 Store package carries the fetched arm64 node-screenshots module too
+(release.yml's Store note). The release dry run (the integration owner's) is the first full
+signing of both apps. Part 1 of the Windows suite is red on both runners for a reason already at
+the lane's base (5c55a6a5d) and outside its files: tests/unit/meta/host-quarantine-headers.test.ts
+flags tests/unit/scripts/remote-helper-e2e-job.test.ts (it names icacls in pinned workflow text)
+and tests/unit/scripts/windows-host-accounts.test.ts (it starts node), both lane L7's, neither
+with the header or an allowlist entry.
