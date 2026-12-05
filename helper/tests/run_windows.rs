@@ -241,6 +241,12 @@ fn processes() -> Vec<(u32, u32, String)> {
 
 /// The copies of the fake CLI under `root`: its children, theirs, and on.
 fn fakes_under(root: u32) -> Vec<u32> {
+    under(root, "aicc-fake-cli.exe")
+}
+
+/// The processes whose program file is `name` under `root`: its children,
+/// theirs, and on.
+fn under(root: u32, name: &str) -> Vec<u32> {
     let all = processes();
     let mut tree = vec![root];
     let mut i = 0;
@@ -253,7 +259,7 @@ fn fakes_under(root: u32) -> Vec<u32> {
         }
         i += 1;
     }
-    all.iter().filter(|(pid, _, name)| *pid != root && tree.contains(pid) && name.eq_ignore_ascii_case("aicc-fake-cli.exe")).map(|(pid, _, _)| *pid).collect()
+    all.iter().filter(|(pid, _, file)| *pid != root && tree.contains(pid) && file.eq_ignore_ascii_case(name)).map(|(pid, _, _)| *pid).collect()
 }
 
 /// Wait until `count` copies of the fake CLI run under `root`, and their ids.
@@ -549,13 +555,22 @@ fn output_with_no_line_end_gets_one_before_the_result_line() {
     assert_eq!(run_argv(&[&cmd(), "/d", "/c", "rem"]).result().0, b"");
 }
 
-/// The exec closes (the app's ssh ended): standard output goes away, and the
-/// program's whole job is ended at once, not at its timeout.
+/// The exec closes (the app's ssh ended) while the program prints: the next
+/// write to standard output fails, and the program's whole job is ended at
+/// once, not at its timeout. (A Windows pipe's writing end cannot be asked
+/// whether its reader has gone, so a program that prints nothing more is
+/// ended by its timeout, or by the job OpenSSH holds a connection's
+/// processes in, which it ends at the disconnect.)
 #[test]
 fn the_exec_closing_ends_the_programs_whole_job() {
-    let mut s = start(&["--nonce", NONCE, "--timeout", "300"], request(&[FAKE, "--while", lease(), "--child"], &folder(), &[]), &[]);
-    let fakes = wait_for_fakes(s.child.id(), 2, Duration::from_secs(20));
-    drop(s.child.stdout.take());
+    let mut s = start(&["--nonce", NONCE, "--timeout", "300"], request(&[&cmd(), "/d", "/s", "/c", "for /l %i in (0,0,1) do @echo tick"], &folder(), &[]), &[]);
+    let mut out = s.child.stdout.take().expect("its standard output");
+    let mut first = [0u8; 5];
+    out.read_exact(&mut first).expect("the program's first line");
+    assert_eq!(&first, b"tick\r");
+    let looping = under(s.child.id(), "cmd.exe");
+    assert_eq!(looping.len(), 1, "{looping:?}");
+    drop(out);
     let closed = Instant::now();
     let code = loop {
         if let Some(status) = s.child.try_wait().expect("look at the run mode") {
@@ -569,8 +584,9 @@ fn the_exec_closing_ends_the_programs_whole_job() {
         thread::sleep(Duration::from_millis(20));
     };
     let _ = s.writer.join();
-    assert_eq!(code, Some(1));
-    for pid in fakes {
-        assert!(gone_within(pid, Duration::from_secs(5)), "the fake CLI {pid} still runs");
-    }
+    let mut err = String::new();
+    let _ = s.child.stderr.take().expect("its standard error").read_to_string(&mut err);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("the exec closed"), "{err}");
+    assert!(gone_within(looping[0], Duration::from_secs(5)), "the program {} still runs", looping[0]);
 }
