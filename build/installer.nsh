@@ -1177,6 +1177,23 @@
           StrCpy $R1 "$PROGRAMFILES64"
         ${EndIf}
       !endif
+      ; The arm64 app (2.1.3-beta.30, plan step L10.4, choice C13): the one
+      ; installer carries an x64 app and an arm64 app (APP_64 and APP_ARM64),
+      ; and installs the arm64 one on a Windows on Arm PC (IsNativeARM64,
+      ; extractAppPackage.nsh). multiUser.nsh keys Program Files on APP_64 and
+      ; RunningX64 alone; RunningX64 is true there too (the installer is a
+      ; 32-bit x86 program running under emulation, IsWow64), so the arm64
+      ; app goes to the same 64-bit Program Files, and so does this rule. An
+      ; installer with the arm64 app and no x64 app would put it under the
+      ; 32-bit Program Files instead, so this rule refuses to build one.
+      !ifdef APP_ARM64
+        !ifndef APP_64
+          !error "build/installer.nsh: an arm64 app without the x64 app is not built: multiUser.nsh would install it under the 32-bit Program Files"
+        !endif
+        ${If} ${IsNativeARM64}
+          StrCpy $R1 "$PROGRAMFILES64"
+        ${EndIf}
+      !endif
       !ifdef MENU_FILENAME
         StrCpy $R1 "$R1\${MENU_FILENAME}"
       !endif
