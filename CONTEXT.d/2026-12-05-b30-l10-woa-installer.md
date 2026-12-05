@@ -55,6 +55,21 @@ What changed, and why:
   Windows suite and the native tests run on both architectures on every ci-run pull request.
   The shard count is now `matrix.of` (strategy.job-total counts the runners too).
 
+What the CI runs on the lane branch found, and what changed for it:
+
+- The arm64 app's .exe and .dll files were missing after a silent install, while the installer
+  still exited 0. The 7-Zip that electron-builder packs with applies its ARM64 filter to arm64
+  programs, and the installer's extractor (the Nsis7z plugin) cannot undo that filter, so it
+  skipped them. Both packaging steps (release.yml and the release/* test installer) now set
+  `ELECTRON_BUILDER_7Z_FILTER: BCJ`, a filter the extractor knows. A local `npm run package:win`
+  does not set it; an installer built that way must not ship.
+- The release/* test installer, run on a dispatch, tried to publish and failed for want of a
+  token: it now packages with `--publish never`.
+- On windows-11-arm every Windows PowerShell start costs about 22.5 s (timed three times, before
+  and after compiling its assemblies ahead with ngen, which changed nothing, so that step was
+  dropped). The test budget there is 300 s (vitest.config.ts); x64 and every other system keep
+  30 s. The real-rights tests are run, not skipped.
+
 Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
 
 - The updater's pick is unchanged and sees one installer. Any second installer file in a
@@ -76,6 +91,8 @@ Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
 - The install and update jobs hold no secret (contents: read, no token in the environment of
   the programs they start); the 2.1.3-beta.29 download is pinned by SHA-256.
 - installer.nsh's folder rule (L10.4) changes where a per-machine arm64 install goes.
+- The 7z filter setting changes how every program in the installer is packed. The install jobs
+  read every installed file's machine type, so a program the extractor skipped fails them.
 
 Open points: the other architecture's prebuilds ride in each app (node-pty, better-sqlite3 and
 node-screenshots packages for both), named for their architecture; trimming them is a size
