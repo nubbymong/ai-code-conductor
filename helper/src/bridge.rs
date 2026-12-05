@@ -6,10 +6,13 @@
 //! S24; remote step 1), and speaks protocol section 15 to it end to end, as
 //! it does to a holder on This computer.
 //!
-//! It reads the session's record with the store's strict reader and connects
-//! to the record's endpoint with the transport's checks (on macOS and Linux a
-//! real folder of this user's, a socket of this user's, and a peer of the
-//! same user id; on Windows a local pipe that only this user may open).
+//! It reads the session's record with the store's strict reader (the
+//! endpoint must have the shape this session's holder gives its own, and the
+//! holder's process must be alive) and connects to that endpoint. On macOS
+//! and Linux the transport also checks a real folder of this user's, a
+//! socket of this user's, and a peer of the same user id. On Windows it
+//! checks that the endpoint is the name of a local pipe; the holder makes
+//! its pipe so that only its own user may open it (`transport/windows.rs`).
 //! Then it copies bytes, each exactly as it came: standard input to the
 //! connection, and the connection to standard output. It never reads or
 //! writes a frame or the hello line itself: the app on the far side of the

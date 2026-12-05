@@ -131,9 +131,11 @@ can wait one out. `bridge` (macOS and Linux from 2.1.3-beta.17, Windows from
 connection to a session's holder over its own standard input and output,
 byte for byte, so the app reaches a holder on another machine through one
 `ssh -T` exec and speaks the protocol to it end to end; it never reads or
-writes a frame itself. It reads the session's record and connects with the
-same checks as any client (the socket's folder and owner, the peer's user id;
-on Windows the user's own pipe). When its standard input ends it closes its
+writes a frame itself. It reads the session's record and connects to its
+endpoint with the same call as any client (on macOS and Linux the socket's
+folder and owner and the peer's user id are checked; on Windows the endpoint
+must be the name of a local pipe, and the holder makes its pipe so that only
+its own user may open it). When its standard input ends it closes its
 half of the connection, and the holder keeps the session, as for any
 connection that goes; a Windows pipe has no half-close, so there it ends the
 whole connection and exits 0, and what the holder sends after that is not
