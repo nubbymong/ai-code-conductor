@@ -516,6 +516,8 @@ describe('ssh exec: the user name rule (C14)', () => {
   const TAKEN = [
     'dev', 'a', '_svc', 'dev.ops', 'dev@corp', 'dev-01', '9to5', 'aicc-\u00e9l\u00e9ve', 'aicc sp', 'aicc-pr\u00f8f', 'CORP\\dev', 'CORP\\aicc sp',
     '\u7528\u6237', '\u03a9mega', 'Jose\u0301', '\u0905\u0928\u093f', '\u0663\u0664', 'a b c', 'a'.repeat(USER_MAX), '\u00e9'.repeat(USER_MAX), '\u{20000}'.repeat(USER_MAX),
+    // A dash before a space is ssh's to take (only white space then a dash is not).
+    'dev- ops',
   ]
   const REFUSED: Array<[string, unknown]> = [
     ['empty', ''], ['a leading dash', '-l'], ['an option', '-oProxyCommand=x'], ['a leading space', ' dev'], ['a trailing space', 'dev '],
@@ -524,6 +526,8 @@ describe('ssh exec: the user name rule (C14)', () => {
     ['a double quote', 'a"b'], ['a backtick', 'a`b'], ['a quote look-alike', 'a\u2019b'], ['a semicolon', 'a;b'], ['a dollar', 'a$b'], ['a slash', 'a/b'],
     ['a colon', 'a:b'], ['a percent', 'a%b'], ['an emoji', 'a\u{1F600}b'], ['a combining mark first', '\u0301a'], ['a dot first', '.dev'], ['an @ first', '@dev'],
     ['65 code points', 'a'.repeat(USER_MAX + 1)], ['65 code points outside the BMP', '\u{20000}'.repeat(USER_MAX + 1)], ['not a string', 42], ['null', null],
+    // The review's NIT: OpenSSH (from 9.6, ssh_valid_ruser) refuses white space then a dash in a command-line user name.
+    ['a dash right after a space', 'a -b'], ['a dash right after a space, behind a backslash', 'CORP\\aicc -sp'],
   ]
 
   it('takes letters and digits of any script, combining marks, . _ @ -, and inside the name spaces and one backslash, up to 64 code points', () => {
@@ -539,7 +543,7 @@ describe('ssh exec: the user name rule (C14)', () => {
       expect(targetProblem({ ...T, user }), what).toBe(USER_NAME_REFUSED)
       expect(() => execArgv({ ...T, user } as never, { version: [9, 6] }, 'C'), what).toThrow(`The machine cannot be reached through the session helper: ${USER_NAME_REFUSED}.`)
     }
-    expect(USER_NAME_REFUSED).toBe('its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, and starts with a letter, a digit or _)')
+    expect(USER_NAME_REFUSED).toBe('its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, never a dash right after a space, and starts with a letter, a digit or _)')
   })
 
   it('a name that is taken is one argument of its own after -l, with -- and the host after it, whatever system the app runs on', () => {

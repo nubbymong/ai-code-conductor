@@ -87,12 +87,20 @@ export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
  *     dash;
  *   - the others letters, decimal digits and combining marks of any script,
  *     `. _ @ -`, a space, and at most one `\`;
- *   - a space or `\` never first or last.
+ *   - a space or `\` never first or last;
+ *   - a dash never right after a space: OpenSSH from 9.6 refuses a user name
+ *     given on its command line with white space then `-` ("remote username
+ *     contains invalid characters"), so such a name is refused here, in the
+ *     app's words, before ssh starts.
  * Nothing else: no control or format character, no other white space, no
- * quote, no other punctuation. The name stays one argument of ssh's after
- * `-l`, with `--` before the host (execArgv; askpass.ts's `ssh -G`), ssh
- * starts with no shell, and the name is never part of a command sent to a
- * host nor a value of a script. The old SSH path keeps its own gates.
+ * quote, no other punctuation. OpenSSH from 10.6 refuses `\` (and `$`) in a
+ * user name on its command line as well, so with such an ssh a domain
+ * account signs in by the `user@domain` form, which this rule takes; the
+ * backslash stays in the rule for the older clients (plan C14). The name
+ * stays one argument of ssh's after `-l`, with `--` before the host
+ * (execArgv; askpass.ts's `ssh -G`), ssh starts with no shell, and the name
+ * is never part of a command sent to a host nor a value of a script. The old
+ * SSH path keeps its own gates.
  */
 export const USER_RE = /^[\p{L}\p{Nd}_](?:[\p{L}\p{Nd}\p{M}._@ \\-]*[\p{L}\p{Nd}\p{M}._@-])?$/u
 /** The most code points a user name may hold. */
@@ -100,11 +108,11 @@ export const USER_MAX = 64
 
 /** Whether `user` is a user name the session helper takes (USER_RE). */
 export function userNameFits(user: unknown): user is string {
-  return typeof user === 'string' && USER_RE.test(user) && [...user].length <= USER_MAX && user.split('\\').length <= 2
+  return typeof user === 'string' && USER_RE.test(user) && [...user].length <= USER_MAX && user.split('\\').length <= 2 && !user.includes(' -')
 }
 
 /** targetProblem's words for a user name outside USER_RE: what a name may hold. */
-export const USER_NAME_REFUSED = 'its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, and starts with a letter, a digit or _)'
+export const USER_NAME_REFUSED = 'its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, never a dash right after a space, and starts with a letter, a digit or _)'
 
 /** Why this target cannot be handed to ssh, or null when it can. */
 export function targetProblem(t: { host?: unknown; port?: unknown; user?: unknown }): string | null {
