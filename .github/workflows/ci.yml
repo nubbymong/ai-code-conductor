@@ -368,9 +368,13 @@ jobs:
         if: steps.scope.outputs.suite != 'false' && runner.os == 'macOS' && startsWith(github.head_ref, 'release/')
         run: npx electron-builder --mac
 
+      # This test DMG is built without the host helpers (no helper job feeds
+      # the required Test job), so electron-builder skips their entries and
+      # the check reads the app's own helper only (2.1.3-beta.30: the bundle
+      # check otherwise wants every host row in every package).
       - name: Verify the session helper is packaged (release/* branches only)
         if: steps.scope.outputs.suite != 'false' && runner.os == 'macOS' && startsWith(github.head_ref, 'release/')
-        run: npm run verify:helper
+        run: npm run verify:helper -- --app-helper-only
 
       - name: Upload macOS DMG
         if: steps.scope.outputs.suite != 'false' && runner.os == 'macOS' && startsWith(github.head_ref, 'release/')
@@ -934,9 +938,65 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The arm64 Windows host helper for the release/* test installer
+  # (2.1.3-beta.30, plan L3.5): release.yml's helper-windows-arm64 job's steps
+  # word for word, on the same Windows on Arm runner, all but its test run
+  # (the Helper job's windows-11-arm leg tests the helper on the same pull
+  # request). Its upload is named apart from that leg's helper-windows-arm64.
+  # Unsigned, as the rest of the test installer is.
+  release-helper-windows-arm64:
+    name: arm64 Windows helper (release/* test installer)
+    if: |
+      startsWith(github.head_ref, 'release/') &&
+      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the arm64 Windows helper
+        shell: bash
+        working-directory: helper
+        run: |
+          cargo build --locked --release
+          mkdir -p target/helper-windows-arm64
+          cp target/release/aicc-helper.exe target/helper-windows-arm64/
+
+      # The Helper job's import check, for the arm64 machine type: it fails on
+      # a C runtime DLL, a window-manager DLL imported at load time, or a
+      # program built for another machine. It only reads the file.
+      - name: Check the arm64 Windows helper carries its own C runtime
+        run: node scripts/check-pe-imports.mjs --machine arm64 helper/target/release/aicc-helper.exe
+
+      - name: Upload the arm64 Windows helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-windows-arm64-installer
+          path: helper/target/helper-windows-arm64
+          if-no-files-found: error
+          retention-days: 14
+
   release-windows-installer:
     name: Windows test installer (release/* branches)
-    needs: [release-helper-linux, release-helper-linux-arm64, release-helper-darwin]
+    needs: [release-helper-linux, release-helper-linux-arm64, release-helper-darwin, release-helper-windows-arm64]
     if: |
       startsWith(github.head_ref, 'release/') &&
       contains(github.event.pull_request.labels.*.name, 'ci-run') &&
@@ -980,10 +1040,12 @@ jobs:
       - name: Check the session helper carries its own C runtime (release/* branches only)
         run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
-      # The helpers from the three jobs above (the static Linux helpers for
-      # x86-64 and arm64, and the two macOS helpers), and the
-      # manifest of their hashes, written before packaging, as release.yml's
-      # build-windows does (scripts/write-helper-manifest.mjs).
+      # The helpers from the four jobs above (the static Linux helpers for
+      # x86-64 and arm64, the two macOS helpers and, from 2.1.3-beta.30, the
+      # arm64 Windows helper), the Windows host rows laid out as release.yml's
+      # build-windows lays them out, and the manifest of their hashes, written
+      # before packaging (scripts/write-helper-manifest.mjs). Nothing is signed
+      # here.
       - name: Download the static Linux helper
         uses: actions/download-artifact@v8
         with:
@@ -1007,6 +1069,29 @@ jobs:
         with:
           name: helper-darwin-x64-installer
           path: helper/target/helper-darwin-x64
+
+      - name: Download the arm64 Windows helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-arm64-installer
+          path: helper/target/helper-windows-arm64
+
+      # The Windows host rows (2.1.3-beta.30, plan C5 and C6): the x64 host
+      # helper is a copy of the program built and checked above, and each row
+      # carries the console library and console host node-pty ships for its
+      # machine (Microsoft signs them, fact F20). The arm64 helper comes from
+      # its own job. write-helper-manifest.mjs refuses a row in which any of
+      # the three files is not of the row's machine type.
+      - name: Lay out the Windows host helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p helper/target/helper-windows-x64/conpty helper/target/helper-windows-arm64/conpty
+          cp helper/target/release/aicc-helper.exe helper/target/helper-windows-x64/aicc-helper.exe
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll helper/target/helper-windows-x64/conpty/conpty.dll
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe helper/target/helper-windows-x64/conpty/OpenConsole.exe
+          cp node_modules/node-pty/prebuilds/win32-arm64/conpty/conpty.dll helper/target/helper-windows-arm64/conpty/conpty.dll
+          cp node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe helper/target/helper-windows-arm64/conpty/OpenConsole.exe
 
       - name: Write the session helper manifest
         run: node scripts/write-helper-manifest.mjs --package win
@@ -3883,7 +3968,12 @@ jobs:
   # setting is on. This job is NOT a required check and nothing waits on it.
   # It builds and tests the helper on the three OSes it runs on, and uploads
   # the Windows build. On Windows it also fails if the release build imports a
-  # C runtime DLL (scripts/check-pe-imports.mjs). On Linux it also builds a
+  # C runtime DLL (scripts/check-pe-imports.mjs). From 2.1.3-beta.30 (plan
+  # L3.5) a fourth leg runs on GitHub's Windows on Arm runner (windows-11-arm):
+  # it builds and tests the helper natively (fact F12), checks the release
+  # build's imports for the arm64 machine type and uploads it as
+  # helper-windows-arm64; each Windows leg's machine type and upload name come
+  # from the matrix (`machine`, `artifact`). On Linux it also builds a
   # static helper, checks it is static and uploads it (helper-linux-musl):
   # from 2.1.3-beta.17 the Windows installer carries that file for Linux
   # machines, built by release.yml's helper-linux job with these same steps,
@@ -3899,13 +3989,13 @@ jobs:
   # github.event.inputs gives each input as a string, so it is compared with
   # 'true'), and on a pull request except for a label change other than `ci-run`
   # and an edit that is not a base change, which change no code and would only
-  # rebuild three runners (the `ci-run` label is kept so the run that replaces
+  # rebuild four runners (the `ci-run` label is kept so the run that replaces
   # an in-flight one in the same group still builds). The paths are never part
   # of it. The dispatch case lets a helper/ section be built and tested on its
   # pushed branch before its pull request opens (plan 2.1.3-beta.12, C1).
   #
   # It decides INSIDE the job, exactly as the Test jobs do (change-scope.mjs):
-  # on the events that start it, the job starts on all three runners, scripts/ci/helper-scope.mjs says
+  # on the events that start it, the job starts on all four runners, scripts/ci/helper-scope.mjs says
   # whether a helper path (or this workflow) changed, and every step after it
   # carries `steps.scope.outputs.helper != 'false'` - only the literal 'false'
   # skips. A job-level path filter is never used here. The Test (os) jobs above
@@ -3934,7 +4024,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-latest, ubuntu-latest]
+        os: [windows-2025, macos-latest, ubuntu-latest, windows-11-arm]
+        # The two Windows legs (windows-11-arm from 2.1.3-beta.30): the machine
+        # type the import check reads the release build for, and the name of
+        # the Windows upload. An entry that names a leg's os only adds these to
+        # that leg; it starts no leg of its own.
+        include:
+          - os: windows-2025
+            machine: x64
+            artifact: helper-windows
+          - os: windows-11-arm
+            machine: arm64
+            artifact: helper-windows-arm64
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
@@ -4050,13 +4151,13 @@ jobs:
       # file. release.yml runs the same check before packaging.
       - name: Check the Windows helper carries its own C runtime
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true' && runner.os == 'Windows'
-        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+        run: node scripts/check-pe-imports.mjs --machine ${{ matrix.machine }} helper/target/release/aicc-helper.exe
 
       - name: Upload the Windows helper
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true' && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: helper-windows
+          name: ${{ matrix.artifact }}
           path: helper/target/helper-windows
           if-no-files-found: error
           retention-days: 14

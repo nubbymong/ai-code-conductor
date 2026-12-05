@@ -516,10 +516,11 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
 
   it('the Windows job needs every helper job, downloads their uploads to the folders package.json takes, and writes the manifest before packaging', () => {
     const arm = ci.jobs['release-helper-linux-arm64']
-    expect(needsOf(win)).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
+    expect(needsOf(win)).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     expect(win.if).toBe(linux.if)
     expect(arm.if).toBe(linux.if)
     expect(ci.jobs['release-helper-darwin'].if).toBe(linux.if)
+    expect(ci.jobs['release-helper-windows-arm64'].if).toBe(linux.if)
     const download = indexOf(win, (s) => /^actions\/download-artifact@/.test(s.uses ?? ''), 'the download')
     expect(win.steps[download].with).toEqual({ name: step(linux, 'Upload the static Linux helper').with!.name, path: posix.dirname(LINUX_HELPER_SOURCE) })
     const armDownload = indexOf(win, (s) => s.name === 'Download the static arm64 Linux helper', 'the arm64 download')
@@ -538,6 +539,22 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
       expect(at, name).toBeLessThan(manifest)
       expect(win.steps[at].with, name).toEqual({ name: step(ci.jobs[`release-${jobId}`], uploadName).with!.name, path: posix.dirname(source) })
     }
+    // 2.1.3-beta.30: the arm64 Windows helper from its release/* twin, and the Windows rows laid out word for word as
+    // release.yml's build-windows lays them out, both before the manifest. Nothing is signed in this job.
+    const winArm = indexOf(win, (s) => s.name === 'Download the arm64 Windows helper', 'the arm64 Windows download')
+    expect(win.steps[winArm].with).toEqual({ name: step(ci.jobs['release-helper-windows-arm64'], 'Upload the arm64 Windows helper').with!.name, path: posix.dirname(WINDOWS_ARM64_HELPER_SOURCE) })
+    const layout = indexOf(win, (s) => s.name === LAYOUT, 'the layout')
+    expect(work(win.steps[layout])).toEqual(work(step(release.jobs['build-windows'], LAYOUT)))
+    expect(increasing([indexOf(win, (s) => s.name === 'Download the x86-64 macOS helper', 'the last macOS download'), winArm, layout, manifest, pack])).toBe(true)
+    expect(JSON.stringify(win)).not.toMatch(/signtool|codesign|secrets\./)
+  })
+
+  it('the arm64 Windows job runs release.yml\'s helper-windows-arm64 steps word for word on the same runner, all but its test run, uploading under a name the Helper job does not use (2.1.3-beta.30)', () => {
+    const twin = ci.jobs['release-helper-windows-arm64']
+    expect(twin.name).toBe('arm64 Windows helper (release/* test installer)')
+    expect(twin.env).toEqual(linux.env)
+    expectTwin(twin, release.jobs['helper-windows-arm64'], ['Build the arm64 Windows helper', 'Check the arm64 Windows helper carries its own C runtime', 'Upload the arm64 Windows helper'], (n) => `${n}-installer`, ['Test the helper on Windows on Arm'])
+    expect(step(twin, 'Upload the arm64 Windows helper').with!.name).toBe('helper-windows-arm64-installer')
   })
 
   it('the macOS job runs the macOS Helper job\'s steps word for word on the same runner, all but its test run, uploading under names that job does not use', () => {
@@ -548,12 +565,15 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
     expect(JSON.stringify(mac)).not.toMatch(/cargo test\b/)
     // The job sits directly after the arm64 one, before the Windows job.
     const ids = Object.keys(ci.jobs)
-    expect(ids.slice(ids.indexOf('release-helper-linux-arm64'), ids.indexOf('release-windows-installer') + 1)).toEqual(['release-helper-linux-arm64', 'release-helper-darwin', 'release-windows-installer'])
-    // Every release/* upload has a name of its own, apart from the Helper jobs'.
+    expect(ids.slice(ids.indexOf('release-helper-linux-arm64'), ids.indexOf('release-windows-installer') + 1)).toEqual(['release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64', 'release-windows-installer'])
+    // Every release/* upload has a name of its own, apart from the Helper jobs' (the Helper job's Windows legs name
+    // theirs from the matrix: each leg's name is read from its include entry).
     const upNames = (id: string) => ci.jobs[id].steps.filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')).map((s) => String(s.with!.name))
-    const twins = ['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'].flatMap(upNames)
-    expect(twins).toEqual(['helper-linux-musl-installer', 'helper-linux-musl-arm64-installer', 'helper-darwin-arm64-installer', 'helper-darwin-x64-installer'])
-    const helpers = ['helper', 'helper-linux-arm64', 'helper-darwin'].flatMap(upNames)
+    const twins = ['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'].flatMap(upNames)
+    expect(twins).toEqual(['helper-linux-musl-installer', 'helper-linux-musl-arm64-installer', 'helper-darwin-arm64-installer', 'helper-darwin-x64-installer', 'helper-windows-arm64-installer'])
+    const legs = ((ci.jobs.helper as Job & { strategy?: { matrix: { include?: Array<{ artifact?: string }> } } }).strategy?.matrix.include ?? []).map((e) => String(e.artifact))
+    expect(legs).toEqual(['helper-windows', 'helper-windows-arm64'])
+    const helpers = [...['helper', 'helper-linux-arm64', 'helper-darwin'].flatMap(upNames), ...legs]
     for (const n of twins) expect(helpers, n).not.toContain(n)
   })
 

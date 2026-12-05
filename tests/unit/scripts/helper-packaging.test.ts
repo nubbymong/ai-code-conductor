@@ -430,7 +430,7 @@ describe('the installer ships the release session helper and nothing else of hel
     // other machines (the macOS ones from 2.1.3-beta.29).
     const win = ci.jobs['release-windows-installer']
     expect(win.if).toContain("startsWith(github.head_ref, 'release/')")
-    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
+    expect(win.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     for (const id of win.needs as string[]) expect(ci.jobs[id].if, id).toBe(win.if)
     const ws = win.steps
     const wat = (pred: (s: Step) => boolean, what: string) => {
@@ -476,7 +476,9 @@ describe('the installer ships the release session helper and nothing else of hel
       expect(build, `${job}: built before it is packaged`).toBeLessThan(at)
       expect(steps[build]['working-directory'], job).toBe('helper')
       expect(steps[build].if, job).toBe(cond)
-      const verify = steps.findIndex((s) => s.run?.trim() === 'npm run verify:helper')
+      // This test DMG is built without the host helpers (no helper job feeds the required Test job), so the check
+      // reads the app's own helper only (2.1.3-beta.30).
+      const verify = steps.findIndex((s) => s.run?.trim() === 'npm run verify:helper -- --app-helper-only')
       expect(verify, `${job}: checked after it is packaged`).toBeGreaterThan(at)
       expect(steps[verify].if, job).toBe(cond)
     }

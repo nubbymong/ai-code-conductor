@@ -24,13 +24,23 @@ const job = ci.jobs.helper
 
 /** The checks the branch rulesets require; the helper job is none of them. */
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
-const OSES = ['windows-2025', 'macos-latest', 'ubuntu-latest']
-const RUNNER_OS: Record<string, string> = { 'windows-2025': 'Windows', 'macos-latest': 'macOS', 'ubuntu-latest': 'Linux' }
+const OSES = ['windows-2025', 'macos-latest', 'ubuntu-latest', 'windows-11-arm']
+const RUNNER_OS: Record<string, string> = { 'windows-2025': 'Windows', 'macos-latest': 'macOS', 'ubuntu-latest': 'Linux', 'windows-11-arm': 'Windows' }
+/** The two Windows legs (windows-11-arm from 2.1.3-beta.30) and what the matrix gives each: its machine type and its upload's name. */
+const WINDOWS_LEGS: Record<string, { machine: string; artifact: string }> = {
+  'windows-2025': { machine: 'x64', artifact: 'helper-windows' },
+  'windows-11-arm': { machine: 'arm64', artifact: 'helper-windows-arm64' },
+}
+/** A leg's matrix as GitHub builds it: its os, plus the fields of the include entry that names that os. */
+const legMatrix = (os: string): Record<string, string> => {
+  const include = (job.strategy?.matrix.include ?? []) as Array<Record<string, string>>
+  return { os, ...(include.find((e) => e.os === os) ?? {}) }
+}
 
 const stepCtx = (helper: string | undefined, present: string | undefined, os: string): GhaContext => ({
   github: { event_name: 'pull_request' },
   runner: { os: RUNNER_OS[os] },
-  matrix: { os },
+  matrix: legMatrix(os),
   steps: { scope: { outputs: helper === undefined ? {} : { helper } }, lock: { outputs: present === undefined ? {} : { present } } },
 })
 /**
@@ -55,12 +65,12 @@ const named = (name: string) => {
   return s
 }
 
-describe('ci.yml: the Helper job exists, on the three OSes, and is not a required check', () => {
-  it('is named Helper (os) for windows-2025, macos-latest and ubuntu-latest', () => {
+describe('ci.yml: the Helper job exists, on the three OSes and Windows on Arm, and is not a required check', () => {
+  it('is named Helper (os) for windows-2025, macos-latest, ubuntu-latest and windows-11-arm', () => {
     expect(job, 'ci.yml has no `helper` job').toBeDefined()
     expect(job.name).toBe('Helper (${{ matrix.os }})')
     expect(job.strategy?.matrix.os).toEqual(OSES)
-    expect(OSES.map((os) => String(evalValue(job.name, { matrix: { os } })))).toEqual(['Helper (windows-2025)', 'Helper (macos-latest)', 'Helper (ubuntu-latest)'])
+    expect(OSES.map((os) => String(evalValue(job.name, { matrix: { os } })))).toEqual(['Helper (windows-2025)', 'Helper (macos-latest)', 'Helper (ubuntu-latest)', 'Helper (windows-11-arm)'])
   })
 
   it('its names are none of the required checks and none begin with "Test (", so the release gate never reads them', () => {
@@ -174,6 +184,7 @@ describe('ci.yml: Cargo.lock, --locked and the artifacts', () => {
     // One upload under one name: the other two runners would collide on it.
     expect(runs('Upload the generated Cargo.lock', 'false', 'windows-2025')).toBe(false)
     expect(runs('Upload the generated Cargo.lock', 'false', 'macos-latest')).toBe(false)
+    expect(runs('Upload the generated Cargo.lock', 'false', 'windows-11-arm')).toBe(false)
     const fail = named('Fail until Cargo.lock is committed')
     expect(fail.run).toMatch(/helper-cargo-lock/)
     expect(fail.run).toMatch(/commit it as helper\/Cargo\.lock/)
@@ -205,13 +216,16 @@ describe('ci.yml: Cargo.lock, --locked and the artifacts', () => {
     expect(run).toContain('"$n" -gt 24')
   })
 
-  it('uploads the Windows build as helper-windows, from the Windows job only, with the probe script beside it', () => {
+  it('uploads the Windows build as helper-windows (x64) and helper-windows-arm64, from the two Windows legs only, with the probe script beside it', () => {
     const upload = named('Upload the Windows helper')
-    expect(upload.with).toMatchObject({ name: 'helper-windows', path: 'helper/target/helper-windows', 'if-no-files-found': 'error' })
-    expect(runs('Upload the Windows helper', 'true', 'windows-2025')).toBe(true)
+    expect(upload.with).toMatchObject({ name: '${{ matrix.artifact }}', path: 'helper/target/helper-windows', 'if-no-files-found': 'error' })
+    for (const [os, leg] of Object.entries(WINDOWS_LEGS)) {
+      expect(evalValue(upload.with!.name, { matrix: legMatrix(os) }), os).toBe(leg.artifact)
+      expect(runs('Upload the Windows helper', 'true', os), os).toBe(true)
+      expect(runs('Upload the Windows helper', 'false', os), os).toBe(false)
+    }
     expect(runs('Upload the Windows helper', 'true', 'macos-latest')).toBe(false)
     expect(runs('Upload the Windows helper', 'true', 'ubuntu-latest')).toBe(false)
-    expect(runs('Upload the Windows helper', 'false', 'windows-2025')).toBe(false)
     const build = named('Build the Windows release binaries').run ?? ''
     expect(build).toContain('cargo build --locked --release')
     for (const f of ['aicc-helper.exe', 'aicc-fake-cli.exe', 'p7-windows-survival.ps1']) expect(build, f).toContain(f)
@@ -224,6 +238,55 @@ describe('ci.yml: Cargo.lock, --locked and the artifacts', () => {
     expect(named('Install the pinned Rust toolchain').run).toContain('rustup toolchain install')
     const toolchain = read('helper/rust-toolchain.toml')
     expect(toolchain).toMatch(/channel\s*=\s*"\d+\.\d+\.\d+"/)
+  })
+})
+
+/**
+ * The Windows on Arm leg (2.1.3-beta.30, plan L3.5): the Helper job's
+ * matrix gets windows-11-arm, so a dispatch that names `helper` builds and
+ * tests the helper natively there (fact F12), and the release build's import
+ * table is checked for the arm64 machine type. The two Windows legs share the
+ * Windows steps; the matrix gives each its machine type and upload name.
+ *
+ * Not checked here: that the runner builds and the tests pass there (the
+ * dispatch shows that).
+ */
+describe('ci.yml: the Helper job\'s Windows on Arm leg', () => {
+  const runs = (name: string, present: string, os: string) => evalIf(named(name).if, stepCtx('true', present, os))
+
+  it('the matrix\'s include entries only add the machine type and upload name to the two Windows legs; they start no leg of their own', () => {
+    expect(job.strategy?.matrix.include).toEqual(Object.entries(WINDOWS_LEGS).map(([os, leg]) => ({ os, ...leg })))
+    for (const os of Object.keys(WINDOWS_LEGS)) expect(OSES, os).toContain(os)
+    for (const os of OSES) expect(RUNNER_OS[os] === 'Windows', os).toBe(os in WINDOWS_LEGS)
+    // The leg's name is no required check and no Test job.
+    const name = String(evalValue(job.name, { matrix: { os: 'windows-11-arm' } }))
+    expect(REQUIRED_CHECKS).not.toContain(name)
+    expect(name.startsWith('Test (')).toBe(false)
+  })
+
+  it('a dispatch that names helper runs the leg, and every Windows step runs on it as on the x64 leg', () => {
+    expect(evalIf(job.if, dispatch({ helper: 'true' }))).toBe(true)
+    for (const s of job.steps.slice(2)) {
+      for (const present of ['true', 'false']) {
+        expect(evalIf(s.if, stepCtx('true', present, 'windows-11-arm')), `${s.name}, lock ${present}`).toBe(evalIf(s.if, stepCtx('true', present, 'windows-2025')))
+      }
+    }
+  })
+
+  it('the import check reads the release build for each Windows leg\'s own machine type', () => {
+    const check = named('Check the Windows helper carries its own C runtime')
+    expect(check.run).toBe('node scripts/check-pe-imports.mjs --machine ${{ matrix.machine }} helper/target/release/aicc-helper.exe')
+    for (const [os, leg] of Object.entries(WINDOWS_LEGS)) {
+      expect(evalValue(check.run, { matrix: legMatrix(os) }), os).toBe(`node scripts/check-pe-imports.mjs --machine ${leg.machine} helper/target/release/aicc-helper.exe`)
+      expect(runs(check.name!, 'true', os), os).toBe(true)
+    }
+    for (const os of ['macos-latest', 'ubuntu-latest']) expect(runs(check.name!, 'true', os), os).toBe(false)
+  })
+
+  it('each Windows leg uploads under a name no other job of ci.yml uploads under', () => {
+    const others = Object.entries(ci.jobs).filter(([id]) => id !== 'helper').flatMap(([, j]) => j.steps.filter((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')).map((s) => String(s.with?.name)))
+    for (const leg of Object.values(WINDOWS_LEGS)) expect(others, leg.artifact).not.toContain(leg.artifact)
+    expect(new Set(Object.values(WINDOWS_LEGS).map((l) => l.artifact)).size).toBe(2)
   })
 })
 
@@ -255,6 +318,7 @@ describe('ci.yml: the static Linux helper, on the Linux leg only', () => {
     for (const name of STATIC) {
       expect(runs(name, 'true', 'ubuntu-latest'), name).toBe(true)
       expect(runs(name, 'true', 'windows-2025'), name).toBe(false)
+      expect(runs(name, 'true', 'windows-11-arm'), name).toBe(false)
       expect(runs(name, 'true', 'macos-latest'), name).toBe(false)
       for (const os of OSES) expect(runs(name, 'false', os), `${name} on ${os} with no Cargo.lock`).toBe(false)
     }

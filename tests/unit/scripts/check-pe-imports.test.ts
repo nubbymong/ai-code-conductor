@@ -482,8 +482,16 @@ const CHECK = 'node scripts/check-pe-imports.mjs helper/target/release/aicc-help
 const isCheck = (s: Step) => s.run?.trim() === CHECK
 /** The same check for the arm64 machine type (2.1.3-beta.30): a build on GitHub's Windows on Arm runner makes an arm64 program. */
 const CHECK_ARM64 = 'node scripts/check-pe-imports.mjs --machine arm64 helper/target/release/aicc-helper.exe'
-/** The check a build in this job must be followed by: the arm64 one on the Windows on Arm runner, the x64 one elsewhere. */
-const checkFor = (job: Job) => (job['runs-on'] === 'windows-11-arm' ? CHECK_ARM64 : CHECK)
+/**
+ * The Helper job's check (2.1.3-beta.30): one step for its two Windows legs,
+ * each leg's machine type from its matrix include entry.
+ */
+const MATRIX_CHECK = 'node scripts/check-pe-imports.mjs --machine ${{ matrix.machine }} helper/target/release/aicc-helper.exe'
+/** Whether a step is the check a build in this job must be followed by: the arm64 one on the Windows on Arm runner, the x64 one or the Helper job's matrix one elsewhere. */
+const isCheckFor = (job: Job) => (s: Step) => {
+  const run = s.run?.trim()
+  return job['runs-on'] === 'windows-11-arm' ? run === CHECK_ARM64 : run === CHECK || run === MATRIX_CHECK
+}
 /** A cargo build in any spelling: `cargo build`, `cargo b`, `cargo rustc`, with or without a `+toolchain`. */
 const CARGO_BUILD = /\bcargo(?:\s+\+\S+)?\s+(?:build|b|rustc)\b/
 /** A release build: the profile the installers ship. */
@@ -520,12 +528,21 @@ describe('the workflow files are all read', () => {
 })
 
 describe('every Windows build of the shipped helper is checked right after it is built', () => {
-  it('ci.yml Helper job: after the Windows release build, under the same condition, before the upload', () => {
-    const steps = stepsOf(wf['.github/workflows/ci.yml'].jobs.helper)
+  it('ci.yml Helper job: after the Windows release build, under the same condition, before the upload, for each Windows leg\'s machine type', () => {
+    const helper = wf['.github/workflows/ci.yml'].jobs.helper as Job & { strategy?: { matrix: { os: string[]; include?: Array<Record<string, string>> } } }
+    const steps = stepsOf(helper)
     const build = steps.findIndex((s) => s.name === 'Build the Windows release binaries')
     expect(build).toBeGreaterThan(0)
     const check = steps[build + 1]
-    expect(isCheck(check), JSON.stringify(check)).toBe(true)
+    expect(check.run?.trim(), JSON.stringify(check)).toBe(MATRIX_CHECK)
+    // Each Windows leg gives the machine type its runner builds: x64 on windows-2025, arm64 on windows-11-arm (2.1.3-beta.30).
+    const windowsLegs = helper.strategy!.matrix.os.filter((os) => /^windows-/.test(os))
+    expect(windowsLegs).toEqual(['windows-2025', 'windows-11-arm'])
+    for (const os of windowsLegs) {
+      const machine = helper.strategy!.matrix.include?.find((e) => e.os === os)?.machine
+      expect(machine, os).toBe(os === 'windows-11-arm' ? 'arm64' : 'x64')
+      expect(parseArgs(MATRIX_CHECK.replace('${{ matrix.machine }}', String(machine)).split(' ').slice(2)), os).toEqual({ machine: CHECKED_MACHINES[machine as 'x64' | 'arm64'], files: ['helper/target/release/aicc-helper.exe'] })
+    }
     expect(check.if).toBe(steps[build].if)
     expect(check.if).toContain("runner.os == 'Windows'")
     expect(steps.findIndex((s) => s.name === 'Upload the Windows helper')).toBeGreaterThan(build + 1)
@@ -574,17 +591,18 @@ describe('every Windows build of the shipped helper is checked right after it is
           // The macOS and Linux jobs build a Mach-O or ELF program: nothing to check here.
           if (buildsNoWindowsProgram(name, job, s)) return
           builds[f] = (builds[f] ?? 0) + 1
-          expect(stepsOf(job).slice(i + 1).some((c) => c.run?.trim() === checkFor(job)), `${f} ${name}: "${s.name}" is not followed by the check`).toBe(true)
+          expect(stepsOf(job).slice(i + 1).some(isCheckFor(job)), `${f} ${name}: "${s.name}" is not followed by the check`).toBe(true)
         })
       }
     }
     // The two files that build the shipped helper, and no other. ci.yml builds it
-    // four times on Windows: the Helper job, the release/* test installer, the
-    // dispatch-only Probe P21 job, which measures the program it builds, and the
-    // dispatch-only Snap e2e job, whose app runs the program it builds.
+    // five times on Windows: the Helper job (both Windows legs, one step), the
+    // release/* test installer and, from 2.1.3-beta.30, its arm64 Windows helper
+    // job, the dispatch-only Probe P21 job, which measures the program it builds,
+    // and the dispatch-only Snap e2e job, whose app runs the program it builds.
     // release.yml builds it twice: build-windows (x64) and, from 2.1.3-beta.30,
     // helper-windows-arm64 on the Windows on Arm runner.
-    expect(builds).toEqual({ '.github/workflows/ci.yml': 4, '.github/workflows/release.yml': 2 })
+    expect(builds).toEqual({ '.github/workflows/ci.yml': 5, '.github/workflows/release.yml': 2 })
   })
 
   it('the arm64 check form is the x64 one with the machine type given, and only a Windows on Arm job uses it', () => {
@@ -593,8 +611,11 @@ describe('every Windows build of the shipped helper is checked right after it is
     for (const f of WORKFLOWS) {
       for (const [name, job] of Object.entries(wf[f].jobs)) {
         for (const s of stepsOf(job)) if (s.run?.trim() === CHECK_ARM64) expect(job['runs-on'], `${f} ${name}`).toBe('windows-11-arm')
+        // The matrix form is the Helper job's alone.
+        for (const s of stepsOf(job)) if (s.run?.trim() === MATRIX_CHECK) expect(`${f} ${name}`).toBe('.github/workflows/ci.yml helper')
       }
     }
+    expect(MATRIX_CHECK).toBe(CHECK.replace('check-pe-imports.mjs ', 'check-pe-imports.mjs --machine ${{ matrix.machine }} '))
   })
 
   it('a build on an ubuntu or macOS runner has no PE to check, unless it names a Windows target', () => {

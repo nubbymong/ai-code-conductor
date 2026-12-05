@@ -481,7 +481,7 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     expect(build.steps.find((s) => s.name === 'Install dependencies')!.run).toBe('npm ci --ignore-scripts')
     // The installers: macOS in the test job, Windows in its own job, each on a release/* branch only.
     const fromRelease = (ctx: GhaContext): GhaContext => ({ ...ctx, github: { ...(ctx.github as Record<string, unknown>), head_ref: 'release/v2.1.3' } })
-    for (const id of ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin']) {
+    for (const id of ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64']) {
       expect(runs(id, fromRelease(pr('synchronize', { labels: ['ci-run'] }))), `${id}: a release/* PR with ci-run`).toBe(true)
       expect(runs(id, fromRelease(pr('labeled', { labels: ['ci-run'], label: 'ci-run' }))), `${id}: ci-run added to a release/* PR`).toBe(true)
       expect(runs(id, pr('synchronize', { labels: ['ci-run'] })), `${id}: another branch`).toBe(false)
@@ -495,7 +495,7 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     for (const [id, job] of Object.entries(ci.jobs)) {
       if (id !== 'release-windows-installer') expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
     }
-    expect(installer.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin'])
+    expect(installer.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     for (const name of ['Package Windows installer (release/* branches only)', 'Verify native modules unpacked (release/* branches only)', 'Upload Windows installer']) {
       expect(build.steps.some((s) => s.name === name), `build: ${name}`).toBe(false)
     }
