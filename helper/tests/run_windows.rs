@@ -21,8 +21,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
 const FAKE: &str = env!("CARGO_BIN_EXE_aicc-fake-cli");
@@ -598,4 +600,49 @@ fn the_exec_closing_ends_the_programs_whole_job() {
     assert_eq!(code, Some(1), "{err}");
     assert!(err.contains("the exec closed"), "{err}");
     assert!(gone_within(looping[0], Duration::from_secs(5)), "the program {} still runs", looping[0]);
+}
+
+/// The variable that names the event the probe below signals.
+const PROBE_EVENT: &str = "AICC_RUN_TEST_PROBE_EVENT";
+
+/// Not a test of its own: the program that `the_program_inherits_its_three_pipes_and_no_other_handle`
+/// has the run mode start is this test file's own program, run for this one
+/// test by name. With the variable unset, as in every ordinary run, it does
+/// nothing. Set, it signals the event whose handle value the variable holds,
+/// whatever that value is to it, and prints that it ran.
+#[test]
+fn inheritance_probe() {
+    let Ok(value) = std::env::var(PROBE_EVENT) else { return };
+    let handle: usize = value.parse().expect("an event handle's number");
+    // SAFETY: the system checks a handle value; one that names nothing here
+    // (the case under test) makes the call fail and changes nothing.
+    let signalled = unsafe { SetEvent(handle as HANDLE) } != 0;
+    println!("PROBE ran signalled={signalled}");
+}
+
+/// The program is started with a handle list: it inherits its three pipes and
+/// no other handle, though this process holds an inheritable one that the run
+/// mode itself inherited (Rust's `Command` lets a child inherit every
+/// inheritable handle). A program that did inherit it could signal this
+/// process's event, which is the one thing seen from out here.
+#[test]
+fn the_program_inherits_its_three_pipes_and_no_other_handle() {
+    let attrs = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: std::ptr::null_mut(), bInheritHandle: 1 };
+    // SAFETY: `attrs` lives through the call; the event has no name.
+    let event = unsafe { CreateEventW(&attrs, 1, 0, std::ptr::null()) };
+    assert!(!event.is_null(), "an event could not be made: {}", std::io::Error::last_os_error());
+    let program = std::env::current_exe().expect("this test program's path");
+    let program = program.to_str().expect("a Unicode path").to_string();
+    let value = (event as usize).to_string();
+    let r = run("60", request(&[program.as_str(), "--exact", "inheritance_probe", "--nocapture"], &folder(), &[(PROBE_EVENT, value.as_str())]));
+    // SAFETY: `event` is the open handle made above.
+    let state = unsafe { WaitForSingleObject(event, 0) };
+    // SAFETY: the same handle, closed once.
+    unsafe { CloseHandle(event) };
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    let (out, v) = r.result();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(code_of(&v), Some(0), "{out:?}");
+    assert!(out.contains("PROBE ran signalled="), "the probe did not run: {out:?}");
+    assert_eq!(state, WAIT_TIMEOUT, "the program signalled the event, so it inherited a handle that was not one of its three pipes: {out:?}");
 }
