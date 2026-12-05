@@ -92,6 +92,12 @@ gap, with two terminals started together and one ended, would end a host
 whose program is alive; the app asks only after node-pty reports the
 program's exit, so it needs both at once.
 
+*Carried into the durable docs (round 3, comments and docs only, no code
+change).* 067a3f58f states the assumption and what is given up in the
+threat model's end-console-host bullet, states the assumption in protocol
+section 15, and corrects the module comment in `src/main/console-host-end.ts`
+to round 2's rule (no running process made no earlier than the host).
+
 **Proof, round 1.** The regression unit test
 `a_makers_pid_from_a_process_made_before_the_host_does_not_keep_it` was
 committed before the fix (c9da96f75) and dispatched: run 47514461936 went
