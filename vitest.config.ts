@@ -77,7 +77,15 @@ export default defineConfig({
     // it measures how much else was running, and it costs someone an
     // investigation every time it fires. 30s is still far below the point where
     // a genuinely hung test would go unnoticed.
-    testTimeout: 30_000,
+    //
+    // Four times that on Windows on Arm (the windows-11-arm CI runner, from
+    // 2.1.3-beta.30, plan step L10.7): the same Windows PowerShell and account
+    // reads take many times as long there. Run 47523237743: one SDDL read
+    // 0.35s on windows-2025 and 18.9s on windows-11-arm, and
+    // owner-only-folders-real.test.ts 88s against nine cases past 30s, each of
+    // which passes on x64 in under 10s. The budget measured the runner, not
+    // the code.
+    testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,
     alias: {
       // Allow renderer store tests to import from src/renderer
       '@renderer': resolve(__dirname, 'src/renderer'),

@@ -580,6 +580,8 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     // From 2.1.3-beta.30 (plan L10.7): both runners, each running the whole suite in its four parts.
     expect(part.strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
     expect(build.strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
+    // Windows on Arm's Windows PowerShell and account reads take many times as long, so its test budget is four times x64's.
+    expect(read('vitest.config.ts')).toContain("testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,")
     const ctx = (p: number, os = 'windows-2025'): GhaContext => ({ matrix: { part: p, of: (part.strategy?.matrix.of as number[])[0], os }, strategy: { 'job-total': 2 * parts.length }, runner: { temp: 'D:\\a\\_temp' } })
     expect(parts.map((p) => evalValue(part.name, ctx(p)))).toEqual(['Test part 1 of 4 (windows-2025)', 'Test part 2 of 4 (windows-2025)', 'Test part 3 of 4 (windows-2025)', 'Test part 4 of 4 (windows-2025)'])
     expect(parts.map((p) => evalValue(part.name, ctx(p, 'windows-11-arm')))).toEqual(['Test part 1 of 4 (windows-11-arm)', 'Test part 2 of 4 (windows-11-arm)', 'Test part 3 of 4 (windows-11-arm)', 'Test part 4 of 4 (windows-11-arm)'])
