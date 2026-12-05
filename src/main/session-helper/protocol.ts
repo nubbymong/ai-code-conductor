@@ -872,7 +872,23 @@ export interface LaunchSpec {
   line?: string
   /** Windows only: run on the bundled ConPTY beside the helper. */
   conpty?: 'bundled'
+  /**
+   * Windows only (2.1.3-beta.30, plan C11, helper step L4.7): `own`, the
+   * program's environment is the holder's own (the ssh logon's, built on the
+   * host) with `env` laid over it, names compared without case. A Windows
+   * host has no login shell to build one, so a launch there carries only
+   * its own variables and never a Path.
+   */
+  envBase?: 'own'
+  /** Windows only, and only with `envBase`: 1 to PATH_FIRST_MAX absolute
+   *  folders the holder puts, in order, in front of its own Path; none
+   *  holds `;` (Path's separator), `"` or NUL. */
+  pathFirst?: string[]
 }
+
+/** The most folders a launch may put in front of Path (`pathFirst`; the
+ *  helper's MAX_PATH_FIRST, helper/src/request.rs). */
+export const PATH_FIRST_MAX = 8
 
 export function isAbsoluteFor(p: string, os: HelperOs): boolean {
   if (os === 'unix') return p.startsWith('/')
@@ -953,6 +969,24 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
     const conpty: unknown = spec.conpty
     if (conpty !== 'bundled') return bad('a ConPTY other than the bundled one')
     if (os !== 'windows') return bad('the bundled ConPTY, which is for Windows only')
+  }
+  // 2.1.3-beta.30 (plan C11, step L6.1): `envBase` and `pathFirst`, by the
+  // helper's rules (helper/src/request.rs parse_own_env).
+  if (spec.pathFirst !== undefined && spec.envBase === undefined) return bad('folders in front of Path, which come only with the holder\'s own environment')
+  if (spec.envBase !== undefined) {
+    const base: unknown = spec.envBase
+    if (base !== 'own') return bad('an environment base other than the holder\'s own')
+    if (os !== 'windows') return bad('the holder\'s own environment as the base, which is for Windows only')
+    if (spec.pathFirst !== undefined) {
+      const first: unknown = spec.pathFirst
+      if (!Array.isArray(first) || first.length === 0) return bad('folders in front of Path that are not a list of 1 to 8')
+      if (first.length > PATH_FIRST_MAX) return big('more than 8 folders in front of Path')
+      for (const folder of first as unknown[]) {
+        if (typeof folder !== 'string') return bad('a folder in front of Path that is not text')
+        if (chars(folder) > LAUNCH_LIMITS.cwdChars) return big('a folder in front of Path over 4096 characters')
+        if (/[\0;"]/.test(folder) || !isAbsoluteFor(folder, os)) return bad('a folder in front of Path that is not an absolute path with no ; " or NUL character')
+      }
+    }
   }
   return null
 }
