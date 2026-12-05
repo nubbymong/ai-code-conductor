@@ -30,14 +30,9 @@ export interface SessionDialogLaunchAck {
 }
 
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
- *  another machine needs, said under the connection cards. */
+ *  another machine needs, said under the connection cards, on every system
+ *  from 2.1.3-beta.30 (planning #491, screen S9). */
 const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
-
-/** 2.1.3-beta.25 release review: the same note on macOS and Linux, where the
- *  remote sessions preview is not in the app (its switch is drawn on Windows
- *  only), and such a config's tab starts nothing and names the platform step
- *  (remote-helper/route.ts HELPER_ONLY_STEP.platform). */
-const CODEX_SSH_TEXT_NOT_WINDOWS = 'On another machine Codex runs through the session helper only, a preview in the app on Windows. On this computer such a config starts nothing and its tab says so: choose Local to run Codex here.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -906,7 +901,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                 {connectionCard('ssh-persistent', 'SSH Persistent', 'Survives disconnects, reattaches', terminalPersistentOff)}
               </div>
               {codexOnMachine && (
-                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-ssh-note">{window.electronPlatform === 'win32' ? CODEX_SSH_TEXT : CODEX_SSH_TEXT_NOT_WINDOWS}</p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-ssh-note">{CODEX_SSH_TEXT}</p>
               )}
               {terminalPersistentOff && (
                 <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="claude-off-persistent-note">{PERSISTENT_CLAUDE_OFF}</p>

@@ -3,7 +3,8 @@
  * plan section A2, with plan-review finding 5). Every other tab takes the usual
  * SSH path unchanged, and the log says why in one line.
  *
- * Through the helper: the switch is on (Windows), the tab is a Claude Code
+ * Through the helper: the switch is on (in the app on Windows, macOS or
+ * Linux from 2.1.3-beta.30, planning #491), the tab is a Claude Code
  * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
  * (or, from 2.1.3-beta.26, with its config's saved password: below),
  * has no container (a Terminal only tab may, from 2.1.3-beta.26: below) and no
@@ -190,6 +191,9 @@ export interface PersistentStanding {
 }
 
 export interface RouteInput {
+  /** The system the app runs on. From 2.1.3-beta.30 (planning #491) no rule
+   *  reads it: a tab takes the session helper from the app on Windows, macOS
+   *  and Linux alike. */
   platform: NodeJS.Platform
   switchOn: boolean
   ssh: SSHOptions
@@ -225,7 +229,6 @@ export interface RouteInput {
 /** Why each tab takes the usual path, as the log line says it. */
 export const ROUTE_WHY = {
   off: 'the remote sessions switch is off',
-  platform: 'remote sessions through the session helper run from Windows only in this preview',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
   /** planning #489: a restored tab with no mark (PersistentStanding.restoredUnmarked). */
   restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
@@ -322,7 +325,6 @@ export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
  *  (a kept one's is MARKED_STEP's). */
 export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
   off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
-  platform: 'start it from the app on Windows, or use a config that runs on this computer',
   sessionUnderTmux: 'End that session, then Restart',
   restoredUnmarked: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
@@ -370,7 +372,6 @@ export function routeSshTab(i: RouteInput): Route {
     return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
   if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
-  if (i.platform !== 'win32') return today('platform')
   // planning #489: what the machine's last Check read of logind, where one is added.
   const cleanUp = i.machine ? logoutCleanUp(i.machine) : undefined
   if (persistent && !marked) {

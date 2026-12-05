@@ -295,7 +295,8 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({ exists: () => false }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
     expect(await broker({ program: () => null }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
     const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
-    expect(await broker({ program: () => nonAscii }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    // Probe P2 is the Windows ssh client's limit: the rule is switched on here, whatever host runs this (needsAsciiProgram).
+    expect(await broker({ program: () => nonAscii, needsAsciiProgram: true }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
     expect(await broker().b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
     expect(await broker().b.lease(T, [8, 4])).toHaveProperty('env')
   })
@@ -319,7 +320,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(broker({}, { password: 'x'.repeat(1025) }).b.problem(T)).toBe(ASKPASS_TEXT.tooLong)
     expect(broker({}, { none: true }).b.problem(T)).toBeNull()
     expect(broker({ exists: () => false }).b.problem()).toBe(ASKPASS_TEXT.noProgram)
-    expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe` }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe`, needsAsciiProgram: true }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     const { b } = broker()
     b.noteVersion([8, 1])
     expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
@@ -371,6 +372,57 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
       expect(auto.end(denied), why).toBe(ASKPASS_TEXT.notSent(why))
       expect(asked, why).toEqual(['passphrase', 'password'])
     }
+  })
+})
+
+// 2.1.3-beta.30 (planning #491, plan step L2, fix round 1): probe P2 is the
+// Windows ssh client's limit and no other's. Until this round the rule was
+// applied on every system, which L2.2 made reachable on macOS and Linux: an
+// app under a folder with a letter outside ASCII in its name was refused
+// password and passphrase sign-in, with a reason that blamed Windows. The
+// lease that carries the path to ssh there is askpass-socket-folder.test.ts's
+// (its fake server runs on every host).
+describe('an askpass program in a folder whose name has a letter outside ASCII: the Windows ssh client\'s limit alone', () => {
+  const OUTSIDE = String.fromCodePoint(0xfc)
+  const UNIX_PROGRAM = `/opt/J${OUTSIDE}rgen's apps/AI Code Conductor/resources/helper/aicc-helper`
+  const WIN_PROGRAM = `C:\\Users\\J${OUTSIDE}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+
+  it('on macOS and Linux the program goes to ssh as it is: no refusal, no short-name lookup, and the next reason is the ssh version\'s', async () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      const looked: string[] = []
+      const { b } = broker({ platform, program: () => UNIX_PROGRAM, shortPath: async (f) => { looked.push(f); return null } })
+      expect(b.problem(), platform).toBeNull()
+      expect(b.problem(T), platform).toBeNull()
+      await b.warm()
+      expect(looked, platform).toEqual([])
+      expect(b.problem(), platform).toBeNull()
+      b.noteVersion([8, 1])
+      expect(b.problem(), platform).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+      // The words that blame Windows are never the reason there.
+      expect(await b.lease(T, [8, 1]), platform).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
+    }
+  })
+
+  it('on Windows the same kind of path is refused until its short name is looked up (the default follows the system)', async () => {
+    const looked: string[] = []
+    const { b } = broker({ platform: 'win32', program: () => WIN_PROGRAM, shortPath: async (f) => { looked.push(f); return 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE' } })
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    await b.warm()
+    expect(looked).toEqual([WIN_PROGRAM])
+    expect(b.problem()).toBeNull()
+  })
+
+  it('needsAsciiProgram overrides the system: off on Windows asks for nothing, on on macOS looks the name up', async () => {
+    const lookedOff: string[] = []
+    const off = broker({ platform: 'win32', program: () => WIN_PROGRAM, needsAsciiProgram: false, shortPath: async (f) => { lookedOff.push(f); return null } })
+    expect(off.b.problem()).toBeNull()
+    await off.b.warm()
+    expect(lookedOff).toEqual([])
+    const lookedOn: string[] = []
+    const on = broker({ platform: 'darwin', program: () => UNIX_PROGRAM, needsAsciiProgram: true, shortPath: async (f) => { lookedOn.push(f); return null } })
+    expect(on.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    await on.b.warm()
+    expect(lookedOn).toEqual([UNIX_PROGRAM])
   })
 })
 

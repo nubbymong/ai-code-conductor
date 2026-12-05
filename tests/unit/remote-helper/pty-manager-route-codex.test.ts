@@ -191,6 +191,35 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     expect(shown).toMatch(/This tab runs on its machine through the session helper only, and it cannot start now: /)
   })
 
+  // 2.1.3-beta.30 (planning #491, plan step L2.1): the deps are plugged in on
+  // every system, so a start before they are in says the same on each: not
+  // ready yet, Restart in a moment. Until beta.29 the app on macOS or Linux
+  // said the preview ran from Windows only (red there before the change).
+  it('the helper not plugged in, from the app on Windows, macOS or Linux: the same not-ready note and step, for a Codex tab and a sign-in tab', async () => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    setRemoteHelperDeps(null)
+    try {
+      for (const p of ['win32', 'darwin', 'linux'] as const) {
+        Object.defineProperty(process, 'platform', { value: p, configurable: true })
+        const shown: string[] = []
+        const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch.startsWith('pty:data:')) shown.push(String(d)) } }, isDestroyed: () => false } as never
+        forgetRemoteHelperTab(`cx-ready-${p}`)
+        forgetRemoteHelperTab(`cx-ready-signin-${p}`)
+        expect(remoteHelperPty(tabWin, `cx-ready-${p}`, { ssh: SSH_TAB, ...CODEX }, 80, 24), p).not.toBeNull()
+        expect(remoteHelperPty(tabWin, `cx-ready-signin-${p}`, { ssh: SSH_TAB, profileId: 'profile-x', remoteAccountSignIn: true }, 80, 24), p).not.toBeNull()
+        await until(() => shown.join('').includes('cannot start now') && shown.join('').includes('did not start'))
+        const text = shown.join('')
+        expect(text, p).toContain('This tab runs on its machine through the session helper only, and it cannot start now: the session helper is not ready on this computer yet. Next: Restart in a moment.')
+        expect(text, p).toContain('Sign in on this machine did not start: the session helper is not ready on this computer yet.')
+        expect(text, p).not.toMatch(/Windows/)
+        forgetRemoteHelperTab(`cx-ready-${p}`)
+        forgetRemoteHelperTab(`cx-ready-signin-${p}`)
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+  })
+
   it('a marked (kept) Codex tab says the marked tab\'s step', async () => {
     forgetRemoteHelperTab('cx-marked')
     plugIn(false)

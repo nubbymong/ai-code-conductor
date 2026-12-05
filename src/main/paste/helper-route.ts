@@ -60,13 +60,12 @@
 // helper's remoteTabPaste). A tab on the old SSH path never reaches this
 // route (plan Q9: the paste module keeps today's fetch request for it).
 //
-// THE WINDOWS APP ONLY, IN THIS BETA. The remote route from a macOS or Linux
-// app comes in 2.1.3-beta.23 (plan s4, with the real-Mac paste check): there
-// a press with a picture answers "not available yet" (one with no picture,
-// a copied file over the cap, or a tab that is not open answers as on
-// Windows: phase 5 review 2, R2-1), and Snap leaves its picture on this
-// computer's clipboard (Q1) and answers "not available yet"; nothing is
-// sent or typed.
+// EVERY APP SYSTEM. From 2.1.3-beta.30 (planning #491, plan step L2.3) the
+// route serves the app on Windows, macOS and Linux alike: it reads this
+// computer's clipboard (the paste module's readers for each system) and the
+// CLI's own clipboard on the host, so nothing in it depends on the system
+// the app runs on. Until then a macOS or Linux app's press with a picture,
+// and its Snap, answered "not available yet".
 //
 // Pure of Electron (its picture is the few calls of a NativeImage it uses),
 // so the remote-helper-e2e job runs it under plain Node against a real host
@@ -101,11 +100,10 @@ export interface HelperTabPaste {
 /** The few calls of a picture the route makes. */
 export type RoutePicture = Pick<NativeImage, 'isEmpty' | 'toPNG' | 'toJPEG'>
 
-/** What the route reads, writes and asks; the IPC layer gives the real ones. */
+/** What the route reads, writes and asks; the IPC layer gives the real ones.
+ *  No system of the app's (until 2.1.3-beta.30 a `platform`, for the rule
+ *  that kept the route to the Windows app). */
 export interface HelperRouteDeps {
-  /** The platform the app runs on: the route serves the Windows app only in
-   *  this beta (plan s4: a macOS or Linux app's comes in 2.1.3-beta.23). */
-  platform: NodeJS.Platform
   /** The open helper tab of the app session, or null. */
   tab(sessionId: string): HelperTabPaste | null
   /** The picture on this computer's clipboard, or null. */
@@ -241,11 +239,6 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
       if ('error' in copied) return notPasted(copied.error === 'too-large' ? 'too-large' : 'no-picture')
       picture = copied.picture
     }
-    // Plan s4: the remote route from a macOS or Linux app comes in
-    // 2.1.3-beta.23. After the tab and the clipboard reads, so a press with
-    // nothing to paste, or into a tab that is gone, answers as it does on
-    // Windows (phase 5 review 2, R2-1).
-    if (deps.platform !== 'win32') return notPasted('not-available')
     if (!tab.standIn) return notAvailable(tab)
     const taken = picture
     return inTurn(sessionId, () => send(sessionId, tab, taken, p.focused ? null : PASTE_SENTENCE))
@@ -257,8 +250,6 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
       const written = await deps.write(picture)
       if (written !== 'written') deps.log?.(`[paste] ${sessionId}: Snap's picture was not left on this computer's clipboard (${written})`)
     } catch { /* the tab still gets it */ }
-    // Plan s4: the remote route from a macOS or Linux app comes in 2.1.3-beta.23.
-    if (deps.platform !== 'win32') return notPasted('not-available')
     const tab = deps.tab(sessionId)
     if (!tab) return notPasted('session-gone')
     if (!tab.standIn) return notAvailable(tab)

@@ -172,7 +172,6 @@ function holderFor(id: string, caps = OFFERS): FakeHolder {
  *  placeholder wait `placeholderWaitMs`). */
 function route(onClipboard: Buffer, placeholderWaitMs = 5_000) {
   return helperPasteRoute({
-    platform: 'win32',
     tab: (sid) => remoteTabPaste(sid),
     readPicture: async () => picture(onClipboard),
     readCopiedImage: async () => ({ error: 'no-image' }),

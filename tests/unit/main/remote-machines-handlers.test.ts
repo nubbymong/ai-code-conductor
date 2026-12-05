@@ -3,11 +3,12 @@
 // exactly the five machines:remote:* channels; each answers only the app
 // window's main frame (a stranger's state shows nothing, and a stranger's
 // Add, Check or Remove starts no ssh); a config id, token or device id that
-// breaks its pattern is refused before the machine list is asked; off
-// Windows every action says it is not available and the PTY manager is not
-// plugged in; on Windows the PTY manager is plugged in with the saved
-// settings, and the state's switch follows them; the cards read this build's
-// helper hash.
+// breaks its pattern is refused before the machine list is asked; on
+// Windows, macOS and Linux alike (2.1.3-beta.30, planning #491; until then
+// on Windows only) the PTY manager is plugged in with the saved settings,
+// the state's switch follows them, and each action reaches the machine list;
+// a run with no folder for the records says every action is not available
+// and plugs in nothing; the cards read this build's helper hash.
 //
 // PURE: ipcMain is the shared mock; handlers are captured and called
 // directly. The records file is in memory and ssh is a fake one.
@@ -203,19 +204,49 @@ describe('what each door takes', () => {
   })
 })
 
-describe('Windows only', () => {
-  it('elsewhere every action says it is not available, the state shows nothing, and the PTY manager is not plugged in', async () => {
-    register('darwin')
+// 2.1.3-beta.30 (planning #491, plan step L2.2): until then on Windows only;
+// an app on macOS or Linux got `available: false` and every action refused.
+describe('every system', () => {
+  it('on Windows, macOS and Linux alike the PTY manager is plugged in once with the app\'s system, the state lists the machines, and each action reaches the machine list', async () => {
     const w = watch()
-    expect(await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    expect(await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-    expect(s).toMatchObject({ available: false, machines: [], candidates: [], bundled: { ok: false, why: REMOTE_NOT_AVAILABLE } })
-    expect(deps).toEqual([])
-    expect(Object.values(w).every((s) => s.mock.calls.length === 0)).toBe(true)
-    expect(ssh.calls).toHaveLength(0)
+    for (const p of ['win32', 'darwin', 'linux'] as const) {
+      deps = []
+      handlers.clear()
+      register(p)
+      expect(deps, p).toHaveLength(1)
+      expect(deps[0].platform, p).toBe(p)
+      expect(deps[0].runner, p).toBe(ssh)
+      expect(deps[0].machines, p).toBeInstanceOf(RemoteMachines)
+      const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+      expect(s, p).toMatchObject({ available: true, switchOn: true })
+      expect(s.machines.map((m) => m.did), p).toEqual([DID])
+      expect(s.candidates.map((c) => c.configId), p).toEqual(['cfg-key'])
+      expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok, p).toBe(true)
+      await call(IPC.MACHINES_REMOTE_CHECK, DID)
+    }
+    expect(w.prepare.mock.calls).toEqual([[CONFIGS, 'cfg-key'], [CONFIGS, 'cfg-key'], [CONFIGS, 'cfg-key']])
+    expect(w.check.mock.calls).toEqual([[DID], [DID], [DID]])
+  })
+
+  it('a run with no folder for the records (a data root that is not a full path): every action says it is not available, the state shows nothing, and the PTY manager is not plugged in', async () => {
+    vi.stubEnv('CCC_E2E_DATA_DIR', 'not-a-full-path')
+    try {
+      register('linux')
+      const w = watch()
+      expect(await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
+      expect(await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
+      expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
+      expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
+      const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+      expect(s).toMatchObject({ available: false, machines: [], candidates: [], bundled: { ok: false, why: REMOTE_NOT_AVAILABLE } })
+      expect(deps).toEqual([])
+      expect(Object.values(w).every((s) => s.mock.calls.length === 0)).toBe(true)
+      expect(ssh.calls).toHaveLength(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    // Its words name no system: the app on any of them may be such a run.
+    expect(REMOTE_NOT_AVAILABLE).not.toMatch(/Windows|macOS|Linux/)
   })
 
   it('on Windows the PTY manager is plugged in once; its settings() reads the saved settings at each spawn, and the state\'s switch follows them', async () => {

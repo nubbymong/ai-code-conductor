@@ -220,6 +220,23 @@ describe('the askpass server\'s socket off Windows: a path the askpass and the s
     expect(h.removed).toEqual([])
   })
 
+  // 2.1.3-beta.30 (planning #491, plan step L2, fix round 1): the plain-ASCII
+  // rule for the askpass program is the Windows ssh client's (probe P2). An app
+  // folder with a letter outside ASCII on macOS or Linux (an accent in a folder
+  // under /Applications, in an AppImage's mount) gets password sign-in like any
+  // other: ssh is given the program as it is, and no short name is looked up.
+  it.each(['darwin', 'linux'] as const)('on %s a program in a folder whose name has a letter outside ASCII is given to ssh as it is, and no short name is looked up', async (platform) => {
+    const PROGRAM = `/Applications/J${String.fromCodePoint(0xfc)}rgen's apps/AI Code Conductor.app/Contents/Resources/helper/aicc-helper`
+    const shortPath = vi.fn(async () => null)
+    const b = broker({ platform, tmpdir: () => MAC_TMP, program: () => PROGRAM, shortPath })
+    expect(b.problem()).toBeNull()
+    await b.warm()
+    const l = await leaseOf(b)
+    expect(l.env.SSH_ASKPASS).toBe(PROGRAM)
+    expect(l.env.SSH_ASKPASS_REQUIRE).toBe('force')
+    expect(shortPath).not.toHaveBeenCalled()
+  })
+
   it('ASKPASS_SOCKET_MAX is the askpass\'s own bound on an endpoint (helper/src/askpass.rs), inside macOS\'s limit and so inside Linux\'s', () => {
     const rs = readFileSync(path.resolve(__dirname, '../../../helper/src/askpass.rs'), 'utf8')
     expect(/p\.file_name\(\)[^\n]*&& endpoint\.len\(\) < (\d+)/.exec(rs)?.[1]).toBe(String(ASKPASS_SOCKET_MAX + 1))
@@ -357,7 +374,7 @@ describe('close() while a lease is under way: nothing it makes or hands out outl
     const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
     const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
     let found: (s: string) => void = () => {}
-    const b = broker({ tmpdir: () => MAC_TMP, program: () => LONG, shortPath: () => new Promise<string>((resolve) => { found = resolve }) })
+    const b = broker({ tmpdir: () => MAC_TMP, program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((resolve) => { found = resolve }) })
     // The lookup the start-up began; the lease waits for it.
     expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     const waiting = b.lease(T, [9, 5])
