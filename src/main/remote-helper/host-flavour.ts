@@ -83,7 +83,11 @@ export function isWindowsOuterShell(v: unknown): v is WindowsOuterShell {
 /** Whether a holder started from an exec on a Windows machine left the ssh
  *  logon's job (plan step L4.4, fact F6): `left`, so it outlives the
  *  connection that started it; `stayed`, so it ends when that job does, with
- *  the connection. A record with no reading has not read it. */
+ *  the connection. A record with no reading has not read it. These two words
+ *  are the contract with the helper (step L4.4): its one machine-readable
+ *  word is exactly `left` or `stayed`; any other word is left out of a
+ *  record (machines.ts readWindowsFields), so lane L5 maps a different word
+ *  before it reaches a record. */
 export type WindowsJobReading = 'left' | 'stayed'
 
 /** Whether `v` is a job reading a record may keep. */

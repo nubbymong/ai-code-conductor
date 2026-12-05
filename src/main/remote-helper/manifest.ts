@@ -157,7 +157,10 @@ export interface HostHelperRow {
    *  a Windows row's two console files, `conpty/conpty.dll` and
    *  `conpty/OpenConsole.exe`, which go beside the helper on the machine.
    *  Each must be of the row's kind (`check`). Absent: the helper alone, as
-   *  for every row before. */
+   *  for every row before. Lane L1 only types them: readBundledHostHelper
+   *  reads a row's helper alone, and reading these three files with their
+   *  hashes is for lane L3 (step L3.1) or L5 (step L5.3), whichever the
+   *  orchestrator assigns. */
   readonly extraFiles?: ReadonlyArray<{ readonly path: string; readonly dev: string }>
   /** A vendor ships its assistant CLI for this system. False for a system no
    *  vendor builds for: a machine there runs plain terminals through the
