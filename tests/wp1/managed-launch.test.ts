@@ -208,6 +208,19 @@ export function profileHomeEnvOffenders(files: ReadonlyArray<{ path: string; tex
         '\'rm -rf -- "${HOME:?}/.aicc/${D:?}" || no cannot-remove\',',
       ]),
     }],
+    // 2.1.3-beta.30 (plan C11, step L6.1's guard): the variables a Windows
+    // host's ssh logon must have, by name only: its probe reads which of them
+    // the logon lacks there (never a value but SystemRoot's), and a launch
+    // there runs on the holder's own environment (session.ts envBase `own`),
+    // so it names USERPROFILE and never composes a profile home of this
+    // computer.
+    ['src/main/remote-helper/scripts-windows.ts', {
+      anchor: /^export const WINDOWS_REQUIRED_NAMES: readonly string\[\] = Object\.freeze\(\[$/,
+      close: /^\]\)$/,
+      lines: new Set([
+        "'SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'Path', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',",
+      ]),
+    }],
   ])
   const exempted = (file: string, lines: readonly string[], i: number): boolean => {
     const ex = ALLOWED_LITERALS.get(file)
