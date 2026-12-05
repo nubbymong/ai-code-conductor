@@ -1459,3 +1459,207 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('npx vitest', 'node node_modules/vitest/vitest.mjs') }), 'run by its file').not.toEqual([])
   })
 })
+
+// Plan 2.1.3-beta.30, step L7.1 (section 6; aicc_planning#492, #519, #530): the
+// first-hour facts about a Windows host, read on GitHub's own Windows runners,
+// and F21 on ubuntu-latest. Dispatch-only evidence like the jobs above, never a
+// gate: none of the required checks, needed by no job, and named by an input of
+// its own, so a remote helper e2e dispatch does not start it nor it them. Its
+// steps hand the shared set-up script and the driver what they read, and every
+// fact an entry must answer is one the driver or a step records.
+const facts = ci.jobs['remote-host-facts']
+const factsLinux = ci.jobs['remote-host-facts-linux']
+const FACTS_DRIVER = 'tests/live/remote-host-facts.mjs'
+const FACTS_SETUP = 'tests/live/windows-host-setup.ps1'
+const FACTS_OUT = '${{ runner.temp }}/remote-host-facts'
+/** The first-hour facts of plan section 6 a Windows image answers (F20: its signatures part). */
+const FIRST_HOUR_WINDOWS = ['F1', 'F2', 'F3', 'F4', 'F5.1', 'F6', 'F7', 'F8', 'F9', 'F14', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20.signatures', 'F22']
+/** F12's first-hour parts, on windows-11-arm only: the native build and tests, the x64 helper under emulation, x64 Node. */
+const F12_PARTS = ['F12.build', 'F12.test', 'F12.x64-helper', 'F12.x64-node']
+const factsLegs = (): Entry[] => facts?.strategy?.matrix?.include ?? []
+const factsStep = (j: Job, start: string): Step => {
+  const s = j.steps.find((x) => String(x.name ?? '').startsWith(start))
+  expect(s, `no step named "${start}..."`).toBeDefined()
+  return s as Step
+}
+/** Each fact id a step of `j` records through the driver's `note`, `f12-node` or `f21`. */
+function stepFactIds(j: Job): string[] {
+  const ids: string[] = []
+  for (const s of j.steps) {
+    const run = String(s.run ?? '')
+    for (const m of run.matchAll(/FACT_ID=([\w.-]+)|\$env:FACT_ID = '([\w.-]+)'/g)) ids.push(m[1] ?? m[2])
+    if (run.includes(`${FACTS_DRIVER} f12-node`)) ids.push('F12.x64-node')
+    if (run.includes(`${FACTS_DRIVER} f21`)) ids.push('F21')
+  }
+  return ids
+}
+
+describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', () => {
+  it('start only on a dispatch that names remote_host_facts: never on a pull request or a push, nor on a dispatch of the e2e legs', () => {
+    expect(facts, 'ci.yml has no `remote-host-facts` job').toBeDefined()
+    expect(factsLinux, 'ci.yml has no `remote-host-facts-linux` job').toBeDefined()
+    const others = Object.entries(ci.on.workflow_dispatch.inputs).filter(([name]) => name !== 'remote_host_facts')
+    const all = Object.fromEntries(others.map(([name, input]) => [name, input.type === 'boolean' ? true : '1.2.3']))
+    for (const j of [facts, factsLinux]) {
+      expect(j.if).toBe("github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true")
+      for (const action of ci.on.pull_request.types) expect(evalIf(j.if, pr(action, action === 'labeled' || action === 'unlabeled' ? 'ci-run' : undefined)), `pull_request ${action}`).toBe(false)
+      expect(evalIf(j.if, push())).toBe(false)
+      expect(evalIf(j.if, dispatch({ remote_host_facts: true }))).toBe(true)
+      expect(evalIf(j.if, dispatch({ remote_host_facts: false }))).toBe(false)
+      expect(evalIf(j.if, dispatch({}))).toBe(false)
+      expect(evalIf(j.if, dispatch({ remote_helper_e2e: true }))).toBe(false)
+      expect(evalIf(j.if, dispatch(all))).toBe(false)
+      expect(evalIf(j.if, dispatch({ ...all, remote_host_facts: true }))).toBe(true)
+    }
+    // Its input starts neither e2e job.
+    expect(runs(dispatch({ remote_host_facts: true }))).toBe(false)
+    expect(evalIf(mac.if, dispatch({ remote_host_facts: true }))).toBe(false)
+  })
+
+  it('is named by one boolean dispatch input that is off unless set', () => {
+    const input = ci.on.workflow_dispatch.inputs.remote_host_facts
+    expect(input).toBeDefined()
+    expect(input).toMatchObject({ type: 'boolean', required: false, default: false })
+    expect((input as { description?: string }).description).toMatch(/L7\.1/)
+  })
+
+  it('is none of the required checks, not a Test job nor a Remote helper e2e leg, needed by no job, and not in release.yml or the release gate', () => {
+    const names = [...factsLegs().map((e) => String(facts.name).replace('${{ matrix.leg }}', e.leg)), String(factsLinux.name)]
+    expect(names).toEqual(['Remote host facts (windows-x64)', 'Remote host facts (windows-arm64)', 'Remote host facts (linux-x64)'])
+    for (const n of names) {
+      expect(REQUIRED_CHECKS).not.toContain(n)
+      expect(n.startsWith('Test (')).toBe(false)
+      expect(TEST_JOB_RE.test(n), n).toBe(false)
+      expect(n.startsWith('Remote helper e2e'), n).toBe(false)
+    }
+    for (const [id, j] of [['remote-host-facts', facts], ['remote-host-facts-linux', factsLinux]] as const) {
+      expect(j.needs, id).toBeUndefined()
+      expect(Object.values(ci.jobs).some((x) => ([] as unknown[]).concat(x.needs ?? []).includes(id)), id).toBe(false)
+      expect(j['continue-on-error'], id).toBeUndefined()
+      expect(typeof j['timeout-minutes'], id).toBe('number')
+      for (const s of j.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    }
+    expect(read('.github/workflows/release.yml')).not.toMatch(/remote[-_]host[-_]facts/)
+    expect(read('scripts/release-gate.mjs')).not.toMatch(/remote[-_ ]host[-_ ]facts/i)
+  })
+
+  it('runs one entry on each Windows image, each with the facts it must answer, and F21 on ubuntu-latest', () => {
+    expect(String(facts.name)).toBe('Remote host facts (${{ matrix.leg }})')
+    expect(facts['runs-on']).toBe('${{ matrix.runner }}')
+    expect(facts.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(facts.strategy?.matrix ?? {})).toEqual(['include'])
+    expect(factsLegs().map((e) => [e.leg, e.runner])).toEqual([['windows-x64', 'windows-2025'], ['windows-arm64', 'windows-11-arm']])
+    const want = (e: Entry) => e.facts.split(',')
+    expect(want(factsLegs()[0])).toEqual(FIRST_HOUR_WINDOWS)
+    expect([...want(factsLegs()[1])].sort()).toEqual([...FIRST_HOUR_WINDOWS, ...F12_PARTS].sort())
+    expect(facts.env).toMatchObject({ FACTS_LEG: '${{ matrix.leg }}' })
+    expect(factsLinux['runs-on']).toBe('ubuntu-latest')
+    expect(factsLinux.env).toEqual({ FACTS_LEG: 'linux-x64' })
+    expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
+  })
+
+  it('only reads: read permissions, no secret, a checkout that leaves no token, actions pinned by commit, no expression in a shell line', () => {
+    for (const j of [facts, factsLinux]) {
+      expect(j.permissions).toEqual({ contents: 'read' })
+      expect(JSON.stringify(j)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+      const checkout = j.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+      expect(checkout?.with).toEqual({ 'persist-credentials': false })
+      for (const u of j.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+      for (const s of j.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+      expect(JSON.stringify(j.env ?? {})).not.toContain('runner.')
+    }
+  })
+
+  it('builds the helper with the lock file, sets the runner up with the shared script under Windows PowerShell, then measures under PowerShell 7, in that order', () => {
+    const order = ['Install dependencies', 'Install the pinned Rust toolchain', 'Build the session helper (debug) with the lock file', "F12: run the helper's tests natively", 'Set up the localhost sshd', 'Measure the Windows host facts over ssh', 'F20: read the signatures', 'F12: build the x64 helper', 'Set up x64 Node beside the arm64 one', "F12: install the app's packages under x64 Node", 'Keep the sshd log', 'Sum up the facts journal', 'Upload the facts journal']
+    const at = order.map((n) => facts.steps.indexOf(factsStep(facts, n)))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(facts.steps[facts.steps.length - 1]).toBe(factsStep(facts, 'Upload the facts journal'))
+    const build = factsStep(facts, 'Build the session helper (debug)')
+    expect(build['working-directory']).toBe('helper')
+    expect(String(build.run)).toContain('cargo build --locked --bin aicc-helper\n')
+    // A debug build only: nothing here is packaged, so no release check applies.
+    expect(JSON.stringify(facts.steps)).not.toMatch(/--release|check-pe-imports|write-helper-manifest/)
+    const setup = factsStep(facts, 'Set up the localhost sshd')
+    expect(setup.shell).toBe('powershell')
+    expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:FACTS_OUT -Leg $env:FACTS_LEG")
+    expect(setup.env).toEqual({ FACTS_OUT })
+    const measure = factsStep(facts, 'Measure the Windows host facts over ssh')
+    // Not bash: a bash step puts Git's own ssh first on PATH.
+    expect(measure.shell).toBe('pwsh')
+    expect(String(measure.run).trim()).toBe(`node ${FACTS_DRIVER} measure`)
+    expect(measure.env).toEqual({ FACTS_OUT, FACTS_HOSTS: `${FACTS_OUT}/windows-hosts.json`, FACTS_HELPER: 'helper/target/debug/aicc-helper.exe', FACTS_BIN: 'C:\\aicc-facts' })
+    expect(measure.if).toBeUndefined()
+  })
+
+  it('takes F12 on the windows-arm64 entry only, each part recorded rather than judged, and x64 Node set up after the measuring', () => {
+    const arm = { matrix: { leg: 'windows-arm64' } }
+    const x64 = { matrix: { leg: 'windows-x64' } }
+    for (const n of ["F12: run the helper's tests natively", 'F12: build the x64 helper', 'Set up x64 Node beside the arm64 one', "F12: install the app's packages under x64 Node"]) {
+      const s = factsStep(facts, n)
+      expect(evalIf(s.if, arm), n).toBe(true)
+      expect(evalIf(s.if, x64), n).toBe(false)
+    }
+    expect(factsStep(facts, 'Set up x64 Node beside the arm64 one').with).toEqual({ 'node-version': '24', architecture: 'x64' })
+    expect(String(factsStep(facts, "F12: run the helper's tests natively").run)).toContain('cargo test --locked >')
+    expect(String(factsStep(facts, 'F12: build the x64 helper').run)).toContain('cargo build --locked --bin aicc-helper --target x86_64-pc-windows-msvc')
+    expect(String(factsStep(facts, "F12: install the app's packages under x64 Node").run)).toContain(`node ${FACTS_DRIVER} f12-node`)
+    // The driver runs the one unit file with retries off and reads its own report.
+    const driver = read(FACTS_DRIVER)
+    expect(driver).toContain("'node_modules/vitest/vitest.mjs', 'run', F12_FILE, '--retry=0', '--reporter=json', `--outputFile.json=${report}`")
+    expect(driver).toContain("const F12_FILE = 'tests/unit/remote-helper/manifest.test.ts'")
+  })
+
+  it('records every fact an entry must answer: each is one the driver measures or a step of the job notes', () => {
+    const driver = read(FACTS_DRIVER)
+    const measured = [...driver.matchAll(/await fact\('([\w.]+)'|await each\('([\w.]+)'/g)].map((m) => m[1] ?? m[2])
+    const recorded = new Set([...measured, ...stepFactIds(facts)])
+    for (const e of factsLegs()) for (const id of e.facts.split(',')) expect(recorded.has(id), `${e.leg}: ${id}`).toBe(true)
+    expect(new Set([...stepFactIds(factsLinux)])).toEqual(new Set(['F21']))
+    // F3 is measured first: no other sign-in of the standard account may make its profile before it.
+    expect(measured[0]).toBe('F3')
+    // The machine's DefaultShell is put back to cmd.exe whatever happened in the rounds.
+    expect(driver).toMatch(/\} finally \{\s*setShell\(SHELLS\(\)\[0\]\)\s*\}/)
+  })
+
+  it('keeps the journal: the summary and the upload run whatever happened, the upload takes the readings folder only, and the summary is told what to expect', () => {
+    for (const [j, name] of [[facts, 'remote-host-facts-${{ matrix.leg }}'], [factsLinux, 'remote-host-facts-linux-x64']] as const) {
+      const summary = factsStep(j, 'Sum up the facts journal')
+      expect(summary.if).toBe('always()')
+      expect(String(summary.run).trim()).toBe(`node ${FACTS_DRIVER} summary`)
+      expect(summary.env?.FACTS_OUT).toBe(FACTS_OUT)
+      const upload = factsStep(j, 'Upload the facts journal')
+      expect(upload.if).toBe('always()')
+      expect(upload.with).toEqual({ name, path: FACTS_OUT, 'if-no-files-found': 'warn', 'retention-days': 14 })
+      // Every step that names the readings folder names the same one.
+      for (const s of j.steps) if (s.env?.FACTS_OUT !== undefined) expect(s.env.FACTS_OUT, String(s.name)).toBe(FACTS_OUT)
+    }
+    expect(factsStep(facts, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('${{ matrix.facts }}')
+    expect(factsStep(facts, 'Keep the sshd log').if).toBe('always()')
+  })
+
+  it('masks every throwaway password before any use, and keeps passwords and keys out of the uploaded folder', () => {
+    const setup = read(FACTS_SETUP)
+    // The one place a password is made: the next line that names it is its mask.
+    const made = setup.indexOf('$pw = ')
+    expect(made).toBeGreaterThan(-1)
+    expect(setup.indexOf('$pw = ', made + 1), 'one place makes a password').toBe(-1)
+    const after = setup.slice(made + '$pw = '.length)
+    const uses = [...after.matchAll(/\$pw\b/g)].map((m) => m.index ?? 0)
+    expect(uses.length).toBeGreaterThan(1)
+    expect(after.slice(uses[0] - 'Write-Host "::add-mask::'.length, uses[0] + 4)).toBe('Write-Host "::add-mask::$pw"')
+    // Passwords and keys live under the runner's temp folder, beside the readings folder and not in it.
+    expect(setup).toContain("$SecretDir = Join-Path $env:RUNNER_TEMP 'aicc-secrets'")
+    expect(setup).toContain("$KeyDir = Join-Path $env:RUNNER_TEMP 'aicc-keys'")
+    expect(setup).not.toMatch(/Join-Path \$Out '[^']*(?:\.pw|secret|key)/i)
+    // The driver hands the askpass stand-in a password file's path, and never reads one itself.
+    const driver = read(FACTS_DRIVER)
+    expect(driver).not.toMatch(/readFileSync\([^)]*passwordFile/)
+    // F21's keyring password: made in the step, masked on the next line, then given on standard input only.
+    const f21 = String(factsStep(factsLinux, 'F21: read').run).split('\n').map((l) => l.trim())
+    const pw = f21.findIndex((l) => l.startsWith('pw=$('))
+    expect(pw).toBeGreaterThan(-1)
+    expect(f21[pw + 1]).toBe('echo "::add-mask::$pw"')
+    for (const l of f21.slice(pw + 2).filter((x) => x.includes('$pw'))) expect(l, l).toMatch(/^with=\$\(printf '%s' "\$pw" \| /)
+  })
+})
