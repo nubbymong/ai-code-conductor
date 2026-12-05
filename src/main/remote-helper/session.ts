@@ -128,7 +128,7 @@ import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
-import { hostHelperOs } from './host-flavour'
+import { hostFlavour, hostHelperOs } from './host-flavour'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -150,11 +150,28 @@ export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]
 export const BRIDGE_OPEN_MS = 30_000
 export const BRIDGE_HELLO_MS = 20_000
 
+/** A Windows home folder, as a Windows record keeps it (host-flavour.ts: a
+ *  drive path); a POSIX one starts with `/`. */
+const WINDOWS_HOME_RE = /^[A-Za-z]:\\/
+
 /** The folder a session starts in: the config's remote path made absolute
- *  against the host's home (`~`, `~/x`, a relative path), else the home. */
+ *  against the host's home (`~`, `~/x`, a relative path), else the home.
+ *  2.1.3-beta.30 (plan step L6.1): on a Windows machine, its home a drive
+ *  path (the record's strict form, host-flavour.ts), the same by Windows'
+ *  rules: `/` is read as `\`, `~\x` and `~/x` are under the home, a drive
+ *  path or a share is kept, a path from the drive's root (`\x`) is on the
+ *  home's drive, and any other is under the home. */
 export function remoteCwd(remotePath: string | undefined, home: string): string {
   const p = (remotePath ?? '').trim()
   if (!p || p === '~') return home
+  if (WINDOWS_HOME_RE.test(home)) {
+    const base = home.replace(/\\+$/, '')
+    const w = p.replace(/\//g, '\\')
+    if (w.startsWith('~\\')) return `${base}\\${w.slice(2)}`
+    if (/^[A-Za-z]:\\/.test(w) || w.startsWith('\\\\')) return w
+    if (w.startsWith('\\')) return `${home.slice(0, 2)}${w}`
+    return `${base}\\${w}`
+  }
   if (p.startsWith('~/')) return `${home.replace(/\/+$/, '')}/${p.slice(2)}`
   if (p.startsWith('/')) return p
   return `${home.replace(/\/+$/, '')}/${p}`
@@ -163,10 +180,20 @@ export function remoteCwd(remotePath: string | undefined, home: string): string 
 /** The host account's own variables for a remote launch: what the probe read
  *  on the host (its home folder, user, login shell and PATH). Never a profile
  *  folder of this computer, so not the managed-launch choke point's; the
- *  profile-home guard in tests/wp1/managed-launch.test.ts names this one line. */
+ *  profile-home guard in tests/wp1/managed-launch.test.ts names this one line.
+ *  A POSIX machine's only (launchAccountEnv). */
 const hostAccountEnv = (m: RemoteMachineRecord): Record<string, string> => ({
   HOME: m.home, USER: m.user, LOGNAME: m.user, SHELL: m.shell, PATH: m.path,
 })
+
+/** 2.1.3-beta.30 (plan C11, step L6.1): the account's variables a launch on
+ *  machine `m` sends. A POSIX machine's are hostAccountEnv's. A Windows
+ *  machine's are none: the launch asks for the holder's own environment
+ *  (`envBase: 'own'`, the ssh logon's, built on the host), so it carries no
+ *  POSIX name (HOME, USER, LOGNAME, SHELL, LANG), and no Path at all. */
+function launchAccountEnv(m: RemoteMachineRecord): Record<string, string> {
+  return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
+}
 
 /** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
  *  (its `term.launched` `wayland` answer), in the paste hint's words. */
@@ -233,6 +260,16 @@ export function hostRunEnv(m: RemoteMachineRecord): Record<string, string> {
  *  `~/.aicc/<did>/store` and, for the session's own files,
  *  `~/.aicc/<did>/sessions/<sid>`), from the home folder the machine's check read. */
 export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): RemoteHelperCommands {
+  if (hostFlavour(m) === 'windows') {
+    // 2.1.3-beta.30 (plan step L6.1): the Windows table's layout
+    // (scripts-windows.ts), `<local>\aicc\<did>\`, the helper's three files
+    // in `helper\<folder>\`. The local application data folder is the
+    // profile's own `AppData\Local` (the folder the card names,
+    // remoteAiccFolder): a record keeps the profile folder its Check read,
+    // and Windows' folder redirection does not move the local folder.
+    const device = `${m.home.replace(/\\+$/, '')}\\AppData\\Local\\aicc\\${m.did}`
+    return { helperPath: `${device}\\helper\\${m.helper.folder}\\aicc-helper.exe`, store: `${device}\\store`, sid, folder: `${device}\\sessions\\${sid}` }
+  }
   const device = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}`
   return { helperPath: `${device}/helper/${m.helper.folder}/aicc-helper`, store: `${device}/store`, sid, folder: `${device}/sessions/${sid}` }
 }
@@ -296,23 +333,32 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
       : bin
         ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
         : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
-  const own: Record<string, string> = {
-    ...hostAccountEnv(m),
-    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
-  }
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP).
   const sudoEnv = command !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...windowsOwnEnv(m) }
 }
+
+/** 2.1.3-beta.30 (plan C11, step L6.1): the names a launch on a Windows
+ *  machine never sends, neither itself nor from its provider or its
+ *  terminal: the POSIX account's (hostAccountEnv's names, which hold PATH,
+ *  and LANG), so any Path too, as Windows compares names without case. None
+ *  on a POSIX machine. Named through hostAccountEnv, so the profile-home
+ *  guard (tests/wp1/managed-launch.test.ts) still finds them in one line. */
+const windowsUnsent = (m: RemoteMachineRecord): readonly string[] => (hostFlavour(m) === 'windows' ? [...Object.keys(hostAccountEnv(m)), 'LANG'] : [])
+
+/** 2.1.3-beta.30 (plan C11, step L6.1): a launch on a Windows machine is on
+ *  its holder's own environment (`envBase`); none on a POSIX one. */
+const windowsOwnEnv = (m: RemoteMachineRecord): Pick<LaunchSpec, 'envBase'> => (hostFlavour(m) === 'windows' ? { envBase: 'own' } : {})
 
 /** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
  *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
@@ -621,15 +667,12 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
   if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
   const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
-  const own: Record<string, string> = {
-    ...hostAccountEnv(m),
-    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
-  }
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP).
   const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
-  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...windowsOwnEnv(m) }
 }
 
 class Emitter<T> {
