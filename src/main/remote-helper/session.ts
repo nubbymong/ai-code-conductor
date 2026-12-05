@@ -267,10 +267,17 @@ export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): Remot
   if (hostFlavour(m) === 'windows') {
     // 2.1.3-beta.30 (plan step L6.1): the Windows table's layout
     // (scripts-windows.ts), `<local>\aicc\<did>\`, the helper's three files
-    // in `helper\<folder>\`. The local application data folder is the
-    // profile's own `AppData\Local` (the folder the card names,
-    // remoteAiccFolder): a record keeps the profile folder its Check read,
-    // and Windows' folder redirection does not move the local folder.
+    // in `helper\<folder>\`. The scripts find that folder as Windows names
+    // it (GetFolderPath('LocalApplicationData')); here it is taken to be the
+    // profile's `AppData\Local` (the folder the card names,
+    // remoteAiccFolder), because a record keeps only the profile folder its
+    // Check read. Lane L6's fix round (review MINOR): the two differ when a
+    // machine's User Shell Folders move its local folder, so these paths
+    // would then name no helper. Every launch that uses them on a Windows
+    // machine is refused before it starts in this build (windowsStartGap:
+    // each provider's CLI launch reads host files or writes session files);
+    // lifting that needs the record to keep the folder the Check reads
+    // (windows-probe.ts `local`, machines.ts, plan lane L5) and this to use it.
     const device = `${m.home.replace(/\\+$/, '')}\\AppData\\Local\\aicc\\${m.did}`
     return { helperPath: `${device}\\helper\\${m.helper.folder}\\aicc-helper.exe`, store: `${device}\\store`, sid, folder: `${device}\\sessions\\${sid}` }
   }
