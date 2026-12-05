@@ -424,9 +424,6 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     }
     #[cfg(windows)]
     let job_line = detach::job_line(started.in_starters_job);
-    // MUTATION PROBE (reverted by the next commit): the reading above the wait.
-    #[cfg(windows)]
-    eprintln!("{job_line}");
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
@@ -446,6 +443,10 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
+                // The job reading (Windows, plan step L4.4), only once the
+                // holder is ready: a failure's first line stays its reason.
+                #[cfg(windows)]
+                eprintln!("{job_line}");
                 return ExitCode::SUCCESS;
             }
         }
