@@ -36,6 +36,8 @@ const h = vi.hoisted(() => {
     WIN_HELPER: `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`,
     /** What cmd.exe's short-name lookup prints. */
     shortName: '',
+    /** How many times the handlers built the short-name lookup (askpass.ts windowsShortPath). */
+    shortLookups: 0,
     /** Each `ssh -G` the askpass server's names asked for: the program and its arguments. */
     named: [] as Array<{ file: string; args: string[] }>,
     /** What `ssh -G` prints. */
@@ -48,6 +50,12 @@ vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execFile: (file: string, args: string[], _o: unknown, cb: (err: Error | null, stdout: string) => void) => { h.named.push({ file, args: [...args] }); setImmediate(() => cb(null, /cmd\.exe$/i.test(file) ? h.shortName : h.sshG)) },
 }))
+// The short-name lookup is built where the handlers plug it in, so a test can
+// say it is built on Windows and on no other system (probe P2).
+vi.mock('../../../src/main/remote-helper/askpass', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper/askpass')>()
+  return { ...real, windowsShortPath: (...a: Parameters<typeof real.windowsShortPath>) => { h.shortLookups++; return real.windowsShortPath(...a) } }
+})
 // The askpass server's check that its program is there (askpass.ts, fs.statSync)
 // says WIN_HELPER is a file: a full drive path can be a real file only on
 // Windows, and this test runs on Linux CI too. Every other path is the real
@@ -120,6 +128,7 @@ beforeEach(() => {
   h.sshG = ''
   h.helperPath = null
   h.shortName = ''
+  h.shortLookups = 0
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   h.ssh = ssh
 })
@@ -243,6 +252,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
       await vi.waitFor(() => expect(signIn.problem()).toBeNull())
       const cmd = h.named.filter((n) => /cmd\.exe$/i.test(n.file))
       expect(cmd).toEqual([{ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', `"for %I in ("${h.helperPath}") do @echo %~sI"`] }])
+      expect(h.shortLookups).toBe(1)
       const l = (await signIn.lease(PI, [9, 5])) as SignInLease
       expect(l.env.SSH_ASKPASS).toBe(process.execPath)
     } finally {
@@ -273,6 +283,35 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
       expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5]), p).toBeNull()
       expect(h.named, p).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pi.lan'] }])
       expect(h.named.some((n) => /cmd\.exe$/i.test(n.file)), p).toBe(false)
+    }
+  })
+
+  // Probe P2 is the Windows ssh client's limit (fix round 1 of L2): an app in a
+  // folder whose name has a letter outside ASCII, on macOS or Linux, is given to
+  // ssh as it is, so password sign-in stays on and nothing asks cmd.exe for a
+  // short name. Two layers keep it so, and this test holds both: the handlers
+  // build the lookup on Windows only (shortLookups), and the askpass server
+  // looks none up off Windows (no cmd.exe in what ssh -G's runner was asked).
+  it('on macOS and Linux an app folder with a letter outside ASCII keeps password sign-in on, and cmd.exe is never asked for a short name', async () => {
+    // WIN_HELPER: a path with a letter outside ASCII that the fs fake reports as a file.
+    h.helperPath = h.WIN_HELPER
+    h.shortName = `${process.execPath}\r\n`
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyjump j@jump.lan:22\n'
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    try {
+      for (const p of ['darwin', 'linux'] as const) {
+        h.named = []
+        registerRemoteMachinesHandlers(() => win, p)
+        const signIn = signInOf()
+        await signIn.warm()
+        expect(signIn.problem(), p).toBeNull()
+        // Past the plain-ASCII check, at the jump host check; no reason blames Windows.
+        expect(await signIn.lease(PI, [9, 5]), p).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+        expect(h.named.some((n) => /cmd\.exe$/i.test(n.file)), p).toBe(false)
+      }
+      expect(h.shortLookups).toBe(0)
+    } finally {
+      vi.unstubAllEnvs()
     }
   })
 
