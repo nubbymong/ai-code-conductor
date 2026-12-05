@@ -340,6 +340,28 @@ pub fn host_pid_of(value: usize) -> u32 {
     u32::try_from(value & !3).unwrap_or(0)
 }
 
+/// What one running process answered for its console host
+/// (`ProcessConsoleHostProcess`), as `end-console-host` reads it before it
+/// ends anything (`keeps_host`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostAnswer {
+    /// The process that answered.
+    pub pid: u32,
+    /// When it was made, in steps of 100 ns since 1601 (UTC); None when that
+    /// could not be read.
+    pub made: Option<u64>,
+    /// What Windows answered, its two flag bits included.
+    pub value: usize,
+}
+
+/// Whether `answer` keeps the console host `host` (its pid), made at
+/// `host_made` (steps of 100 ns since 1601, UTC): the pid it names
+/// (`host_pid_of`) is the host's, and not the answering process's own.
+pub fn keeps_host(answer: &HostAnswer, host: u32, _host_made: u64) -> bool {
+    let named = host_pid_of(answer.value);
+    named != 0 && named != answer.pid && named == host
+}
+
 /// A mode's answer, or why it has none, as its output and exit status.
 fn answer_out(mode: &str, result: std::io::Result<(Answer, Vec<String>)>) -> ExitCode {
     match result {
@@ -420,8 +442,8 @@ pub use self::win::{console_parent, end_one, run};
 #[cfg(windows)]
 mod win {
     use super::{
-        before_boot, bound_from_pid_owner, host_image_ok, host_pid_of, is_host_name, left_by_old_run, made_by_start, old_enough, Answer, ConsoleHostsRequest, PidOwner, StartTime,
-        HOST_NAMES,
+        before_boot, bound_from_pid_owner, host_image_ok, is_host_name, keeps_host, left_by_old_run, made_by_start, old_enough, Answer, ConsoleHostsRequest, HostAnswer, PidOwner,
+        StartTime, HOST_NAMES,
     };
     use crate::start::{app_created, list_step, ListStep};
     use crate::winproc::{close, creation_time, exit_code, exit_code_within, os_error};
@@ -594,29 +616,29 @@ mod win {
         Ok((parent, parent_made))
     }
 
-    /// The pid the process behind `process` names as its console host
-    /// (`host_pid_of`, which says what a process with no console answers), or
-    /// the status Windows gave when it cannot be read.
-    fn console_host_of(process: usize) -> Result<u32, i32> {
+    /// What the process behind `process` answers for its console host
+    /// (`ProcessConsoleHostProcess`, its two flag bits included: `host_pid_of`
+    /// says what a process with no console answers), or the status Windows
+    /// gave when it cannot be read.
+    fn console_host_answer(process: usize) -> Result<usize, i32> {
         let mut value: usize = 0;
         let size = std::mem::size_of::<usize>() as u32;
         let status = unsafe { NtQueryInformationProcess(process as HANDLE, PROCESS_CONSOLE_HOST_PROCESS, (&mut value as *mut usize).cast(), size, std::ptr::null_mut()) };
         if status < 0 {
             return Err(status);
         }
-        Ok(host_pid_of(value))
+        Ok(value)
     }
 
-    /// The pids that running processes name as their console host
-    /// (`host_pid_of`): the console host of each process in `list` that still
-    /// runs, and for a process with no console whatever pid Windows answers in
-    /// its place. A process that cannot be opened is not read (a terminal's
-    /// program is this user's, and can be). One that has exited, still listed
-    /// while a handle to it is open, has left its host. Err, saying why, when
-    /// a process that still runs, and could be opened, cannot be read: then no
-    /// host can be said to have no program.
-    fn hosts_with_a_program(list: &[(u32, u32, String)]) -> Result<Vec<u32>, String> {
-        let mut hosts: Vec<u32> = Vec::new();
+    /// What each process in `list` that still runs answers for its console
+    /// host, with when it was made (`HostAnswer`), for `keeps_host`. A process
+    /// that cannot be opened is not read (a terminal's program is this
+    /// user's, and can be). One that has exited, still listed while a handle
+    /// to it is open, has left its host. Err, saying why, when a process that
+    /// still runs, and could be opened, cannot be read: then no host can be
+    /// said to have no program.
+    fn host_answers(list: &[(u32, u32, String)]) -> Result<Vec<HostAnswer>, String> {
+        let mut answers: Vec<HostAnswer> = Vec::new();
         for (pid, _, _) in list {
             if *pid == 0 {
                 continue;
@@ -627,22 +649,19 @@ mod win {
                 Ok(Some(_)) => continue,
                 Err(e) => return Err(format!("whether process {pid} still runs could not be read ({e})")),
             }
-            let host = match console_host_of(p.0) {
-                Ok(host) => host,
+            let value = match console_host_answer(p.0) {
+                Ok(value) => value,
                 // Read again with the full right to read a process, for a
                 // Windows that asks for it; one that cannot be opened with it
                 // is not read.
                 Err(_) => match open(*pid, PROCESS_QUERY_INFORMATION) {
-                    Ok(full) => console_host_of(full.0).map_err(|status| format!("the console host of process {pid} could not be read (status {status:#x})"))?,
+                    Ok(full) => console_host_answer(full.0).map_err(|status| format!("the console host of process {pid} could not be read (status {status:#x})"))?,
                     Err(_) => continue,
                 },
             };
-            // No console host, or one that names itself.
-            if host != 0 && host != *pid {
-                hosts.push(host);
-            }
+            answers.push(HostAnswer { pid: *pid, made: creation_time(p.0).ok(), value });
         }
-        Ok(hosts)
+        Ok(answers)
     }
 
     /// See `end-console-host` in the module comment.
@@ -658,8 +677,9 @@ mod win {
         let answer = |ended: u32| Answer { pid: parent, created: app_created(parent_made), ended };
         let conhost = system_conhost()?;
 
-        // Each one held open from its check to its end, so its pid cannot pass on.
-        let mut found: Vec<(u32, Owned)> = Vec::new();
+        // Each one held open from its check to its end, so its pid cannot pass
+        // on; with when it was made, for `keeps_host`.
+        let mut found: Vec<(u32, u64, Owned)> = Vec::new();
         for (pid, its_parent, name) in &list {
             if *its_parent != parent || *pid == me_pid || *pid == 0 || !name.eq_ignore_ascii_case(HOST_NAMES[0]) {
                 continue;
@@ -687,7 +707,7 @@ mod win {
                 notes.push(format!("the console host made in that time (process {pid}) was made less than 6 s ago, so it was not ended"));
                 continue;
             }
-            found.push((*pid, host));
+            found.push((*pid, made, host));
         }
         if found.is_empty() {
             return Ok((answer(0), notes));
@@ -695,15 +715,15 @@ mod win {
         // The time can hold the host of a terminal that still runs (the app's
         // clock is not quite Windows' one): a host that still has a program is
         // never ended.
-        let in_use = match hosts_with_a_program(&list) {
-            Ok(hosts) => hosts,
+        let answers = match host_answers(&list) {
+            Ok(answers) => answers,
             Err(why) => {
                 notes.push(format!("{why}, so no console host was ended"));
                 return Ok((answer(0), notes));
             }
         };
-        found.retain(|(pid, _)| {
-            let has_program = in_use.contains(pid);
+        found.retain(|(pid, made, _)| {
+            let has_program = answers.iter().any(|a| keeps_host(a, *pid, *made));
             if has_program {
                 notes.push(format!("the console host made in that time (process {pid}) still has a program, so it was not ended"));
             }
@@ -713,7 +733,7 @@ mod win {
         // together whose programs have both ended have both hosts ended.
         let until = Instant::now() + FAILED_END_WAIT;
         let mut ended: u32 = 0;
-        for (pid, host) in &found {
+        for (pid, _, host) in &found {
             if unsafe { TerminateProcess(host.0 as HANDLE, 1) } != 0 {
                 ended += 1;
             } else if !matches!(exit_code_within(host.0, ms_until(until)), Ok(Some(_))) {
@@ -1003,6 +1023,42 @@ mod tests {
         assert_eq!(host_pid_of(4244 | 2), 4244);
         assert_eq!(host_pid_of(4244 | 3), 4244);
         assert_eq!(host_pid_of(u32::MAX as usize), u32::MAX - 3);
+    }
+
+    /// A host made at 100 s (steps of 100 ns), with pid 4244.
+    const HOST: u32 = 4244;
+    const HOST_MADE: u64 = 100 * 10_000_000;
+
+    fn answer(pid: u32, made: Option<u64>, value: usize) -> HostAnswer {
+        HostAnswer { pid, made, value }
+    }
+
+    #[test]
+    fn a_program_attached_to_a_host_keeps_it_and_nothing_else_does() {
+        // A program in the host's console (flag bit 0 set), made after it, as
+        // a terminal's program is: kept.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize | 1), HOST, HOST_MADE));
+        // One attached after its own start, so made before the host: kept too.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE - 1), HOST as usize | 1), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, None, HOST as usize | 1), HOST, HOST_MADE));
+        // Another host's program, no host at all, or the host's own answer:
+        // none of them keeps it.
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), (HOST as usize + 4) | 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), 0), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(HOST, Some(HOST_MADE), HOST as usize | 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(HOST, Some(HOST_MADE), HOST as usize), HOST, HOST_MADE));
+    }
+
+    #[test]
+    fn a_makers_pid_keeps_a_host_when_the_host_could_be_that_maker() {
+        // A process with no console names the process that made it (flag bit
+        // 0 clear). Made after the host, at the same time, or at a time that
+        // could not be read, the host may be its maker: kept, so a host that
+        // still has a program is never ended.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, None, HOST as usize), HOST, HOST_MADE));
     }
 
     #[test]
