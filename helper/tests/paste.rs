@@ -257,6 +257,23 @@ impl App {
         }
     }
 
+    /// `put` after an upload that ended on another connection or by a
+    /// detach: sent again while the session's slot is still held (`busy`,
+    /// which counts toward no budget), until WAIT. That upload is dropped on
+    /// its own connection's thread, which removes its partial file and then
+    /// gives the slot back (`Upload`'s `Drop` body runs before its fields
+    /// are dropped), so its empty folder can be seen a moment before the
+    /// slot is free.
+    fn put_once_free(&mut self, name: &str, size: u64, sha: &str) -> Result<u64, Value> {
+        let until = Instant::now() + WAIT;
+        loop {
+            match self.put(name, size, sha) {
+                Err(v) if code_of(&v) == "busy" && Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                other => return other,
+            }
+        }
+    }
+
     /// The bytes on the paste channel, at most 64 KiB a frame.
     fn chunks(&mut self, bytes: &[u8]) {
         for c in bytes.chunks(65536) {
@@ -519,7 +536,7 @@ fn a_connection_that_lets_go_mid_picture_leaves_nothing_and_the_folder_goes_at_t
     let mut first = App::connect(&held.0, &TAB_CAPS);
     let id = first.id();
     assert_eq!(t_of(&first.call(msg("term.attach", id, vec![("from", Value::uint(0))]))), "term.attached");
-    first.put("paste-2.png", 1000, &sha_of(&bytes)).expect("taken");
+    first.put_once_free("paste-2.png", 1000, &sha_of(&bytes)).expect("taken");
     first.chunks(&bytes[..300]);
     let mut second = App::connect(&held.0, &TAB_CAPS);
     let id = second.id();
@@ -527,7 +544,7 @@ fn a_connection_that_lets_go_mid_picture_leaves_nothing_and_the_folder_goes_at_t
     assert!(first.closed_within(WAIT), "the replaced connection was not closed");
     assert!(until(WAIT, || names(&dir).is_empty()), "left {:?}", names(&dir));
     // A picture stored, then the session's end: the folder goes with it.
-    let id = second.put("paste-3.png", 1000, &sha_of(&bytes)).expect("taken");
+    let id = second.put_once_free("paste-3.png", 1000, &sha_of(&bytes)).expect("taken");
     second.chunks(&bytes);
     assert_eq!(t_of(&second.answer_to(id, WAIT)), "file.stored");
     assert_eq!(names(&dir), vec!["paste-3.png"]);
