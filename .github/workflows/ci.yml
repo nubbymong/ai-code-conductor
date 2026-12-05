@@ -3142,7 +3142,7 @@ jobs:
       # machine" case of restart-program.test.ts), the renderer's menu and
       # one-click offer (unit tested, remote-restart-control.test.tsx), and
       # a Windows machine (a Mac host: the macOS job's macos-arm64 entry).
-      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3184,7 +3184,7 @@ jobs:
       # and a bridge, each given its sign-in per ssh, whatever the tab), and
       # the device and paste checks run those tabs over the key sshd; what
       # differs per tab kind is above the ssh, not in its sign-in.
-      - name: Provision a password sshd beside it (planning #487)
+      - name: "Provision a password sshd beside it (planning #487)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3231,7 +3231,7 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: Run the password sign-in check on the machine (planning #487)
+      - name: "Run the password sign-in check on the machine (planning #487)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3275,7 +3275,7 @@ jobs:
       # command calls no sudo by name, which keeps the usual SSH path (its
       # route is unit tested). A wrong saved password and a second sudo are
       # asked in the terminal, where the check types the password.
-      - name: Provision a sudo that asks for a password, and a container (planning #488)
+      - name: "Provision a sudo that asks for a password, and a container (planning #488)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3297,7 +3297,7 @@ jobs:
           for i in $(seq 1 40); do docker exec aicc-e2e-box test -e /aicc-e2e-mark && break; sleep 0.5; done
           docker exec aicc-e2e-box test -e /aicc-e2e-mark || { echo "::error::the container did not start"; exit 1; }
 
-      - name: Run the sudo and container check on the machine (planning #488)
+      - name: "Run the sudo and container check on the machine (planning #488)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3343,7 +3343,7 @@ jobs:
       # restore of such a tab after a quit (the renderer's; unit tested), a
       # link that drops on the network with no end on either computer, and
       # a macOS or Windows machine (no logind).
-      - name: Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)
+      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3382,7 +3382,7 @@ jobs:
           echo "a login's cgroup there: $cg"
           case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
 
-      - name: Run the logind check on the machine (planning #489)
+      - name: "Run the logind check on the machine (planning #489)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4051,7 +4051,7 @@ jobs:
       # ended, restarted on its machine keeping its conversation, against
       # P11's model stand-in with a made-up key (no keychain). After the
       # folder check (never beside it: both use the account's ~/.aicc).
-      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -4210,7 +4210,7 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$PORT" "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: Run the password sign-in check on the machine (planning #487)
+      - name: "Run the password sign-in check on the machine (planning #487)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:

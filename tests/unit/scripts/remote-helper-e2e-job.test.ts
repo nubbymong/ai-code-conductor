@@ -2049,7 +2049,7 @@ const MAC_APP_STEPS = [
   'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
   'Provision a password sshd beside it on the Mac (macos-arm64 entry)',
-  // The Linux job's own name for it, as YAML reads it (its ` #487` is a comment there).
+  // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
   String(ci.jobs['remote-helper-e2e'].steps.find((s) => String(s.name ?? '').startsWith('Run the password sign-in check on the machine'))?.name),
   'Fail the password check when no test ran, or one did not pass',
 ]
@@ -2385,5 +2385,24 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       else delete req.cache[electronPath]
       delete req.cache[helper]
     }
+  })
+})
+
+// Fix round of the first review of steps L7.6 and L7.9 (plan 2.1.3-beta.30,
+// lane L7 part 2a): what the Mac's checks do not prove is said, a workflow
+// name is never cut by a YAML comment, and the Mac's password check, which
+// runs under Node after the build step has rebuilt the native modules for
+// Electron's ABI, loads none of them.
+
+describe('ci.yml: names read as they are written, and the Mac\'s password check (fix round of the first review of steps L7.6 and L7.9)', () => {
+  it('has no step or job name that a YAML comment cuts: a plain (unquoted) name holds no " #", or the Actions UI shows it cut there', () => {
+    const cut = read('.github/workflows/ci.yml')
+      .split('\n')
+      .map((l, i) => ({ at: i + 1, value: /^\s*(?:-\s+)?name:\s+([^'"\s][^\n]*)$/.exec(l)?.[1] ?? '' }))
+      .filter((x) => /\s#/.test(x.value))
+      .map((x) => `${x.at}: ${x.value}`)
+    expect(cut).toEqual([])
+    // The password check's name, as YAML reads it, is the whole of it on both jobs.
+    for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
   })
 })
