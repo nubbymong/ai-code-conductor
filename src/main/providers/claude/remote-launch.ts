@@ -52,7 +52,7 @@
 // chord-to-bytes table (./clipboard-paste.ts), so a host picks at most a chord
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
-import { concatHookMaps, helperHooksBlockFor, helperStatusCommand } from '../../hooks/helper-hook-commands'
+import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
@@ -346,7 +346,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  folder's settings.json is: a --settings file must not carry back what the
  *  copy leaves out. */
 export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false): Record<string, unknown> {
-  const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: 'sh' as const }
+  const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
   const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS)
@@ -359,6 +359,17 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
   return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+}
+
+/** 2.1.3-beta.30 (plan step L6.3; L5's hand-off 2): what Claude Code on the
+ *  host runs the session's status line and hook commands with, by the
+ *  helper's path its machine's record gives (core's remoteHelperCommands): a
+ *  Windows drive path through Git for Windows' bash, as Claude Code on
+ *  Windows runs them and as the local Windows launch writes them
+ *  (session-helper/manager.ts), so a Windows machine's helper path is taken,
+ *  not refused; any other path through /bin/sh, as before. */
+export function claudeRemoteHookLauncher(helper: Pick<RemoteHelperCommands, 'helperPath'>): HookLauncher {
+  return /^[A-Za-z]:\\/.test(helper.helperPath) ? 'git-bash' : 'sh'
 }
 
 /** The session's tool config: the `conductor` server is the helper's relay
