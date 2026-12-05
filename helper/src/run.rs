@@ -766,6 +766,7 @@ mod sys {
         /// before the end, else none; never a signal.
         pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
             let code = winproc::exit_code(self.process.0).ok().flatten().map(i64::from);
+            // SAFETY: the job handle is open and owned by `self`.
             unsafe { TerminateJobObject(self.job.0 as HANDLE, ENDED_CODE) };
             if code.is_none() {
                 let _ = winproc::exit_code_within(self.process.0, KILL_WAIT.as_millis() as u32);
