@@ -123,12 +123,13 @@ import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperComman
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind } from './scripts'
-import { untilEnded } from './kept'
+import { scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
-import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import type { ScriptHost } from './host-scripts'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute } from './host-flavour'
 import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -1322,9 +1323,18 @@ export class RemoteDriver implements HelperPtyDriver {
     return this.untilEnded && !this.endAsked && (this.keptLost || (this.adopted && !this.everAttached))
   }
 
+  /** 2.1.3-beta.30 (L5's hand-off 1): the values of a launcher's exec: the
+   *  hash its launchers check (machines.ts launchHash: a Windows machine's
+   *  launch hash of its three files, never its helper's SHA-256 alone). */
   private values(nonce: string, ...rest: string[]): string[] {
     const m = this.o.machine
-    return [nonce, m.did, this.o.installId, m.helper.folder, m.helper.sha256, ...rest]
+    return [nonce, m.did, this.o.installId, m.helper.folder, launchHash(m), ...rest]
+  }
+
+  /** 2.1.3-beta.30 (L5's hand-off 1): the table every exec of this tab's
+   *  runs from (kept.ts scriptHostOf): a Windows machine's own. */
+  private get scriptHost(): ScriptHost {
+    return scriptHostOf(this.o.machine)
   }
 
   private failWith(why: string, ownSteps = false): never {
@@ -1343,8 +1353,8 @@ export class RemoteDriver implements HelperPtyDriver {
    * open, kept at once (keepAnchor), so every failure from here closes it.
    */
   private async holdExec(nonce: string, sid: string, label: string): Promise<ExecResult> {
-    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
-    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD) })
+    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'), { host: this.scriptHost })
+    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD), host: this.scriptHost })
     if (r.open) this.keepAnchor(r.open, sid)
     return r
   }
@@ -1588,7 +1598,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let said: string | undefined
     try {
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
       const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       said = result?.ok ? result.values.get('wl') : undefined
@@ -1739,7 +1749,7 @@ export class RemoteDriver implements HelperPtyDriver {
       const { layout, stdin } = sessionFilesInput(launch.files)
       const nonce = newNonce()
       this.filesSent = true
-      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin })
+      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
@@ -1783,7 +1793,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let said: string | undefined
     try {
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
       const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       said = result?.ok ? result.values.get('clip') : undefined
@@ -1821,7 +1831,7 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       for (let tries = 0; ; tries++) {
         const nonce = newNonce()
-        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
+        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid], { host: this.scriptHost })
         const failed = sshFailure(r)
         const result = failed ? null : readScriptResult(r.stdout, nonce)
         if (result?.ok) return
@@ -1900,7 +1910,7 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The holder that runs for `sid`, by list mode; null when list mode does not show it. */
   private async leftover(sid: string): Promise<HolderRecord | null> {
     const nonce = newNonce()
-    const r = await runScript(this.o.runner, this.target, 'list', this.values(nonce))
+    const r = await runScript(this.o.runner, this.target, 'list', this.values(nonce), { host: this.scriptHost })
     const line = readHashLine(r.stdout, nonce)?.state === 'ok' ? afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{')) : undefined
     const listing = line ? readListing(line, hostHelperOs(this.o.machine)) : null
     return listing?.sessions.find((s) => s.session === sid) ?? null
@@ -2061,7 +2071,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const nonce = newNonce()
     let opened: Awaited<ReturnType<typeof openScriptStream>>
     try {
-      opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS)
+      opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS, this.scriptHost)
     } catch (err) {
       const e = err as Error & { final?: boolean; startError?: string; refused?: string }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
