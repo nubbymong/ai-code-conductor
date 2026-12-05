@@ -101,6 +101,18 @@ The pieces:
   the signer identity. A stable/beta run without signing secrets fails outright;
   we never silently ship unsigned again. Only `channel=dev` may build unsigned,
   and only when the secrets are absent.
+- **Remote host helpers (2.1.3-beta.30):** every package also carries the
+  helpers the app pushes to a remote machine. The two Windows ones (x64 and
+  Windows on Arm) are single-file entries, which electron-builder copies
+  without signing, so the step "Sign the Windows host helpers" signs them with
+  the loaded certificate (`signtool`, by thumbprint, the same hash and timestamp
+  server) before the manifest is written, and the verification gate re-checks
+  them (same leaf, a timestamp). Their four console files are Microsoft's and
+  must already carry Microsoft's valid, timestamped signature; one that does
+  not stops the release rather than being signed with our certificate.
+  build-macos signs the two Mac host helpers with the Developer ID identity
+  (hardened runtime, secure timestamp) and `mac.signIgnore` keeps the packager
+  off them.
 
 **Secrets (Actions):** `ES_USERNAME` (SSL.com account username), `ES_PASSWORD`,
 `ES_TOTP_SECRET` (the eSigner TOTP *secret* from the enrollment QR — not a
@@ -122,8 +134,12 @@ SSL.com's documented configuration for CKA-based CI signing.
 gh workflow run release.yml --ref <branch> -f channel=dev -f skip_vt=true -f dry_run=true
 ```
 
-`dry_run` builds, signs and verifies the Windows installer only — no macOS or
-Linux jobs, no tag, no release; the artifact hangs off the workflow run.
+`dry_run` builds, signs and verifies all three packages: the Windows installer,
+the macOS package (signed **and notarized**, so a dry run needs the Apple
+secrets too) and the Linux package. No tag, no release; the artifacts hang off
+the workflow run. (Since 2.1.3-beta.30 every package carries the remote host
+helpers of every system, so the macOS and Linux jobs wait for the Windows one
+and a dry run proves all three.)
 
 **SmartScreen expectations:** signatures are valid immediately, but SmartScreen
 reputation accrues to the certificate over time — early installs may still see

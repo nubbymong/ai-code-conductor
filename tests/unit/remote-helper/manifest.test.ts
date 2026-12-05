@@ -29,6 +29,7 @@ import {
 import { HOST_HELPERS, hostFileProblems } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, MACHO_CPU_X86_64 } from '../scripts/macho-image'
 import { buildElf32Arm, ELF32_ARM_CONTROLS, SOFT_FLOAT_FLAGS } from '../scripts/elf-image'
+import { buildPe, PE_ARM64, PE_X64, windowsRowFiles } from '../scripts/pe-image'
 
 const CARGO = readFileSync(resolve(__dirname, '../../../helper/Cargo.toml'), 'utf8')
 const VERSION = /^version = "([^"]+)"/m.exec(CARGO)![1]
@@ -188,23 +189,32 @@ describe('the manifest entry a Linux machine is compared with: its own architect
 // The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490):
 // four rows, each found by BOTH of the host's answers (`uname -s`, `uname -m`)
 // by equality, and by its id. The 32-bit ARM Linux row is on HOLD (plan step
-// L5.11), so armv7l and armv8l find none.
-describe('the host helper table: four rows, each found by its own system and architecture', () => {
+// L5.11), so armv7l and armv8l find none. From 2.1.3-beta.30 (plan step L3.1)
+// two Windows rows follow, found by `Windows` and the probe's AMD64 or ARM64.
+describe('the host helper table: six rows, each found by its own system and architecture', () => {
   /** Every system and architecture answer a pair is made from: each row's own, the ones a
    *  careless lookup would mix up, and ones no row takes. */
-  const SYSTEMS = ['Linux', 'Darwin', 'FreeBSD', 'OpenBSD', 'NetBSD', 'SunOS', 'Windows_NT', 'linux', 'darwin', 'LINUX', ' Linux', 'Linux ', '']
-  const ARCHES = [...new Set([...HOST_HELPER_ROWS.flatMap((r) => r.arches), 'arm64', 'aarch64', 'x86_64', 'amd64', 'i686', 'i386', 'armv6l', 'armv7l', 'armv8l', 'armv7', 'armhf', 'arm', 'riscv64', 'ppc64le', 's390x', 'X86_64', 'ARM64', ' x86_64', 'x86_64 ', ''])]
+  const SYSTEMS = ['Linux', 'Darwin', 'Windows', 'FreeBSD', 'OpenBSD', 'NetBSD', 'SunOS', 'Windows_NT', 'windows', 'WINDOWS', 'linux', 'darwin', 'LINUX', ' Linux', 'Linux ', '']
+  const ARCHES = [...new Set([...HOST_HELPER_ROWS.flatMap((r) => r.arches), 'arm64', 'aarch64', 'x86_64', 'amd64', 'AMD64', 'ARM64', 'x86', 'X86', 'Arm64', 'i686', 'i386', 'armv6l', 'armv7l', 'armv8l', 'armv7', 'armhf', 'arm', 'riscv64', 'ppc64le', 's390x', 'X86_64', ' x86_64', 'x86_64 ', ' AMD64', ''])]
 
   it('the rows, in their fixed order: id, system, architecture answers, name, path, dev place, file check, vendor CLI', () => {
-    expect(HOST_HELPER_ROWS.map((r) => ({ ...r, arches: [...r.arches], check: { ...r.check } }))).toEqual([
+    expect(HOST_HELPER_ROWS.map((r) => ({ ...r, arches: [...r.arches], check: { ...r.check }, ...(r.extraFiles ? { extraFiles: r.extraFiles.map((f) => ({ ...f })) } : {}) }))).toEqual([
       { id: 'linux-x64', os: 'Linux', arches: ['x86_64'], name: 'Linux x86-64', path: 'linux-x64/aicc-helper', dev: 'helper/target/helper-linux-musl/aicc-helper', check: { kind: 'elf64', machine: 62 }, vendorCli: true },
       { id: 'linux-arm64', os: 'Linux', arches: ['aarch64'], name: 'Linux arm64', path: 'linux-arm64/aicc-helper', dev: 'helper/target/helper-linux-musl-arm64/aicc-helper', check: { kind: 'elf64', machine: 183 }, vendorCli: true },
       { id: 'darwin-arm64', os: 'Darwin', arches: ['arm64'], name: 'Mac, Apple silicon', path: 'darwin-arm64/aicc-helper', dev: 'helper/target/helper-darwin-arm64/aicc-helper', check: { kind: 'mach-o', cpu: 0x0100000c }, vendorCli: true },
       { id: 'darwin-x64', os: 'Darwin', arches: ['x86_64'], name: 'Mac, Intel', path: 'darwin-x64/aicc-helper', dev: 'helper/target/helper-darwin-x64/aicc-helper', check: { kind: 'mach-o', cpu: 0x01000007 }, vendorCli: true },
+      {
+        id: 'windows-x64', os: 'Windows', arches: ['AMD64'], name: 'Windows x86-64', path: 'windows-x64/aicc-helper.exe', dev: 'helper/target/helper-windows-x64/aicc-helper.exe', check: { kind: 'pe64', machine: 0x8664 }, vendorCli: true,
+        extraFiles: [{ path: 'windows-x64/conpty/conpty.dll', dev: 'helper/target/helper-windows-x64/conpty/conpty.dll' }, { path: 'windows-x64/conpty/OpenConsole.exe', dev: 'helper/target/helper-windows-x64/conpty/OpenConsole.exe' }],
+      },
+      {
+        id: 'windows-arm64', os: 'Windows', arches: ['ARM64'], name: 'Windows arm64', path: 'windows-arm64/aicc-helper.exe', dev: 'helper/target/helper-windows-arm64/aicc-helper.exe', check: { kind: 'pe64', machine: 0xaa64 }, vendorCli: false,
+        extraFiles: [{ path: 'windows-arm64/conpty/conpty.dll', dev: 'helper/target/helper-windows-arm64/conpty/conpty.dll' }, { path: 'windows-arm64/conpty/OpenConsole.exe', dev: 'helper/target/helper-windows-arm64/conpty/OpenConsole.exe' }],
+      },
     ])
     // The id is the folder under resources/helper; nothing in the table can be changed at run time.
     for (const row of HOST_HELPER_ROWS) {
-      expect(row.path, row.id).toBe(`${row.id}/aicc-helper`)
+      expect(row.path, row.id).toBe(`${row.id}/${row.os === 'Windows' ? 'aicc-helper.exe' : 'aicc-helper'}`)
       expect(Object.isFrozen(row) && Object.isFrozen(row.arches) && Object.isFrozen(row.check), row.id).toBe(true)
     }
     expect(Object.isFrozen(HOST_HELPER_ROWS)).toBe(true)
@@ -230,6 +240,11 @@ describe('the host helper table: four rows, each found by its own system and arc
     expect(hostHelperRow('Darwin', 'arm64')?.id).toBe('darwin-arm64')
     expect(hostHelperRow('Linux', 'arm64')).toBeNull()
     expect(hostHelperRow('Darwin', 'aarch64')).toBeNull()
+    // Windows answers with the probe's own words (2.1.3-beta.30): AMD64 and ARM64, never uname's.
+    expect(hostHelperRow('Windows', 'AMD64')?.id).toBe('windows-x64')
+    expect(hostHelperRow('Windows', 'ARM64')?.id).toBe('windows-arm64')
+    for (const arch of ['x86_64', 'amd64', 'arm64', 'aarch64', 'x86']) expect(hostHelperRow('Windows', arch), arch).toBeNull()
+    for (const os of ['Linux', 'Darwin']) for (const arch of ['AMD64', 'ARM64']) expect(hostHelperRow(os, arch), `${os}/${arch}`).toBeNull()
   })
 
   it('armv6l, armv7l, armv8l, a BSD, an empty answer, and anything that is not the exact text find none', () => {
@@ -239,6 +254,7 @@ describe('the host helper table: four rows, each found by its own system and arc
       ['', ''], ['Linux', ''], ['', 'x86_64'], ['', 'arm64'],
       ['linux', 'x86_64'], ['Linux', 'X86_64'], ['Linux ', 'x86_64'], ['Linux', 'x86_64\n'],
       ['Linux', 'linux-x64'], ['Linux', 'linux-x64/aicc-helper'], ['Linux', '../linux-x64'],
+      ['Windows', 'x86'], ['Windows', 'windows-x64'], ['Windows', '../windows-arm64'], ['Windows_NT', 'AMD64'], ['windows', 'ARM64'], ['Windows', 'AMD64\r\n'],
       [null, null], [undefined, 'x86_64'], ['Linux', undefined], ['Linux', ['x86_64']], [{ toString: () => 'Linux' }, 'x86_64'],
     ] as Array<[unknown, unknown]>) {
       expect(hostHelperRow(os, arch), `${String(os)}/${String(arch)}`).toBeNull()
@@ -252,14 +268,15 @@ describe('the host helper table: four rows, each found by its own system and arc
     }
   })
 
-  // The one row with no vendor CLI build was the 32-bit ARM Linux row, on HOLD (plan step L5.11). The no-CLI rule
-  // (machines.ts) stays, reached by no row of the table, and its tests (machines.test.ts) use a row of their own.
-  it('no row of the table lacks a vendor CLI build while the 32-bit ARM Linux row is on HOLD', () => {
-    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual([])
+  // The 32-bit ARM Linux row, with no vendor CLI build, is on HOLD (plan step L5.11). From 2.1.3-beta.30 the arm64
+  // Windows row is the one row without a vendor CLI, until fact F12 proves one there (plan C8; the orchestrator sets
+  // it true on that proof alone). The no-CLI rule (machines.ts) and its tests (machines.test.ts) stay as they are.
+  it('only the arm64 Windows row lacks a vendor CLI build, until fact F12', () => {
+    expect(HOST_HELPER_ROWS.filter((r) => !r.vendorCli).map((r) => r.id)).toEqual(['windows-arm64'])
   })
 
   it('the manifest entry a host is compared with is its own row\'s, found by both answers', () => {
-    const files = HOST_HELPER_ROWS.map((r, i) => ({ path: r.path, version: '0.1.0', sha256: 'abcd'[i].repeat(64) }))
+    const files = HOST_HELPER_ROWS.map((r, i) => ({ path: r.path, version: '0.1.0', sha256: 'abcdef'[i].repeat(64) }))
     const json = { v: 1, files }
     const host = (os: string, arch: string): HostPair => ({ os, arch })
     expect(manifestSha256ForHost(json, host('Linux', 'x86_64'))).toBe('a'.repeat(64))
@@ -267,7 +284,11 @@ describe('the host helper table: four rows, each found by its own system and arc
     expect(manifestSha256ForHost(json, host('Darwin', 'arm64'))).toBe('c'.repeat(64))
     // A Mac on x86_64 is compared with the macOS x86-64 entry, never the Linux one.
     expect(manifestSha256ForHost(json, host('Darwin', 'x86_64'))).toBe('d'.repeat(64))
-    for (const [os, arch] of [['Linux', 'arm64'], ['Darwin', 'aarch64'], ['Linux', 'armv6l'], ['Linux', 'armv7l'], ['Linux', 'armv8l'], ['FreeBSD', 'x86_64'], ['', '']]) {
+    // A Windows machine is compared with its own row's helper entry, never a console file's (2.1.3-beta.30).
+    expect(manifestSha256ForHost(json, host('Windows', 'AMD64'))).toBe('e'.repeat(64))
+    expect(manifestSha256ForHost(json, host('Windows', 'ARM64'))).toBe('f'.repeat(64))
+    expect(manifestSha256ForHost({ v: 1, files: [{ path: 'windows-x64/conpty/conpty.dll', version: '0.1.0', sha256: 'e'.repeat(64) }] }, host('Windows', 'AMD64'))).toBeNull()
+    for (const [os, arch] of [['Windows', 'x86'], ['Windows', 'x86_64'], ['Linux', 'arm64'], ['Darwin', 'aarch64'], ['Linux', 'armv6l'], ['Linux', 'armv7l'], ['Linux', 'armv8l'], ['FreeBSD', 'x86_64'], ['', '']]) {
       expect(manifestSha256ForHost(json, host(os, arch)), `${os}/${arch}`).toBeNull()
     }
     // A record satisfies the pair: it keeps the host's own answers beside its other fields.
@@ -284,13 +305,22 @@ describe('the host helper table: four rows, each found by its own system and arc
 // from fixed offsets. The packaging check (scripts/verify-bundled-helper.mjs)
 // holds the same table and adds the static rule.
 describe('the host helpers: what the app reads, each row by its own kind of file', () => {
+  /** Each Windows row's three files (2.1.3-beta.30): its helper, and the two console files beside it. */
+  const WIN = { 'windows-x64': windowsRowFiles(PE_X64), 'windows-arm64': windowsRowFiles(PE_ARM64) } as const
   /** One file per row, each a different program, as the build jobs make them. */
   const FILES: Partial<Record<HostRowId, Buffer>> = {
     'linux-x64': buildElf({ body: [1, 1] }),
     'linux-arm64': buildElf({ machine: 183, body: [2, 2] }),
     'darwin-arm64': buildMacho({ body: [4, 4] }),
     'darwin-x64': buildMacho({ cpu: MACHO_CPU_X86_64, body: [5, 5] }),
+    'windows-x64': Buffer.from(WIN['windows-x64'].helper),
+    'windows-arm64': Buffer.from(WIN['windows-arm64'].helper),
   }
+  /** Every file each row carries, by its dev place: the helper, and a Windows row's two console files. */
+  const bySource = (): Record<string, Buffer> => Object.fromEntries(HOST_HELPER_ROWS.flatMap((r) => [
+    [r.dev, FILES[r.id]!] as [string, Buffer],
+    ...(r.extraFiles ?? []).map((f): [string, Buffer] => [f.dev, Buffer.from(WIN[r.id as keyof typeof WIN][f.path.endsWith('.dll') ? 'dll' : 'console'])]),
+  ]))
   /** The 32-bit ARM Linux row as it was before its HOLD (2.1.3-beta.29, plan step L5.11: no CI leg could run its file). It
    *  is not in the table, but its file check stays in the app (hostHelperFileFits) and in the packaging check
    *  (hostFileProblems), so the row's return is one row; the check is tested here on this row of its own. */
@@ -306,8 +336,10 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     put(bundledHostHelperPaths(where, HOST_HELPER_ROWS[0]).manifest, manifest)
   }
 
-  it('the app\'s table and the packaging script\'s table are the same four rows, in the same order', () => {
-    expect(HOST_HELPER_ROWS.map((r) => ({ id: r.id, os: r.os, path: r.path, source: r.dev, check: { ...r.check } }))).toEqual(HOST_HELPERS.map((h: { id: string; os: string; path: string; source: string; check: object }) => ({ id: h.id, os: h.os, path: h.path, source: h.source, check: h.check })))
+  it('the app\'s table and the packaging script\'s table are the same six rows, in the same order, each with the same files beside its helper', () => {
+    type ScriptRow = { id: string; os: string; path: string; source: string; check: object; extraFiles?: Array<{ path: string; source: string }> }
+    expect(HOST_HELPER_ROWS.map((r) => ({ id: r.id, os: r.os, path: r.path, source: r.dev, check: { ...r.check }, extraFiles: (r.extraFiles ?? []).map((f) => ({ path: f.path, source: f.dev })) }))).toEqual(HOST_HELPERS.map((h: ScriptRow) => ({ id: h.id, os: h.os, path: h.path, source: h.source, check: h.check, extraFiles: (h.extraFiles ?? []).map((f) => ({ path: f.path, source: f.source })) })))
+    expect(HOST_HELPER_ROWS.filter((r) => r.extraFiles).map((r) => r.id)).toEqual(['windows-x64', 'windows-arm64'])
   })
 
   it('each row\'s file is accepted by its own row and refused by every other row', () => {
@@ -404,6 +436,14 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       ['a 64-bit ELF cut inside its header', buildElf().subarray(0, 63)],
       ['a universal Mach-O', buildFatMacho([FILES['darwin-arm64']!, FILES['darwin-x64']!])],
       ['a Windows program', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100)])],
+      // 2.1.3-beta.30: each Windows row's console files, and Windows files no row takes.
+      ['an x64 console library', Buffer.from(WIN['windows-x64'].dll)],
+      ['an x64 console program', Buffer.from(WIN['windows-x64'].console)],
+      ['an arm64 console library', Buffer.from(WIN['windows-arm64'].dll)],
+      ['an arm64 console program', Buffer.from(WIN['windows-arm64'].console)],
+      ['a 32-bit Windows program', Buffer.from(buildPe({ plus: false, imports: ['kernel32.dll'] }).bytes)],
+      ['a 32-bit Windows program that says x64', Buffer.from(buildPe({ plus: false, machine: PE_X64, imports: ['kernel32.dll'] }).bytes)],
+      ['an x64 program cut inside its optional header', FILES['windows-x64']!.subarray(0, 0x40 + 24 + 111)],
       ['an empty file', Buffer.alloc(0)],
     ]
     for (const [label, cpu] of [['arm64', undefined], ['x86-64', MACHO_CPU_X86_64]] as const) {
@@ -434,6 +474,8 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       'linux-armv7': ['the good linux-armv7 file', 'a 32-bit ARM ELF with an INTERP header and a NEEDED entry', 'a 32-bit ARM ELF with the double-float bit set as well'],
       'darwin-arm64': ['the good darwin-arm64 file', 'an arm64 Mach-O whose signature comes first', 'an arm64 Mach-O whose one command is an 8-byte signature'],
       'darwin-x64': ['the good darwin-x64 file', 'an x86-64 Mach-O whose signature comes first', 'an x86-64 Mach-O whose one command is an 8-byte signature'],
+      'windows-x64': ['the good windows-x64 file', 'an x64 console library', 'an x64 console program'],
+      'windows-arm64': ['the good windows-arm64 file', 'an arm64 console library', 'an arm64 console program'],
     }
     expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(HOST_HELPERS.map((h: { id: string }) => h.id))
     // Each row of the table with the packaging check's check for it, and the held 32-bit ARM row's check on both sides.
@@ -463,19 +505,18 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       })
       expect(await readBundledHostHelpers(where)).toEqual({ ok: true, helpers: want })
       for (const h of want) expect(await readBundledHostHelper(bundledHostHelperPaths(where, row(h.id)), row(h.id))).toEqual({ ok: true, helper: h })
-      // Its own place: a package's is resources/helper/<id>/aicc-helper, a dev run's the row's dev place.
+      // Its own place: a package's is resources/helper/<id>/<its file>, a dev run's the row's dev place.
       for (const r of HOST_HELPER_ROWS) {
-        expect(bundledHostHelperPaths(where, r).file).toBe(isPackaged ? join(root, 'helper', r.id, 'aicc-helper') : join(root, ...r.dev.split('/')))
+        expect(bundledHostHelperPaths(where, r).file).toBe(isPackaged ? join(root, 'helper', r.id, r.os === 'Windows' ? 'aicc-helper.exe' : 'aicc-helper') : join(root, ...r.dev.split('/')))
       }
     })
   }
 
   for (const isPackaged of [false, true]) {
-    it(`reads the manifest the writer makes for all four, each file by its own hash (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
+    it(`reads the manifest the writer makes for every row, each helper by its own hash (${isPackaged ? 'a package' : 'a dev run'})`, async () => {
       const where = { isPackaged, resourcesPath: tempRoot(), appPath: '' }
       if (!isPackaged) where.appPath = where.resourcesPath
-      const bySource = Object.fromEntries(HOST_HELPER_ROWS.map((r) => [r.dev, FILES[r.id]!]))
-      const made = hostHelperManifest(bySource, CARGO) as { problems: string[]; text?: string }
+      const made = hostHelperManifest(bySource(), CARGO, { package: 'win' }) as { problems: string[]; text?: string }
       expect(made.problems).toEqual([])
       lay(where, FILES, made.text!)
       const r = await readBundledHostHelpers(where)
