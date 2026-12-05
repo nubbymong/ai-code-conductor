@@ -30,6 +30,13 @@ The install's `postinstall` (`scripts/postinstall-native.mjs`) gets node-pty and
 
 `npm run package` (and `package:win`, `package:store`) packages those binaries as they are installed (`--config.npmRebuild=false`, as `release.yml` does), then `npm run verify:package` checks them in `dist/`.
 
+A Windows package holds two apps, x64 and arm64, in one installer (from 2.1.3-beta.30). Before `npm run package` or `package:win` on an x64 PC, put in place what `release.yml`'s `build-windows` lays out:
+
+- each app's helper: `helper/target/app-win-x64/aicc-helper.exe` (your `cargo build --release --locked` in `helper/`, copied there) and `helper/target/app-win-arm64/aicc-helper.exe` (the `helper-windows-arm64` artifact of a Helper run), with the host rows `npm run verify:helper` names when one is missing;
+- the arm64 app's native packages that npm skips on an x64 PC: `node scripts/fetch-locked-arch-packages.mjs --os win32 --cpu arm64` (each at the version and SHA-512 `package-lock.json` pins).
+
+Both scripts run electron-builder through `scripts/with-7z-filter.mjs`, which packs each app with the 7z filter BCJ, as `release.yml` does: with 7-Zip's own choice the installer leaves every arm64 program and library out of the install and still reports success. It refuses any other `ELECTRON_BUILDER_7Z_FILTER`. Run `electron-builder --win` some other way and the installer it makes must not be shipped.
+
 ## Project Structure
 
 ```
