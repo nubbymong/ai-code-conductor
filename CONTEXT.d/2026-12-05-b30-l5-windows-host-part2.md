@@ -25,14 +25,16 @@ What changed, and why:
   wait (3 s) and one more try, then `file-in-use`.
 - The standard input reader (fact F4): install reads standard input through the overlapped
   handle reader F4 measured as correct (`FileStream` on the standard input handle, opened for
-  overlapped reads, then `ReadToEnd`). If the handle refuses overlapped reads it falls back to
-  a synchronous `FileStream`. It never reads the console stream, which F4 showed can lose or
-  alter bytes. With no such type it refuses (`no-stdin-reader`). Only install reads standard
-  input. The anchor does not carry this reader: with its two starts it would not fit the
-  2900-character budget. It waits instead through the helper's own `__echo` mode, a second
+  overlapped reads, then `ReadToEnd`). The handle comes from mscorlib's `Win32Native.GetStdHandle`,
+  a member that is not public, found by reflection (weighed in the fix round below). If the
+  handle refuses overlapped reads it falls back to a synchronous `FileStream`. It never reads
+  the console stream, which F4 showed can lose or alter bytes. With no such type, or no such
+  member on it, it refuses (`no-stdin-reader`) before anything is read. Only install reads
+  standard input. The anchor does not carry this reader: with its two starts it would not fit
+  the 2900-character budget. It waits instead through the helper's own `__echo` mode, a second
   start that reads standard input with the same Rust reader the bridge uses and ends when the
-  input ends. The part 1 rule stands: each script stays within the budget, and work is split
-  over more execs.
+  input ends (two recorded exceptions, in the fix round below). The part 1 rule stands: each
+  script stays within the budget, and work is split over more execs.
 - L5.5 version, selftest, list, hold, anchor, bridge, unsession, remove and sweep. Before every
   start, each launcher hashes the three files and checks one launch hash. The launch hash is
   the SHA-256 of the three SHA-256s in .NET `BitConverter` form (upper-case pairs joined by
@@ -53,8 +55,10 @@ What changed, and why:
   first connection. The Windows probe gets the two CLI names as its `L` value. A machine of the
   other system, either way, is asked again before anything is sent (S4). The new question has
   its own one-time token, its row's files only, the machine's mark and system line, and the
-  sentence why. The machine's own architecture answer, else the process's, picks the row by
-  equality (C8), so an x64 PowerShell on an arm64 machine takes the arm64 row. The record
+  sentence why. PowerShell's own (the process's) architecture answer picks the row by
+  equality (C8), so an x64 PowerShell on an arm64 machine takes the x64 files, which run
+  there under emulation as that PowerShell does; when the machine's answer differs, the log
+  names both. Each file is found by its manifest path, whatever its row's order. The record
   keeps the system, that answer, the home folder (a non-ASCII one, and one with a space, read
   back from the store), the ssh shell, SystemRoot, no Path, the three hashes and the
   self-test's job reading (`outside` is `left`, `inside` is `stayed`). The record's shell is
@@ -76,7 +80,9 @@ What changed, and why:
   is one quiet system line (system, architecture, and "SSH shell <name>" on Windows) and one
   quiet line of what runs there (the CLIs, then the helper's version), with no helper-route
   line. One spacing scale: 4 px inside a part and 12 px between parts. A Windows card's kept
-  line is muted; its not-kept line is a warning with a triangle and names no logind. The Add
+  line is muted; its not-kept line is the short sentence "SSH Persistent tabs are not kept here
+  (no re-attach).", muted, after a triangle in the warning colour, with the rest as its hover
+  text and read after it, and names no logind. The Add
   card shows the question's Windows lines with Details closed, and the asked-again card shows
   the machine's mark, its system line and the sentence why before the question. Linux and Mac
   cards take the same two lines, as the approved page draws them.
@@ -113,11 +119,90 @@ For L9 (user docs): with OpenSSH 10.6 or later on this computer, a `DOMAIN\user`
 before the question (C14); `user@domain` works.
 
 Open points: the session, kept-list and review callers (lanes L6 and L8) must pass
-`launchHash(m)` and the record's script host to every Windows launcher. Until they do, a
-Windows session start reports a hash mismatch, which is safe but does not run. The Windows
+`launchHash(m)` and the record's script host to every Windows launcher. Until they do, those
+callers send their POSIX scripts to a Windows machine (`session.ts` calls `runScript` with no
+host, and so does `host-reads.ts`); PowerShell there does not run them, so they get no answer,
+not an `AICC-HASH` 97. This is safe but does not run. Before L6, a switch-on Claude Code tab to
+a Windows machine never gets that far: `remote-launch.ts` refuses the Windows home's helper
+path for a status line or hook command, so the tab takes the usual path with that reason. L8.1's
+`signOutForRemove` (`index.ts`) runs the POSIX account scripts too; until a Windows `signout`
+script is in the table, Remove on a Windows machine skips that step (the guard in
+`machines.ts`'s remove, pinned by a test) instead of waiting on a script that cannot answer.
+The usual-path notes in `remote-launch.ts` still say "not on the PATH of its login shell
+there" for a Windows machine; that wording is L6's. The Windows
 probe reads no CLI versions, so a Windows card shows the CLIs found without their versions
 until a reader is added. The anchor's run on a real machine is the CI leg's (L7); here it is
 covered by its parse, its pinned text and its line tests. The second probe is never a first
 connection, so it accepts no new host key; where the user signs in with a password they type
 (a machine whose configs keep none the app can use), its ssh may ask for it once more, which
 this part does not change.
+
+### Fix round (the independent review's 16 findings, all fixed)
+
+- F1: every card's session rows are one 40 px row of one shared grid (name 176 px, the
+  account and kind, state 124 px, buttons 144 px, 16 px apart), one under another, with the
+  list's rule and the rows' text on the 56 px text edge, the section 12 px under the head, no
+  badge, and 8 px under the last row of a card that ends with them. `SessionColumns`, the
+  column maths and `TerminalBadge` are gone; This computer's card uses the same parts.
+- F2: the not-kept line is the approved short sentence; the rest is its hover text and read
+  after it; the line is muted and only its triangle takes the warning colour. Notes sit 4 px
+  under the facts.
+- F3: C8 picks the row by PowerShell's own process answer (see L5.4 above), and finds each file
+  by its manifest path, not by its place in the row.
+- F4: the Windows sweep counts only `*.json*` entries in the store, as the sh sweep does.
+- F5: Remove deletes everything but the owner file first, then the owner file and the folder.
+  A file in use gets one bounded wait (3 s) and one more try, then `file-in-use`, which the
+  card says in S5's words ("a file in the helper's folder there is in use", and to press
+  Remove again).
+- F6: `index.ts` reads no tmux standing (sessionUnderTmux, restoredUnmarked, configUnderTmux)
+  for a tab on a Windows machine, which has no tmux.
+- F7: the Add card's question is a part under the head on the text edge: the sentence why, the
+  question (medium weight) and its quiet lines as one 4 px group, the buttons 12 px under it,
+  Details 12 px under them, each Details line its own paragraph.
+- F8: the architecture is plain quiet text after a dot; the shell and helper facts say what they
+  are on hover.
+- F9: install makes each folder one level at a time and checks each private as it goes, the
+  owner file written only into a folder just checked.
+- F10 and F13: a Windows card and its answers say `AppData\Local\aicc`, not `~/.aicc` (Remove's
+  questions, the not-answering answer, the forget answer); the no-CLI and no-Claude notes say
+  "its Path or in the usual places", not "the PATH of its login shell"; the POSIX ask-again
+  line says "the one for this machine".
+- F11: the reader's weighing, below; a type with no `GetStdHandle` member is refused too.
+- F12: the corrected hand-off is in the open points above.
+- F14: the anchor's two exceptions, below.
+- F15: the upload names come from the manifest paths (`windowsFilesOf`), and a test pins that
+  the manifest's console-file order and the launch hash's order agree.
+- F16: Details is two paragraphs where it was one sentence; commit refuses with
+  `folder-not-private`; a row with console files names its helper folder by its version and the
+  first 12 hex digits of its launch hash, so a changed console file gets a new folder.
+
+ADR-009, item 7 (the standard input reader): install reads the upload through an overlapped
+`FileStream` on the handle from mscorlib's `Win32Native.GetStdHandle`, a member that is not
+public, found by reflection. Weighed against F4's other measured route, a native program that
+reads standard input: at install no program of the app's is on the machine yet (the helper is
+what is being uploaded), and running anything else there means trusting a program the app did
+not put there and cannot hash first. The caveat: the member holds only under Windows
+PowerShell 5.1 on .NET Framework 4.x, every C1 command's runtime, and a .NET Framework update
+could rename or remove it. That fails closed: with no such type or member the install refuses
+with `no-stdin-reader` before anything is read, writes nothing, and the card says so. The
+anchor, which runs after the helper is in place and hashed, reads through the helper.
+
+The anchor's two exceptions to "hash the three files before every start" (plan section 13),
+for the plan's owner: its second start (the wait) is not hashed again, because the three hashes
+take some 400 characters and the anchor in form 2 is within 20 of the budget; it starts the
+same file the first start hashed moments before, in a folder checked private. And the wait is
+the helper's `__echo`, its self-test child, which the helper does not offer as a public
+command; a named wait mode is the helper lane's (L4) to add.
+
+Correction: the message of commit 922c7a0e1 says both of its new tests failed before it. Only
+the folder test did; the order test is a guard for an invariant that already held. It goes red
+under a mutant that swaps the console-file order (4 tests fail).
+
+Proof for this round: the PowerShell 5.1 flow run again in a scratch folder passes every check,
+and the lane's old scripts fail its six new cases: the sweep with only the store's lock file
+and the sweep with a record being written (F4), Remove with a file in use and the Remove after
+it (F5), and install through a junction at the aicc folder and at the device folder, where
+nothing may be made or written in the junction's target (F9). Each new or changed test was
+seen red without its fix: 42 mutants (13 in `machines.ts` and `manifest.ts`, 28 in the cards,
+1 for the order) and two whole-fix reverts (the scripts' tests, 5 fail; the route's two new
+tests).
