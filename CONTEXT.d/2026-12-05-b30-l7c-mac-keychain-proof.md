@@ -27,7 +27,9 @@ safeStorage and the Keychain was held by no check.
   the keychain's path.
 - tests/e2e/remote-app-machine.spec.ts: the saved-password case runs on Linux and macOS. Before
   the first start it gives the app's own home (a folder of the run's) the same default and
-  search list, in case macOS reads them under HOME. The password is saved in the second start
+  search list: the macos-arm64 run (47568698036) showed that an isolated HOME starts with an empty
+  keychain list (app-home-keychain.was = []) while the account's own list already held the run's
+  keychain, so the app's home must be given it. The password is saved in the second start
   (keep-store-choice.cjs loaded), the app is quit with no tab open, and the third start adds,
   checks and opens the password-only machine with what it reads back, so the key comes from the
   Keychain in a new process with a new Electron user-data folder. On macOS the readings name the
@@ -39,7 +41,10 @@ safeStorage and the Keychain was held by no check.
 - Statements corrected: the spec's header, the live file's header
   (tests/live/remote-password.live.ts), ci.yml's macOS comments and its summary line, and part
   2a's fragment (two places marked superseded) no longer say the Keychain read is not proved.
-  The summary keeps one line for what is still not reached.
+  The summary keeps one line for what is still not reached. The edit to part 2a's fragment is a
+  deliberate exception to the README's rule of leaving another entry's fragment alone: the
+  aggregate PR's not-proved list is drawn from these fragments, and an unmarked "not exercised
+  by any CI check" line there would mislead it.
 
 ADR-009 notes for #320 (plan section 9, item 5: saved passwords read on macOS):
 

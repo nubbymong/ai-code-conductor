@@ -37,8 +37,10 @@
  * user's login keychain is, and the only keychain it searches (so no search
  * reaches the runner's login keychain, whose lock the run does not control),
  * and this file gives the app's own home (a folder of the run's,
- * isolated-env.ts) the same default and search list, in case macOS reads a
- * user's keychain list under HOME. The readings
+ * isolated-env.ts) the same default and search list: the macos-arm64 run
+ * showed that an isolated HOME starts with an empty keychain list
+ * (app-home-keychain.was = []), so the app's home must be given the run's
+ * keychain. The readings
  * name the item of Electron's storage key found there after the save (its
  * service and account, read by `security find-generic-password` without -g
  * or -w, so never its secret), and, as a control, whether the first start,
@@ -205,8 +207,9 @@ const keychainsOf = (home?: string) => ({
  * Give the app's own home the keychain set-up the job gave the account: the
  * run's keychain its default and the only one in its search list. The app's
  * HOME is a folder of the run's (isolated-env.ts), where nothing names a
- * keychain, in case macOS reads a user's keychain list under HOME; where it
- * reads the account's own list instead, this sets what the job set already.
+ * keychain: the macos-arm64 run showed that such a HOME starts with an empty
+ * keychain list (app-home-keychain.was = []) while the account's own list
+ * already held the run's keychain, so the app's home must be given it here.
  * Before the first start, so no start of the app finds no default keychain.
  */
 function useRunKeychain(home: string): { was: string[]; now: { default: string | null; list: string[] } } {
