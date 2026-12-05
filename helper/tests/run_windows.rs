@@ -690,8 +690,8 @@ fn a_line_for_any_other_program_or_that_is_not_one_is_refused_and_starts_nothing
     let mark = dir.join("started");
     let make = format!("\"{}\" /d /s /c \"type nul > {}\"", cmd(), mark.display());
     let root = std::env::var("SystemRoot").expect("SystemRoot is set");
-    let other_cmd = format!("{root}\SysWOW64\cmd.exe");
-    let slashed = cmd().replace('\', "/");
+    let other_cmd = format!("{root}\\SysWOW64\\cmd.exe");
+    let slashed = cmd().replace('\\', "/");
     let here = folder();
     let twice = {
         let line = Value::str(&make);
