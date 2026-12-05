@@ -795,7 +795,11 @@ jobs:
       # checked by the installer's rule: a valid signature, the exact leaf
       # loaded above, and a timestamp. The console files are Microsoft's and
       # are not signed again: each must carry a valid signature of
-      # Microsoft's. The manifest is written after this step, so it hashes the
+      # Microsoft's. One that is unsigned, or signed by anyone else, stops the
+      # release: plan C6 would sign it here, and this step fails closed instead,
+      # so a bad node-pty bump is never given our publisher's signature without
+      # a person deciding it (node-pty ships all four signed today, plan F20).
+      # The manifest is written after this step, so it hashes the
       # signed bytes; on an unsigned dev build it hashes the unsigned ones.
       - name: Sign the Windows host helpers
         if: env.HAS_SIGNING == 'true'
@@ -873,13 +877,13 @@ jobs:
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
-      # On Windows that is the signed aicc-helper.exe, every host row's files
-      # (the two static Linux helpers, the two macOS helpers, and the two
-      # Windows host helpers with their console files) and the manifest, whose
-      # hashes must be the packaged files'; each file is also checked for its
-      # row's machine type, by reading it.
+      # The package carries the app's session helper (on Windows the signed
+      # aicc-helper.exe), every host row's files (the two static Linux helpers,
+      # the two macOS helpers, and the two Windows host helpers with their
+      # console files) and the manifest, and nothing else of helper/
+      # (scripts/verify-bundled-helper.mjs). Each file's hash is the manifest's
+      # and its machine type is its row's, checked by reading it; a package
+      # missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
@@ -972,6 +976,16 @@ jobs:
       # no concept of a prerelease suffix, so `-beta.N` is dropped. Two betas on
       # the same base version therefore produce the SAME package version; bump the
       # base before submitting a second one to the Store.
+      #
+      # Since 2.1.3-beta.30 this x64 package carries the Windows on Arm host
+      # helper and its two console files (windows-arm64 under resources/helper):
+      # win.extraResources feeds every win target. Store certification may
+      # reject PE files of another architecture in an x64 package; this step
+      # is continue-on-error and a submission is by hand, so the cost is a
+      # rejected submission, not a broken release. Open for the release dry
+      # run (CONTEXT.d/2026-12-05-b30-l3-packaging.md): run the App
+      # Certification Kit on the .appx, or decide whether the Store package
+      # leaves that row out.
       - name: Package Microsoft Store MSIX
         id: msix
         continue-on-error: true
@@ -1180,8 +1194,12 @@ jobs:
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
+      # The package carries the app's session helper, every host row's files
+      # (the two Linux helpers, the two macOS helpers, and the two Windows host
+      # helpers with their console files) and the manifest, and nothing else of
+      # helper/ (scripts/verify-bundled-helper.mjs). Each file's hash is the
+      # manifest's and its machine type is its row's, checked by reading it; a
+      # package missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 
@@ -1369,8 +1387,12 @@ jobs:
       - name: Verify native modules unpacked
         run: npm run verify:package
 
-      # The package carries the session helper and nothing else of helper/
-      # (scripts/verify-bundled-helper.mjs): a package without it fails here.
+      # The package carries the app's session helper, every host row's files
+      # (the two Linux helpers, the two macOS helpers, and the two Windows host
+      # helpers with their console files) and the manifest, and nothing else of
+      # helper/ (scripts/verify-bundled-helper.mjs). Each file's hash is the
+      # manifest's and its machine type is its row's, checked by reading it; a
+      # package missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
 

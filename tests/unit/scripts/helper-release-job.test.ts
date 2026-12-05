@@ -497,6 +497,53 @@ describe('release.yml: the macOS and Linux packages carry every host row too, th
     }
     expect(release.on.workflow_dispatch.inputs.dry_run.description).toBe('Dry run: build + sign + verify the Windows, macOS and Linux packages — no tag, no release')
   })
+
+  it('the operator guide says what a dry run does as the workflow does it: all three packages, the macOS one notarized, and says how the host helpers are signed', () => {
+    const guide = read('docs/code-signing.md')
+    // The paragraph that follows the dry-run command: it must not call the run Windows-only.
+    const para = /dry_run=true\n```\n\n([\s\S]*?)\n\n/.exec(guide)?.[1] ?? ''
+    expect(para.length).toBeGreaterThan(0)
+    expect(para).not.toMatch(/Windows installer only|no macOS or\s+Linux jobs/)
+    for (const word of ['Windows', 'macOS', 'Linux', 'notarized', 'no tag, no release']) expect(para.replace(/\s+/g, ' ').toLowerCase(), word).toContain(word.toLowerCase())
+    // A dry run really does build the two other packages: neither job is cut by the dry_run input.
+    for (const id of ['build-macos', 'build-linux']) expect(release.jobs[id].if, id).toBeUndefined()
+    // The guide names the explicit signing step of the Windows host helpers and the macOS one's identity.
+    expect(guide).toContain(`"${SIGN_WIN}"`)
+    expect(guide).toMatch(/build-macos signs the two Mac host helpers/)
+  })
+
+  it('the comments in release.yml say what the packages carry now: each package\'s helper check names every host row\'s files, and the Store package step records the arm64 files it carries', () => {
+    const lines = read('.github/workflows/release.yml').split('\n')
+    /** The unbroken comment block above each step of that name, one string per step. */
+    const commentAbove = (stepName: string): string[] =>
+      lines.flatMap((l, i) => {
+        if (l.trim() !== `- name: ${stepName}`) return []
+        const block: string[] = []
+        for (let j = i - 1; j >= 0 && lines[j].trim().startsWith('#'); j--) block.unshift(lines[j].trim().replace(/^#\s?/, ''))
+        return [block.join(' ')]
+      })
+    const checks = commentAbove('Verify the session helper is packaged')
+    expect(checks, 'one per package job').toHaveLength(3)
+    for (const c of checks) {
+      expect(c).toContain("every host row's files")
+      expect(c).toContain('manifest')
+      expect(c).not.toContain('nothing else of helper/ (scripts/verify-bundled-helper.mjs): a package without it fails here')
+    }
+    const store = commentAbove('Package Microsoft Store MSIX')
+    expect(store).toHaveLength(1)
+    expect(store[0]).toContain('windows-arm64')
+    expect(store[0]).toContain('App Certification Kit')
+  })
+
+  it('the Windows console files fail closed: the signing step has no second signing call for them, and a console file that is not Microsoft\'s valid, timestamped signature stops it, as the packaged check does', () => {
+    const run = step(release.jobs['build-windows'], SIGN_WIN).run ?? ''
+    // The one signtool call is the helpers' (the other test pins its text); the console loop only reads.
+    const consoleLoop = run.slice(run.indexOf('foreach ($file in $console)'))
+    expect(consoleLoop).not.toContain('$signtool')
+    for (const rule of ["if ($cs.Status -ne 'Valid') { throw", "-notlike 'CN=Microsoft Corporation, O=Microsoft Corporation, *') { throw", 'if (-not $cs.TimeStamperCertificate) { throw']) expect(consoleLoop, rule).toContain(rule)
+    const text = read('.github/workflows/release.yml')
+    expect(text).toContain('this step fails closed instead')
+  })
 })
 
 describe('ci.yml: the release/* test installer packages them the same way, in jobs of its own', () => {
