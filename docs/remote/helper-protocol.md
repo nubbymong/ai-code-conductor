@@ -1304,11 +1304,16 @@ as its parent; it was made in that time, after that process and before the
 helper; it still runs, as the helper's own user; it was made at least 6 s
 before the helper (node-pty gives a program 5 s to start in its pseudoconsole,
 and until then a running terminal's host has no program); and it is the console
-host of no process that still runs (each listed process's
-`ProcessConsoleHostProcess`; a process with no console answers its maker's pid
-instead, which keeps a host only when the host was made no later than that
-process: a host made after it was given the pid of a maker that had gone). The
-widened time can hold the host of a terminal started just before or after.
+host of no process that still runs and was made no earlier than the host (each
+listed process's `ProcessConsoleHostProcess`, read with when that process was
+made). A process made before the host never keeps it, whatever it answers: a
+terminal's program, and what it starts, are made after its host, so an older
+process names the host's pid only as a pid that has passed on to the host from a
+console host that had gone, as a maker's pid (a process with no console answers
+the pid of the process that made it), or after attaching to the console from
+outside the terminal. A process made with the host or after it, or at a time
+that could not be read, keeps it. The widened time can hold the host of a
+terminal started just before or after.
 What keeps a running terminal's host is
 those last two rules, not the time. Two terminals started within about 50 ms of
 each other whose programs have both ended get both hosts ended. Each host is
