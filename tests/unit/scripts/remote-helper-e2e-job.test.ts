@@ -1522,6 +1522,16 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(input).toBeDefined()
     expect(input).toMatchObject({ type: 'boolean', required: false, default: false })
     expect((input as { description?: string }).description).toMatch(/L7\.1/)
+    // The comment at the top that says which input starts which job names it too.
+    const head = read('.github/workflows/ci.yml').split('\n  workflow_dispatch:\n')[0]
+    expect(head.replace(/\n\s*#\s*/g, ' ')).toContain('remote-host-facts and remote-host-facts-linux when remote_host_facts is set')
+  })
+
+  it('sits in the e2e block plan section 8 gives to lane L7: directly before the Remote helper e2e jobs, away from the Helper jobs', () => {
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('remote-host-facts-linux')).toBe(ids.indexOf('remote-host-facts') + 1)
+    expect(ids.indexOf('remote-helper-e2e')).toBe(ids.indexOf('remote-host-facts-linux') + 1)
+    for (const id of ['helper', 'helper-linux-arm64', 'helper-darwin']) expect(ids.indexOf(id), id).toBeGreaterThan(ids.indexOf('remote-helper-e2e-windows'))
   })
 
   it('is none of the required checks, not a Test job nor a Remote helper e2e leg, needed by no job, and not in release.yml or the release gate', () => {
@@ -1875,6 +1885,23 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(install.env).toMatchObject({ CLAUDE_VERSION: '2.1.332', CLAUDE_PACKAGE: '${{ steps.claudepkg.outputs.package }}', PREFIX: 'C:\\aicc-e2e\\claude' })
     expect(String(install.run)).toContain('--ignore-scripts')
     expect(winStep('Locate the installed Claude Code').env).toEqual({ CLAUDE_PACKAGE: '${{ steps.claudepkg.outputs.package }}', PREFIX: 'C:\\aicc-e2e\\claude' })
+  })
+
+  it('keeps the real Claude Code off the accounts\' Path, reached by its own path as on Linux, and says why (a recorded departure from L7.2\'s text)', () => {
+    const prefix = String(winStep('Install Claude Code 2.1.332 into its own prefix').env?.PREFIX)
+    const sign = winStep('Sign in as each account')
+    const bin = String(sign.env?.ACCOUNT_BIN)
+    const folder = (p: string) => p.replace(/\\+$/, '').toLowerCase()
+    expect(folder(prefix)).not.toBe(folder(bin))
+    expect(folder(prefix).startsWith(`${folder(bin)}\\`)).toBe(false)
+    expect(folder(bin).startsWith(`${folder(prefix)}\\`)).toBe(false)
+    // Nothing of the real CLI is copied into the accounts' folder; the sign-in step reaches it by its path.
+    expect(String(winStep('Put the fake CLI').run)).not.toMatch(/claudebin|aicc-e2e\\claude/)
+    expect(sign.env?.ACCOUNT_REAL_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
+    // The departure and its reason are written down beside the install step.
+    const text = read('.github/workflows/ci.yml').replace(/\n\s*#\s*/g, ' ')
+    expect(text).toContain('a second `claude` there would meet the fake claude.exe under the same name')
+    expect(text).toContain('It is reached by its absolute path instead (ACCOUNT_REAL_CLAUDE below), as the Linux restart check reaches the real CLI (REMOTE_RESTART_CLAUDE)')
   })
 
   it('puts the fake CLI as claude.exe and the stand-in Codex as a shim in one folder every account can read, and nothing of the runner\'s own temp folder', () => {
