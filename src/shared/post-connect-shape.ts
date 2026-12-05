@@ -452,15 +452,29 @@ export function windowsSimpleCommands(text: string, shell: WindowsPostConnectShe
 const windowsNameOf = (word: string): string => word.slice(Math.max(word.lastIndexOf('\\'), word.lastIndexOf('/')) + 1).toLowerCase().replace(/\.exe$/, '')
 
 /** PowerShell's parameters (Windows PowerShell 5.1 and PowerShell 7) that
- *  take the next word, by the prefixes it accepts for each. */
-const POWERSHELL_VALUED = ['executionpolicy', 'ex', 'ep', 'windowstyle', 'w', 'inputformat', 'if', 'outputformat', 'of', 'o', 'psconsolefile', 'version', 'v', 'configurationname', 'config', 'workingdirectory', 'wd', 'settingsfile', 'custompipename']
+ *  take the next word, each with the fewest letters either accepts for it
+ *  (the fewer where the two differ: `-in` is 5.1's -InputFormat), and their
+ *  short names. Lane L6's fix round (review MINOR): every shortened form, not
+ *  only the ones listed before (`-inp` was read as a script). */
+const POWERSHELL_VALUED: ReadonlyArray<readonly [string, number]> = [
+  ['executionpolicy', 2], ['ep', 2], ['windowstyle', 1], ['inputformat', 2], ['if', 2], ['outputformat', 1], ['of', 2],
+  ['psconsolefile', 3], ['version', 1], ['configurationname', 6], ['configurationfile', 17], ['workingdirectory', 2], ['wd', 2],
+  ['settingsfile', 8], ['custompipename', 3], ['encodedarguments', 8], ['ea', 2],
+]
 /** Whether `name` (a parameter without its `-`, `--` or `/`) is `full` or a
  *  prefix of it at least `min` letters long, as PowerShell accepts one. */
 const powershellParam = (name: string, full: string, min: number): boolean => name.length >= min && full.startsWith(name)
+/** `-NoExit` in any form PowerShell takes. */
+const powershellNoExit = (word: string): boolean => {
+  const m = /^(?:--?|\/)([A-Za-z]+)(?::.*)?$/.exec(word)
+  return !!m && powershellParam(m[1].toLowerCase(), 'noexit', 3)
+}
 
 /** Whether a `powershell` or `pwsh` command opens a shell: one with
  *  `-NoExit` before what it runs, or with no `-Command`, `-File` or
- *  `-EncodedCommand` and no script or command as a word of its own. */
+ *  `-EncodedCommand` and no script or command as a word of its own. A word
+ *  read as a parameter's value that is itself `-NoExit` (5.1 and 7 read some
+ *  short forms apart) reads as `-NoExit`. */
 function powershellOpens(args: readonly string[]): boolean {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -471,7 +485,10 @@ function powershellOpens(args: readonly string[]): boolean {
     const name = m[1].toLowerCase()
     if (powershellParam(name, 'noexit', 3)) return true
     if (powershellParam(name, 'command', 1) || powershellParam(name, 'file', 1) || name === 'ec' || powershellParam(name, 'encodedcommand', 1)) return false
-    if (POWERSHELL_VALUED.includes(name) && !a.includes(':')) i++
+    if (POWERSHELL_VALUED.some(([full, min]) => powershellParam(name, full, min)) && !a.includes(':')) {
+      if (i + 1 < args.length && powershellNoExit(args[i + 1])) return true
+      i++
+    }
   }
   return true
 }
@@ -512,7 +529,11 @@ function wslOpens(args: readonly string[]): boolean {
  * the sh reader knows (opensShell): `bash` or `sh` with no command, `ssh`
  * with no command, the container and tmux ways in. A program is known by
  * its base name, case ignored, `.exe` dropped, so a full path with
- * backslashes, quoted or not, is read as its program.
+ * backslashes, quoted or not, is read as its program. Lane L6's fix round
+ * (review MINOR): cmd.exe's `/c` glued to its command (`cmd /cpwsh`), and a
+ * command after it in double quotes (`cmd /c "pwsh -NoExit"`, one word
+ * here), which cmd.exe reads again as a line; and PowerShell's interactive
+ * remote session (`Enter-PSSession`, `etsn`).
  */
 export function windowsOpensShell(input: readonly string[]): boolean {
   if (input.length === 0) return false
@@ -523,9 +544,14 @@ export function windowsOpensShell(input: readonly string[]): boolean {
       const run = args.findIndex((a) => /^\/[cCkKrR]/.test(a))
       if (run < 0) return true
       if (/^\/[kK]/.test(args[run])) return true
-      const rest = args.slice(run + 1)
-      return rest.length > 0 && windowsOpensShell(rest)
+      const glued = args[run].slice(2)
+      const rest = [...(glued !== '' ? [glued] : []), ...args.slice(run + 1)]
+      if (rest.length === 0) return false
+      return windowsOpensShell(rest) || (/\s/.test(rest[0]) && windowsCommandOpensShell(rest[0], 'cmd'))
     }
+    case 'enter-pssession':
+    case 'etsn':
+      return true
     case 'powershell':
     case 'pwsh':
       return powershellOpens(args)

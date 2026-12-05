@@ -76,6 +76,26 @@ describe('windowsCommandOpensShell: the ways in, by cmd.exe\'s and PowerShell\'s
     expect(windowsCommandOpensShell('echo a^&pwsh', 'cmd')).toBe(false)
     expect(windowsCommandOpensShell('echo a^&pwsh', 'powershell')).toBe(true)
   })
+
+  // Lane L6's fix round (review MINOR): ways in the reader missed, each read
+  // with both shells' quoting.
+  const opensNow = [
+    'cmd /c "pwsh -NoExit"', 'cmd /c "cd C:\\work & cmd /k"', 'cmd /d /s /c "powershell -NoLogo"', 'cmd /cpwsh', 'cmd /Cpowershell -NoLogo', 'cmd /kecho hi',
+    'powershell -in text', 'powershell -inp text', 'powershell -inputf text', 'pwsh -wo C:\\work', 'pwsh -cus pipe', 'pwsh -settings C:\\s.json', 'powershell -psc C:\\c.psc1', 'pwsh -outp text', 'pwsh -ea AAAA',
+    'pwsh -v -NoExit -c Get-Date', 'powershell -ex Bypass -noe -File C:\\s\\x.ps1',
+    'Enter-PSSession build-box', 'etsn -ComputerName build-box', 'enter-pssession.exe build-box',
+  ]
+  const endsNow = [
+    'cmd /c "echo hi & dir"', 'cmd /cdir', 'cmd /c "C:\\Program Files\\Tools\\x.exe" --go', 'cmd /c "C:\\Program Files\\x.exe"',
+    'powershell -inp text -File C:\\s\\x.ps1', 'pwsh -wo C:\\work -c Get-Date', 'pwsh -config x -Command Get-Date', 'pwsh -settings C:\\s.json -c Get-Date', 'powershell -ex Bypass C:\\s\\x.ps1',
+    'Exit-PSSession', 'Get-PSSession', 'New-PSSession build-box',
+  ]
+  for (const shell of both) {
+    it(`${shell}: a quoted or glued command after cmd /c, every short form of a value-taking parameter, and an interactive remote session`, () => {
+      for (const c of opensNow) expect(windowsCommandOpensShell(c, shell), c).toBe(true)
+      for (const c of endsNow) expect(windowsCommandOpensShell(c, shell), c).toBe(false)
+    })
+  }
 })
 
 describe('cmdCommandTakesTheLine: what cmd.exe would let take the CLI\'s start with it', () => {
