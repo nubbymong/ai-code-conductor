@@ -21,7 +21,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { RemoteMachinesState, RemoteSessionsState } from '../../../src/shared/remote-machines'
-import { REMOTE_NO_CLI_NOTE } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE } from '../../../src/shared/remote-machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -206,5 +206,36 @@ describe('a machine card\'s kept sessions', () => {
     install(state())
     await mount()
     expect(container.querySelectorAll('[data-testid="remote-machine-no-cli"]')).toHaveLength(0)
+  })
+
+  // 2.1.3-beta.30 (plan step L5.8; planning #531): a Check that passed with no
+  // Claude Code found says so in one quiet line on the card's left edge, in
+  // the muted colour the no-CLI line has (no new colour); only while the switch is on.
+  const noClaude = { ...machine, noClaudeNote: REMOTE_NO_CLAUDE_NOTE }
+  it('the no-Claude-Code line shows on the card while the switch is on, in the quiet colour', async () => {
+    install(state({ machines: [noClaude, { ...noCli, did: 'e'.repeat(32), label: 'Other' }] }))
+    await mount()
+    const line = container.querySelectorAll('[data-testid="remote-machine-no-claude"]')
+    expect(line).toHaveLength(1)
+    expect(line[0].textContent).toBe(REMOTE_NO_CLAUDE_NOTE)
+    expect(line[0].tagName).toBe('P')
+    // The no-CLI line's anatomy: its class and its muted colour, nothing new.
+    const other = container.querySelector('[data-testid="remote-machine-no-cli"]') as HTMLElement
+    expect(line[0].className).toBe(other.className)
+    expect((line[0] as HTMLElement).style.color).toBe('var(--text-muted)')
+    expect((line[0] as HTMLElement).style.color).toBe(other.style.color)
+  })
+
+  it('the no-Claude-Code line does not show with the switch off, nor on a card without one', async () => {
+    install(state({ switchOn: false, machines: [noClaude] }))
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-claude"]')).toHaveLength(0)
+  })
+
+  it('a card without the no-Claude-Code line shows none while the switch is on', async () => {
+    install(state())
+    await mount()
+    expect(container.querySelectorAll('[data-testid="remote-machine-no-claude"]')).toHaveLength(0)
   })
 })

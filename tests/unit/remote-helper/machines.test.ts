@@ -19,7 +19,7 @@ import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -1565,6 +1565,37 @@ describe('a machine where neither CLI is found', () => {
     expect(m.list()[0].codex?.path).toBe('/home/dev/.npm-global/bin/codex')
     expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+  })
+
+  // 2.1.3-beta.30 (plan step L5.8; planning #531): a Check that passes on a row
+  // with a vendor CLI build but finds no Claude Code says so on the card, in one
+  // quiet line, as its Claude Code tabs then do not go through the helper (the
+  // owner's rule: a fallback says why on the tab or on the card).
+  it('a machine on a row with a vendor CLI build whose Check passed and found no Claude Code says so on its card', async () => {
+    const otherOnly = { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' }
+    const { m, ssh } = await addedOn('x86_64', HELPER, otherOnly)
+    expect(m.list()[0]).toMatchObject({ claudePath: null, check: { ok: true } })
+    const v = m.views(() => SHA)[0]
+    expect(v).toMatchObject({ checked: true, noClaudeNote: REMOTE_NO_CLAUDE_NOTE })
+    expect(v.noCliNote).toBeUndefined()
+    expect(REMOTE_NO_CLAUDE_NOTE).toBe('Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.')
+    // No file of this build for its row, or another file there: its Check is not this build's, no line.
+    expect(m.views(() => null)[0].noClaudeNote).toBeUndefined()
+    expect(m.views(() => 'b'.repeat(64))[0].noClaudeNote).toBeUndefined()
+    // A Check that did not pass says its own reason, not this line.
+    ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
+  })
+
+  it('a machine where Claude Code is found has no such line, and a machine on the row with no vendor CLI build has its own line only', async () => {
+    const found = await addedOn('x86_64', HELPER, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
+    expect(found.m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(found.m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(found.m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
+    const none = await addedOn(ARCH, NO_CLI)
+    expect(none.m.views(() => SHA)[0]).toMatchObject({ checked: true, noCliNote: REMOTE_NO_CLI_NOTE })
+    expect(none.m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
   })
 
   it('the card line names what runs there and that none of it is kept', () => {

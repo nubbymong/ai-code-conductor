@@ -62,6 +62,14 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
  *  neither CLI. Such a machine passes its Check on the helper's
  *  self-test; only plain terminals run through the helper there, and none is
  *  kept (machines.ts views). */
+/** 2.1.3-beta.30 (plan step L5.8; planning #531): the card's line for a
+ *  machine whose last Check passed but found no Claude Code on the PATH of
+ *  its login shell (another assistant there passed it). Its Claude Code tabs
+ *  do not go through the session helper (a tab takes the usual SSH path, or
+ *  starts nothing and says so on the tab where only the helper may take
+ *  it); the owner's rule: a fallback says why on the tab or on the card. */
+export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
 
 /** One added machine, for its card. */
@@ -119,6 +127,10 @@ export interface RemoteMachineView {
    *  row with no vendor CLI build where its Check found neither CLI; absent
    *  anywhere else. */
   noCliNote?: string
+  /** 2.1.3-beta.30 (planning #531): REMOTE_NO_CLAUDE_NOTE, on a machine of a
+   *  row with a vendor CLI build whose last Check passed and found no Claude
+   *  Code; absent anywhere else. */
+  noClaudeNote?: string
 }
 
 /** planning #498: the CLIs' versions a machine's last Check found there, one

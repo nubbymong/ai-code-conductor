@@ -79,7 +79,7 @@ import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -847,6 +847,9 @@ export class RemoteMachines {
         // or another file; `want` is null when this build carries no file for the
         // row, and route.ts then sends its tabs the usual way, as 'noHelper').
         ...(want !== null && lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
+        // 2.1.3-beta.30 (planning #531): a Check that passed with no Claude
+        // Code found says so, as its tabs then do not go through the helper.
+        ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: REMOTE_NO_CLAUDE_NOTE } : {}),
       }
     })
   }
