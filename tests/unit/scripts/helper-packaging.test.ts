@@ -42,11 +42,22 @@ import yaml from 'js-yaml'
  * their bytes untouched. The mac package keeps its packager's signing off
  * every host file (`mac.signIgnore`): build-macos signs the two Mac host
  * helpers itself, before the manifest (plan choice C5).
+ *
+ * From 2.1.3-beta.30 (plan choice C13, step L10.1, planning #530) the one
+ * Windows installer carries two apps, x64 and arm64, and each app's own
+ * helper is of its package's architecture: the Windows helper entry takes
+ * resources/helper/aicc-helper.exe from helper/target/app-win-${arch}, which
+ * electron-builder expands for each package it makes (x64, arm64).
  */
 import { HOST_FILES } from '../../../scripts/verify-bundled-helper.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf-8')) as { build: Record<string, Record<string, unknown>>; scripts: Record<string, string> }
+
+/** The architectures the Windows installer packages (build.win.target's one nsis entry). */
+const WIN_ARCHS = ((pkg.build.win.target as Array<{ arch: string[] }>)[0]?.arch ?? []) as string[]
+/** electron-builder's `${arch}` in an extraResources path, as it expands it for one package. */
+const ARCH_MACRO = '${arch}'
 
 /** electron-builder's file globs, enough for the patterns this repo uses: `**` crosses folders, `*` does not. */
 function globToRegExp(pattern: string): RegExp {
@@ -115,6 +126,9 @@ const normPath = (p: string): string => p.replace(/\\/g, '/').replace(/^(?:\.\/)
  * filters are ignored, so the answer errs towards "it would ship".
  */
 function takes(entry: Entry, file: string): boolean {
+  // A root with `${arch}` is one root per package electron-builder makes
+  // (2.1.3-beta.30): it takes a file when any of the packages would.
+  if (entry.value.includes(ARCH_MACRO)) return WIN_ARCHS.some((a) => takes({ ...entry, value: entry.value.split(ARCH_MACRO).join(a) }, file))
   const root = normPath(entry.value)
   if (!entry.fileSet) {
     if (entry.value.startsWith('!')) return false
@@ -181,13 +195,19 @@ const HELPER_FILES = [
  * extraResources entry straight across (app-builder-lib fileMatcher copyFiles,
  * the `fromStat.isFile()` branch) and never runs it through the transformer
  * that signs each .exe, so 2.1.3-beta.6's first release build packaged an
- * unsigned helper and failed its Verify Windows signature step.
+ * unsigned helper and failed its Verify Windows signature step. From
+ * 2.1.3-beta.30 (plan C13) the Windows entry's folder is the package's
+ * architecture's (helper/target/app-win-${arch}); `file` is the x64 app's,
+ * and WIN_APP_HELPERS lists both.
  */
 const SHIPPED = {
-  win: { entry: { from: 'helper/target/release', to: 'helper', filter: ['aicc-helper.exe'] }, file: 'helper/target/release/aicc-helper.exe' },
+  win: { entry: { from: 'helper/target/app-win-${arch}', to: 'helper', filter: ['aicc-helper.exe'] }, file: 'helper/target/app-win-x64/aicc-helper.exe' },
   mac: { entry: { from: 'helper/target/release/aicc-helper', to: 'helper/aicc-helper' }, file: 'helper/target/release/aicc-helper' },
   linux: { entry: { from: 'helper/target/release/aicc-helper', to: 'helper/aicc-helper' }, file: 'helper/target/release/aicc-helper' },
 } as const
+
+/** The app's own helper of each Windows package (2.1.3-beta.30, plan C13): where its package takes it from. */
+const WIN_APP_HELPERS = { x64: 'helper/target/app-win-x64/aicc-helper.exe', arm64: 'helper/target/app-win-arm64/aicc-helper.exe' } as const
 
 /**
  * The five more files the Windows package carries: the static Linux helper
@@ -306,12 +326,34 @@ describe('the installer ships the release session helper and nothing else of hel
     expect(raw).toBeDefined()
     // A `from` that names the .exe itself takes the unsigned single-file path.
     expect(raw.from.endsWith('.exe')).toBe(false)
-    expect(existsSync(resolve(ROOT, raw.from)) ? statSync(resolve(ROOT, raw.from)).isDirectory() : true, 'from must be a folder when it exists').toBe(true)
+    for (const a of WIN_ARCHS) {
+      const from = resolve(ROOT, raw.from.split(ARCH_MACRO).join(a))
+      expect(existsSync(from) ? statSync(from).isDirectory() : true, `from must be a folder when it exists (${a})`).toBe(true)
+    }
     expect(raw.filter).toEqual(['aicc-helper.exe'])
     // Three win settings would stop the extraResources signer for this entry too.
     expect(pkg.build.win.signExecutable, 'signExecutable false stops the extraResources signer').not.toBe(false)
     expect(pkg.build.win.signAndEditExecutable, 'signAndEditExecutable false stops it too').not.toBe(false)
     expect(pkg.build.win.signExts, 'signExts can exclude .exe').toBeUndefined()
+  })
+
+  it('the one Windows installer packages two apps, x64 and arm64, and each takes its own architecture\'s helper and no other (2.1.3-beta.30, plan C13)', () => {
+    const targets = pkg.build.win.target as Array<{ target: string; arch: string[] }>
+    expect(targets).toEqual([{ target: 'nsis', arch: ['x64', 'arm64'] }])
+    expect(WIN_ARCHS).toEqual(Object.keys(WIN_APP_HELPERS))
+    const raw = ([] as unknown[]).concat(pkg.build.win.extraResources ?? [])[0] as { from: string; to: string; filter: string[] }
+    expect(raw.from).toContain(ARCH_MACRO)
+    for (const a of WIN_ARCHS) {
+      // As electron-builder expands it for the package of architecture `a`.
+      const [one] = packagingEntries({ extraResources: [{ ...raw, from: raw.from.split(ARCH_MACRO).join(a) }] })
+      for (const [b, file] of Object.entries(WIN_APP_HELPERS)) expect(takes(one, file), `the ${a} package would take ${file}`).toBe(a === b)
+      for (const file of [...HELPER_FILES, ...HOST_FILES.map((f) => f.source)]) expect(takes(one, file), `the ${a} package would take ${file}`).toBe(false)
+    }
+    // Only the app's own helper is per package: no other extraResources entry of any platform names an architecture to fill in.
+    for (const platform of ['win', 'mac', 'linux']) {
+      const rest = ([] as unknown[]).concat(pkg.build[platform].extraResources ?? []).filter((e) => e !== ([] as unknown[]).concat(pkg.build.win.extraResources ?? [])[0])
+      expect(JSON.stringify(rest), platform).not.toContain(ARCH_MACRO)
+    }
   })
 
   it('the helper is not in the top-level lists, which every platform shares (one platform\'s program would reach the others)', () => {
@@ -338,6 +380,7 @@ describe('the installer ships the release session helper and nothing else of hel
     }
     // And the release helper is taken, so the check above is not vacuous.
     expect(copied.some((e) => takes(e, SHIPPED.win.file))).toBe(true)
+    for (const file of Object.values(WIN_APP_HELPERS)) expect(copied.some((e) => takes(e, file)), file).toBe(true)
     expect(copied.some((e) => takes(e, SHIPPED.mac.file))).toBe(true)
     for (const want of [...WIN_LINUX, ...WIN_HOST]) expect(copied.some((e) => takes(e, want.file)), want.file).toBe(true)
   })
@@ -386,6 +429,7 @@ describe('the installer ships the release session helper and nothing else of hel
     }
     // The build output, on the other hand, must be ignored.
     expect(ignored('helper/target/release/aicc-helper.exe')).toBe(true)
+    for (const file of Object.values(WIN_APP_HELPERS)) expect(ignored(file), file).toBe(true)
     for (const want of [...WIN_LINUX, ...WIN_HOST]) expect(ignored(want.file), want.file).toBe(true)
   })
 
@@ -454,7 +498,7 @@ describe('the installer ships the release session helper and nothing else of hel
     ])
     const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     for (const i of newDownloads) expect(i, ws[i].name).toBeLessThan(manifest)
-    const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
+    const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --publish never --config.npmRebuild=false', 'the packaging')
     const wverify = wat((s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
     expect(wbuild).toBeLessThan(wpack)
     expect(download).toBeLessThan(manifest)

@@ -280,9 +280,10 @@ describe('importProblems: an x64 program that names its DLLs and no C runtime DL
     }
   })
 
-  it('x64 is what the Windows installer is built for, and nothing else', () => {
+  it('the Windows installer is built for x64 and arm64 (2.1.3-beta.30, plan C13), and nothing else: each a machine type the check takes', () => {
     const win = (JSON.parse(read('package.json')) as { build: { win: { target: Array<{ arch: string[] }> } } }).build.win
-    expect(win.target.flatMap((t) => t.arch)).toEqual(['x64'])
+    expect(win.target.flatMap((t) => t.arch)).toEqual(['x64', 'arm64'])
+    for (const arch of win.target.flatMap((t) => t.arch)) expect(Object.keys(CHECKED_MACHINES), arch).toContain(arch)
   })
 })
 

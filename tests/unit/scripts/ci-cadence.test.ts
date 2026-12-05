@@ -411,8 +411,10 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     // The Windows parts and the build too: skipped on a label change, a plain
     // name would show as skipped over the result the commit already has.
     for (const id of ['test-windows-part', 'test-windows-build']) expect(ci.jobs[id].name, id).toMatch(/\$\{\{ matrix\.(part|os) \}\}/)
-    expect(ci.jobs['test-windows-build'].strategy?.matrix.os).toEqual(['windows-2025'])
-    expect(reportedNames(ci.jobs['test-windows-build'])).toEqual(['Build and native tests (windows-2025)'])
+    // From 2.1.3-beta.30 (plan L10.7) each runs on x64 and on Windows on Arm.
+    expect(ci.jobs['test-windows-build'].strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
+    expect(reportedNames(ci.jobs['test-windows-build'])).toEqual(['Build and native tests (windows-2025)', 'Build and native tests (windows-11-arm)'])
+    expect(reportedNames(part)).toEqual(['windows-2025', 'windows-11-arm'].flatMap((os) => [1, 2, 3, 4].map((n) => `Test part ${n} of 4 (${os})`)))
   })
 
   it('each job that runs the suite checks out the merge commit with its base, decides the scope, and every later step obeys it', () => {
@@ -481,7 +483,12 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     expect(build.steps.find((s) => s.name === 'Install dependencies')!.run).toBe('npm ci --ignore-scripts')
     // The installers: macOS in the test job, Windows in its own job, each on a release/* branch only.
     const fromRelease = (ctx: GhaContext): GhaContext => ({ ...ctx, github: { ...(ctx.github as Record<string, unknown>), head_ref: 'release/v2.1.3' } })
-    for (const id of ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64']) {
+    // 2.1.3-beta.30 (plan L10.5, L10.6): the install and update-path jobs of
+    // the test installer run under the same rule, and a dispatch asking for
+    // the installer (windows_installer) runs all of them, and only that one.
+    const INSTALLER_JOBS = ['release-windows-installer', 'release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64', 'release-windows-install', 'release-windows-update']
+    const asking = (inputs: Record<string, unknown>): GhaContext => ({ ...dispatch(), inputs: { ...(dispatch().inputs as Record<string, unknown>), ...inputs } })
+    for (const id of INSTALLER_JOBS) {
       expect(runs(id, fromRelease(pr('synchronize', { labels: ['ci-run'] }))), `${id}: a release/* PR with ci-run`).toBe(true)
       expect(runs(id, fromRelease(pr('labeled', { labels: ['ci-run'], label: 'ci-run' }))), `${id}: ci-run added to a release/* PR`).toBe(true)
       expect(runs(id, pr('synchronize', { labels: ['ci-run'] })), `${id}: another branch`).toBe(false)
@@ -490,10 +497,18 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
       expect(runs(id, fromRelease(textEdited({ labels: ['ci-run'] }))), `${id}: a text edit`).toBe(false)
       expect(runs(id, push()), `${id}: a push`).toBe(false)
       expect(runs(id, dispatch()), `${id}: a dispatch`).toBe(false)
+      expect(runs(id, asking({ windows_installer: true })), `${id}: a dispatch asking for the Windows installer`).toBe(true)
+      expect(runs(id, asking({ windows_installer: false, windows_tests: true, helper: true })), `${id}: a dispatch asking for something else`).toBe(false)
     }
-    // Nothing the required checks wait for needs them, and the build job packages nothing now.
+    expect(ci.jobs['release-windows-install'].needs).toEqual(['release-windows-installer'])
+    expect(ci.jobs['release-windows-update'].needs).toEqual(['release-windows-installer'])
+    // Nothing the required checks wait for needs them, and the build job packages nothing now:
+    // only the test installer's own install and update-path jobs need it.
     for (const [id, job] of Object.entries(ci.jobs)) {
-      if (id !== 'release-windows-installer') expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
+      if (!['release-windows-installer', 'release-windows-install', 'release-windows-update'].includes(id)) expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
+    }
+    for (const id of ['release-windows-install', 'release-windows-update']) {
+      for (const [other, job] of Object.entries(ci.jobs)) expect(([] as unknown[]).concat(job.needs ?? []), `${other} needs ${id}`).not.toContain(id)
     }
     expect(installer.needs).toEqual(['release-helper-linux', 'release-helper-linux-arm64', 'release-helper-darwin', 'release-helper-windows-arm64'])
     for (const name of ['Package Windows installer (release/* branches only)', 'Verify native modules unpacked (release/* branches only)', 'Upload Windows installer']) {
@@ -558,14 +573,28 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
   const parts = (part.strategy?.matrix.part ?? []) as number[]
   const norm = (s: unknown) => String(s).replace(/\s+/g, ' ').trim()
 
-  it('four parts, numbered 1 to 4, each running its share of the whole suite with nothing filtered out', () => {
+  it('four parts, numbered 1 to 4, each running its share of the whole suite with nothing filtered out, on x64 and on Windows on Arm', () => {
     expect(parts).toEqual([1, 2, 3, 4])
     expect(part.strategy?.['fail-fast']).toBe(false)
-    const ctx = (p: number): GhaContext => ({ matrix: { part: p }, strategy: { 'job-total': parts.length }, runner: { temp: 'D:\\a\\_temp' } })
+    expect(build.strategy?.['fail-fast']).toBe(false)
+    // From 2.1.3-beta.30 (plan L10.7): both runners, each running the whole suite in its four parts.
+    expect(part.strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
+    expect(build.strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
+    // A Windows PowerShell start that looks up a bare name costs about 20 s on Windows on Arm's runner, so its test budget is four times x64's.
+    // vitest.config.ts names the cases that lean on it there (over 30 s in run 47531909140): secret-ref-shell-parse,
+    // spawn-claude-launcher-lookup-powershell-2 and -3. Re-read those before narrowing it.
+    expect(read('vitest.config.ts')).toContain("testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,")
+    // The parts run the same steps on both runners: nothing is added on Arm alone.
+    expect(part.steps.filter((s) => /runner\.arch|matrix\.os/.test(String(s.if ?? '')))).toEqual([])
+    const ctx = (p: number, os = 'windows-2025'): GhaContext => ({ matrix: { part: p, of: (part.strategy?.matrix.of as number[])[0], os }, strategy: { 'job-total': 2 * parts.length }, runner: { temp: 'D:\\a\\_temp' } })
     expect(parts.map((p) => evalValue(part.name, ctx(p)))).toEqual(['Test part 1 of 4 (windows-2025)', 'Test part 2 of 4 (windows-2025)', 'Test part 3 of 4 (windows-2025)', 'Test part 4 of 4 (windows-2025)'])
+    expect(parts.map((p) => evalValue(part.name, ctx(p, 'windows-11-arm')))).toEqual(['Test part 1 of 4 (windows-11-arm)', 'Test part 2 of 4 (windows-11-arm)', 'Test part 3 of 4 (windows-11-arm)', 'Test part 4 of 4 (windows-11-arm)'])
     const unit = part.steps.find((s) => s.name === 'Unit tests')!
-    // The count is the matrix size, so a part added to the matrix splits the suite one more way.
-    expect(unit.run).toContain('--shard=${{ matrix.part }}/${{ strategy.job-total }}')
+    // The count is matrix.of, held to the number of parts here, so a part added to both splits the suite one more way
+    // on each runner (strategy.job-total counts the runners too, so it is not the count).
+    expect(part.strategy?.matrix.of).toEqual([parts.length])
+    expect(unit.run).toContain('--shard=${{ matrix.part }}/${{ matrix.of }}')
+    expect(unit.run).not.toContain('job-total')
     for (const p of parts) {
       const cmd = String(evalValue(unit.run, ctx(p)))
       expect(cmd.startsWith(`npx vitest run --shard=${p}/4 `), cmd).toBe(true)
@@ -575,11 +604,11 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     // The summary reads the report the suite wrote, and runs after a failed suite too.
     const slow = part.steps[part.steps.length - 1]
     expect(slow.name).toBe('Slowest test files in this part')
-    expect(String(evalValue(slow.run, ctx(3)))).toBe('node scripts/ci/slow-test-files.mjs "D:\\a\\_temp/vitest-part.json" 15 "part 3 of 4"')
+    expect(String(evalValue(slow.run, ctx(3, 'windows-11-arm')))).toBe('node scripts/ci/slow-test-files.mjs "D:\\a\\_temp/vitest-part.json" 15 "part 3 of 4 on windows-11-arm"')
     expect(String(slow.if)).toMatch(/!cancelled\(\)/)
     expect(slow['continue-on-error']).toBeUndefined()
     for (const [id, job] of [['test-windows-part', part], ['test-windows-build', build]] as Array<[string, Job]>) {
-      expect(job['runs-on'], id).toBe('windows-2025')
+      expect(job['runs-on'], id).toBe('${{ matrix.os }}')
       expect(job.outputs, id).toEqual({ suite: '${{ steps.scope.outputs.suite }}' })
     }
     for (const [id, job] of [['test-windows-part', part], ['test-windows-build', build], ['test-windows', winTest]] as Array<[string, Job]>) {
@@ -596,7 +625,15 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     // always() it starts there too and fails (run 43784523959).
     expect(norm(winTest.if)).toBe(`always() && (${norm(test.if)})`)
     expect(String(winTest.if)).not.toMatch(/cancelled\(\)|success\(\)|failure\(\)/)
-    for (const id of ['test-windows-part', 'test-windows-build']) expect(norm(ci.jobs[id].if), id).toBe(norm(test.if))
+    // The Windows parts and build also start on a dispatch asking for them (windows_tests, 2.1.3-beta.30, plan L10.7);
+    // the required check does not, and a dispatch is never reused by a release (reuse-green-ci.mjs REUSE_EVENTS).
+    for (const id of ['test-windows-part', 'test-windows-build']) expect(norm(ci.jobs[id].if), id).toBe(`${norm(test.if)} || (github.event_name == 'workflow_dispatch' && inputs.windows_tests)`)
+    const asking = (inputs: Record<string, unknown>): GhaContext => ({ ...dispatch(), inputs: { ...(dispatch().inputs as Record<string, unknown>), ...inputs } })
+    for (const id of ['test-windows-part', 'test-windows-build']) {
+      expect(evalIf(ci.jobs[id].if, asking({ windows_tests: true })), `${id}: a dispatch asking for the Windows tests`).toBe(true)
+      expect(evalIf(ci.jobs[id].if, asking({ windows_tests: false, windows_installer: true })), `${id}: a dispatch asking for something else`).toBe(false)
+    }
+    for (const id of ['test', 'test-windows']) expect(evalIf(ci.jobs[id].if, asking({ windows_tests: true })), id).toBe(false)
     expect(winTest['runs-on']).toBe('ubuntu-latest')
     expect(winTest.permissions).toEqual({ contents: 'read' })
     expect(winTest['continue-on-error']).toBeUndefined()
@@ -693,7 +730,9 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
     // The jobs that run no suite do not wait for the lookup (build-macos waits for the helper jobs and build-windows
     // from 2.1.3-beta.30, as build-linux does).
     expect(release.jobs['build-macos'].needs).toEqual(['gate', 'helper-linux', 'helper-linux-arm64', 'helper-darwin', 'helper-windows-arm64', 'build-windows'])
-    expect(release.jobs.release.needs).toEqual(['build-windows', 'build-macos', 'build-linux'])
+    // From 2.1.3-beta.30 (plan L10.5) nothing is published before the installer installed on x64 and Windows on Arm.
+    expect(release.jobs.release.needs).toEqual(['build-windows', 'build-macos', 'build-linux', 'install-windows'])
+    expect(release.jobs['install-windows'].needs).toEqual(['build-windows'])
     expect(release.jobs.gate.needs).toBeUndefined()
     expect(suiteStepsOf('build-macos')).toEqual([])
   })
@@ -712,10 +751,12 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
     // Windows: the parts' runner, and the release's command split into the
     // parts' shards, with reporters added and nothing filtered out (the parts
     // describe above pins the rest of the command).
+    // (From 2.1.3-beta.30 the parts run on Windows on Arm as well; the x64 entry is the release's runner.)
     const part = ci.jobs['test-windows-part']
-    expect(part['runs-on']).toBe(release.jobs['build-windows']['runs-on'])
+    expect(part['runs-on']).toBe('${{ matrix.os }}')
+    expect(part.strategy?.matrix.os).toContain(release.jobs['build-windows']['runs-on'])
     const partRun = part.steps.find((s) => s.name === 'Unit tests')!.run!
-    expect(partRun.startsWith(`${suiteStepsOf('build-windows')[0].run} --shard=\${{ matrix.part }}/\${{ strategy.job-total }} --reporter=`), partRun).toBe(true)
+    expect(partRun.startsWith(`${suiteStepsOf('build-windows')[0].run} --shard=\${{ matrix.part }}/\${{ matrix.of }} --reporter=`), partRun).toBe(true)
   })
 
   it('the Windows release job fetches the NSIS compiler before its suite, as the Windows parts do', () => {

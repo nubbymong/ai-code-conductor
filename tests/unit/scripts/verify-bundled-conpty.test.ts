@@ -43,7 +43,8 @@ describe('verify:package checks the bundled ConPTY files (PR-level ADR-009 round
   it('verify-native-unpack.mjs runs the check for every unpacked node_modules folder and fails the package on a problem', () => {
     const src = readFileSync(resolve(__dirname, '..', '..', '..', 'scripts', 'verify-native-unpack.mjs'), 'utf8')
     expect(src).toMatch(/import \{ bundledConptyProblems \} from '\.\/verify-bundled-conpty\.mjs'/)
-    expect(src).toMatch(/for \(const problem of bundledConptyProblems\(nm\)\) \{\s*ok = false/)
+    // From 2.1.3-beta.30 (plan step L10.3): for the package's own platform and architecture, not the build machine's.
+    expect(src).toMatch(/for \(const problem of bundledConptyProblems\(nm, pkg\.platform, pkg\.arch\)\) \{\s*ok = false/)
   })
 
   it('PR-level ADR-009 round 2 (K6): the release workflow runs verify:package right after each package it ships (Windows, macOS, Linux)', () => {

@@ -1177,6 +1177,28 @@
           StrCpy $R1 "$PROGRAMFILES64"
         ${EndIf}
       !endif
+      ; The arm64 app (2.1.3-beta.30, plan step L10.4, choice C13): the one
+      ; installer carries an x64 app and an arm64 app (APP_64 and APP_ARM64),
+      ; and installs the arm64 one on a Windows on Arm PC (IsNativeARM64,
+      ; extractAppPackage.nsh). This rule restates multiUser.nsh's
+      ; setInstallModePerAllUsers, which keys Program Files on APP_64 and
+      ; RunningX64 alone, and needs no branch of its own for that PC: the
+      ; installer is an x86 program, and its RunningX64 (NSIS x64.nsh:
+      ; IsWow64Process2, or IsWow64Process) is true under emulation on arm64,
+      ; so the APP_64 rule above already gives the 64-bit Program Files. The
+      ; per-machine install on windows-11-arm (ci.yml release-windows-install,
+      ; release.yml install-windows) proves multiUser.nsh's own folder (the
+      ; record in HKLM, the folder under ProgramW6432), not this copy of the
+      ; rule: a runner is an administrator, so that install starts no
+      ; elevated inner instance and this block does not run there. An
+      ; installer with the arm64 app and no x64 app would put it under the
+      ; 32-bit Program Files, here and in multiUser.nsh, so this refuses to
+      ; build one.
+      !ifdef APP_ARM64
+        !ifndef APP_64
+          !error "build/installer.nsh: an arm64 app without the x64 app is not built: multiUser.nsh would install it under the 32-bit Program Files"
+        !endif
+      !endif
       !ifdef MENU_FILENAME
         StrCpy $R1 "$R1\${MENU_FILENAME}"
       !endif

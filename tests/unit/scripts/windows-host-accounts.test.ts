@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts real processes (node running tests/live/windows-host-accounts.mjs, which starts the ssh program its hosts file names once per account and writes an askpass helper). [CI] [VM] only -- never run on the owner's machine.
 /**
  * The Windows host legs' sign-in step (tests/live/windows-host-accounts.mjs;
  * plan 2.1.3-beta.30, step L7.2), when its ssh program cannot be started.

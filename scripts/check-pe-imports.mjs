@@ -17,10 +17,12 @@
 // the build was not static. A name without `.dll` counts too: Windows adds the
 // extension to a module name that has none. It also fails a program that is
 // not of the machine type it is checked for: x64 unless `--machine` names
-// another, x64 being the only Windows build of the app the installer ships
-// (package.json build.win.target). From 2.1.3-beta.30 (plan step L3.3,
-// planning #530) the arm64 Windows host helper is checked with
-// `--machine arm64`; the import rules are the same for both. It only reads
+// another. From 2.1.3-beta.30 (plan step L3.3, planning #530) the arm64
+// Windows host helper is checked with `--machine arm64`, and (plan step
+// L10.3, choice C13) the one Windows installer ships an x64 app and an arm64
+// app (package.json build.win.target), so verify-bundled-helper.mjs checks
+// each app's own helper for its package's machine type; the import rules
+// are the same for both. It only reads
 // the file; it never runs it, so it is safe on any OS and on any copy, and an
 // x64 runner can check the arm64 file.
 //

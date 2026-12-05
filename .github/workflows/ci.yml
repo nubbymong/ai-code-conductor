@@ -22,7 +22,10 @@ on:
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
-  # claude_rc_version is set, and
+  # claude_rc_version is set, the Windows test parts and the Windows build and
+  # native tests when windows_tests is set, the release/* test installer with
+  # the helper jobs it needs and its install and update-path jobs when
+  # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
   # condition skips it.
   # The inputs reach a step through env, never a shell line.
@@ -91,6 +94,16 @@ on:
         default: false
       remote_host_facts:
         description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary'
+        type: boolean
+        required: false
+        default: false
+      windows_tests:
+        description: 'Run the Windows unit suite parts and the Windows build and native tests (test-windows-part, test-windows-build) on windows-2025 and windows-11-arm, and their required check, as a ci-run pull request does (plan 2.1.3-beta.30, step L10.7)'
+        type: boolean
+        required: false
+        default: false
+      windows_installer:
+        description: 'Build the release/* test installer (x64 and arm64 apps in one installer) with the helper jobs it needs, install it on windows-2025 and windows-11-arm, and run the update paths from 2.1.3-beta.29 (plan 2.1.3-beta.30, steps L10.5 and L10.6); nothing is published'
         type: boolean
         required: false
         default: false
@@ -413,19 +426,26 @@ jobs:
   #     that start many Windows PowerShell processes are spread across the
   #     parts by weight, and every other file goes where vitest's own hash
   #     split puts it (vitest.config.ts, scripts/ci/shard-by-weight.mjs). The
-  #     count is the size of the matrix (strategy.job-total): add a part there
-  #     to raise it. Each part's summary lists its slowest files, which is
-  #     where a weight that has drifted shows.
+  #     count is `matrix.of`, the number of parts in `matrix.part` (a test
+  #     holds the two together): add a part to both to raise it. Each part's
+  #     summary lists its slowest files, which is where a weight that has
+  #     drifted shows.
   #   - test-windows-build: the typecheck, the native tests and the build. On
   #     a release/* branch the installer is made once, by
   #     `release-windows-installer` (below), which this check never waits for.
   # Each decides the scope itself ("Decide the scope"), as the Test jobs do,
   # and starts on the same events. None of their names begins with `Test (`,
   # so the release gate and the green-run reuse (TEST_JOB_RE) read only
-  # `Test (windows-2025)`, which stands for them. Both are matrix jobs (the
-  # build a matrix of one, `os` naming it only) so that, skipped as a whole on
-  # a label change or an edit, they report their names unexpanded and the
-  # results already in the PR's list stand.
+  # `Test (windows-2025)`, which stands for them. Both are matrix jobs so
+  # that, skipped as a whole on a label change or an edit, they report their
+  # names unexpanded and the results already in the PR's list stand.
+  #
+  # Both run on x64 (windows-2025) and on Windows on Arm (windows-11-arm),
+  # from 2.1.3-beta.30 (plan step L10.7, planning #530): the installer carries
+  # an arm64 app, so the suite and the native tests run on that architecture
+  # too, on every pull request labelled ci-run, and `Test (windows-2025)`
+  # stands for both. A dispatch with `windows_tests` runs the two jobs (not
+  # the required check, which a dispatch never reports).
   #
   # Each job has a timeout: a part takes under 10 minutes and the build about
   # 2, so 30 minutes (10 for the check, which takes seconds) stops a hung job
@@ -439,7 +459,8 @@ jobs:
   #
   # No native rebuild on Windows, and so no VS Build Tools and no Python.
   # node-pty and better-sqlite3 ship N-API prebuilt binaries
-  # (prebuilds/win32-x64) that load unchanged under Electron (verified:
+  # (prebuilds/win32-x64, prebuilds/win32-arm64) that load unchanged under
+  # Electron (verified:
   # test:unit:native loads SQLite under electron-as-node from the prebuild),
   # so they are used as-is: `npm ci --ignore-scripts` builds nothing, and the
   # installer is packaged with `--config.npmRebuild=false`. This drops a
@@ -458,15 +479,18 @@ jobs:
        github.event.action != 'unlabeled' &&
        (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
        (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
-    name: Test part ${{ matrix.part }} of ${{ strategy.job-total }} (windows-2025)
-    runs-on: windows-2025
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_tests)
+    name: Test part ${{ matrix.part }} of ${{ matrix.of }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     outputs:
       suite: ${{ steps.scope.outputs.suite }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-2025, windows-11-arm]
         part: [1, 2, 3, 4]
+        of: [4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -510,11 +534,11 @@ jobs:
       # replaces the defaults) and its own JSON report, for the next step.
       - name: Unit tests
         if: steps.scope.outputs.suite != 'false'
-        run: npx vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }} --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-part.json
+        run: npx vitest run --shard=${{ matrix.part }}/${{ matrix.of }} --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-part.json
 
       - name: Slowest test files in this part
         if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
-        run: node scripts/ci/slow-test-files.mjs "${{ runner.temp }}/vitest-part.json" 15 "part ${{ matrix.part }} of ${{ strategy.job-total }}"
+        run: node scripts/ci/slow-test-files.mjs "${{ runner.temp }}/vitest-part.json" 15 "part ${{ matrix.part }} of ${{ matrix.of }} on ${{ matrix.os }}"
 
   test-windows-build:
     if: |
@@ -523,14 +547,16 @@ jobs:
        github.event.action != 'unlabeled' &&
        (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
        (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_tests)
     name: Build and native tests (${{ matrix.os }})
-    runs-on: windows-2025
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     outputs:
       suite: ${{ steps.scope.outputs.suite }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2025, windows-11-arm]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -601,6 +627,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -685,6 +712,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -785,6 +813,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: macos-latest
     timeout-minutes: 30
     permissions:
@@ -952,6 +981,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-11-arm
     timeout-minutes: 30
     permissions:
@@ -1003,6 +1033,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -1093,19 +1124,69 @@ jobs:
           cp node_modules/node-pty/prebuilds/win32-arm64/conpty/conpty.dll helper/target/helper-windows-arm64/conpty/conpty.dll
           cp node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe helper/target/helper-windows-arm64/conpty/OpenConsole.exe
 
+      # The app's own helper for each of the installer's two apps
+      # (2.1.3-beta.30, plan C13 and L10.1), laid out as release.yml's
+      # build-windows lays them out: package.json takes
+      # resources/helper/aicc-helper.exe from helper/target/app-win-${arch}.
+      - name: Download the arm64 Windows helper for the arm64 app
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-arm64-installer
+          path: helper/target/app-win-arm64
+
+      - name: Lay out the x64 app's helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p helper/target/app-win-x64
+          cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe
+
       - name: Write the session helper manifest
         run: node scripts/write-helper-manifest.mjs --package win
+
+      # As release.yml's build-windows: the arm64 app's node-screenshots module,
+      # pinned by package-lock.json (2.1.3-beta.30, plan step L10.2).
+      - name: Fetch the arm64 app's native packages pinned in the lock
+        run: node scripts/fetch-locked-arch-packages.mjs --os win32 --cpu arm64
 
       - name: Package Windows installer (release/* branches only)
         # --config.npmRebuild=false: Windows uses the prebuilds as-is (see above
         # test-windows-part), so electron-builder must not rebuild them either.
-        run: npx electron-builder --win --config.npmRebuild=false
+        # --publish never: a test installer is never published. On a pull
+        # request electron-builder skips publishing by itself; on a dispatch
+        # (windows_installer) it would try to, and stop for want of a token.
+        # The 7z filter is BCJ for every file (2.1.3-beta.30, plan step L10.5): the
+        # 7-Zip electron-builder packs each app with (24.09) gives arm64 programs and
+        # libraries its ARM64 filter, which the installer's own 7z plugin (Nsis7z)
+        # cannot undo, so it leaves every arm64 .exe and .dll out of the install
+        # while the install still reports success (run 47524548245: the arm64 app
+        # installed without its exe, the x64 app without its arm64 helper). BCJ is
+        # one the plugin reads, and loses nothing on an arm64 file.
+        env:
+          ELECTRON_BUILDER_7Z_FILTER: BCJ
+        run: npx electron-builder --win --publish never --config.npmRebuild=false
 
       - name: Verify native modules unpacked (release/* branches only)
         run: npm run verify:package
 
       - name: Verify the session helper is packaged (release/* branches only)
         run: npm run verify:helper
+
+      # The two-architecture installer's size beside 2.1.3-beta.29's, the last
+      # one-architecture one (plan question Q9: about double is accepted; fact
+      # F23), and each app folder's.
+      - name: Print the installer's size beside 2.1.3-beta.29's
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem dist -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer in dist, found $($exe.Count)" }
+          $old = 197430704
+          Write-Host ('installer size: {0} is {1} bytes; 2.1.3-beta.29 was {2} bytes; {3:N2} times' -f $exe[0].Name, $exe[0].Length, $old, ($exe[0].Length / $old))
+          foreach ($d in @('win-unpacked', 'win-arm64-unpacked')) {
+            $sum = (Get-ChildItem -LiteralPath "dist/$d" -Recurse -File | Measure-Object -Property Length -Sum).Sum
+            Write-Host ('app folder size: {0} is {1} bytes' -f $d, $sum)
+          }
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
@@ -1114,6 +1195,185 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 14
+
+      # The path and size of every file of each app the installer carries, as
+      # packaged (2.1.3-beta.30, plan step L10.5), as release.yml's
+      # build-windows records them: the install and update jobs compare the
+      # installed folder with it, because the installer's extractor can leave
+      # a file out and still exit 0 (run 47524548245).
+      - name: Record each app's files
+        run: node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json
+
+      - name: Upload each app's file list
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files/windows-app-files.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the release/*
+  # test installer installed silently on x64 and on Windows on Arm, and checked
+  # as release.yml's install-windows checks a release before it is published
+  # (scripts/ci/windows-install-check.mjs: the install record and folder of
+  # its scope, every packaged file present with its size, every file's
+  # machine type, the helper's version and self-test, a terminal under the
+  # bundled console, a database, the screenshot module, and the app's own
+  # start). Each architecture is installed for this user, and the arm64 app
+  # once more for all users (/allusers; the runner is an administrator),
+  # whose folder must be under the 64-bit Program Files (plan step L10.4).
+  # Same condition as the installer job; a dispatch with `windows_installer`
+  # runs it too.
+  release-windows-install:
+    name: Install the test installer on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})
+    needs: [release-windows-installer]
+    if: |
+      startsWith(github.head_ref, 'release/') &&
+      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-machine
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the test installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files
+
+      - name: Install silently and check the install
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)" }
+          node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH --scope $env:SCOPE --files app-files/windows-app-files.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # 2.1.3-beta.30 (plan step L10.6, planning #530): the update paths, one
+  # matrix entry each (scripts/ci/windows-install-check.mjs update):
+  #   - x64 to the new build on an x64 PC stays x64;
+  #   - x64 to the new build on Windows on Arm becomes arm64;
+  #   - arm64 to a later build stays arm64: the new build over itself stands in
+  #     for the later build, which does not exist yet (the job's line says so).
+  # Each updated install holds every file packaged for its architecture
+  # (windows-app-files), a settings file planted in the app's default data
+  # folder is still there unchanged (only that: the updated app starts on a
+  # fresh data folder, so whether it reads the file is not shown), and the
+  # updated app starts. The x64 build is 2.1.3-beta.29's published installer,
+  # downloaded from its release and refused unless its SHA-256 is the one
+  # pinned here. A session kept across the update is not held by these jobs;
+  # each says so.
+  release-windows-update:
+    name: Update ${{ matrix.path }} on ${{ matrix.os }}
+    needs: [release-windows-installer]
+    if: |
+      startsWith(github.head_ref, 'release/') &&
+      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - path: x64 to x64
+            os: windows-2025
+            from: beta29
+            before: x64
+            arch: x64
+          - path: x64 to arm64
+            os: windows-11-arm
+            from: beta29
+            before: x64
+            arch: arm64
+          - path: arm64 to arm64
+            os: windows-11-arm
+            from: new
+            before: arm64
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the test installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files-${{ github.sha }}
+          path: app-files
+
+      - name: Update and check the install
+        shell: pwsh
+        env:
+          FROM: ${{ matrix.from }}
+          BEFORE: ${{ matrix.before }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)" }
+          $to = $exe[0].FullName
+          if ($env:FROM -eq 'beta29') {
+            New-Item -ItemType Directory -Force -Path old | Out-Null
+            $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.29.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.29/AI-Code-Conductor-2.1.3-beta.29.exe" -OutFile $from
+            $sum = '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5'
+          } else {
+            $from = $to
+            $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
+          }
+          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The required check `Test (windows-2025)`, for the Windows suite jobs above
   # (`test-windows-part` and `test-windows-build`, not the release/* installer

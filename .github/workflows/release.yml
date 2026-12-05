@@ -732,6 +732,26 @@ jobs:
           cp node_modules/node-pty/prebuilds/win32-arm64/conpty/conpty.dll helper/target/helper-windows-arm64/conpty/conpty.dll
           cp node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe helper/target/helper-windows-arm64/conpty/OpenConsole.exe
 
+      # The app's own helper for each of the two Windows apps the installer
+      # carries (2.1.3-beta.30, plan C13 and L10.1): package.json's first
+      # win.extraResources entry takes resources/helper/aicc-helper.exe from
+      # helper/target/app-win-${arch}, so the x64 app gets the program built
+      # and checked above and the arm64 app the arm64 job's program. Both are
+      # laid out unsigned, before the host helpers are signed: electron-builder
+      # signs each in its packaged folder (a folder entry), as before.
+      - name: Download the arm64 Windows helper for the arm64 app
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-windows-arm64
+          path: helper/target/app-win-arm64
+
+      - name: Lay out the x64 app's helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p helper/target/app-win-x64
+          cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe
+
       # ── Windows code signing: SSL.com eSigner CKA (cloud HSM) ──
       # The signing key lives in SSL.com's cloud HSM and never exists as a file
       # on the runner. CKA registers a Windows KSP so the key appears in the
@@ -852,10 +872,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The arm64 app's native modules (2.1.3-beta.30, plan step L10.2): node-pty
+      # and better-sqlite3 ship every architecture's files in their own package,
+      # but node-screenshots ships its arm64 module as an optional package npm
+      # skips on this x64 runner. This puts each such package in node_modules
+      # exactly as package-lock.json pins it (the public registry's tarball for
+      # its version, its SHA-512 the lock's; a mismatch fails the job), after
+      # the tests ran on the installed tree.
+      - name: Fetch the arm64 app's native packages pinned in the lock
+        run: node scripts/fetch-locked-arch-packages.mjs --os win32 --cpu arm64
+
+      # The 7z filter is BCJ for every file (2.1.3-beta.30, plan step L10.5): the
+      # 7-Zip electron-builder packs each app with (24.09) gives arm64 programs and
+      # libraries its ARM64 filter, which the installer's own 7z plugin (Nsis7z)
+      # cannot undo, so it leaves every arm64 .exe and .dll out of the install
+      # while the install still reports success (run 47524548245: the arm64 app
+      # installed without its exe, the x64 app without its arm64 helper). BCJ is
+      # one the plugin reads, and loses nothing on an arm64 file.
       - name: Package Windows installer
         shell: pwsh
         env:
           SIGN_THUMBPRINT: ${{ steps.esigner.outputs.thumbprint }}
+          ELECTRON_BUILDER_7Z_FILTER: BCJ
         run: |
           $ErrorActionPreference = 'Stop'
           $extra = @()
@@ -928,8 +966,20 @@ jobs:
             # and the same timestamp rule as the installer for all three.
             # Their console files are Microsoft's, checked as that step checks
             # them. Every packaged app folder must hold all of them.
+            # From 2.1.3-beta.30 (plan step L10.5, choice C13) the installer
+            # carries two apps, x64 (win-unpacked) and arm64
+            # (win-arm64-unpacked): both must be here, and after the named
+            # files below, EVERY other program (.exe) in each app folder is
+            # checked too: the app, elevate.exe and node-pty's console hosts,
+            # which electron-builder signs one by one and only warns about when
+            # one fails. node-pty's OpenConsole.exe may keep Microsoft's own
+            # signature. Libraries and native modules are not signed by
+            # electron-builder and are not checked here.
             $unpacked = @(Get-ChildItem -Path dist -Directory -Filter '*unpacked')
             if ($unpacked.Count -eq 0) { throw 'No packaged app under dist/*unpacked' }
+            foreach ($want in @('win-unpacked', 'win-arm64-unpacked')) {
+              if (-not ($unpacked | Where-Object { $_.Name -eq $want })) { throw "No $want under dist: the installer must carry the x64 and the arm64 app" }
+            }
             $ours = @('aicc-helper.exe', 'windows-x64/aicc-helper.exe', 'windows-arm64/aicc-helper.exe')
             $theirs = @('windows-x64/conpty/conpty.dll', 'windows-x64/conpty/OpenConsole.exe', 'windows-arm64/conpty/conpty.dll', 'windows-arm64/conpty/OpenConsole.exe')
             foreach ($dir in $unpacked) {
@@ -952,12 +1002,44 @@ jobs:
                 if (-not $cs.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
                 Write-Host "Signed by Microsoft: $file"
               }
+              $named = @($ours + $theirs | ForEach-Object { (Join-Path $dir.FullName "resources/helper/$_").ToLowerInvariant().Replace('/', '\') })
+              $every = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Filter '*.exe' | Where-Object { $named -notcontains $_.FullName.ToLowerInvariant() })
+              if ($every.Count -eq 0) { throw "No other program in $($dir.FullName)" }
+              foreach ($item in $every) {
+                $file = $item.FullName
+                $es = Get-AuthenticodeSignature -LiteralPath $file
+                if ($es.Status -ne 'Valid') { throw "Signature on $file is $($es.Status): $($es.StatusMessage)" }
+                $microsoftConsole = $item.Name -eq 'OpenConsole.exe' -and $file -like '*\node_modules\node-pty\*' -and $es.SignerCertificate.Subject -like 'CN=Microsoft Corporation, O=Microsoft Corporation, *'
+                # The thumbprint pins the exact certificate the installer was checked against above.
+                if (-not $microsoftConsole -and $es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($es.SignerCertificate.Thumbprint) on $file, expected $env:SIGN_THUMBPRINT" }
+                if (-not $es.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
+                Write-Host "Signed OK ($(if ($microsoftConsole) { 'Microsoft' } else { 'ours' })): $file"
+              }
             }
           } elseif ($env:CHANNEL -ne 'dev') {
             throw "Refusing to build an unsigned '$env:CHANNEL' release: signing secrets are not configured"
           } else {
             Write-Host 'dev build left unsigned (signing secrets not configured)'
           }
+
+      # The path and size of every file of each app the installer carries
+      # (dist/win-unpacked and dist/win-arm64-unpacked), as packaged, signed
+      # and checked above (2.1.3-beta.30, plan step L10.5). install-windows
+      # compares the installed folder with it: the installer's extractor can
+      # leave a file out and still exit 0 (run 47524548245), and a file left
+      # out is one no machine-type read sees. Listed before the Store package,
+      # whose second electron-builder run writes win-unpacked again, unsigned.
+      # An artifact of its own: the release job publishes windows-installer
+      # only.
+      - name: Record each app's files
+        run: node scripts/ci/windows-install-check.mjs files --dist dist --out app-files/windows-app-files.json
+
+      - name: Upload each app's file list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-app-files
+          path: app-files/windows-app-files.json
+          if-no-files-found: error
 
       # ── MSIX/AppX for the Microsoft Store (#225) ──
       # A SEPARATE electron-builder invocation, deliberately: folding `appx` into
@@ -986,6 +1068,13 @@ jobs:
       # run (CONTEXT.d/2026-12-05-b30-l3-packaging.md): run the App
       # Certification Kit on the .appx, or decide whether the Store package
       # leaves that row out.
+      # It also carries arm64 native modules beside the x64 ones: the arm64
+      # prebuilds node-pty and better-sqlite3 ship in their own packages, and
+      # node-screenshots-win32-arm64-msvc, which "Fetch the arm64 app's
+      # native packages pinned in the lock" above puts in node_modules for
+      # the installer's arm64 app (plan step L10.2) and which this second
+      # run packs too. The x64 app never loads them; they are part of the
+      # same certification question.
       - name: Package Microsoft Store MSIX
         id: msix
         continue-on-error: true
@@ -1028,6 +1117,73 @@ jobs:
           name: windows-msix
           path: dist/*.appx
           if-no-files-found: error
+
+  # ── Install the Windows installer, on x64 and on Windows on Arm ──
+  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the one
+  # installer carries an x64 app and an arm64 app. Before anything is
+  # published (`release` needs this job), it is installed silently on an x64
+  # runner and on a Windows on Arm runner, and
+  # scripts/ci/windows-install-check.mjs proves on each: the install record
+  # and its folder are the scope's, every file build-windows packaged for
+  # that architecture is in the install with its size (windows-app-files),
+  # every program, library and native module of the install is of that
+  # runner's machine type (or the one its path names), the app's helper says
+  # its version and passes its self-test, the installed program runs as that
+  # architecture with a terminal under the console it bundles, a database
+  # opened and the screenshot module loaded, and the app itself starts, says
+  # its version and architecture in app.log and opens its log database. Each
+  # architecture is installed for this user; the arm64 app is installed once
+  # more for all users (/allusers; the runner is an administrator), whose
+  # folder must be under the 64-bit Program Files (plan step L10.4). The x64
+  # entry is the x64 install path, unchanged. It needs no secret and writes
+  # nothing.
+  install-windows:
+    name: Install on ${{ matrix.os }} (${{ matrix.arch }}, ${{ matrix.scope }})
+    needs: [build-windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-user
+          - os: windows-11-arm
+            arch: arm64
+            scope: per-machine
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the Windows installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: installer
+
+      - name: Download each app's file list
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-app-files
+          path: app-files
+
+      - name: Install silently and check the install
+        env:
+          INSTALLER: installer/${{ needs.build-windows.outputs.installer }}
+          ARCH: ${{ matrix.arch }}
+          SCOPE: ${{ matrix.scope }}
+        run: node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH" --scope "$env:SCOPE" --files app-files/windows-app-files.json
 
   # ── Build macOS app ──
   # From 2.1.3-beta.30 (plan C5) the macOS package carries every host row's
@@ -1409,7 +1565,9 @@ jobs:
   release:
     # dry_run stops here by construction: no tag, no release, no client impact.
     if: ${{ !inputs.dry_run }}
-    needs: [build-windows, build-macos, build-linux]
+    # install-windows (2.1.3-beta.30, plan L10.5): nothing is published until
+    # the installer has installed and started on x64 and on Windows on Arm.
+    needs: [build-windows, build-macos, build-linux, install-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
