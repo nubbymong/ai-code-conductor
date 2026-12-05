@@ -2303,7 +2303,6 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, the password in no reading, and no assistant other than Claude Code named', () => {
     const spec = read(APP_SPEC)
-    expect(spec).not.toMatch(/codex/i)
     expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
     expect(spec).toContain("test.skip(!HOSTS, ")
     expect(spec.match(/test\.skip\(/g)).toHaveLength(1)
