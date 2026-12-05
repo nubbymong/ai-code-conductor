@@ -69,9 +69,9 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
@@ -79,6 +79,8 @@ import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hos
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
+import { hostFlavour } from './host-flavour'
+import { hasWindowsScript } from './scripts-windows'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -811,7 +813,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     })
     firstCommand = plan.first.firstCommand
   } catch (err) {
-    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
+    // Lane L6's second fix round (review item 6a): a launch this build does
+    // not do on a Windows machine names its own step; Press Check only
+    // where a Check mends it.
+    const later = err instanceof WindowsStartRefused && err.later
+    return cannotTake((err as Error).message, later ? (marked ? MARKED_STEP.end : WINDOWS_LAUNCH_LATER_STEP) : HELPER_ONLY_STEP.notChecked)
   }
   // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
   // the tab (session-input: the Watchdog's retry, prompt buttons and
@@ -1246,6 +1252,36 @@ function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
 /** Where the account execs run. */
 const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.machines.installId(), log: d.log })
 
+/**
+ * Lane L6's second fix round (review item 6a): on a Windows machine, while
+ * its script table has no account scripts (plan step L8.1), a sign-in tab
+ * and the Accounts read say so in the user's words and run no exec, never
+ * the table's own sentence (host-scripts.ts hostScriptCommand).
+ */
+export const WINDOWS_SIGN_IN_LATER = 'signing in on a Windows machine is not available yet in this build'
+
+/** Lane L6's second fix round (review item 6a): the step a marked or
+ *  helper-only tab's note names for a launch this build does not do on a
+ *  Windows machine (session.ts WindowsStartRefused `later`), which no
+ *  Check mends. A marked one's is MARKED_STEP.end. */
+export const WINDOWS_LAUNCH_LATER_STEP = 'set its config to a Linux or macOS machine, then Restart'
+
+/** Whether machine `m` is a Windows one whose script table has no account
+ *  scripts yet (WINDOWS_SIGN_IN_LATER). */
+const windowsAccountsLater = (m: Pick<RemoteMachineRecord, 'flavour'>): boolean =>
+  hostFlavour(m) === 'windows' && !(['accounts', 'account', 'signout'] as const).every((s) => hasWindowsScript(s))
+
+/** A Windows machine's accounts as not read, WINDOWS_SIGN_IN_LATER its why
+ *  (lower case, as every other read's why). */
+const windowsAccountsSaid = (a: HostMachineAccounts): HostMachineAccounts => ({ ...a, ok: false, why: WINDOWS_SIGN_IN_LATER })
+
+/** The Accounts read of such a machine: no exec, its accounts not read, and why. */
+async function windowsAccountsNotRead(m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
+  let profiles: readonly HostProfile[] = []
+  try { profiles = await via.profiles() } catch { profiles = [] }
+  return windowsAccountsSaid(machineAccounts(m.did, profiles, via.provider))
+}
+
 /** A sign-in tab that cannot start: a note that says why, never the usual
  *  path (which would start a session, not a sign-in). */
 function signInNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number): IPty {
@@ -1298,6 +1334,8 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   }
   if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
   const m = route.machine
+  // Lane L6's second fix round (review item 6a): in the user's words, before any exec.
+  if (windowsAccountsLater(m)) return signInNotStarted(win, sessionId, WINDOWS_SIGN_IN_LATER, cols, rows)
   askingOn(d, m)
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const remote = tryGetProvider(providerId)?.remoteLaunch
@@ -1364,7 +1402,11 @@ export async function remoteAccountsState(): Promise<HostAccountsState> {
   for (const a of remoteAccountsProviders()) {
     let profiles: readonly HostProfile[] = []
     try { profiles = await a.via.profiles() } catch { profiles = [] }
-    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines)
+    // Lane L6's second fix round (review item 6a): a Windows machine's says why in the user's words.
+    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines.map((x) => {
+      const m = d.machines.get(x.did)
+      return m && windowsAccountsLater(m) ? windowsAccountsSaid(x) : x
+    }))
   }
   return { machines }
 }
@@ -1387,7 +1429,7 @@ export async function readRemoteAccounts(dids?: readonly string[]): Promise<Host
       try { held = (await a.via.profiles()).length } catch { held = 0 }
       if (held === 0) continue
     }
-    for (const m of machines) reads.push(readMachineAccounts(accountsCtx(d), m, a.via))
+    for (const m of machines) reads.push(windowsAccountsLater(m) ? windowsAccountsNotRead(m, a.via) : readMachineAccounts(accountsCtx(d), m, a.via))
   }
   return Promise.all(reads)
 }

@@ -322,6 +322,19 @@ export interface RemoteLaunchPlan {
  * Check that fills it; the scripts' gap is said first. Any other launch,
  * and every launch on a POSIX machine: null.
  */
+export class WindowsStartRefused extends Error {
+  /** `later`: a launch this build does not do on a Windows machine (its
+   *  script table's gap), which no Check mends; else the record's gap (its
+   *  local folder), which a Check mends. */
+  constructor(message: string, readonly later: boolean) {
+    super(message)
+  }
+}
+
+/** Lane L6's second fix round (review item 6a): above, the gate's refusal
+ *  (windowsStartGap) as RemoteHelperPty's constructor throws it, so a
+ *  marked or helper-only tab's note names a step that mends it (index.ts
+ *  remoteHelperPty), not Press Check for a launch no Check mends. */
 export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
   if (!plan || hostFlavour(m) !== 'windows') return null
   const reads = plan.reads.length > 0
@@ -2425,7 +2438,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // is made (the tab keeps the usual path). A tab on an account's other
     // launch is the same provider's on the same machine, with the same needs.
     const gap = windowsStartGap(o.machine, o.plan)
-    if (gap) throw new Error(gap)
+    // Lane L6's second fix round (review item 6a): a gap the table's scripts
+    // would close is this build's (no Check mends it); one they would not is
+    // the record's (its local folder: a Check mends it).
+    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true))
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.driver = new RemoteDriver(o)

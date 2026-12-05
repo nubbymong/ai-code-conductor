@@ -40,7 +40,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, WINDOWS_LAUNCH_LATER_STEP, WINDOWS_SIGN_IN_LATER } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { ROUTE_WHY, MARKED_STEP } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -322,6 +322,68 @@ describe('a Windows machine: no session there is under tmux', () => {
     } finally {
       forgetRemoteHelperTab('psr-win-restored')
     }
+  })
+
+  // Lane L6's second fix round (review item 6a): the gate's refusal of a
+  // launch this build does not do on a Windows machine names a step that
+  // mends it for a tab with no usual path, never Press Check, which would
+  // not; a sign-in tab and the Accounts read say why in the user's words,
+  // never the script table's own sentence.
+  it('a marked tab, and a helper-only one, refused by the Windows gate: its words and a step that mends it, not Press Check', async () => {
+    const cases: Array<[string, Record<string, unknown>, string, string, boolean]> = [
+      ['psr-win-marked', { configId: 'cfg-win', remoteVia: 'helper' }, MARKED_STEP.end, 'it cannot be opened now', false],
+      ['psr-win-only', { configId: 'cfg-win' }, WINDOWS_LAUNCH_LATER_STEP, 'it cannot start now', true],
+    ]
+    for (const [id, extra, step, framing, helperOnly] of cases) {
+      forgetRemoteHelperTab(id)
+      plugIn(true, WINDOWS)
+      if (helperOnly) registerProvider({ ...fakeProvider, remoteLaunch: { ...claudeRemoteLaunch, helperOnly: true } } as unknown as SessionProvider)
+      try {
+        expect(spawnSsh(id, PERSISTENT, extra), id).toBeNull()
+        expect(ssh.calls, id).toHaveLength(0)
+        await until(() => (shown.get(id) ?? '').includes('Next:'))
+        expect(shown.get(id), id).toContain(`${framing}: ${GAP}. Next: ${step}.`)
+        expect(shown.get(id), id).not.toMatch(/press Check/i)
+      } finally {
+        forgetRemoteHelperTab(id)
+        registerProvider(fakeProvider)
+      }
+    }
+    expect(WINDOWS_LAUNCH_LATER_STEP).toBe('set its config to a Linux or macOS machine, then Restart')
+  })
+
+  it('a sign-in tab and the Accounts read on a Windows machine: the user\'s words, no exec there, never the script table\'s own sentence', async () => {
+    const id = 'psr-win-sign-in'
+    forgetRemoteHelperTab(id)
+    plugIn(true, WINDOWS)
+    try {
+      spawnSsh(id, PLAIN, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => (shown.get(id) ?? '').includes('did not start'))
+      expect(shown.get(id)).toContain(`Sign in on this machine did not start: ${WINDOWS_SIGN_IN_LATER}.`)
+      expect(WINDOWS_SIGN_IN_LATER).toBe('signing in on a Windows machine is not available yet in this build')
+      expect(ssh.calls).toHaveLength(0)
+    } finally {
+      forgetRemoteHelperTab(id)
+    }
+    const W = { ...WINDOWS, did: 'e'.repeat(32) }
+    const all = [W, MACHINE]
+    ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+    setRemoteHelperDeps({
+      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+    })
+    const reads = await readRemoteAccounts()
+    const state = await remoteAccountsState()
+    for (const got of [reads.find((r) => r.did === W.did), state.machines.find((r) => r.did === W.did)]) {
+      expect(got).toMatchObject({ did: W.did, ok: false, why: WINDOWS_SIGN_IN_LATER })
+      for (const a of got!.accounts) expect(a.state).toBe('not-read')
+    }
+    // The POSIX machine is read as before (one exec, here not reached); the Windows one runs none.
+    expect(ssh.calls.map((c) => c.script)).toEqual(['accounts'])
+    expect(reads.find((r) => r.did === MACHINE.did)?.why).toMatch(/could not be reached/)
+    for (const x of [...reads, ...state.machines]) expect(x.why ?? '').not.toMatch(/remote-helper script|L8\.1/)
+    expect(logs.join('\n')).not.toMatch(/remote-helper script accounts/)
   })
 
   it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {
