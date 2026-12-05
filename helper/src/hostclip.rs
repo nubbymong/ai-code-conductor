@@ -117,7 +117,8 @@ pub fn dib_into<'a, F: Fn(usize) -> &'a [u8]>(out: &mut [u8], width: u32, height
     out[14..16].copy_from_slice(&32u16.to_le_bytes());
     // BI_RGB, the image's size, no resolution, no colour table.
     out[16..20].copy_from_slice(&0u32.to_le_bytes());
-    out[20..24].copy_from_slice(&((out.len() - DIB_HEADER) as u32).to_le_bytes());
+    let size = (out.len() - DIB_HEADER) as u32;
+    out[20..24].copy_from_slice(&size.to_le_bytes());
     out[24..DIB_HEADER].fill(0);
     // The first row written is the bottom one.
     for (i, dst) in out[DIB_HEADER..].chunks_exact_mut(row_len).enumerate() {
@@ -159,11 +160,11 @@ mod sys {
     use std::path::Path;
     use std::process::ExitCode;
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::Foundation::{HANDLE, HWND};
+    use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND};
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
     use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX};
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
-    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock};
     use windows_sys::Win32::System::Threading::{TerminateProcess, STARTUPINFOEXW, STARTUPINFOW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
 
