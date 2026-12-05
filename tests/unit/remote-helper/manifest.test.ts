@@ -328,11 +328,19 @@ describe('the host helpers: what the app reads, each row by its own kind of file
   const ARMV7: HostHelperRow = { id: 'linux-armv7' as string as HostRowId, os: 'Linux', arches: ['armv7l', 'armv8l'], name: 'Linux 32-bit ARM', path: 'linux-armv7/aicc-helper', dev: 'helper/target/helper-linux-musl-armv7/aicc-helper', check: ARMV7_CHECK, vendorCli: false }
   const ARMV7_FILE = buildElf32Arm({ body: [3, 3] })
   const row = (id: HostRowId): HostHelperRow => hostHelperRowById(id)!
-  /** The manifest for `files` (by row id), in the table's order, as the writer lays it out. */
-  const manifestOf = (files: Partial<Record<HostRowId, Buffer>>) => manifestText({ v: 1, files: HOST_HELPER_ROWS.filter((r) => files[r.id]).map((r) => ({ path: r.path, version: VERSION, sha256: sha(files[r.id]!) })) })
-  /** Each file in its row's place under `where`, and the manifest for them. */
+  /** A Windows row's console file's bytes, by its manifest path. */
+  const extraBytes = (r: HostHelperRow, p: string): Buffer => Buffer.from(WIN[r.id as keyof typeof WIN][p.endsWith('.dll') ? 'dll' : 'console'])
+  /** Where a row's file beside its helper is under `where`: at its place relative to the helper's file. */
+  const extraAt = (where: { isPackaged: boolean; resourcesPath: string; appPath: string }, r: HostHelperRow, p: string): string => join(dirname(bundledHostHelperPaths(where, r).file), ...p.slice(r.id.length + 1).split('/'))
+  /** The manifest for `files` (by row id), in the table's order, as the writer lays it out: a Windows row's console files after its helper. */
+  const manifestOf = (files: Partial<Record<HostRowId, Buffer>>) => manifestText({ v: 1, files: HOST_HELPER_ROWS.filter((r) => files[r.id]).flatMap((r) => [{ path: r.path, version: VERSION, sha256: sha(files[r.id]!) }, ...(r.extraFiles ?? []).map((x) => ({ path: x.path, version: VERSION, sha256: sha(extraBytes(r, x.path)) }))]) })
+  /** Each file in its row's place under `where` (a Windows row's console files beside its helper), and the manifest for them. */
   function lay(where: { isPackaged: boolean; resourcesPath: string; appPath: string }, files: Partial<Record<HostRowId, Buffer>>, manifest = manifestOf(files)): void {
-    for (const r of HOST_HELPER_ROWS) if (files[r.id]) put(bundledHostHelperPaths(where, r).file, files[r.id]!)
+    for (const r of HOST_HELPER_ROWS) {
+      if (!files[r.id]) continue
+      put(bundledHostHelperPaths(where, r).file, files[r.id]!)
+      for (const x of r.extraFiles ?? []) put(extraAt(where, r, x.path), extraBytes(r, x.path))
+    }
     put(bundledHostHelperPaths(where, HOST_HELPER_ROWS[0]).manifest, manifest)
   }
 
@@ -501,7 +509,9 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       lay(where, FILES)
       const want = HOST_HELPER_ROWS.filter((r) => FILES[r.id]).map((r) => {
         const b = FILES[r.id]!
-        return { id: r.id, path: r.path, file: bundledHostHelperPaths(where, r).file, version: VERSION, sha256: sha(b), size: b.length, folder: `${VERSION}-${sha(b).slice(0, 12)}` }
+        // 2.1.3-beta.30 (plan step L5.3): a Windows row's console files, each read and checked as its helper is.
+        const extras = r.extraFiles?.map((x) => ({ path: x.path, file: extraAt(where, r, x.path), sha256: sha(extraBytes(r, x.path)), size: extraBytes(r, x.path).length }))
+        return { id: r.id, path: r.path, file: bundledHostHelperPaths(where, r).file, version: VERSION, sha256: sha(b), size: b.length, folder: `${VERSION}-${sha(b).slice(0, 12)}`, ...(extras ? { extras } : {}) }
       })
       expect(await readBundledHostHelpers(where)).toEqual({ ok: true, helpers: want })
       for (const h of want) expect(await readBundledHostHelper(bundledHostHelperPaths(where, row(h.id)), row(h.id))).toEqual({ ok: true, helper: h })
@@ -523,6 +533,46 @@ describe('the host helpers: what the app reads, each row by its own kind of file
       expect(r.ok && r.helpers.map((h) => [h.id, h.sha256, h.version])).toEqual(HOST_HELPER_ROWS.map((row) => [row.id, sha(FILES[row.id]!), VERSION]))
     })
   }
+
+  it('a Windows row is read with its two console files: one changed, one not in the manifest or of another version, one missing, each as its helper would be', async () => {
+    const x64 = row('windows-x64')
+    const [dll, con] = x64.extraFiles!
+    // Each console file at its place beside the helper, in a package and in a dev run alike.
+    for (const isPackaged of [true, false]) {
+      const where = { isPackaged, resourcesPath: tempRoot(), appPath: '' }
+      if (!isPackaged) where.appPath = where.resourcesPath
+      lay(where, { 'windows-x64': FILES['windows-x64'] })
+      expect(extraAt(where, x64, dll.path)).toBe(isPackaged ? join(where.resourcesPath, 'helper', 'windows-x64', 'conpty', 'conpty.dll') : join(where.appPath, ...dll.dev.split('/')))
+      const r = await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)
+      expect(r.ok && r.helper.extras?.map((e) => [e.path, e.sha256])).toEqual([[dll.path, sha(extraBytes(x64, dll.path))], [con.path, sha(extraBytes(x64, con.path))]])
+    }
+    const laid = () => { const where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }; lay(where, { 'windows-x64': FILES['windows-x64'] }); return where }
+    // Changed after the manifest was written.
+    let where = laid()
+    put(extraAt(where, x64, dll.path), Buffer.concat([extraBytes(x64, dll.path), Buffer.from([0])]))
+    expect(await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+    // Of another machine type, with its hash in the manifest.
+    where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    const armDll = Buffer.from(WIN['windows-arm64'].dll)
+    lay(where, { 'windows-x64': FILES['windows-x64'] }, manifestText({ v: 1, files: [{ path: x64.path, version: VERSION, sha256: sha(FILES['windows-x64']!) }, { path: dll.path, version: VERSION, sha256: sha(armDll) }, { path: con.path, version: VERSION, sha256: sha(extraBytes(x64, con.path)) }] }))
+    put(extraAt(where, x64, dll.path), armDll)
+    expect(await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)).toEqual({ ok: false, why: CHANGED_HOST_HELPER })
+    // Not in the manifest, or of another version there.
+    for (const entry of [[], [{ path: con.path, version: '0.0.1', sha256: sha(extraBytes(x64, con.path)) }]]) {
+      where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+      lay(where, { 'windows-x64': FILES['windows-x64'] }, manifestText({ v: 1, files: [{ path: x64.path, version: VERSION, sha256: sha(FILES['windows-x64']!) }, { path: dll.path, version: VERSION, sha256: sha(extraBytes(x64, dll.path)) }, ...entry] }))
+      expect(await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)).toEqual({ ok: false, why: NO_HOST_HELPER })
+    }
+    // Missing.
+    where = laid()
+    rmSync(extraAt(where, x64, con.path))
+    expect(await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)).toEqual({ ok: false, why: NO_HOST_HELPER })
+    // A row with no files beside its helper has no extras at all.
+    const linux = laid()
+    lay(linux, { 'linux-x64': FILES['linux-x64'] })
+    const l = await readBundledHostHelper(bundledHostHelperPaths(linux, row('linux-x64')), row('linux-x64'))
+    expect(l.ok && 'extras' in l.helper).toBe(false)
+  })
 
   it('a dev run lists what it has: the macOS arm64 helper alone is offered alone', async () => {
     const where = { isPackaged: false, resourcesPath: '', appPath: tempRoot() }

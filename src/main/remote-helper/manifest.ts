@@ -102,8 +102,9 @@ async function readManifest(file: string): Promise<{ ok: true; json: unknown } |
  * node-pty ships for that architecture. Their dev places are where the
  * packaging puts them before a package is made
  * (`helper/target/helper-<row id>/`, scripts/verify-bundled-helper.mjs).
- * readBundledHostHelper(s) still read a row's helper alone: reading its
- * console files, with their hashes, for the upload is plan step L5.3's.
+ * From plan step L5.3, readBundledHostHelper(s) read a row's console files
+ * too, each checked as its helper is, for the upload (BundledHostHelper
+ * `extras`).
  * ------------------------------------------------------------------------- */
 
 /** A row's id: its folder under resources/helper (`<id>/<its helper file>`). */
@@ -344,9 +345,20 @@ export function hostHelperFileFits(bytes: Uint8Array, row: HostHelperRow): boole
   return machoFor(b, check.cpu)
 }
 
+/** A file a row carries beside its helper (a Windows row's two console
+ *  files): its manifest path, its file here, SHA-256 and size. */
+export interface BundledExtraFile {
+  path: string
+  file: string
+  sha256: string
+  size: number
+}
+
 /** The helper a machine is given: its row's id and manifest path, its file
  *  here, version, SHA-256, size, and the folder it goes into on the host
- *  (`<version>-<first 12 hex>`). */
+ *  (`<version>-<first 12 hex>`). 2.1.3-beta.30 (plan step L5.3): a row
+ *  with more files beside its helper has them here too (`extras`, in the
+ *  row's order), each checked as the helper is. */
 export interface BundledHostHelper {
   id: HostRowId
   path: string
@@ -355,6 +367,7 @@ export interface BundledHostHelper {
   sha256: string
   size: number
   folder: string
+  extras?: BundledExtraFile[]
 }
 
 /** The sentence for a build that carries no usable host helper. */
@@ -389,7 +402,26 @@ async function readHostRow(json: unknown, file: string, row: HostHelperRow): Pro
   if (sha256 !== entry.sha256 || !hostHelperFileFits(bytes, row)) return { state: 'changed' }
   const folder = `${entry.version}-${sha256.slice(0, 12)}`
   if (!HELPER_FOLDER_RE.test(folder)) return { state: 'none' }
-  return { state: 'ok', helper: { id: row.id, path: row.path, file, version: entry.version, sha256, size: bytes.length, folder } }
+  // 2.1.3-beta.30 (plan step L5.3): a row's files beside its helper, each
+  // at its place relative to the helper's file (the package's and a dev
+  // run's layout alike), each named by the manifest with the helper's
+  // version, its hash the manifest's and its header the row's kind.
+  const extras: BundledExtraFile[] = []
+  for (const x of row.extraFiles ?? []) {
+    const e = manifestEntry(json, x.path)
+    if (!e || e.version !== entry.version) return { state: 'none' }
+    const at = path.join(path.dirname(file), ...x.path.slice(row.id.length + 1).split('/'))
+    let b: Buffer
+    try {
+      b = await fs.promises.readFile(at)
+    } catch {
+      return { state: 'none' }
+    }
+    const h = createHash('sha256').update(b).digest('hex')
+    if (h !== e.sha256 || !hostHelperFileFits(b, row)) return { state: 'changed' }
+    extras.push({ path: x.path, file: at, sha256: h, size: b.length })
+  }
+  return { state: 'ok', helper: { id: row.id, path: row.path, file, version: entry.version, sha256, size: bytes.length, folder, ...(row.extraFiles ? { extras } : {}) } }
 }
 
 /**
