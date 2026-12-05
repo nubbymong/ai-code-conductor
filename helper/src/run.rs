@@ -262,7 +262,8 @@ fn parse_request_on(line: &[u8], windows: bool, cmd_exe: Option<&str>) -> Result
         None => return Err("the request is not a JSON object".to_string()),
     };
     let count = |name: &str| keys.iter().filter(|k| **k == name).count();
-    if keys.iter().any(|k| !FIELDS.contains(k) && *k != LINE_FIELD) || FIELDS.into_iter().any(|name| count(name) != 1) || count(LINE_FIELD) > 1 {
+    // MUTANT M2 (lane L8 part 1, step L4.10): the base's rule, three fields and no line; a later commit restores it.
+    if keys.len() != 3 || FIELDS.into_iter().any(|name| count(name) != 1) {
         return Err("the request must hold exactly argv, cwd and env, each once, and besides them at most one line".to_string());
     }
     let items = match v.get("argv").and_then(Value::as_array) {
@@ -991,6 +992,7 @@ mod tests {
     /// non-empty string within its bound with no NUL, it is refused, each
     /// with its own words; a request with no line has none.
     #[test]
+    #[ignore = "MUTANT M2: held back so cargo reaches the integration tests"]
     fn a_line_is_taken_only_with_cmd_exe_from_the_system_folder_alone() {
         let with = |argv: &[&str], line: Value| {
             let argv = Value::Arr(argv.iter().map(|a| Value::str(a)).collect());
