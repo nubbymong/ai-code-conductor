@@ -370,3 +370,233 @@ export function callsSudoByName(command: string): boolean {
     return input[i] === 'sudo'
   })
 }
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): the shells of a Windows
+ * machine that run a post-connect command through the session helper, its
+ * ssh shell (remote-helper/route.ts postConnectShell).
+ */
+export type WindowsPostConnectShell = 'cmd' | 'powershell'
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): a post-connect command's simple
+ * commands as cmd.exe or Windows PowerShell reads its text, each as its
+ * words. It splits at unquoted `&`, `|`, `;`, line ends and brackets (and
+ * braces, for PowerShell); groups words by double quotes, and by single
+ * quotes for PowerShell; takes `^` (cmd.exe, outside quotes) or a backtick
+ * (PowerShell, outside single quotes) as the escape, and never a backslash,
+ * so a path such as `C:\tools\x.exe` stays whole. A word cmd.exe starts with
+ * `@` (an echo-off mark) is read without it. A reading of the text, not a
+ * shell, as simpleCommands is.
+ */
+export function windowsSimpleCommands(text: string, shell: WindowsPostConnectShell): string[][] {
+  const ps = shell === 'powershell'
+  const out: string[][] = []
+  let words: string[] = []
+  let word = ''
+  let inWord = false
+  const endWord = (): void => {
+    if (inWord) words.push(word)
+    word = ''
+    inWord = false
+  }
+  const endCommand = (): void => {
+    endWord()
+    if (words.length > 0) out.push(words)
+    words = []
+  }
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if ((c === '^' && !ps) || (c === '`' && ps)) {
+      if (i + 1 < text.length && text[i + 1] !== '\n' && text[i + 1] !== '\r') {
+        word += text[i + 1]
+        inWord = true
+      }
+      i++
+    } else if (c === '"') {
+      let j = i + 1
+      while (j < text.length && text[j] !== '"') {
+        if (ps && text[j] === '`' && j + 1 < text.length) {
+          word += text[j + 1]
+          j += 2
+        } else {
+          word += text[j]
+          j++
+        }
+      }
+      inWord = true
+      i = j
+    } else if (c === '\'' && ps) {
+      const end = text.indexOf('\'', i + 1)
+      const stop = end < 0 ? text.length : end
+      word += text.slice(i + 1, stop)
+      inWord = true
+      i = stop
+    } else if (c === ' ' || c === '\t' || (c === ',' && !ps)) {
+      endWord()
+    } else if (c === '&' || c === '|' || c === ';' || c === '\n' || c === '\r' || c === '(' || c === ')' || (ps && (c === '{' || c === '}'))) {
+      endCommand()
+    } else if (c === '@' && !ps && !inWord && words.length === 0) {
+      // cmd.exe's echo-off mark before a command.
+    } else {
+      word += c
+      inWord = true
+    }
+  }
+  endCommand()
+  return out
+}
+
+/** A Windows program's name as cmd.exe and PowerShell find it: its base
+ *  name (after the last `\` or `/`), lower case, `.exe` dropped. */
+const windowsNameOf = (word: string): string => word.slice(Math.max(word.lastIndexOf('\\'), word.lastIndexOf('/')) + 1).toLowerCase().replace(/\.exe$/, '')
+
+/** PowerShell's parameters (Windows PowerShell 5.1 and PowerShell 7) that
+ *  take the next word, by the prefixes it accepts for each. */
+const POWERSHELL_VALUED = ['executionpolicy', 'ex', 'ep', 'windowstyle', 'w', 'inputformat', 'if', 'outputformat', 'of', 'o', 'psconsolefile', 'version', 'v', 'configurationname', 'config', 'workingdirectory', 'wd', 'settingsfile', 'custompipename']
+/** Whether `name` (a parameter without its `-`, `--` or `/`) is `full` or a
+ *  prefix of it at least `min` letters long, as PowerShell accepts one. */
+const powershellParam = (name: string, full: string, min: number): boolean => name.length >= min && full.startsWith(name)
+
+/** Whether a `powershell` or `pwsh` command opens a shell: one with
+ *  `-NoExit` before what it runs, or with no `-Command`, `-File` or
+ *  `-EncodedCommand` and no script or command as a word of its own. */
+function powershellOpens(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const m = /^(?:--?|\/)([A-Za-z]+)(?::.*)?$/.exec(a)
+    // Its first word that is not a parameter: a script or a command it runs
+    // and ends with (what follows is that script's or command's own).
+    if (!m) return false
+    const name = m[1].toLowerCase()
+    if (powershellParam(name, 'noexit', 3)) return true
+    if (powershellParam(name, 'command', 1) || powershellParam(name, 'file', 1) || name === 'ec' || powershellParam(name, 'encodedcommand', 1)) return false
+    if (POWERSHELL_VALUED.includes(name) && !a.includes(':')) i++
+  }
+  return true
+}
+
+/** wsl's options that run nothing in a distribution (a list, an install,
+ *  a shutdown and the like): a step. */
+const WSL_STEPS = /^(?:-l|-s|-t|-v|--list|--install|--shutdown|--status|--update|--version|--help|--set-default|--set-default-version|--set-version|--terminate|--export|--import|--import-in-place|--unregister|--mount|--unmount|--manage|--debug-shell|--uninstall)$/i
+/** wsl's options that take the next word. */
+const WSL_VALUED = /^(?:-d|-u|--distribution|--distribution-id|--user|--cd|--shell-type)$/i
+
+/** Whether a `wsl` command opens a shell: its distribution's shell, unless
+ *  it runs a command there (`-e`, `--exec`, `--`, or words after its
+ *  options), read as the sh reader reads one, or does no more than manage
+ *  WSL (WSL_STEPS). */
+function wslOpens(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (WSL_STEPS.test(a)) return false
+    if (a === '-e' || a.toLowerCase() === '--exec') return args.length > i + 1 && opensShell(args.slice(i + 1))
+    if (a === '--') return args.length === i + 1 || postCommandOpensShell(args.slice(i + 1).join(' '))
+    if (WSL_VALUED.test(a)) {
+      i++
+      continue
+    }
+    // `~`: its shell in the home folder there.
+    if (a.startsWith('-') || (a === '~' && i === 0)) continue
+    return postCommandOpensShell(args.slice(i).join(' '))
+  }
+  return true
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): whether one simple command, as cmd.exe
+ * or PowerShell reads it (windowsSimpleCommands), opens a shell or a session
+ * of its own: `cmd` without `/c` (so `cmd /k` too; with `/c`, what it runs),
+ * `powershell` or `pwsh` without `-Command`, `-File` or `-EncodedCommand`
+ * (or with `-NoExit`), `wsl` with no command, and, by its name, every way in
+ * the sh reader knows (opensShell): `bash` or `sh` with no command, `ssh`
+ * with no command, the container and tmux ways in. A program is known by
+ * its base name, case ignored, `.exe` dropped, so a full path with
+ * backslashes, quoted or not, is read as its program.
+ */
+export function windowsOpensShell(input: readonly string[]): boolean {
+  if (input.length === 0) return false
+  const program = windowsNameOf(input[0])
+  const args = input.slice(1)
+  switch (program) {
+    case 'cmd': {
+      const run = args.findIndex((a) => /^\/[cCkKrR]/.test(a))
+      if (run < 0) return true
+      if (/^\/[kK]/.test(args[run])) return true
+      const rest = args.slice(run + 1)
+      return rest.length > 0 && windowsOpensShell(rest)
+    }
+    case 'powershell':
+    case 'pwsh':
+      return powershellOpens(args)
+    case 'wsl':
+      return wslOpens(args)
+    default:
+      // A Windows name in the sh reader's terms: `bash.exe` is bash.
+      return opensShell([program, ...args])
+  }
+}
+
+/** 2.1.3-beta.30 (plan C7, step L6.5): whether a post-connect command that
+ *  `shell` runs on a Windows machine, any of its simple commands, opens a
+ *  shell or a session of its own (windowsOpensShell). */
+export function windowsCommandOpensShell(command: string, shell: WindowsPostConnectShell): boolean {
+  return windowsSimpleCommands(command, shell).some(windowsOpensShell)
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): whether a post-connect command, as
+ * cmd.exe reads its line, would take with it what the session helper puts
+ * after it on that line (remote-helper/session.ts windowsCmdCliLine): the
+ * CLI's start. cmd.exe reads `rem` and a `:` label to the line's end, `if`
+ * and `for` take what follows into their own command, a double quote left
+ * open quotes the rest, an unclosed bracket groups it, a `)` closing nothing
+ * ends the line, and a line ending in `&`, `|` or `^` joins the next part to
+ * it. A reading of the text, as the readers above are.
+ */
+export function cmdCommandTakesTheLine(command: string): boolean {
+  let depth = 0
+  let quoted = false
+  let start = true
+  let word = ''
+  const first = (w: string): boolean => /^(?:rem|if|for)$/i.test(w) || w.startsWith(':')
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]
+    if (quoted) {
+      if (c === '"') quoted = false
+      continue
+    }
+    if (c === '^') {
+      if (i + 1 >= command.length) return true
+      i++
+      if (start) word += command[i]
+      continue
+    }
+    if (c === '"') {
+      quoted = true
+      if (start && first(word)) return true
+      start = false
+      continue
+    }
+    if (c === '\n' || c === '\r') return true
+    if (c === '&' || c === '|' || c === '(' || c === ')') {
+      if (start && first(word)) return true
+      if (c === '(') depth++
+      if (c === ')' && --depth < 0) return true
+      start = true
+      word = ''
+      continue
+    }
+    if (c === ' ' || c === '\t' || c === ',' || c === ';' || c === '=' || (c === '@' && start && word === '')) {
+      if (start && word !== '') {
+        if (first(word)) return true
+        start = false
+      }
+      continue
+    }
+    if (start) word += c
+  }
+  if (quoted || depth !== 0) return true
+  if (start && first(word)) return true
+  return /[&|]\s*$/.test(command)
+}
