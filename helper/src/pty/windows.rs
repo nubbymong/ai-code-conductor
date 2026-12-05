@@ -410,15 +410,17 @@ pub(crate) fn env_block(env: &[(String, String)]) -> Vec<u16> {
     block
 }
 
-/// The holder's own environment, as `merge_env` takes it (plan step L4.7),
-/// read at each start: on a Windows host it is the ssh logon's, built on the
-/// host. A variable whose name or value is not Unicode is left out.
-fn own_vars() -> Vec<(String, String)> {
+/// This process's own environment, as `merge_env` takes it: a holder's for a
+/// launch on it (plan step L4.7), the run mode's for its program (`run.rs`,
+/// plan step L4.5). Read at each start: on a Windows host it is the ssh
+/// logon's, built on the host. A variable whose name or value is not Unicode
+/// is left out.
+pub(crate) fn own_vars() -> Vec<(String, String)> {
     std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).collect()
 }
 
 /// A job object that ends its processes when its last handle closes.
-unsafe fn new_job() -> io::Result<usize> {
+pub(crate) unsafe fn new_job() -> io::Result<usize> {
     let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
     if job.is_null() {
         return Err(os_error("CreateJobObjectW"));

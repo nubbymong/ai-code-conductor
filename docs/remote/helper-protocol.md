@@ -334,7 +334,7 @@ Values come as arguments after the script; content comes on stdin.
 | `attach --session <sid> --from <offset>` | `ssh -tt`, the terminal, while connected | R9; superseded by `bridge` in step 1 (one connection per session) |
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
-| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446) |
+| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
@@ -482,8 +482,37 @@ exits 1, with a message on standard error and nothing started, when the request
 is refused or the program cannot start, and 2 on a command line it does not
 take. It writes no file, opens no connection and starts nothing but `argv`.
 When its standard output closed first it writes no result line (it cannot)
-and exits 1. On Windows the run mode does not run: it exits 1, whatever it is
-given (`helper/src/main.rs`).
+and exits 1.
+
+**On Windows** (from 2.1.3-beta.30, plan step L4.5; `helper/src/run.rs`,
+`helper/tests/run_windows.rs`) the run mode takes the same command line,
+request, bounds and result line, with these differences. `argv[0]` and `cwd`
+are drive-absolute (`C:\...` or `C:/...`; a name alone, `C:x`, `\x` and a
+share are refused), and `argv[0]` is never a batch file, which Windows would
+run through cmd.exe, nor a name Windows opens as another (a part of dots
+alone, a trailing separator, dot or space): the rule `start` keeps (section
+15, "Starting a program"). The program is started by that exact path, with a
+command line built from `argv` as the holder builds one. `env` is laid over
+the run mode's own environment, names compared without case, as a launch on
+the holder's own is (the launch field `envBase` "own", plan step L4.7,
+`helper/src/request.rs`), with no folder put
+in front of Path: a Windows host has no login shell to build a program's
+environment, and the run mode's own is the ssh logon's. The program is created
+suspended, put in a job object of the run mode's that ends every process in
+it when its last handle closes, and only then run, so all it starts is in
+the job; it inherits its three pipes and no other handle, and runs with a
+console of its own and no window. The run mode ends the whole job at once
+(there is no hangup to send first) when the program exits, at the timeout,
+at the cut, and when its own standard output closes. It learns that last one
+from a write that fails: the writing end of a Windows pipe cannot be asked
+whether its reader has gone without the right to read its attributes, which
+the end a child is handed does not carry. A program that prints nothing more
+after the exec closed is ended at its timeout, or, with the run mode, by the
+job OpenSSH for Windows holds a connection's processes in, which it ends at
+the disconnect (ADR-032, PR4). `code` is the 32-bit code Windows keeps, read
+unsigned (a program ended by an access violation reads 3221225477, which the
+app's reader takes: any safe integer); it is null when the run mode ended the
+program, and `signal` is always null.
 
 As built (2.1.3-beta.21, phase 6): `helper/src/run.rs`; the app's side is
 `src/main/remote-helper/review.ts` (`runOnHost`, `parseRunResult`) and the
@@ -921,7 +950,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | What | Limit | On expiry |
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
-| the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group when its standard output closes |
+| the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group (on Windows its job, at the next write that fails) when its standard output closes |
 | the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |

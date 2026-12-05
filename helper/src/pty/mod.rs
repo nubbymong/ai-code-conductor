@@ -34,6 +34,11 @@ pub(crate) use unix::{session_left, signal_session};
 mod windows;
 #[cfg(windows)]
 pub use windows::{end_children_with_this_process, ExitWatch, Pty};
+/// What the run mode starts its program with on Windows (`run.rs`): the
+/// environment block, this process's own variables, and a job that ends its
+/// processes when its last handle closes.
+#[cfg(windows)]
+pub(crate) use windows::{env_block, new_job, own_vars};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PtySize {

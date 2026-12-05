@@ -15,7 +15,7 @@
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>
 //! aicc-helper bridge --store <folder> --session <sid>
-//! aicc-helper run --nonce <32 hex> --timeout <seconds>               (macOS and Linux only)
+//! aicc-helper run --nonce <32 hex> --timeout <seconds>
 //! aicc-helper start [--hide] --cwd <folder> -- <program> [args...]   (Windows only)
 //! aicc-helper end --pid <n> --created <t>                            (Windows only)
 //! aicc-helper console-hosts [--pid <n> --created <t>]                (Windows only)
@@ -53,11 +53,11 @@
 //! remote session's CLI runs as `xclip` or `wl-paste`: the session's current
 //! picture for a list or a read of its type, the real tool for anything else
 //! (`clip.rs`).
-//! `run` (from 2.1.3-beta.21, the one-shot run mode, protocol
-//! section 4) starts the one program its request on standard input names,
-//! with no shell, copies its output, ends its session, prints the result line
-//! last and exits 0; it exits 1 when it starts nothing and 2 on a usage error
-//! (`run.rs`).
+//! `run` (from 2.1.3-beta.21, on Windows from 2.1.3-beta.30; the one-shot run
+//! mode, protocol section 4) starts the one program its request on standard
+//! input names, with no shell, copies its output, ends its session (on
+//! Windows its job), prints the result line last and exits 0; it exits 1
+//! when it starts nothing and 2 on a usage error (`run.rs`).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -556,11 +556,9 @@ fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     ExitCode::from(aicc_helper::bridge::run(&store_dir, sid))
 }
 
-/// The run mode (macOS and Linux, `run.rs`): `--nonce` and `--timeout`, each
-/// once, and nothing else; exit 2 on a command line it does not take, an
-/// argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The run mode (`run.rs`; on Windows from 2.1.3-beta.30): `--nonce` and
+/// `--timeout`, each once, and nothing else; exit 2 on a command line it does
+/// not take, an argument that is not Unicode included.
 fn cmd_run(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -578,11 +576,6 @@ fn cmd_run(raw: &[OsString]) -> ExitCode {
         Some(secs) => ExitCode::from(aicc_helper::run::run(nonce, Duration::from_secs(secs))),
         None => usage("run needs --timeout, 30 to 900 whole seconds"),
     }
-}
-
-#[cfg(windows)]
-fn cmd_run(_raw: &[OsString]) -> ExitCode {
-    fail("run runs on macOS and Linux only")
 }
 
 /// The field mode (`field.rs`): the value (`--key`) or one JSON object
