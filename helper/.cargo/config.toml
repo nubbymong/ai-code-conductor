@@ -17,20 +17,21 @@
 # keeps that true. A RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS environment variable
 # replaces this setting, so no workflow sets one.
 #
-# The window-manager DLLs are delay-loaded (2.1.3-beta.14 section C6). Only the
-# capture mode (src/capture.rs) calls user32, gdi32 and shcore (whose calls come
-# through its API set name, api-ms-win-shcore-scaling-l1-1-1.dll), and from
-# 2.1.3-beta.30 the hidden clipboard mode a Windows holder starts for a stored
-# picture (src/hostclip.rs) calls user32, in its own short-lived process; the
-# holder itself never calls them. Imported at
-# load time, they would load before main in every mode: each holder, every
-# `hook` run, `mcp`, `start`, `end`, `console-hosts`, `list`, and each process
-# would then start as a window-manager client. /DELAYLOAD moves them to the
-# delay-load table, so Windows loads them at a capture mode's first call and no
-# other mode loads them; delayimp.lib is the linker's own helper that does the
-# load. user32 and gdi32 are KnownDLLs, and the API set name resolves through
-# Windows' API set map to shcore.dll, a KnownDLL too, so a delayed load still
-# takes Windows' own copy, never a file of that name in another folder.
+# The window-manager DLLs are delay-loaded (2.1.3-beta.14 section C6). Two modes
+# call them and no other does: the capture mode (src/capture.rs) calls user32,
+# gdi32 and shcore (whose calls come through its API set name,
+# api-ms-win-shcore-scaling-l1-1-1.dll), and from 2.1.3-beta.30 the hidden
+# clipboard mode a Windows holder starts for a stored picture (__clipboard,
+# src/hostclip.rs) calls user32, in its own short-lived process; the holder
+# itself never calls them. Imported at load time, they would load before main in
+# every mode: each holder, every `hook` run, `mcp`, `start`, `end`,
+# `console-hosts`, `list`, and each process would then start as a window-manager
+# client. /DELAYLOAD moves them to the delay-load table, so Windows loads them at
+# the first call of the capture mode or of the clipboard mode, and no other mode
+# loads them; delayimp.lib is the linker's own helper that does the load. user32
+# and gdi32 are KnownDLLs, and the API set name resolves through Windows' API set
+# map to shcore.dll, a KnownDLL too, so a delayed load still takes Windows' own
+# copy, never a file of that name in another folder.
 # scripts/check-pe-imports.mjs fails CI and the release build if a built
 # aicc-helper.exe imports any of them at load time again.
 #
