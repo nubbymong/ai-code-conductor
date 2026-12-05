@@ -749,7 +749,7 @@ mod sys {
         startup.StartupInfo.hStdInput = ends[0] as HANDLE;
         startup.StartupInfo.hStdOutput = ends[1] as HANDLE;
         startup.StartupInfo.hStdError = ends[2] as HANDLE;
-        startup.lpAttributeList = std::ptr::null_mut();
+        startup.lpAttributeList = attrs.as_ptr() as _;
         let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
         // Inheritance is asked for, and limited to the list.
         // SAFETY: the buffers are the caller's (see Safety above); `startup`
