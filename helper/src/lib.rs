@@ -21,6 +21,7 @@ pub mod frame;
 pub mod hello;
 pub mod holder;
 pub mod hook;
+pub mod hostclip;
 pub mod json;
 pub mod paste;
 pub mod pids;
@@ -29,7 +30,6 @@ pub mod random;
 pub mod relay;
 pub mod request;
 pub mod ring;
-#[cfg(unix)]
 pub mod run;
 pub mod screen;
 pub mod selftest;
@@ -43,6 +43,7 @@ mod test_folder;
 pub mod transport;
 #[cfg(unix)]
 mod umask;
+pub mod wait;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(windows)]

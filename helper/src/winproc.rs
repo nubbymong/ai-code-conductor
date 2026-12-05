@@ -1,6 +1,6 @@
 //! What every Windows process start in the helper shares: the holder's own
-//! start (`detach.rs`), a terminal's child (`pty/windows.rs`) and a program
-//! started for the app (`start.rs`).
+//! start (`detach.rs`), a terminal's child (`pty/windows.rs`), a program
+//! started for the app (`start.rs`) and the run mode's program (`run.rs`).
 //!
 //! Handle types differ between `windows-sys` versions (an integer or a
 //! pointer), so handles are held as `usize` and converted with `as` at each
@@ -70,11 +70,20 @@ pub(crate) fn exit_code_within(process: usize, ms: u32) -> io::Result<Option<u32
 /// command line `cmdline`, in the folder `cwd`. `inherit` says whether the
 /// child may inherit any handle: with a handle list in `startup`
 /// (`AttrList::handle_list`) only the ones it names, and with `false` none
-/// at all. The caller closes both handles it returns.
+/// at all. The caller closes both handles it returns. The child gets this
+/// process's environment.
 pub(crate) unsafe fn create_process(app: &[u16], cmdline: &str, cwd: &[u16], startup: &STARTUPINFOEXW, flags: u32, inherit: bool) -> io::Result<PROCESS_INFORMATION> {
+    create_process_env(app, cmdline, cwd, startup, flags, inherit, None)
+}
+
+/// `create_process`, with `env` as the child's whole environment when it is
+/// given: a block `pty::env_block` made, for which `flags` must hold
+/// `CREATE_UNICODE_ENVIRONMENT`.
+pub(crate) unsafe fn create_process_env(app: &[u16], cmdline: &str, cwd: &[u16], startup: &STARTUPINFOEXW, flags: u32, inherit: bool, env: Option<&[u16]>) -> io::Result<PROCESS_INFORMATION> {
     // CreateProcessW may write to the command line, so each try gets a fresh copy.
     let mut line = wide(OsStr::new(cmdline));
     let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+    let block: *const c_void = env.map_or(std::ptr::null(), |b| b.as_ptr() as *const c_void);
     let ok = CreateProcessW(
         app.as_ptr(),
         line.as_mut_ptr(),
@@ -82,7 +91,7 @@ pub(crate) unsafe fn create_process(app: &[u16], cmdline: &str, cwd: &[u16], sta
         std::ptr::null(),
         i32::from(inherit),
         flags,
-        std::ptr::null(),
+        block,
         cwd.as_ptr(),
         &startup.StartupInfo,
         &mut info,

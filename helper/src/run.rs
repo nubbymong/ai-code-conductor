@@ -1,9 +1,9 @@
-//! `aicc-helper run --nonce <n> --timeout <seconds>` (macOS and Linux, from
-//! 2.1.3-beta.21): the one-shot run mode (ADR-030 protocol change 6,
-//! docs/remote/helper-protocol.md section 4). The app starts one program on
-//! a machine through it, in one `ssh -T` exec, and reads what the program
-//! prints: a review on the machine a remote session runs on
-//! (nubbymong/aicc_planning#446) is its first use.
+//! `aicc-helper run --nonce <n> --timeout <seconds>` (macOS and Linux from
+//! 2.1.3-beta.21, Windows from 2.1.3-beta.30, plan step L4.5): the one-shot
+//! run mode (ADR-030 protocol change 6, docs/remote/helper-protocol.md
+//! section 4). The app starts one program on a machine through it, in one
+//! `ssh -T` exec, and reads what the program prints: a review on the machine
+//! a remote session runs on (nubbymong/aicc_planning#446) is its first use.
 //!
 //! What it reads, on standard input: one line holding a JSON object with
 //! exactly `argv`, `cwd` and `env`, at most `MAX_REQUEST_BYTES` with its line
@@ -18,21 +18,44 @@
 //! `argv`, `cwd` and `env` follow `term.launch`'s rules (protocol section 15,
 //! Launch; `request.rs`'s bounds): `argv[0]` is an absolute path, started by
 //! that exact path with no search of `PATH` and no shell between; `cwd` is
-//! an absolute folder; `env` is the program's whole environment, with nothing
-//! of this process's own added.
+//! an absolute folder. On macOS and Linux `env` is the program's whole
+//! environment, with nothing of this process's own added. On Windows both
+//! paths are drive-absolute (`C:\...` or `C:/...`), and `argv[0]` is never a
+//! batch file, which Windows would run through cmd.exe, nor a name Windows
+//! opens as another (a part of dots alone, a trailing separator, dot or
+//! space): the rule `start` keeps (`start.rs`). The command line is built
+//! from `argv` as the holder builds one (`cmdline.rs`), and `env` is laid
+//! over this process's own environment (`pty::merge_env`), as a launch on the
+//! holder's own is (plan step L4.7): a Windows host has no login shell to
+//! build a program's environment.
 //!
-//! The program leads a new session (and so a new process group), and its
-//! standard input is closed once the input is written. Its standard output is
-//! copied to this mode's, byte for byte, at most `MAX_OUTPUT_BYTES`: the first
-//! byte past that ends the run (`cut`). Its standard error is copied at most
-//! `MAX_ERROR_BYTES`; the rest is read and dropped, which ends nothing.
+//! On macOS and Linux the program leads a new session (and so a new process
+//! group). On Windows it is created suspended, put in a job object of this
+//! mode's that ends every process in it when its last handle closes, and
+//! only then run, so everything it starts is in the job too; it runs with a
+//! console of its own and no window. Its standard input is closed once the
+//! input is written. Its standard output is copied to this mode's, byte for
+//! byte, at most `MAX_OUTPUT_BYTES`: the first byte past that ends the run
+//! (`cut`). Its standard error is copied at most `MAX_ERROR_BYTES`; the rest
+//! is read and dropped, which ends nothing.
 //!
-//! The program's whole session is ended (a hangup, then a kill after
-//! `GRACE`, as a holder ends a tree: `pty::signal_session`) when the program
-//! exits, when `--timeout` seconds have passed since it started (`timeout`),
-//! when its output passes its cap (`cut`), and when this mode's own standard
-//! output closes before the program has exited (the app ended the exec). The
-//! end of standard input is not an end: it comes once the input is read.
+//! The program's whole session (on Windows its whole job) is ended when the
+//! program exits, when `--timeout` seconds have passed since it started
+//! (`timeout`), when its output passes its cap (`cut`), and when this mode's
+//! own standard output closes before the program has exited (the app ended
+//! the exec). On macOS and Linux a session is ended as a holder ends a tree
+//! (`pty::signal_session`): a hangup, then a kill after `GRACE`. On Windows
+//! the job is ended at once, as a holder ends a terminal's job: a tree with
+//! no console of this mode's has no hangup to be sent first. The end of
+//! standard input is not an end: it comes once the input is read.
+//!
+//! On Windows the closing of standard output is learnt from a write to it
+//! that fails: the writing end of a Windows pipe cannot be asked whether its
+//! reader has gone without the right to read its attributes, which the end a
+//! child is handed does not carry. A program that prints nothing more after
+//! the exec closed is ended by its timeout, or with this mode by the job
+//! OpenSSH for Windows holds a connection's processes in, which it ends at
+//! the disconnect (ADR-032, PR4).
 //!
 //! Then, unless its standard output has closed, it writes a line end if the
 //! copied output did not end with one, and last of all one line:
@@ -41,31 +64,36 @@
 //! AICC-RESULT <nonce> {"code":<n>|null,"signal":<n>|null,"timeout":<bool>,"cut":<bool>}
 //! ```
 //!
-//! and exits `EXIT_DONE` (0), whatever the program's own exit was. It exits
+//! and exits `EXIT_DONE` (0), whatever the program's own exit was. `code` is
+//! the program's exit code, null when this mode ended it; on Windows it is
+//! the 32-bit code Windows keeps, read unsigned (a program ended by an access
+//! violation reads 3221225477), and `signal` is always null there. It exits
 //! `EXIT_NOT_RUN` (1), with one line on standard error and nothing started,
 //! when the request is refused or the program cannot start, and also when its
 //! standard output closed first (nothing can be written then); `EXIT_USAGE`
 //! (2) on a command line it does not take (`main.rs`). It writes no file,
-//! opens no connection and starts nothing but `argv`. On Windows it does not
-//! run (`main.rs`).
+//! opens no connection and starts nothing but `argv`.
 //!
-//! The program is reaped in one place (`reaped`, `Child::try_wait`), and
-//! its session is signalled only while its id cannot name anyone else: before
-//! it is reaped, or while anything is still in its session (the rule of
-//! `pty/unix.rs`). An exit watch thread learns of the exit with `waitid` and
-//! `WNOWAIT`, which leaves the program unreaped.
+//! On macOS and Linux the program is reaped in one place (`reaped`,
+//! `Child::try_wait`), and its session is signalled only while its id cannot
+//! name anyone else: before it is reaped, or while anything is still in its
+//! session (the rule of `pty/unix.rs`). An exit watch thread learns of the
+//! exit with `waitid` and `WNOWAIT`, which leaves the program unreaped. On
+//! Windows the job and the program are held by handle until this mode exits,
+//! so no id is reused under it; the exit watch waits on a handle of its own
+//! that can only wait.
 //!
 //! Unsafe code: `setsid` in the child before exec, `poll` on standard output,
-//! `waitid` with `WNOWAIT` and `signal`, which `std` has no safe form of.
+//! `waitid` with `WNOWAIT` and `signal` on macOS and Linux; the pipes, the
+//! job and the process start on Windows. `std` has no safe form of these.
 #![allow(unsafe_code)]
 
 use crate::hello::{valid_nonce, RESULT_PREFIX};
 use crate::json::{self, Value};
-use crate::pty::{session_left, signal_session};
+use crate::pty::is_batch_file;
 use crate::request::{MAX_ARGV_ITEMS, MAX_ARG_CHARS, MAX_CWD_CHARS, MAX_ENV_ENTRIES, MAX_ENV_NAME_CHARS, MAX_ENV_VALUE_CHARS};
+use crate::start::{drive_absolute, renamed};
 use std::io::{self, BufRead, Read, Write};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -90,17 +118,23 @@ pub const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 /// The program's standard error copied, at most; the rest is dropped.
 pub const MAX_ERROR_BYTES: usize = 64 * 1024;
-/// How long the program's session has after the hangup, before the kill.
+/// How long the program's session has after the hangup, before the kill
+/// (macOS and Linux; a Windows job is ended at once).
 pub const GRACE: Duration = Duration::from_secs(2);
 /// How long the copy of the program's output may still run once its session
 /// has been ended (a process that left the session on purpose may hold it).
 pub const DRAIN_WAIT: Duration = Duration::from_secs(2);
-/// How long a killed program has to be reaped.
+/// How long a killed program has to be reaped (on Windows, to be gone).
 const KILL_WAIT: Duration = Duration::from_secs(5);
 /// How often the run looks at whether the exec has closed.
 const WATCH_EVERY: Duration = Duration::from_millis(200);
 /// The most read at once from the program.
 const CHUNK: usize = 64 * 1024;
+/// What the run mode ends with its program, in its messages.
+#[cfg(unix)]
+const ENDED: &str = "session";
+#[cfg(windows)]
+const ENDED: &str = "job";
 
 /// What the program is started with.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,9 +147,11 @@ pub struct Request {
 /// How the program's run ended, as the result line says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Outcome {
-    /// Its exit code; None when a signal ended it or it was not reaped.
-    pub code: Option<i32>,
-    /// The signal that ended it; None when it exited by itself.
+    /// Its exit code; None when a signal ended it, it was not reaped, or (on
+    /// Windows) this mode ended it. On Windows the 32-bit code read unsigned.
+    pub code: Option<i64>,
+    /// The signal that ended it; None when it exited by itself, and always
+    /// on Windows.
     pub signal: Option<i32>,
     /// `--timeout` seconds passed and its session was ended.
     pub timeout: bool,
@@ -145,9 +181,46 @@ pub fn parse_nonce(text: &str) -> Option<&str> {
     }
 }
 
+/// Why `argv[0]` is refused as the program, if it is. On macOS and Linux it
+/// is an absolute path. On Windows (`windows`) it is a drive-absolute one
+/// that is not a batch file nor a name Windows opens as another, the rule
+/// `start` keeps (`start.rs`). Pure, so both rules are tested on every system.
+fn program_refused(program: &str, windows: bool) -> Option<&'static str> {
+    if !windows {
+        return (!program.starts_with('/')).then_some("argv[0] must be an absolute path");
+    }
+    if !drive_absolute(program) {
+        return Some("argv[0] must be a drive-absolute path, such as C:\\folder\\program.exe; nothing is searched for");
+    }
+    if renamed(program) {
+        return Some("argv[0] has a part of dots alone, a trailing separator, or a trailing dot or space, which Windows opens by another name");
+    }
+    if is_batch_file(program) {
+        return Some("argv[0] is a batch file, which Windows runs through cmd.exe");
+    }
+    None
+}
+
+/// True when `cwd` is not the absolute folder this system takes: on Windows
+/// (`windows`) a drive-absolute one.
+fn folder_refused(cwd: &str, windows: bool) -> bool {
+    if windows {
+        !drive_absolute(cwd)
+    } else {
+        !cwd.starts_with('/')
+    }
+}
+
 /// The request line (without its line end), read strictly: exactly the three
-/// fields, each once, each by `term.launch`'s rules.
+/// fields, each once, each by `term.launch`'s rules, the paths by this
+/// system's rule.
 pub fn parse_request(line: &[u8]) -> Result<Request, String> {
+    parse_request_on(line, cfg!(windows))
+}
+
+/// `parse_request` by the path rules of Windows (`windows`) or of macOS and
+/// Linux, on any system.
+fn parse_request_on(line: &[u8], windows: bool) -> Result<Request, String> {
     let v = json::parse(line).map_err(|_| "the request is not one JSON value".to_string())?;
     let keys = match v.keys() {
         Some(k) => k,
@@ -174,15 +247,16 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         }
         argv.push(s.to_string());
     }
-    if !argv[0].starts_with('/') {
-        return Err("argv[0] must be an absolute path".to_string());
+    if let Some(why) = program_refused(&argv[0], windows) {
+        return Err(why.to_string());
     }
     let cwd = match v.get("cwd").and_then(Value::as_str) {
         Some(s) => s,
         None => return Err("cwd must be a string".to_string()),
     };
-    if cwd.chars().count() > MAX_CWD_CHARS || cwd.contains('\0') || !cwd.starts_with('/') {
-        return Err(format!("cwd must be an absolute path of at most {MAX_CWD_CHARS} characters with no NUL character"));
+    if cwd.chars().count() > MAX_CWD_CHARS || cwd.contains('\0') || folder_refused(cwd, windows) {
+        let kind = if windows { "a drive-absolute" } else { "an absolute" };
+        return Err(format!("cwd must be {kind} path of at most {MAX_CWD_CHARS} characters with no NUL character"));
     }
     let members = match v.get("env") {
         Some(Value::Obj(members)) => members,
@@ -239,8 +313,8 @@ pub fn read_request(from: &mut impl BufRead) -> Result<(Request, Vec<u8>), Strin
 
 /// The result line, without its line end.
 pub fn result_line(nonce: &str, o: &Outcome) -> String {
-    let num = |n: Option<i32>| n.map_or(Value::Null, |n| Value::Num(n.to_string()));
-    let body = Value::obj(vec![("code", num(o.code)), ("signal", num(o.signal)), ("timeout", Value::Bool(o.timeout)), ("cut", Value::Bool(o.cut))]);
+    let num = |n: Option<i64>| n.map_or(Value::Null, |n| Value::Num(n.to_string()));
+    let body = Value::obj(vec![("code", num(o.code)), ("signal", num(o.signal.map(i64::from))), ("timeout", Value::Bool(o.timeout)), ("cut", Value::Bool(o.cut))]);
     format!("{RESULT_PREFIX} {nonce} {}", body.to_json())
 }
 
@@ -253,7 +327,7 @@ fn said(code: u8, msg: &str) -> u8 {
 
 /// What the threads tell the one that waits.
 enum Event {
-    /// The program exited (it is not reaped yet).
+    /// The program exited (on macOS and Linux it is not reaped yet).
     Exited,
     /// Its standard output ended, and everything it printed was copied.
     OutputDone,
@@ -272,30 +346,6 @@ struct Copied {
     /// The last byte copied was not a line end.
     open_line: bool,
     cut: bool,
-}
-
-/// True when this mode's standard output has gone away (the exec closed):
-/// `poll` reports an error or a hangup on it.
-fn stdout_closed() -> bool {
-    let mut fd = libc::pollfd { fd: 1, events: 0, revents: 0 };
-    let rc = unsafe { libc::poll(&mut fd, 1, 0) };
-    rc > 0 && (fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0
-}
-
-/// Block until the program has exited, leaving it unreaped (as
-/// `pty::unix::ExitWatch::wait`), so its id still names its session.
-fn wait_exited(pid: libc::pid_t) {
-    loop {
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let rc = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };
-        if rc == 0 {
-            return;
-        }
-        match io::Error::last_os_error().raw_os_error() {
-            Some(libc::EINTR) => continue,
-            _ => return,
-        }
-    }
 }
 
 /// Copy the program's standard output to this mode's, up to the cap.
@@ -363,51 +413,6 @@ fn copy_errors(mut from: impl Read) {
     }
 }
 
-/// True once the program has been reaped (`status` keeps how it ended).
-fn reaped(child: &mut Child, status: &mut Option<ExitStatus>) -> bool {
-    if status.is_some() {
-        return true;
-    }
-    if let Ok(Some(s)) = child.try_wait() {
-        *status = Some(s);
-        return true;
-    }
-    false
-}
-
-/// True when the program has been reaped and nothing is left in its session.
-fn over(child: &mut Child, status: &mut Option<ExitStatus>, sid: libc::pid_t) -> bool {
-    reaped(child, status) && !session_left(sid)
-}
-
-/// End the program's whole session, as a holder ends a tree
-/// (`pty::unix::Pty::end_tree`): nothing when it has exited and left nothing,
-/// else a hangup, `GRACE` to go, then a kill, and the program reaped.
-fn end_session(child: &mut Child, status: &mut Option<ExitStatus>) {
-    let sid = child.id() as libc::pid_t;
-    if sid <= 1 {
-        // Never group 0 (this one's) or 1; such an id is not a child's.
-        return;
-    }
-    if over(child, status, sid) {
-        return;
-    }
-    signal_session(sid, libc::SIGHUP);
-    signal_session(sid, libc::SIGCONT);
-    let deadline = Instant::now() + GRACE;
-    while Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(20));
-        if over(child, status, sid) {
-            return;
-        }
-    }
-    signal_session(sid, libc::SIGKILL);
-    let deadline = Instant::now() + KILL_WAIT;
-    while !reaped(child, status) && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// Wait for `OutputDone` until `deadline`; true when it came. A `Closed`
 /// that comes first is remembered in `closed`.
 fn output_done_by(events: &Receiver<Event>, deadline: Instant, closed: &mut bool) -> bool {
@@ -421,9 +426,367 @@ fn output_done_by(events: &Receiver<Event>, deadline: Instant, closed: &mut bool
     }
 }
 
+/// The program on macOS and Linux: a child leading its own session.
+#[cfg(unix)]
+mod sys {
+    use super::{Request, GRACE, KILL_WAIT};
+    use crate::pty::{session_left, signal_session};
+    use std::io;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// The started program, and how it ended once it is reaped.
+    pub(super) struct Program {
+        child: Child,
+        status: Option<ExitStatus>,
+    }
+
+    /// This mode's ends of the program's three pipes.
+    pub(super) struct Pipes {
+        pub(super) input: Option<ChildStdin>,
+        pub(super) output: Option<ChildStdout>,
+        pub(super) errors: Option<ChildStderr>,
+    }
+
+    /// What the exit watch thread waits on: the program's id.
+    pub(super) struct ExitWait(libc::pid_t);
+
+    impl ExitWait {
+        /// Block until the program has exited, leaving it unreaped (as
+        /// `pty::unix::ExitWatch::wait`), so its id still names its session.
+        pub(super) fn wait(self) {
+            loop {
+                // SAFETY: siginfo_t is plain data; all zero bytes is a value it can hold.
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                // SAFETY: `info` is a siginfo_t this call may write; the id is this mode's own
+                // child, and WNOWAIT leaves it unreaped.
+                let rc = unsafe { libc::waitid(libc::P_PID, self.0 as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };
+                if rc == 0 {
+                    return;
+                }
+                match io::Error::last_os_error().raw_os_error() {
+                    Some(libc::EINTR) => continue,
+                    _ => return,
+                }
+            }
+        }
+    }
+
+    /// Start the program with only the request's environment, in a session
+    /// of its own; on a failure, the line to say.
+    pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
+        // The program alone is waited for, through `waitid` and `try_wait`, so
+        // SIGCHLD must not be ignored (a starter may leave it so).
+        // SAFETY: a plain call that sets one signal's action to the default; no
+        // handler is installed.
+        unsafe {
+            libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+        }
+        let mut cmd = Command::new(&request.argv[0]);
+        cmd.args(&request.argv[1..])
+            .env_clear()
+            .envs(request.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .current_dir(&request.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // A new session, and with it a new process group whose id is the
+        // program's: the whole of what it starts can be ended at once.
+        // SAFETY: the closure runs between fork and exec and calls only `setsid`,
+        // which is async-signal-safe; it touches no lock and allocates nothing
+        // but the error it returns.
+        unsafe {
+            cmd.pre_exec(|| if libc::setsid() == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("the program could not be started: {e}"))?;
+        let pipes = Pipes { input: child.stdin.take(), output: child.stdout.take(), errors: child.stderr.take() };
+        let wait = ExitWait(child.id() as libc::pid_t);
+        Ok((Program { child, status: None }, pipes, wait))
+    }
+
+    impl Program {
+        /// End the program's whole session (`end_session`); its exit code and
+        /// the signal that ended it, as far as it was reaped.
+        pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
+            end_session(&mut self.child, &mut self.status);
+            (self.status.and_then(|s| s.code()).map(i64::from), self.status.and_then(|s| s.signal()))
+        }
+    }
+
+    /// True when this mode's standard output has gone away (the exec closed):
+    /// `poll` reports an error or a hangup on it.
+    pub(super) fn stdout_closed() -> bool {
+        let mut fd = libc::pollfd { fd: 1, events: 0, revents: 0 };
+        // SAFETY: `fd` is one valid pollfd, and the count says one.
+        let rc = unsafe { libc::poll(&mut fd, 1, 0) };
+        rc > 0 && (fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0
+    }
+
+    /// True once the program has been reaped (`status` keeps how it ended).
+    fn reaped(child: &mut Child, status: &mut Option<ExitStatus>) -> bool {
+        if status.is_some() {
+            return true;
+        }
+        if let Ok(Some(s)) = child.try_wait() {
+            *status = Some(s);
+            return true;
+        }
+        false
+    }
+
+    /// True when the program has been reaped and nothing is left in its session.
+    fn over(child: &mut Child, status: &mut Option<ExitStatus>, sid: libc::pid_t) -> bool {
+        reaped(child, status) && !session_left(sid)
+    }
+
+    /// End the program's whole session, as a holder ends a tree
+    /// (`pty::unix::Pty::end_tree`): nothing when it has exited and left nothing,
+    /// else a hangup, `GRACE` to go, then a kill, and the program reaped.
+    fn end_session(child: &mut Child, status: &mut Option<ExitStatus>) {
+        let sid = child.id() as libc::pid_t;
+        if sid <= 1 {
+            // Never group 0 (this one's) or 1; such an id is not a child's.
+            return;
+        }
+        if over(child, status, sid) {
+            return;
+        }
+        signal_session(sid, libc::SIGHUP);
+        signal_session(sid, libc::SIGCONT);
+        let deadline = Instant::now() + GRACE;
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+            if over(child, status, sid) {
+                return;
+            }
+        }
+        signal_session(sid, libc::SIGKILL);
+        let deadline = Instant::now() + KILL_WAIT;
+        while !reaped(child, status) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// The program on Windows: a child held in a job of this mode's, with three
+/// pipes and nothing else inherited.
+#[cfg(windows)]
+mod sys {
+    use super::{Request, KILL_WAIT};
+    use crate::cmdline::build_command_line;
+    use crate::pty::{check_env, env_block, merge_env, new_job, own_vars};
+    use crate::winproc::{self, close, create_process_env, os_error, wide, AttrList, EXTENDED_STARTUPINFO_PRESENT, STARTF_USESTDHANDLES};
+    use std::fs::File;
+    use std::io;
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use windows_sys::Win32::Foundation::{DuplicateHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
+    use windows_sys::Win32::System::Pipes::CreatePipe;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, ResumeThread, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE, STARTUPINFOEXW,
+    };
+
+    /// `CREATE_SUSPENDED`: the program runs only once it is in the job.
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
+    /// `CREATE_UNICODE_ENVIRONMENT`: the environment block is UTF-16.
+    const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
+    /// `CREATE_NO_WINDOW`: a console of its own with no window, which what
+    /// it starts shares, so nothing it starts opens a window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// The code Windows leaves a process this mode ends with.
+    const ENDED_CODE: u32 = 1;
+
+    /// A handle, closed when dropped unless it was taken.
+    struct Owned(usize);
+
+    impl Owned {
+        fn take(mut self) -> usize {
+            std::mem::replace(&mut self.0, 0)
+        }
+    }
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                // SAFETY: a non-zero value is an open handle this value owns;
+                // `take` leaves 0, so it is closed here once and no other way.
+                unsafe { close(self.0) };
+            }
+        }
+    }
+
+    /// The started program and its job. Dropped, the job's last handle
+    /// closes, which ends whatever is still in it.
+    pub(super) struct Program {
+        process: Owned,
+        job: Owned,
+    }
+
+    /// This mode's ends of the program's three pipes.
+    pub(super) struct Pipes {
+        pub(super) input: Option<File>,
+        pub(super) output: Option<File>,
+        pub(super) errors: Option<File>,
+    }
+
+    /// What the exit watch thread waits on: a handle to the program that
+    /// can only wait (`SYNCHRONIZE`), its own, closed when it is dropped.
+    pub(super) struct ExitWait(Owned);
+
+    impl ExitWait {
+        /// Block until the program has exited.
+        pub(super) fn wait(self) {
+            // SAFETY: the handle is the SYNCHRONIZE-only copy this value owns; it
+            // stays open until `self` drops, after the wait.
+            unsafe { WaitForSingleObject(self.0 .0 as HANDLE, INFINITE) };
+        }
+    }
+
+    /// One anonymous pipe: its reading end, then its writing end.
+    fn pipe(what: &str) -> io::Result<(Owned, Owned)> {
+        let mut read: HANDLE = std::ptr::null_mut();
+        let mut write: HANDLE = std::ptr::null_mut();
+        // SAFETY: both out places are locals this call may write; no security
+        // attributes (null), so neither end is inheritable until it is made so.
+        if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) } == 0 {
+            return Err(os_error(what));
+        }
+        Ok((Owned(read as usize), Owned(write as usize)))
+    }
+
+    /// Start the program with the request's environment over this mode's
+    /// own, held in a new job before it runs; on a failure, the line to say,
+    /// and nothing runs.
+    pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
+        let failed = |e: io::Error| format!("the program could not be started: {e}");
+        // The request's variables laid over this mode's own, as a launch on
+        // the holder's own environment is (plan step L4.7), with no folder put
+        // in front of Path; checked again before a block is made of them.
+        let env = merge_env(&own_vars(), &request.env, &[]);
+        check_env(&env).map_err(failed)?;
+        let block = env_block(&env);
+        let app = wide(&request.argv[0]);
+        let cmdline = build_command_line(&request.argv);
+        let cwd = wide(&request.cwd);
+        // SAFETY: `new_job` has no precondition; the handle it returns is owned
+        // by the `Owned` made here.
+        let job = Owned(unsafe { new_job() }.map_err(failed)?);
+        let (child_in, input) = pipe("CreatePipe (standard input)").map_err(failed)?;
+        let (output, child_out) = pipe("CreatePipe (standard output)").map_err(failed)?;
+        let (errors, child_err) = pipe("CreatePipe (standard error)").map_err(failed)?;
+        let ends = [child_in.0, child_out.0, child_err.0];
+        // A handle in the list must be inheritable; only the program's ends
+        // are, and only until they are closed below. This mode starts nothing
+        // else meanwhile.
+        for end in ends {
+            // SAFETY: `end` is the open handle of a pipe end held by `child_in`,
+            // `child_out` or `child_err`, which are alive until after this loop.
+            if unsafe { SetHandleInformation(end as HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+                return Err(failed(os_error("SetHandleInformation")));
+            }
+        }
+        // SAFETY: `app`, `cwd` and `block` are NUL-ended UTF-16 and `cmdline` is a
+        // string, all alive through the call; `ends` are the three open,
+        // inheritable pipe ends, held by the Owned values above.
+        let started = unsafe { create(&app, &cmdline, &cwd, &block, ends) };
+        // The program holds its own ends now, or nothing started: ours close
+        // either way, so each pipe ends when the program's end does.
+        drop((child_in, child_out, child_err));
+        let (process, thread) = started.map_err(failed)?;
+        // In the job before it runs, so everything it starts is in it too. A
+        // program that is in no job is ended before it ran.
+        // SAFETY: both are open handles, owned by `job` and `process` below this point.
+        if unsafe { AssignProcessToJobObject(job.0 as HANDLE, process.0 as HANDLE) } == 0 {
+            let e = os_error("AssignProcessToJobObject");
+            // SAFETY: the process handle is open and owned; the program is still
+            // suspended, so this ends it before it ran.
+            unsafe { TerminateProcess(process.0 as HANDLE, ENDED_CODE) };
+            return Err(failed(e));
+        }
+        // The exit watch's handle, made before it runs, so a watch that
+        // cannot be made leaves nothing run.
+        let mut own: HANDLE = std::ptr::null_mut();
+        // SAFETY: the pseudo-handle names this process, the source is the open
+        // process handle, and `own` is a local this call may write.
+        if unsafe { DuplicateHandle(GetCurrentProcess(), process.0 as HANDLE, GetCurrentProcess(), &mut own, PROCESS_SYNCHRONIZE, 0, 0) } == 0 {
+            let e = os_error("DuplicateHandle");
+            // SAFETY: the job handle is open and owned; this ends the suspended program.
+            unsafe { TerminateJobObject(job.0 as HANDLE, ENDED_CODE) };
+            return Err(failed(e));
+        }
+        let watch = ExitWait(Owned(own as usize));
+        // SAFETY: `thread` is the open handle of the suspended program's one
+        // thread, owned here until it is dropped below.
+        if unsafe { ResumeThread(thread.0 as HANDLE) } == u32::MAX {
+            let e = os_error("ResumeThread");
+            // SAFETY: the job handle is open and owned; this ends the suspended program.
+            unsafe { TerminateJobObject(job.0 as HANDLE, ENDED_CODE) };
+            return Err(failed(e));
+        }
+        drop(thread);
+        // SAFETY: each is an open pipe end this mode owns; `take` gives up the
+        // Owned's close, so the File closes it, once.
+        let file = |end: Owned| Some(unsafe { File::from_raw_handle(end.take() as RawHandle) });
+        Ok((Program { process, job }, Pipes { input: file(input), output: file(output), errors: file(errors) }, watch))
+    }
+
+    /// Create the program suspended, with `ends` as its standard input,
+    /// output and error and no other handle inherited; its process and
+    /// thread.
+    ///
+    /// # Safety
+    ///
+    /// `app`, `cwd` and `block` must be NUL-ended UTF-16 that lives through the
+    /// call, and `ends` three open handles that may be inherited.
+    unsafe fn create(app: &[u16], cmdline: &str, cwd: &[u16], block: &[u16], ends: [usize; 3]) -> io::Result<(Owned, Owned)> {
+        let mut attrs = AttrList::handle_list(&ends)?;
+        // SAFETY: STARTUPINFOEXW is plain data; all zero bytes is its empty value.
+        let mut startup: STARTUPINFOEXW = std::mem::zeroed();
+        startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = ends[0] as HANDLE;
+        startup.StartupInfo.hStdOutput = ends[1] as HANDLE;
+        startup.StartupInfo.hStdError = ends[2] as HANDLE;
+        startup.lpAttributeList = attrs.as_ptr() as _;
+        let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
+        // Inheritance is asked for, and limited to the list.
+        // SAFETY: the buffers are the caller's (see Safety above); `startup`
+        // points at `attrs`, which lives until after the call.
+        let info = create_process_env(app, cmdline, cwd, &startup, flags, true, Some(block))?;
+        drop(attrs);
+        Ok((Owned(info.hProcess as usize), Owned(info.hThread as usize)))
+    }
+
+    impl Program {
+        /// End the program's whole job at once, as a holder ends a terminal's
+        /// (`pty::Pty::end_tree`): with no console of this mode's, there is no
+        /// hangup to send first. Its exit code when it had exited by itself
+        /// before the end, else none; never a signal.
+        pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
+            let code = winproc::exit_code(self.process.0).ok().flatten().map(i64::from);
+            // SAFETY: the job handle is open and owned by `self`.
+            unsafe { TerminateJobObject(self.job.0 as HANDLE, ENDED_CODE) };
+            if code.is_none() {
+                let _ = winproc::exit_code_within(self.process.0, KILL_WAIT.as_millis() as u32);
+            }
+            (code, None)
+        }
+    }
+
+    /// Always false: the writing end of a pipe this mode is handed cannot be
+    /// asked whether its reader has gone, so the close is learnt from the
+    /// next write that fails (`copy_output`), and otherwise as the module's
+    /// header says.
+    pub(super) fn stdout_closed() -> bool {
+        false
+    }
+}
+
 /// Run the mode: read the request, start the program, copy its output, end
-/// its session, write the result line, and return the exit status. The
-/// command line is `main.rs`'s.
+/// its session (on Windows its job), write the result line, and return the
+/// exit status. The command line is `main.rs`'s.
 pub fn run(nonce: &str, timeout: Duration) -> u8 {
     let (request, input) = match read_request(&mut io::stdin().lock()) {
         Ok(r) => r,
@@ -437,40 +800,21 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
         Ok(m) if m.is_dir() => {}
         _ => return said(EXIT_NOT_RUN, &format!("the folder {} is not there, so nothing was started", request.cwd)),
     }
-    // The program alone is waited for, through `waitid` and `try_wait`, so
-    // SIGCHLD must not be ignored (a starter may leave it so).
-    unsafe {
-        libc::signal(libc::SIGCHLD, libc::SIG_DFL);
-    }
-    let mut cmd = Command::new(&request.argv[0]);
-    cmd.args(&request.argv[1..])
-        .env_clear()
-        .envs(request.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .current_dir(&request.cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // A new session, and with it a new process group whose id is the
-    // program's: the whole of what it starts can be ended at once.
-    unsafe {
-        cmd.pre_exec(|| if libc::setsid() == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
-    }
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return said(EXIT_NOT_RUN, &format!("the program could not be started: {e}")),
+    let (mut program, pipes, exit_wait) = match sys::start(&request) {
+        Ok(started) => started,
+        Err(why) => return said(EXIT_NOT_RUN, &why),
     };
     let started = Instant::now();
-    let pid = child.id() as libc::pid_t;
     let copied = Arc::new(Mutex::new(Copied::default()));
     let (events_tx, events) = mpsc::channel::<Event>();
-    if let Some(mut stdin) = child.stdin.take() {
+    if let Some(mut stdin) = pipes.input {
         let _ = thread::Builder::new().spawn(move || {
             // Then its standard input closes (dropped). A program that does
             // not read it gets a closed pipe: not this mode's failure.
             let _ = stdin.write_all(&input);
         });
     }
-    if let Some(out) = child.stdout.take() {
+    if let Some(out) = pipes.output {
         let tx = events_tx.clone();
         let c = Arc::clone(&copied);
         let _ = thread::Builder::new().spawn(move || copy_output(out, &c, &tx));
@@ -478,7 +822,7 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
     // The copy of its errors says when it is done, so none it read is lost
     // when this mode exits.
     let (errors_tx, errors_done) = mpsc::channel::<()>();
-    match child.stderr.take() {
+    match pipes.errors {
         Some(err) => {
             let _ = thread::Builder::new().spawn(move || {
                 copy_errors(err);
@@ -490,7 +834,7 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
     {
         let tx = events_tx.clone();
         let _ = thread::Builder::new().spawn(move || {
-            wait_exited(pid);
+            exit_wait.wait();
             let _ = tx.send(Event::Exited);
         });
     }
@@ -507,7 +851,7 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
             timed_out = true;
             break;
         }
-        if stdout_closed() {
+        if sys::stdout_closed() {
             closed = true;
             break;
         }
@@ -527,15 +871,14 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
         }
     }
 
-    let mut status: Option<ExitStatus> = None;
-    end_session(&mut child, &mut status);
+    let (code, signal) = program.end();
     // What the program printed before its end is still in the pipe: copy it,
     // unless the copy has stopped already.
     if !output_done && !cut && !closed {
         output_done_by(&events, Instant::now() + DRAIN_WAIT, &mut closed);
     }
     if closed {
-        return said(EXIT_NOT_RUN, "the exec closed before the program ended, so its session was ended");
+        return said(EXIT_NOT_RUN, &format!("the exec closed before the program ended, so its {ENDED} was ended"));
     }
     // And what it wrote on standard error, within the same bound.
     let _ = errors_done.recv_timeout(DRAIN_WAIT);
@@ -545,12 +888,7 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
         Err(p) => p.into_inner(),
     };
     c.sealed = true;
-    let outcome = Outcome {
-        code: status.and_then(|s| s.code()),
-        signal: status.and_then(|s| s.signal()),
-        timeout: timed_out,
-        cut: cut || c.cut,
-    };
+    let outcome = Outcome { code, signal, timeout: timed_out, cut: cut || c.cut };
     let lead = if c.open_line { "\n" } else { "" };
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -563,6 +901,11 @@ pub fn run(nonce: &str, timeout: Duration) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program path on this system, for the tests that read a request
+    /// through `read_request`.
+    const PROGRAM: &str = if cfg!(windows) { "C:\\\\bin\\\\cat.exe" } else { "/bin/cat" };
+    const FOLDER: &str = if cfg!(windows) { "C:\\\\" } else { "/" };
 
     #[test]
     fn the_exit_statuses_and_limits_are_the_protocols() {
@@ -592,13 +935,13 @@ mod tests {
 
     #[test]
     fn a_request_of_the_three_fields_reads() {
-        let r = parse_request(br#"{"argv":["/bin/echo","a b","$(x)"],"cwd":"/tmp","env":{"HOME":"/h","A_1":""}}"#).unwrap();
+        let r = parse_request_on(br#"{"argv":["/bin/echo","a b","$(x)"],"cwd":"/tmp","env":{"HOME":"/h","A_1":""}}"#, false).unwrap();
         assert_eq!(r.argv, vec!["/bin/echo", "a b", "$(x)"]);
         assert_eq!(r.cwd, "/tmp");
         assert_eq!(r.env, vec![("HOME".to_string(), "/h".to_string()), ("A_1".to_string(), String::new())]);
         // The bounds term.launch has, at the bound.
         let at = format!(r#"{{"argv":["/{}"],"cwd":"/{}","env":{{"{}":"{}"}}}}"#, "a".repeat(MAX_ARG_CHARS - 1), "c".repeat(MAX_CWD_CHARS - 1), "N".repeat(MAX_ENV_NAME_CHARS), "v".repeat(MAX_ENV_VALUE_CHARS));
-        assert!(parse_request(at.as_bytes()).is_ok());
+        assert!(parse_request_on(at.as_bytes(), false).is_ok());
     }
 
     #[test]
@@ -626,7 +969,7 @@ mod tests {
             br#"{"argv":["/bin/ec\u0000ho"],"cwd":"/","env":{}}"#,
             br#"{"argv":["/bin/echo"],"cwd":"/","env":{"A":"x\u0000"}}"#,
         ] {
-            assert!(parse_request(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+            assert!(parse_request_on(bad, false).is_err(), "{}", String::from_utf8_lossy(bad));
         }
         let over = |argv: String, cwd: String, env: String| format!(r#"{{"argv":[{argv}],"cwd":"{cwd}","env":{{{env}}}}}"#);
         let many: Vec<String> = (0..=MAX_ARGV_ITEMS).map(|i| format!("\"/a{i}\"")).collect();
@@ -638,23 +981,57 @@ mod tests {
             over("\"/x\"".into(), "/".into(), format!("\"N\":\"{}\"", "v".repeat(MAX_ENV_VALUE_CHARS + 1))),
             over("\"/x\"".into(), "/".into(), (0..=MAX_ENV_ENTRIES).map(|i| format!("\"N{i}\":\"\"")).collect::<Vec<_>>().join(",")),
         ] {
-            assert!(parse_request(line.as_bytes()).is_err(), "{} bytes", line.len());
+            assert!(parse_request_on(line.as_bytes(), false).is_err(), "{} bytes", line.len());
         }
+    }
+
+    /// On Windows the program and the folder are drive-absolute, and the
+    /// program is neither a batch file nor a name Windows opens as another
+    /// (the rule `start` keeps); the rest of the request reads as elsewhere.
+    #[test]
+    fn a_windows_request_names_drive_absolute_paths_and_no_batch_file() {
+        let r = parse_request_on(br#"{"argv":["C:\\Program Files\\x\\tool.exe","a b"],"cwd":"D:/work","env":{"Path":"C:\\bin"}}"#, true).unwrap();
+        assert_eq!(r.argv, vec!["C:\\Program Files\\x\\tool.exe", "a b"]);
+        assert_eq!(r.cwd, "D:/work");
+        assert_eq!(r.env, vec![("Path".to_string(), "C:\\bin".to_string())]);
+        let refused = |program: &str, cwd: &str| {
+            let line = format!(r#"{{"argv":[{}],"cwd":{},"env":{{}}}}"#, Value::str(program).to_json(), Value::str(cwd).to_json());
+            parse_request_on(line.as_bytes(), true).err()
+        };
+        for program in ["tool.exe", "C:tool.exe", "\\x\\tool.exe", "/bin/echo", "\\\\server\\share\\tool.exe", "\\\\?\\C:\\x\\tool.exe", "\\\\.\\C:\\x\\tool.exe"] {
+            let why = refused(program, "C:\\").unwrap_or_else(|| panic!("{program:?} was taken"));
+            assert!(why.contains("drive-absolute"), "{program:?}: {why}");
+        }
+        for program in ["C:\\x\\tool.exe.", "C:\\x\\tool.exe ", "C:\\x\\tool.cmd\\.", "C:\\x\\sub\\..\\tool.exe", "C:\\x\\tool.exe\\", "C:/x/tool.exe/"] {
+            let why = refused(program, "C:\\").unwrap_or_else(|| panic!("{program:?} was taken"));
+            assert!(why.contains("Windows opens by another name"), "{program:?}: {why}");
+        }
+        for program in ["C:\\x\\tool.cmd", "C:\\x\\tool.BAT", "C:/x/tool.Cmd"] {
+            let why = refused(program, "C:\\").unwrap_or_else(|| panic!("{program:?} was taken"));
+            assert!(why.contains("batch file"), "{program:?}: {why}");
+        }
+        for cwd in ["tmp", "C:tmp", "\\tmp", "/tmp", "\\\\server\\share"] {
+            let why = refused("C:\\x\\tool.exe", cwd).unwrap_or_else(|| panic!("{cwd:?} was taken"));
+            assert!(why.contains("cwd must be a drive-absolute path"), "{cwd:?}: {why}");
+        }
+        // And a Windows path is no path on macOS and Linux.
+        assert!(parse_request_on(br#"{"argv":["C:\\x\\tool.exe"],"cwd":"/","env":{}}"#, false).is_err());
+        assert!(parse_request_on(br#"{"argv":["/bin/echo"],"cwd":"C:\\","env":{}}"#, false).is_err());
     }
 
     #[test]
     fn the_request_line_and_the_input_are_read_within_their_bounds() {
-        let line = br#"{"argv":["/bin/cat"],"cwd":"/","env":{}}"#;
-        let mut ok = line.to_vec();
+        let line = format!(r#"{{"argv":["{PROGRAM}"],"cwd":"{FOLDER}","env":{{}}}}"#).into_bytes();
+        let mut ok = line.clone();
         ok.push(b'\n');
         ok.extend_from_slice(b"the prompt\n{\"not\":\"a request\"}");
         let (r, input) = read_request(&mut &ok[..]).unwrap();
-        assert_eq!(r.argv, vec!["/bin/cat"]);
+        assert_eq!(r.argv, vec![PROGRAM.replace("\\\\", "\\")]);
         assert_eq!(input, b"the prompt\n{\"not\":\"a request\"}");
         // No line end: never one line.
         assert!(read_request(&mut &line[..]).is_err());
         // A line past its bound, line end included.
-        let mut long = format!(r#"{{"argv":["/{}"],"cwd":"/","env":{{}}}}"#, "a".repeat(MAX_REQUEST_BYTES)).into_bytes();
+        let mut long = format!(r#"{{"argv":["{PROGRAM}","{}"],"cwd":"{FOLDER}","env":{{}}}}"#, "a".repeat(MAX_REQUEST_BYTES)).into_bytes();
         long.push(b'\n');
         assert!(read_request(&mut &long[..]).is_err());
         // The input at its bound, and one byte past it.
@@ -671,5 +1048,8 @@ mod tests {
         assert_eq!(result_line(n, &Outcome { code: Some(0), signal: None, timeout: false, cut: false }), format!("AICC-RESULT {n} {{\"code\":0,\"signal\":null,\"timeout\":false,\"cut\":false}}"));
         assert_eq!(result_line(n, &Outcome { code: None, signal: Some(9), timeout: true, cut: false }), format!("AICC-RESULT {n} {{\"code\":null,\"signal\":9,\"timeout\":true,\"cut\":false}}"));
         assert_eq!(result_line(n, &Outcome { code: Some(141), signal: None, timeout: false, cut: true }), format!("AICC-RESULT {n} {{\"code\":141,\"signal\":null,\"timeout\":false,\"cut\":true}}"));
+        // A Windows code past 31 bits, read unsigned, and none at all.
+        assert_eq!(result_line(n, &Outcome { code: Some(3_221_225_477), signal: None, timeout: false, cut: false }), format!("AICC-RESULT {n} {{\"code\":3221225477,\"signal\":null,\"timeout\":false,\"cut\":false}}"));
+        assert_eq!(result_line(n, &Outcome { code: None, signal: None, timeout: true, cut: false }), format!("AICC-RESULT {n} {{\"code\":null,\"signal\":null,\"timeout\":true,\"cut\":false}}"));
     }
 }

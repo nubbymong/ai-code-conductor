@@ -6,8 +6,8 @@
 //! alone, with no shell, in its folder, with its environment alone; its
 //! output copied up to the cap, its errors up to theirs; its whole session
 //! ended when it exits, at the timeout, at the cap and when the exec closes;
-//! the result line last; nothing started for a request it refuses. macOS and
-//! Linux only: on Windows the mode does not run.
+//! the result line last; nothing started for a request it refuses. On macOS
+//! and Linux; the same on Windows is `tests/run_windows.rs`.
 #![cfg(unix)]
 
 use aicc_helper::json::{self, Value};

@@ -15,13 +15,14 @@
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>
 //! aicc-helper bridge --store <folder> --session <sid>
-//! aicc-helper run --nonce <32 hex> --timeout <seconds>               (macOS and Linux only)
+//! aicc-helper run --nonce <32 hex> --timeout <seconds>
 //! aicc-helper start [--hide] --cwd <folder> -- <program> [args...]   (Windows only)
 //! aicc-helper end --pid <n> --created <t>                            (Windows only)
 //! aicc-helper console-hosts [--pid <n> --created <t>]                (Windows only)
 //! aicc-helper end-console-host --made-from <t> --made-to <t>         (Windows only)
 //! aicc-helper capture --out <folder>                                 (Windows only)
 //! aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
+//! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -53,11 +54,15 @@
 //! remote session's CLI runs as `xclip` or `wl-paste`: the session's current
 //! picture for a list or a read of its type, the real tool for anything else
 //! (`clip.rs`).
-//! `run` (from 2.1.3-beta.21, the one-shot run mode, protocol
-//! section 4) starts the one program its request on standard input names,
-//! with no shell, copies its output, ends its session, prints the result line
-//! last and exits 0; it exits 1 when it starts nothing and 2 on a usage error
-//! (`run.rs`).
+//! `run` (from 2.1.3-beta.21, on Windows from 2.1.3-beta.30; the one-shot run
+//! mode, protocol section 4) starts the one program its request on standard
+//! input names, with no shell, copies its output, ends its session (on
+//! Windows its job), prints the result line last and exits 0; it exits 1
+//! when it starts nothing and 2 on a usage error (`run.rs`). `wait` (from
+//! 2.1.3-beta.30, plan step L4.9) reads its standard input to the end, keeps
+//! none of it, prints nothing and exits 0; 1 when standard input cannot be
+//! read, 2 given any argument (`wait.rs`). It is for a script that holds its
+//! exec open for a tab's life, such as the Windows anchor (protocol section 4).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -72,7 +77,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -197,6 +202,11 @@ fn main() -> ExitCode {
     if raw.first().map_or(false, |c| c.as_os_str() == "run") {
         return cmd_run(&raw[1..]);
     }
+    // The wait mode too (wait.rs): it takes no argument, and one that is not
+    // Unicode is a usage error (2) like any other, never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == "wait") {
+        return cmd_wait(&raw[1..]);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
         Some(c) => c.as_str(),
@@ -238,6 +248,12 @@ fn main() -> ExitCode {
         // tests (`detach.rs`); not a public command.
         #[cfg(unix)]
         "__close-check" => cmd_close_check(rest),
+        // On a Windows host, a picture the holder stored put on the
+        // clipboard of its window station, for its CLI's own paste
+        // (hostclip.rs, from 2.1.3-beta.30); the holder starts it, in the
+        // picture's folder. Not a public command.
+        #[cfg(windows)]
+        "__clipboard" => aicc_helper::hostclip::command(rest),
         _ => usage(&format!("unknown command {command}")),
     }
 }
@@ -556,11 +572,9 @@ fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     ExitCode::from(aicc_helper::bridge::run(&store_dir, sid))
 }
 
-/// The run mode (macOS and Linux, `run.rs`): `--nonce` and `--timeout`, each
-/// once, and nothing else; exit 2 on a command line it does not take, an
-/// argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The run mode (`run.rs`; on Windows from 2.1.3-beta.30): `--nonce` and
+/// `--timeout`, each once, and nothing else; exit 2 on a command line it does
+/// not take, an argument that is not Unicode included.
 fn cmd_run(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -580,9 +594,17 @@ fn cmd_run(raw: &[OsString]) -> ExitCode {
     }
 }
 
-#[cfg(windows)]
-fn cmd_run(_raw: &[OsString]) -> ExitCode {
-    fail("run runs on macOS and Linux only")
+/// The wait mode (`wait.rs`, from 2.1.3-beta.30): standard input read to its
+/// end and dropped, nothing printed, exit 0; exit 1 when it cannot be read,
+/// and 2 given any argument.
+fn cmd_wait(raw: &[OsString]) -> ExitCode {
+    if !raw.is_empty() {
+        return usage("wait takes no argument");
+    }
+    match aicc_helper::wait::drain(std::io::stdin().lock()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("wait: standard input cannot be read: {e}")),
+    }
 }
 
 /// The field mode (`field.rs`): the value (`--key`) or one JSON object
@@ -651,7 +673,7 @@ mod tests {
     fn each_command_is_one_the_askpass_mode_leaves_alone() {
         let listed = super::USAGE.split(['<', '>']).nth(1).expect("the usage line lists the commands");
         let mut commands: Vec<&str> = listed.split('|').map(str::trim).collect();
-        commands.extend(["__console-parent", "__echo", "__close-check"]);
+        commands.extend(["__console-parent", "__echo", "__close-check", "__clipboard"]);
         assert!(commands.len() > 15, "{commands:?}");
         for c in commands {
             assert!(aicc_helper::askpass::HELPER_COMMANDS.contains(&c), "{c} is not on askpass.rs HELPER_COMMANDS");

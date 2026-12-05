@@ -1759,7 +1759,8 @@ jobs:
 
       # The same import check as the Helper job's (scripts/check-pe-imports.mjs):
       # the program measured here carries its own C runtime and delay-loads the
-      # window-manager DLLs the capture mode uses, as the shipped one does.
+      # window-manager DLLs the capture and clipboard modes use, as the shipped
+      # one does.
       - name: Check the helper carries its own C runtime
         run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
@@ -4407,8 +4408,8 @@ jobs:
       # This reads the built program's import table and fails if it still
       # imports a C runtime DLL (VCRUNTIME140.dll, api-ms-win-crt-*, ...), or
       # imports a window-manager DLL (user32, gdi32, shcore) at load time rather
-      # than delay-loading it for the capture mode alone. It only reads the
-      # file. release.yml runs the same check before packaging.
+      # than delay-loading it for the capture and clipboard modes alone. It only
+      # reads the file. release.yml runs the same check before packaging.
       - name: Check the Windows helper carries its own C runtime
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true' && runner.os == 'Windows'
         run: node scripts/check-pe-imports.mjs --machine ${{ matrix.machine }} helper/target/release/aicc-helper.exe
