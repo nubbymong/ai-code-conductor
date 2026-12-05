@@ -1982,7 +1982,7 @@ function rowsWithoutLeg(jobs: Record<string, Job>, rows: readonly HostHelperRow[
 }
 /** Each entry whose row is not a row of `rows`, as `<job>: <leg> (<row>)`. */
 function legsWithoutRow(jobs: Record<string, Job>, rows: readonly HostHelperRow[] = HOST_HELPER_ROWS): string[] {
-  const ids = new Set(rows.map((r) => r.id))
+  const ids = new Set<string>(rows.map((r) => r.id))
   return e2eEntries(jobs).filter((x) => !ids.has(x.entry.row)).map((x) => `${x.job}: ${x.entry.leg} (${x.entry.row})`)
 }
 /** The jobs with the entry of `row` taken out of `job`'s matrix, all else as in ci.yml. */
