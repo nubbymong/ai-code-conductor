@@ -2403,12 +2403,15 @@ sends `file.put`.
   clipboard. It starts its own program once more as a hidden mode
   (`__clipboard <name>`, `helper/src/hostclip.rs`), in `paste/`, holding
   none of its handles, with no console, and waits up to 8 s for it, then
-  ends it. The mode reads the file (not a link, at most 20 MiB), decodes it
-  with Windows' own GDI+ (`gdiplus.dll` from the system folder, no codec but
-  Windows' own), takes at most 2^25 pixels, and from a message-only window
-  of its own empties the clipboard and writes CF_DIB (32 bits a pixel, rows
-  from the bottom) and, for a PNG, the registered `PNG` format holding the
-  file's own bytes; what it wrote stays after it ends. The answer is then
+  ends it. The mode opens the file once (not a link, at most 20 MiB) and
+  keeps that open, allowing others to read it and not to write, delete or
+  replace it, while it decodes the file with Windows' own GDI+
+  (`gdiplus.dll` from the system folder, no codec but Windows' own), so what
+  GDI+ reads is the file it checked. It takes at most 2^25 pixels, writing
+  them once, into the memory the clipboard takes, and from a message-only
+  window of its own empties the clipboard and writes CF_DIB (32 bits a
+  pixel, rows from the bottom) and, for a PNG, the registered `PNG` format
+  holding the file's own bytes; what it wrote stays after it ends. The answer is then
   `file.stored`, still within 10 s of the last chunk. When the clipboard
   write fails or runs out of time it is `io` with `re`, its text naming the
   clipboard and why, and the picture stays stored (a later `file.put`
