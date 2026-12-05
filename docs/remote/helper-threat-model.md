@@ -911,14 +911,29 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the helper, was made at least 6 s before the helper (node-pty gives a
   program 5 s to start in its pseudoconsole, and until then a running
   terminal's host has no program), and is the console host of no process that
-  still runs (each listed process's `ProcessConsoleHostProcess`, where a
-  process with no console can answer its maker's pid, which only ever keeps a
-  host; a process the helper cannot open is not read, and one that runs but
-  cannot be read stops the mode from ending anything). It ends each one that
-  is, so two terminals started within about 50 ms of each other whose
-  programs have both ended have both hosts ended, and holds each open from its check to its end. A time
-  longer than ten seconds is refused. It gives the app no new power: the app
-  can already end any process of its user. Tested in
+  still runs and was made no earlier than the host (each listed process's
+  `ProcessConsoleHostProcess`, read with when that process was made: a process
+  made before the host never keeps it, whatever it answers, flag bits
+  included, because a terminal's program, and what it starts, are made after
+  its host, so an older process names the host's pid only as a pid that
+  passed on to the host from a console host that had gone, as a maker's pid
+  (a process with no console answers the pid of the process that made it,
+  flag bit 0 clear), or after attaching to the host's console from outside
+  the terminal, which the helper cannot tell from a pid that passed on; a
+  process made with the host or after it, or at a time that cannot be read,
+  keeps it; a process the helper cannot open is not read, and one that runs
+  but cannot be read stops the mode from ending anything). It ends each one
+  that is, so two terminals started within about 50 ms of each other whose
+  programs have both ended have both hosts ended, and holds each open from
+  its check to its end. This gives up one case on purpose: a process made
+  before the host that attached to its console from outside the terminal no
+  longer keeps the host, so the host is ended while that process is still
+  attached to it. The rule also rests on creation times from one clock that
+  is not set back in the moment between a host and its program; a step back
+  then, with two terminals started together and one ended, could end a
+  running terminal's host. A time longer than ten seconds is refused. It
+  gives the app no new power: the app can already end any process of its
+  user. Tested in
   `helper/tests/console_hosts.rs` by
   `a_terminal_whose_program_ended_has_its_console_host_ended_once_and_no_other`
   (a host less than 6 s old is not ended, nor a running terminal's host
@@ -926,8 +941,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `a_terminal_whose_program_still_runs_keeps_its_host_when_asked_for_with_its_own_start`,
   `a_time_that_holds_a_running_terminal_and_an_ended_one_ends_only_the_ended_ones_host`,
   `two_ended_terminals_in_one_time_have_both_hosts_ended_by_one_ask_and_a_running_one_keeps_its_host`
-  (an ended terminal's host made before the time is kept) and
-  `a_start_time_it_cannot_take_is_refused`, the bounds by the unit tests in
+  (an ended terminal's host made before the time is kept),
+  `a_start_time_it_cannot_take_is_refused` and
+  `a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process_names_no_other_host`
+  (that a terminal's program names its host, read on each CI Windows runner),
+  the bounds and that rule (`keeps_host`) by the unit tests in
   `helper/src/consoles.rs`, and the app's side in
   `tests/unit/main/console-host-end.test.ts`. Its adversarial pass is owed to
   the security round before 2.1 stable (aicc_planning #320).
