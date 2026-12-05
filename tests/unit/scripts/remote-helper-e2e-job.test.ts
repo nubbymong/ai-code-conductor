@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
 import { createRequire } from 'module'
-import { resolve } from 'path'
+import { dirname, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
@@ -2394,6 +2394,45 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 // runs under Node after the build step has rebuilt the native modules for
 // Electron's ABI, loads none of them.
 
+/**
+ * The bare module names that the files reached from `root` load as they run:
+ * its value imports (`import x from`, `export ... from`, `import 'x'`,
+ * `import('x')`, `require('x')`), followed through every relative one. A
+ * type-only import (`import type`, `export type`) is erased and is neither
+ * counted nor followed. `readSource` gives a file's text by its absolute path,
+ * or undefined when there is no such file.
+ */
+function runtimeBareImports(root: string, readSource: (abs: string) => string | undefined): { bare: Set<string>; files: string[] } {
+  const bare = new Set<string>()
+  const files: string[] = []
+  const seen = new Set<string>()
+  const resolveRelative = (from: string, spec: string): string | undefined => {
+    const base = resolve(dirname(from), spec)
+    for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}/index.ts`]) {
+      if (readSource(c) !== undefined) return c
+    }
+    return undefined
+  }
+  const visit = (file: string): void => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const text = (readSource(file) ?? '').replace(/\r\n/g, '\n')
+    files.push(file)
+    const specs: string[] = []
+    for (const m of text.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/gm)) specs.push(m[1])
+    for (const m of text.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm)) specs.push(m[1])
+    for (const m of text.matchAll(/\b(?:import|require)\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(m[1])
+    for (const spec of specs) {
+      if (spec.startsWith('.')) {
+        const next = resolveRelative(file, spec)
+        if (next) visit(next)
+      } else bare.add(spec.replace(/^node:/, ''))
+    }
+  }
+  visit(root)
+  return { bare, files }
+}
+
 describe('ci.yml: names read as they are written, and the Mac\'s password check (fix round of the first review of steps L7.6 and L7.9)', () => {
   it('has no step or job name that a YAML comment cuts: a plain (unquoted) name holds no " #", or the Actions UI shows it cut there', () => {
     const cut = read('.github/workflows/ci.yml')
@@ -2404,5 +2443,34 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(cut).toEqual([])
     // The password check's name, as YAML reads it, is the whole of it on both jobs.
     for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
+  })
+
+  it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {
+    const rebuilt = /onlyModules: \[([^\]]*)\]/.exec(String(macStep('Build the app, and put the helpers beside it').run))?.[1]
+    const native = [...String(rebuilt).matchAll(/'([^']+)'/g)].map((m) => m[1])
+    expect(native).toEqual(['node-pty', 'better-sqlite3'])
+    // The check runs after that step, on the same entry.
+    expect(macAt('Run the password sign-in check on the machine')).toBeGreaterThan(macAt('Build the app, and put the helpers beside it'))
+    const live = resolve(ROOT, 'tests/live/remote-password.live.ts')
+    const reached = runtimeBareImports(live, (abs) => { try { return readFileSync(abs, 'utf-8') } catch { return undefined } })
+    // The walk reads the check's own sources, not nothing (it reached the app's askpass and the host tools).
+    expect(reached.files.map((f) => f.replace(/\\/g, '/').replace(/^.*\/(?=src\/|tests\/)/, ''))).toEqual(expect.arrayContaining(['tests/live/remote-password.live.ts', 'src/main/remote-helper/askpass.ts', 'tests/live/host-tools.ts']))
+    expect([...reached.bare].filter((m) => native.includes(m))).toEqual([])
+    // Its step names the hazard where the next person reads it.
+    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty and better-sqlite3 for Electron')
+  })
+
+  it('the import walk can see a native module: a value import is found through a chain of relative ones, a type-only import is not', () => {
+    const tree: Record<string, string> = {
+      '/r/a.ts': "import { b } from './b'\nimport type { IPty } from 'node-pty'\n",
+      '/r/b.ts': "export * from './c/index'\nexport type { X } from 'better-sqlite3'\n",
+      '/r/c/index.ts': "import fs from 'node:fs'\nconst db = await import('better-sqlite3')\n",
+    }
+    const read1 = (abs: string) => tree[abs.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')]
+    const got = runtimeBareImports('/r/a.ts', read1)
+    expect([...got.bare].sort()).toEqual(['better-sqlite3', 'fs'])
+    expect(got.files).toHaveLength(3)
+    const typeOnly = runtimeBareImports('/r/a.ts', (abs) => (abs.replace(/\\/g, '/').endsWith('/a.ts') ? "import type { IPty } from 'node-pty'\nimport { b } from './b'\n" : "export type { X } from 'better-sqlite3'\n"))
+    expect([...typeOnly.bare]).toEqual([])
   })
 })

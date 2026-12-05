@@ -4210,6 +4210,10 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$PORT" "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
+      # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty and better-sqlite3 for Electron's ABI,
+      # so it must load neither: a later import of either would fail it with an
+      # ABI error that reads as a product bug. The pin test walks the live
+      # file's imports and fails first.
       - name: "Run the password sign-in check on the machine (planning #487)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
