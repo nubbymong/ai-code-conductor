@@ -148,8 +148,33 @@ Open points: the other architecture's prebuilds ride in each app (node-pty, bett
 node-screenshots packages for both), named for their architecture; trimming them is a size
 change for later. The x64 Store package carries the fetched arm64 node-screenshots module too
 (release.yml's Store note). The release dry run (the integration owner's) is the first full
-signing of both apps. Part 1 of the Windows suite is red on both runners for a reason already at
-the lane's base (5c55a6a5d) and outside its files: tests/unit/meta/host-quarantine-headers.test.ts
-flags tests/unit/scripts/remote-helper-e2e-job.test.ts (it names icacls in pinned workflow text)
-and tests/unit/scripts/windows-host-accounts.test.ts (it starts node), both lane L7's, neither
-with the header or an allowlist entry.
+signing of both apps. Round 2 (below) touched two of lane L7's test files. If L7 part 2 edits
+either one, whichever merges second keeps round 2's header line and the allowlist entry.
+
+Review round 2 (the recheck's two findings):
+
+- Part 1 of the Windows suite was red on both runners (run 47536571451, tip 8d215dc4a). The
+  cause was already on the lane base 5c55a6a5d, and so on the beta.30 aggregate.
+  tests/unit/meta/host-quarantine-headers.test.ts flagged two of lane L7's suites, and neither
+  had the header or an allowlist entry. The orchestrator gave the fix to this lane: pre-existing
+  problems get fixed, not listed. Each file was decided on what it does:
+  - tests/unit/scripts/windows-host-accounts.test.ts gets the HOST QUARANTINE header. It
+    starts a real process: node, on tests/live/windows-host-accounts.mjs, with no mock. That
+    script spawns its hosts file's ssh program once per account and writes an askpass helper.
+    The test is harmless only while that program is missing, and a host run gains nothing. CI
+    ignores the header, so both Windows legs still run it. With nothing marking it, the lane's
+    earlier guard sweeps ran it on the owner's machine. That was harmless: the ssh program it
+    names does not exist.
+  - tests/unit/scripts/remote-helper-e2e-job.test.ts gets a hostSafe entry with its reason. It
+    names icacls only in the ci.yml step text it pins. It reads files as text, parses YAML, and
+    imports only constants and pure functions from scripts that run nothing unless started
+    directly. It starts no process, changes no ACL and makes no link.
+  - The meta test cannot run on the owner's machine through the host runner, because its own
+    describe titles contain the quarantine words. Its red and green proof is part 1 on both
+    Windows runners: red on 8d215dc4a, and green on the round 2 tip.
+- build/installer.nsh's comment in the inner-instance block, and the matching comment in
+  installer-branding-guard.test.ts, now say what this fragment says. The per-machine CI install
+  proves multiUser.nsh's own folder (HKLM, under ProgramW6432). The inner instance's copy of the
+  rule does not run on an administrator runner.
+- #320: nothing in round 2 is security-sensitive. It changes a test header, an allowlist entry
+  and two comments: no instruction, workflow, IPC path or signed program changes.
