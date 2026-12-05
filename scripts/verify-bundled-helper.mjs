@@ -72,9 +72,10 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importProblems, isEntryPoint, machineName, readImports } from './check-pe-imports.mjs'
+import { CHECKED_MACHINES, importProblems, isEntryPoint, machineName, readImports } from './check-pe-imports.mjs'
+import { packageOfAppDir } from './verify-native-unpack.mjs'
 
 export const helperExeName = (platform = process.platform) => (platform === 'win32' ? 'aicc-helper.exe' : 'aicc-helper')
 
@@ -575,7 +576,7 @@ function hostHelperProblems(folder, { expectedVersion, fs, pkg }) {
  * package, and is refused for Windows.
  */
 export function bundledHelperProblems(resourcesDir, opts) {
-  const { platform, expectedVersion, fs, version, appHelperOnly = false } = opts
+  const { platform, expectedVersion, fs, version, appHelperOnly = false, arch = 'x64' } = opts
   const exe = helperExeName(platform)
   const folder = join(resourcesDir, 'helper')
   const pkg = PACKAGES[platform]
@@ -596,19 +597,29 @@ export function bundledHelperProblems(resourcesDir, opts) {
   if (!magic.some((m) => head.subarray(0, m.length).equals(m))) problems.push(`${file} is not a program for ${platform}`)
   if (problems.length > 0) return problems
   if (platform === 'win32') {
+    // 2.1.3-beta.30 (plan step L10.3, choice C13): the app's own helper is
+    // checked for its PACKAGE's machine type (x64 in dist/win-unpacked, arm64
+    // in dist/win-arm64-unpacked), not the build machine's; importProblems
+    // fails a program of another machine type.
+    const machine = Object.hasOwn(CHECKED_MACHINES, arch) ? CHECKED_MACHINES[arch] : undefined
+    if (machine === undefined) return [`${file}: no Windows package of architecture ${JSON.stringify(arch)} is made, only ${Object.keys(CHECKED_MACHINES).join(' and ')}`]
     let found
     try {
       found = readImports(fs.read(file))
     } catch (err) {
       return [`${file} cannot be read as a Windows program: ${err?.message ?? err}`]
     }
-    const wrong = importProblems(found)
+    const wrong = importProblems(found, machine)
     if (wrong.length > 0) return wrong.map((p) => `${file} ${p}`)
   }
   if (!appHelperOnly) {
     const hosts = hostHelperProblems(folder, { expectedVersion, fs, pkg })
     if (hosts.length > 0) return hosts
   }
+  // A package of an architecture this machine cannot run (the arm64 app on
+  // the x64 build job) is checked by reading only: `version` is null, and
+  // its version run is the install job's, on a machine of that architecture.
+  if (version === null) return problems
   let said = ''
   try {
     said = String(version(file)).trim()
@@ -617,6 +628,27 @@ export function bundledHelperProblems(resourcesDir, opts) {
   }
   if (said !== `aicc-helper ${expectedVersion}`) problems.push(`${file} says "${said}", not "aicc-helper ${expectedVersion}"`)
   return problems
+}
+
+/**
+ * The architecture of the package whose resources folder is `dir` under
+ * `dist`, from its folder's name as electron-builder writes it
+ * (verify-native-unpack.mjs packageOfAppDir: win-unpacked is x64,
+ * win-arm64-unpacked arm64), or this machine's (`here`) for a folder named
+ * another way (2.1.3-beta.30, plan step L10.3).
+ */
+export function resourcesArch(dist, dir, here = process.arch) {
+  return packageOfAppDir(relative(dist, dir).split(/[\\/]/)[0])?.arch ?? here
+}
+
+/**
+ * Whether this machine (`here`, on `platform`) can run a program of the
+ * package architecture `arch`: its own, a macOS universal one, and on
+ * Windows on Arm an x64 one (Windows runs x64 programs there). The x64
+ * build job cannot run the arm64 app's helper.
+ */
+export function runsHere(arch, here = process.arch, platform = process.platform) {
+  return arch === here || (platform === 'darwin' && arch === 'universal') || (platform === 'win32' && here === 'arm64' && arch === 'x64')
 }
 
 /** Every packaged resources folder under dist/: the parent of each app.asar.unpacked. */
@@ -685,16 +717,22 @@ function main(argv = process.argv.slice(2)) {
   }
   let ok = true
   for (const dir of dirs) {
+    // 2.1.3-beta.30 (plan step L10.3): each package by its own architecture;
+    // one this machine cannot run is checked by reading, and says so.
+    const arch = resourcesArch(dist, dir)
+    const runs = runsHere(arch)
     const problems = bundledHelperProblems(dir, {
       platform: process.platform,
       expectedVersion,
       fs: diskFs,
-      version: (file) => execFileSync(file, ['version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }),
+      version: runs ? (file) => execFileSync(file, ['version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }) : null,
       appHelperOnly,
+      arch,
     })
     if (problems.length === 0) {
       const extra = appHelperOnly ? ', the app\'s helper alone (--app-helper-only: a test package without the host files)' : `, with ${HOST_FILES.map((h) => h.path).join(', ')} and ${MANIFEST}`
-      console.log(`[verify-bundled-helper] ${join(dir, 'helper', helperExeName())}: OK (aicc-helper ${expectedVersion}${extra})`)
+      const ran = runs ? `aicc-helper ${expectedVersion}` : `${arch}, checked by reading: this ${process.arch} machine cannot run it, so its version run is the install job's, on ${arch}`
+      console.log(`[verify-bundled-helper] ${join(dir, 'helper', helperExeName())}: OK (${ran}${extra})`)
     }
     for (const p of problems) {
       ok = false
@@ -706,7 +744,7 @@ function main(argv = process.argv.slice(2)) {
     const hostHint = !appHelperOnly && pkg
       ? ` The ${pkg.name} package also carries every host row's files: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, and each Windows row's signed helper with node-pty's two console files for its architecture at ${HOST_FILES.filter((f) => f.row.os === 'Windows').map((f) => f.source).join(', ')} (release.yml's build-windows signs them and uploads them for the other packages), then run node scripts/write-helper-manifest.mjs --package ${pkg.id} before packaging.`
       : ''
-    console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${hostHint}`)
+    console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${process.platform === 'win32' ? ' Each Windows app takes its own helper from helper/target/app-win-<arch>/aicc-helper.exe (2.1.3-beta.30): copy that build there as app-win-x64, and put the helper-windows-arm64 artifact at app-win-arm64.' : ''}${hostHint}`)
     process.exit(1)
   }
   console.log('[verify-bundled-helper] PASS: the session helper is packaged.')

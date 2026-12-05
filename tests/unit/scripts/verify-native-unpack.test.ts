@@ -1,0 +1,203 @@
+import { describe, it, expect, afterAll } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join, resolve } from 'path'
+import { buildPe } from './pe-image'
+import {
+  ELEVATE,
+  archNamedBy,
+  packageMachineProblems,
+  packageOfAppDir,
+  peMachineOf,
+  requiredModules,
+  verifyDist,
+} from '../../../scripts/verify-native-unpack.mjs'
+
+/**
+ * 2.1.3-beta.30 (plan step L10.3, choice C13, planning #530): the one Windows
+ * installer carries an x64 app (dist/win-unpacked) and an arm64 app
+ * (dist/win-arm64-unpacked), both packaged on the x64 build job, so
+ * `npm run verify:package` checks each by its PACKAGE's architecture, read
+ * from its folder's name, never the build machine's: each native module is
+ * found where its own loader looks for that architecture, and every Windows
+ * file in the app is of the machine type its path names, or else of the
+ * package's. Small PE header fixtures (pe-image.ts) stand in for the files.
+ */
+
+const X64 = 0x8664
+const ARM64 = 0xaa64
+const X86 = 0x14c
+const pe = (machine: number) => Buffer.from(buildPe({ machine, plus: machine !== X86, imports: ['kernel32.dll'] }).bytes)
+const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, ...new Array(56).fill(0)])
+
+const made: string[] = []
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true })
+})
+const NM = 'resources/app.asar.unpacked/node_modules'
+
+/** A Windows app folder as electron-builder lays it out, for `arch`, with every file a loader picks of that architecture. */
+function windowsApp(arch: 'x64' | 'arm64'): Record<string, Buffer> {
+  const own = arch === 'x64' ? X64 : ARM64
+  const files: Record<string, Buffer> = {
+    'AI Code Conductor.exe': pe(own),
+    'ffmpeg.dll': pe(own),
+    'd3dcompiler_47.dll': pe(own),
+    [ELEVATE]: pe(X86),
+    // The app's own helper and the host rows: verify:helper's, not this check's.
+    'resources/helper/aicc-helper.exe': pe(X64),
+    'resources/helper/windows-arm64/aicc-helper.exe': pe(ARM64),
+    'resources/helper/windows-x64/conpty/OpenConsole.exe': pe(X64),
+  }
+  for (const a of ['x64', 'arm64'] as const) {
+    const m = a === 'x64' ? X64 : ARM64
+    files[`${NM}/better-sqlite3/prebuilds/win32-${a}.node`] = pe(m)
+    files[`${NM}/node-pty/prebuilds/win32-${a}/conpty.node`] = pe(m)
+    files[`${NM}/node-pty/prebuilds/win32-${a}/conpty_console_list.node`] = pe(m)
+    files[`${NM}/node-pty/prebuilds/win32-${a}/conpty/conpty.dll`] = pe(m)
+    files[`${NM}/node-pty/prebuilds/win32-${a}/conpty/OpenConsole.exe`] = pe(m)
+    files[`${NM}/node-pty/third_party/conpty/1.25.260303002/win10-${a}/conpty.dll`] = pe(m)
+    files[`${NM}/node-screenshots-win32-${a}-msvc/node-screenshots.win32-${a}-msvc.node`] = pe(m)
+  }
+  // Other platforms' prebuilds ride along and are never loaded on Windows.
+  files[`${NM}/better-sqlite3/prebuilds/linux-x64.node`] = ELF
+  files[`${NM}/node-pty/prebuilds/darwin-arm64/pty.node`] = ELF
+  return files
+}
+
+/** Write `apps` (folder name -> files) under a new dist/ and return it. */
+function dist(apps: Record<string, Record<string, Buffer>>): string {
+  const root = mkdtempSync(join(tmpdir(), 'ccc-native-unpack-'))
+  made.push(root)
+  for (const [app, files] of Object.entries(apps)) {
+    for (const [rel, bytes] of Object.entries(files)) {
+      const file = join(root, app, ...rel.split('/'))
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, bytes)
+    }
+  }
+  return root
+}
+function verify(apps: Record<string, Record<string, Buffer>>) {
+  const lines: string[] = []
+  const ok = verifyDist(dist(apps), { log: (l: string) => lines.push(l), fallback: { platform: 'win32', arch: 'x64' } })
+  return { ok, out: lines.join('\n') }
+}
+
+describe('verify-native-unpack: each package by its own architecture (L10.3)', () => {
+  it('reads the platform and architecture from the folder electron-builder writes each package to', () => {
+    expect(packageOfAppDir('win-unpacked')).toEqual({ platform: 'win32', arch: 'x64' })
+    expect(packageOfAppDir('win-arm64-unpacked')).toEqual({ platform: 'win32', arch: 'arm64' })
+    expect(packageOfAppDir('win-ia32-unpacked')).toEqual({ platform: 'win32', arch: 'ia32' })
+    expect(packageOfAppDir('mac-arm64')).toEqual({ platform: 'darwin', arch: 'arm64' })
+    expect(packageOfAppDir('mac')).toEqual({ platform: 'darwin', arch: 'x64' })
+    expect(packageOfAppDir('linux-unpacked')).toEqual({ platform: 'linux', arch: 'x64' })
+    expect(packageOfAppDir('linux-arm64-unpacked')).toEqual({ platform: 'linux', arch: 'arm64' })
+    for (const other of ['installer', '__appx-x64', 'win-unpacked-old', 'builder-debug.yml']) expect(packageOfAppDir(other), other).toBeNull()
+  })
+
+  it('looks for each native module where its own loader looks, for the package\'s architecture, in its order', () => {
+    const arm = Object.fromEntries(requiredModules('win32', 'arm64').map((m: { label: string; candidates: string[] }) => [m.label, m.candidates]))
+    expect(arm['better-sqlite3'][0]).toBe('better-sqlite3/prebuilds/win32-arm64.node')
+    expect(arm['node-pty (conpty)']).toEqual([
+      'node-pty/build/Release/conpty.node', 'node-pty/lib/build/Release/conpty.node',
+      'node-pty/build/Debug/conpty.node', 'node-pty/lib/build/Debug/conpty.node',
+      'node-pty/prebuilds/win32-arm64/conpty.node', 'node-pty/lib/prebuilds/win32-arm64/conpty.node',
+    ])
+    expect(arm['node-pty (conpty_console_list)'].at(-2)).toBe('node-pty/prebuilds/win32-arm64/conpty_console_list.node')
+    expect(arm['node-screenshots']).toEqual(['node-screenshots/node-screenshots.win32-arm64-msvc.node', 'node-screenshots-win32-arm64-msvc/node-screenshots.win32-arm64-msvc.node'])
+    expect(requiredModules('linux', 'x64').map((m: { label: string }) => m.label)).toEqual(['better-sqlite3', 'node-pty'])
+    // The loaders themselves, as installed: the order above is theirs.
+    const nm = resolve(__dirname, '../../../node_modules')
+    expect(readFileSync(join(nm, 'node-pty/lib/utils.js'), 'utf8')).toContain("var dirs = ['build/Release', 'build/Debug', \"prebuilds/\".concat(process.platform, \"-\").concat(process.arch)];")
+    expect(readFileSync(join(nm, 'better-sqlite3/lib/binding.js'), 'utf8')).toMatch(/getPrebuildPath\(\);[\s\S]*'build', 'Debug'[\s\S]*'build', 'Release'/)
+    expect(readFileSync(join(nm, 'node-screenshots/index.js'), 'utf8')).toContain("require('./node-screenshots.win32-arm64-msvc.node')")
+  })
+
+  it('names the architecture of a path by its deepest folder or file name that has one', () => {
+    expect(archNamedBy('node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe')).toBe('arm64')
+    expect(archNamedBy('node_modules/node-screenshots-win32-x64-msvc/node-screenshots.win32-x64-msvc.node')).toBe('x64')
+    expect(archNamedBy('node_modules/node-pty/third_party/conpty/1.25.260303002/win10-arm64/conpty.dll')).toBe('arm64')
+    expect(archNamedBy('node_modules/better-sqlite3/prebuilds/win32-arm64.node')).toBe('arm64')
+    expect(archNamedBy('x64/thing/arm64-tool.exe')).toBe('arm64')
+    expect(archNamedBy('lib/x86_64/a.dll')).toBe('x64')
+    for (const none of ['AI Code Conductor.exe', 'd3dcompiler_47.dll', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node', 'win32/a.dll', 'resources/elevate.exe']) expect(archNamedBy(none), none).toBeNull()
+  })
+
+  it('reads a Windows file\'s machine type from its header, and says why a file has none', () => {
+    const reader = (b: Buffer) => (o: number, n: number) => b.subarray(o, o + n)
+    expect(peMachineOf(reader(pe(ARM64)))).toEqual({ machine: ARM64 })
+    expect(peMachineOf(reader(pe(X86)))).toEqual({ machine: X86 })
+    expect(peMachineOf(reader(ELF))).toEqual({ problem: 'is not a Windows file (no MZ header)' })
+    expect(peMachineOf(reader(Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100)])))).toEqual({ problem: 'has no PE signature at offset 0' })
+  })
+
+  it('passes an x64 app and an arm64 app, each of its own machine type, with the other architecture\'s copies named for it beside them', () => {
+    const { ok, out } = verify({ 'win-unpacked': windowsApp('x64'), 'win-arm64-unpacked': windowsApp('arm64') })
+    expect(ok, out).toBe(true)
+    expect(out).toContain('package win-arm64-unpacked: win32-arm64')
+    expect(out).toMatch(/node-screenshots: OK .*win-arm64-unpacked.*node-screenshots-win32-arm64-msvc[\\/]node-screenshots\.win32-arm64-msvc\.node/)
+    expect(out).toMatch(/node-pty \(conpty\): OK .*win-arm64-unpacked.*prebuilds[\\/]win32-arm64[\\/]conpty\.node/)
+    expect(out).toMatch(/better-sqlite3: OK .*win-unpacked.*prebuilds[\\/]win32-x64\.node/)
+    const counts = /win-arm64-unpacked: \d+ Windows files checked by machine type \(([^)]*)\)/.exec(out)?.[1] ?? ''
+    expect(counts.split(', ').sort()).toEqual(['arm64 10', 'not Windows 2', 'x64 7', 'x86 1'])
+    expect(out).toContain('x86  resources/elevate.exe  (electron-builder\'s elevate.exe is x86 in every Windows package)')
+    expect(out).toContain('arm64  AI Code Conductor.exe  (the package is arm64)')
+    // resources/helper/ is verify:helper's: its x64 app helper in the arm64 fixture is not read here.
+    expect(out).toContain("resources/helper/ is verify:helper's")
+    expect(out).not.toMatch(/resources\/helper\/\S/)
+  })
+
+  it('fails a wrong program inside the arm64 package: an x64 app exe or library where the arm64 app runs it', () => {
+    for (const rel of ['AI Code Conductor.exe', 'ffmpeg.dll']) {
+      const { ok, out } = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [rel]: pe(X64) } })
+      expect(ok, rel).toBe(false)
+      expect(out).toContain(`win-arm64-unpacked: WRONG MACHINE  ${rel} is x64, not arm64 (the package is arm64)`)
+    }
+    // And the other way round in the x64 package.
+    const back = verify({ 'win-unpacked': { ...windowsApp('x64'), 'ffmpeg.dll': pe(ARM64) } })
+    expect(back.ok).toBe(false)
+    expect(back.out).toContain('WRONG MACHINE  ffmpeg.dll is arm64, not x64 (the package is x64)')
+  })
+
+  it('fails an x64 native module in the arm64 package where its loader would pick it, and one in a folder named for arm64', () => {
+    // node-pty's loader tries build/Release before the prebuild: an x64 build there is what the arm64 app would load.
+    const built = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/node-pty/build/Release/conpty.node`]: pe(X64) } })
+    expect(built.ok).toBe(false)
+    expect(built.out).toContain('WRONG MACHINE  resources/app.asar.unpacked/node_modules/node-pty/build/Release/conpty.node is x64, not arm64 (the package is arm64)')
+    const prebuilt = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/better-sqlite3/prebuilds/win32-arm64.node`]: pe(X64) } })
+    expect(prebuilt.ok).toBe(false)
+    expect(prebuilt.out).toContain('better-sqlite3/prebuilds/win32-arm64.node is x64, not arm64 (its path names arm64)')
+    const screenshots = verify({ 'win-arm64-unpacked': { ...windowsApp('arm64'), [`${NM}/node-screenshots-win32-arm64-msvc/node-screenshots.win32-arm64-msvc.node`]: pe(X64) } })
+    expect(screenshots.ok).toBe(false)
+  })
+
+  it('fails the arm64 package when a module its loader needs for arm64 is missing (the x64 one alone is not enough)', () => {
+    const files = windowsApp('arm64')
+    delete files[`${NM}/node-screenshots-win32-arm64-msvc/node-screenshots.win32-arm64-msvc.node`]
+    const { ok, out } = verify({ 'win-arm64-unpacked': files })
+    expect(ok).toBe(false)
+    expect(out).toMatch(/node-screenshots: MISSING/)
+    const noPty = windowsApp('arm64')
+    delete noPty[`${NM}/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe`]
+    const pty = verify({ 'win-arm64-unpacked': noPty })
+    expect(pty.ok).toBe(false)
+    expect(pty.out).toMatch(/node-pty bundled ConPTY: MISSING .*win32-arm64[\\/]conpty[\\/]OpenConsole\.exe is missing/)
+  })
+
+  it('fails an elevate.exe that is not x86, and a .exe or .dll that is not a Windows file; another platform\'s .node is listed, not failed', () => {
+    const elevate = verify({ 'win-unpacked': { ...windowsApp('x64'), [ELEVATE]: pe(X64) } })
+    expect(elevate.ok).toBe(false)
+    expect(elevate.out).toContain('resources/elevate.exe is x64, not x86')
+    const notPe = packageMachineProblems('app', 'arm64', { files: ['a.dll', 'b.node'], reader: () => () => ELF })
+    expect(notPe.problems).toEqual(['a.dll is not a Windows file (no MZ header)'])
+    expect(notPe.inventory).toEqual([{ file: 'b.node', machine: null, rule: 'not a Windows file: another platform\'s prebuild, never loaded here' }])
+    expect(packageMachineProblems('app', 'armv7l', { files: [] }).problems).toEqual(['no machine type is known for the package architecture "armv7l"'])
+  })
+
+  it('checks a package whose folder does not say its architecture as this machine\'s, and says so', () => {
+    const { ok, out } = verify({ 'custom-out': windowsApp('x64') })
+    expect(ok, out).toBe(true)
+    expect(out).toContain("custom-out: its name does not say its architecture; checked as this machine's (win32-x64)")
+  })
+})

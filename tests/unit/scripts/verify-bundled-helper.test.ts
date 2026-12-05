@@ -26,6 +26,7 @@ import {
   DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DARWIN_X64_HELPER_SOURCE, elf32ArmStaticProblems, HOST_FILES, HOST_HELPERS, hostFileCheckProblems, hostFileProblems, machoProblems,
   PACKAGE_IDS, PACKAGES, parseArgs as verifyArgs, pe64Problems, WINDOWS_ARM64_HELPER, WINDOWS_ARM64_HELPER_SOURCE, WINDOWS_CONSOLE_FILES, WINDOWS_X64_HELPER, WINDOWS_X64_HELPER_SOURCE,
 } from '../../../scripts/verify-bundled-helper.mjs'
+import { resourcesArch, runsHere } from '../../../scripts/verify-bundled-helper.mjs'
 import { parseArgs as writerArgs } from '../../../scripts/write-helper-manifest.mjs'
 import { main as fixtureMain } from '../../../scripts/ci/elf32-arm-fixture.mjs'
 import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, LC_SEGMENT_64, MACHO_CPU_ARM64, MACHO_CPU_X86_64 } from './macho-image'
@@ -249,6 +250,39 @@ describe('verify-bundled-helper: the installer carries the session helper', () =
     expect(version).not.toHaveBeenCalled()
     const one = check('win32', windowsPackage({ exe: Buffer.from(buildPe({ imports: ['kernel32.dll', 'VCRUNTIME140.dll'] }).bytes) }))
     expect(one.problems).toEqual([`${exe('win32')} does not carry its own C runtime: it imports VCRUNTIME140.dll. Windows cannot start it on a PC without Microsoft's Visual C++ runtime. All its imports: kernel32.dll, VCRUNTIME140.dll.`])
+  })
+
+  it('each Windows app\'s own helper is checked for its PACKAGE\'s architecture, and one this machine cannot run is checked by reading only (2.1.3-beta.30, plan L10.3)', () => {
+    const ARM_RES = join('dist', 'win-arm64-unpacked', 'resources')
+    const armExe = join(ARM_RES, 'helper', 'aicc-helper.exe')
+    const ARM_APP = Buffer.from(buildPe({ imports: STATIC_HELPER, machine: PE_ARM64 }).bytes)
+    /** The Windows package fixture moved to `res`, with `appHelper` as its own helper. */
+    const pkgAt = (res: string, appHelper: Buffer) => Object.fromEntries(Object.entries(windowsPackage({ exe: appHelper })).map(([k, v]) => [k.startsWith(RES) ? res + k.slice(RES.length) : k, v]))
+    const run = (res: string, appHelper: Buffer, arch: string, version: ((f: string) => string) | null) => bundledHelperProblems(res, { platform: 'win32', expectedVersion: '0.1.0', fs: fakeFs(pkgAt(res, appHelper)), version, arch })
+    // The arm64 app with an arm64 helper passes on the x64 build job, and nothing runs.
+    expect(run(ARM_RES, ARM_APP, 'arm64', null)).toEqual([])
+    // ...and where it can run (the arm64 install job), its version is asked for.
+    const version = vi.fn(() => 'aicc-helper 0.1.0\n')
+    expect(run(ARM_RES, ARM_APP, 'arm64', version)).toEqual([])
+    expect(version).toHaveBeenCalledWith(armExe)
+    // An x64 helper in the arm64 app fails, and the other way round.
+    expect(run(ARM_RES, WIN_STATIC, 'arm64', null)).toEqual([`${armExe} is built for x64, not arm64, the machine type it is checked for.`])
+    expect(run(RES, ARM_APP, 'x64', null)).toEqual([`${exe('win32')} is built for arm64, not x64, the machine type it is checked for.`])
+    expect(run(ARM_RES, ARM_APP, 'ia32', null)).toEqual([`${armExe}: no Windows package of architecture "ia32" is made, only x64 and arm64`])
+    // The package's architecture comes from its folder's name; the x64 job runs x64 only, Windows on Arm runs both.
+    expect(resourcesArch('dist', ARM_RES, 'x64')).toBe('arm64')
+    expect(resourcesArch('dist', RES, 'arm64')).toBe('x64')
+    expect(resourcesArch('dist', join('dist', 'elsewhere', 'resources'), 'arm64')).toBe('arm64')
+    expect(runsHere('arm64', 'x64', 'win32')).toBe(false)
+    expect(runsHere('x64', 'x64', 'win32')).toBe(true)
+    expect(runsHere('x64', 'arm64', 'win32')).toBe(true)
+    expect(runsHere('arm64', 'arm64', 'win32')).toBe(true)
+    expect(runsHere('x64', 'arm64', 'linux')).toBe(false)
+    expect(runsHere('universal', 'arm64', 'darwin')).toBe(true)
+    // main() takes the architecture per package, and runs the version only where it can.
+    const src = readFileSync(join(ROOT, 'scripts', 'verify-bundled-helper.mjs'), 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toMatch(/const arch = resourcesArch\(dist, dir\)\n\s+const runs = runsHere\(arch\)/)
+    expect(src).toMatch(/version: runs \? \(file\) => execFileSync\(file, \['version'\][^\n]*: null,\n\s+appHelperOnly,\n\s+arch,\n/)
   })
 
   it('a packaged Windows helper that names no DLL, is not x64, or cannot be read as a program fails before it is run', () => {
