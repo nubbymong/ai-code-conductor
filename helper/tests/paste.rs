@@ -536,3 +536,252 @@ fn a_connection_that_lets_go_mid_picture_leaves_nothing_and_the_folder_goes_at_t
     assert!(until(WAIT, || !pids::alive(held.0.pid)), "the holder did not end");
     assert!(!dir.exists(), "the session's picture folder is still there: {:?}", names(&dir));
 }
+
+/// On a Windows host a stored picture is also put on the host's clipboard
+/// (2.1.3-beta.30, plan step L4.6; ADR-032 R1 and PR4), for the CLI's own
+/// clipboard paste there: CF_DIB, which Claude Code reads, and for a PNG the
+/// registered `PNG` format holding the picture's own bytes. The holder's
+/// window station is this test's (the holder is its descendant), so the
+/// test reads the clipboard the holder wrote.
+#[cfg(windows)]
+mod host_clipboard {
+    use super::*;
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    /// The standard clipboard format of a device-independent bitmap.
+    const CF_DIB: u32 = 8;
+
+    /// A 6 by 4 JPEG, every pixel red 200, green 40, blue 40, made by
+    /// Windows' own encoder at quality 100.
+    const RED_JPEG_HEX: [&str; 14] = [
+        "ffd8ffe000104a46494600010101006000600000ffdb0043000101010101010101010101010101010101010101010101",
+        "0101010101010101010101010101010101010101010101010101010101010101010101010101010101ffdb0043010101",
+        "010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+        "0101010101010101010101010101ffc00011080004000603012200021101031101ffc4001f0000010501010101010100",
+        "000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d010203000411051221",
+        "31410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a",
+        "434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a9293949596979899",
+        "9aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1",
+        "f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405060708090a0bffc400b51100",
+        "020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f015",
+        "6272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a63646566676869",
+        "6a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4",
+        "c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faffda000c03010002110311003f00fc",
+        "bfa28a2bf89cff00a803ffd9",
+    ];
+
+    fn red_jpeg() -> Vec<u8> {
+        let hex: String = RED_JPEG_HEX.concat();
+        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")).collect()
+    }
+
+    /// The clipboard, opened by this test and closed when dropped. Another
+    /// process may hold it for a moment, so the open is tried for 5 s.
+    struct Opened;
+
+    impl Opened {
+        fn new() -> Opened {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+                    return Opened;
+                }
+                assert!(Instant::now() < until, "the clipboard could not be opened in 5 s");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        /// The clipboard's data in `format`, as many bytes as its memory
+        /// holds (Windows may round that up); None when it has none.
+        fn bytes(&self, format: u32) -> Option<Vec<u8>> {
+            unsafe {
+                if IsClipboardFormatAvailable(format) == 0 {
+                    return None;
+                }
+                let memory = GetClipboardData(format);
+                if memory.is_null() {
+                    return None;
+                }
+                let size = GlobalSize(memory);
+                let at = GlobalLock(memory) as *const u8;
+                if at.is_null() {
+                    return None;
+                }
+                let out = std::slice::from_raw_parts(at, size).to_vec();
+                GlobalUnlock(memory);
+                Some(out)
+            }
+        }
+    }
+
+    impl Drop for Opened {
+        fn drop(&mut self) {
+            unsafe { CloseClipboard() };
+        }
+    }
+
+    /// Empty the clipboard, so nothing an earlier write left can pass for
+    /// the holder's.
+    fn empty_the_clipboard() {
+        let _opened = Opened::new();
+        unsafe { EmptyClipboard() };
+    }
+
+    /// The registered `PNG` format's number.
+    fn png_format() -> u32 {
+        let name: Vec<u16> = "PNG".encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    }
+
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in bytes {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+
+    fn adler32(bytes: &[u8]) -> u32 {
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in bytes {
+            a = (a + u32::from(x)) % 65521;
+            b = (b + a) % 65521;
+        }
+        (b << 16) | a
+    }
+
+    /// A PNG of `width` by `height` pixels, `rgba` row by row from the top,
+    /// 8 bits a channel, its data stored (not compressed) so this test needs
+    /// no compressor.
+    fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for row in rgba.chunks(width as usize * 4) {
+            raw.push(0);
+            raw.extend_from_slice(row);
+        }
+        assert!(raw.len() <= 65535, "one stored block holds the whole picture");
+        let len = raw.len() as u16;
+        let mut z = vec![0x78, 0x01, 0x01];
+        z.extend_from_slice(&len.to_le_bytes());
+        z.extend_from_slice(&(!len).to_le_bytes());
+        z.extend_from_slice(&raw);
+        z.extend_from_slice(&adler32(&raw).to_be_bytes());
+        let mut header = Vec::new();
+        header.extend_from_slice(&width.to_be_bytes());
+        header.extend_from_slice(&height.to_be_bytes());
+        header.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        for (kind, data) in [(b"IHDR", header), (b"IDAT", z), (b"IEND", Vec::new())] {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let mut typed = kind.to_vec();
+            typed.extend_from_slice(&data);
+            out.extend_from_slice(&typed);
+            out.extend_from_slice(&crc32(&typed).to_be_bytes());
+        }
+        out
+    }
+
+    /// A CF_DIB read back: its width and height and its pixels as BGRA rows
+    /// from the top, after checking it is the plain form this side writes
+    /// (a 40-byte header, one plane, 32 bits a pixel, no compression, rows
+    /// from the bottom).
+    fn read_dib(dib: &[u8]) -> (u32, u32, Vec<Vec<u8>>) {
+        let u32_at = |i: usize| u32::from_le_bytes([dib[i], dib[i + 1], dib[i + 2], dib[i + 3]]);
+        let u16_at = |i: usize| u16::from_le_bytes([dib[i], dib[i + 1]]);
+        assert!(dib.len() >= 40, "a CF_DIB of {} bytes", dib.len());
+        assert_eq!(u32_at(0), 40, "the header's size");
+        let (width, height) = (u32_at(4) as i32, u32_at(8) as i32);
+        assert!(width > 0 && height > 0, "{width} by {height}: rows from the bottom have a positive height");
+        assert_eq!((u16_at(12), u16_at(14), u32_at(16)), (1, 32, 0), "one plane, 32 bits, BI_RGB");
+        let (width, height) = (width as u32, height as u32);
+        let row = width as usize * 4;
+        assert!(dib.len() >= 40 + row * height as usize, "a CF_DIB of {} bytes for {width} by {height}", dib.len());
+        let mut rows: Vec<Vec<u8>> = (0..height as usize).map(|r| dib[40 + r * row..40 + (r + 1) * row].to_vec()).collect();
+        rows.reverse();
+        (width, height, rows)
+    }
+
+    /// Store `bytes` as `name` through a holder of `sid`: its answer, and the
+    /// names in the session's picture folder then (the folder goes with the
+    /// session, when the holder is ended on the way out).
+    fn store(folder: &Folder, sid: &str, name: &str, bytes: &[u8]) -> (Value, Vec<String>) {
+        let held = Held(hold(folder, sid));
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        let id = app.put(name, bytes.len() as u64, &sha_of(bytes)).unwrap_or_else(|r| panic!("refused: {}", r.to_json()));
+        app.chunks(bytes);
+        let answer = app.answer_to(id, WAIT);
+        assert!(app.pings(), "the connection is not served after the picture");
+        (answer, names(&folder.pictures(sid)))
+    }
+
+    #[test]
+    fn a_png_is_put_on_the_hosts_clipboard_as_a_bitmap_and_as_itself() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-png");
+        // Red, green, blue on the top row; white, black, grey under them.
+        let rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255];
+        let bytes = png(3, 2, &rgba);
+        let (answer, _) = store(&folder, "paste-clip-png-01", "paste-1.png", &bytes);
+        assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        let opened = Opened::new();
+        let dib = opened.bytes(CF_DIB).expect("no CF_DIB on the clipboard");
+        let png_bytes = opened.bytes(png_format()).expect("no PNG on the clipboard");
+        drop(opened);
+        let (width, height, rows) = read_dib(&dib);
+        assert_eq!((width, height), (3, 2));
+        assert_eq!(rows[0], vec![0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255], "the top row, as BGRA");
+        assert_eq!(rows[1], vec![255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255], "the bottom row, as BGRA");
+        assert!(png_bytes.len() >= bytes.len() && png_bytes[..bytes.len()] == bytes[..], "the PNG format does not hold the picture's own bytes");
+    }
+
+    #[test]
+    fn a_jpeg_is_put_on_the_hosts_clipboard_as_a_bitmap_alone() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-jpg");
+        let (answer, _) = store(&folder, "paste-clip-jpg-01", "paste-1.jpg", &red_jpeg());
+        assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        let opened = Opened::new();
+        let dib = opened.bytes(CF_DIB).expect("no CF_DIB on the clipboard");
+        let png_bytes = opened.bytes(png_format());
+        drop(opened);
+        assert!(png_bytes.is_none(), "a JPEG was put on the clipboard as a PNG");
+        let (width, height, rows) = read_dib(&dib);
+        assert_eq!((width, height), (6, 4));
+        let near = |got: u8, want: u8| got.abs_diff(want) <= 12;
+        for row in &rows {
+            for px in row.chunks(4) {
+                assert!(near(px[0], 40) && near(px[1], 40) && near(px[2], 200), "a pixel read {px:?} (BGRA), not about 40, 40, 200");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_windows_cannot_read_is_refused_and_bytes_of_no_picture_are_kept_alone() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-bad");
+        // A PNG's signature, then nothing a PNG holds.
+        let mut broken = b"\x89PNG\r\n\x1a\n".to_vec();
+        broken.extend(std::iter::repeat(0x5a).take(500));
+        let (answer, kept) = store(&folder, "paste-clip-bad-01", "paste-1.png", &broken);
+        assert_eq!(code_of(&answer), "io", "{}", answer.to_json());
+        let text = answer.get("text").and_then(Value::as_str).unwrap_or("");
+        assert!(text.contains("clipboard"), "{text}");
+        // The picture is kept: the refusal is the clipboard's, not the store's.
+        assert_eq!(kept, vec!["paste-1.png"]);
+        // Bytes that do not begin as their name's type says are stored and
+        // put on no clipboard, as the stand-in serves them to no CLI.
+        let folder = Folder::new("clip-none");
+        let (answer, _) = store(&folder, "paste-clip-none-01", "paste-1.png", &picture(1000));
+        assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        let opened = Opened::new();
+        assert!(opened.bytes(CF_DIB).is_none(), "bytes of no picture were put on the clipboard");
+    }
+}
