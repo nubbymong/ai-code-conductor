@@ -1002,10 +1002,8 @@ jobs:
                 $es = Get-AuthenticodeSignature -LiteralPath $file
                 if ($es.Status -ne 'Valid') { throw "Signature on $file is $($es.Status): $($es.StatusMessage)" }
                 $microsoftConsole = $item.Name -eq 'OpenConsole.exe' -and $file -like '*\node_modules\node-pty\*' -and $es.SignerCertificate.Subject -like 'CN=Microsoft Corporation, O=Microsoft Corporation, *'
-                if (-not $microsoftConsole) {
-                  if ($es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($es.SignerCertificate.Thumbprint) on $file, expected $env:SIGN_THUMBPRINT" }
-                  if ($es.SignerCertificate.Subject -notlike '*CN=Nicholas Moger*') { throw "Unexpected signer on ${file}: $($es.SignerCertificate.Subject)" }
-                }
+                # The thumbprint pins the exact certificate the installer was checked against above.
+                if (-not $microsoftConsole -and $es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($es.SignerCertificate.Thumbprint) on $file, expected $env:SIGN_THUMBPRINT" }
                 if (-not $es.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
                 Write-Host "Signed OK ($(if ($microsoftConsole) { 'Microsoft' } else { 'ours' })): $file"
               }

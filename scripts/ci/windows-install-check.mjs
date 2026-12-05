@@ -47,7 +47,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint, machineName } from '../check-pe-imports.mjs'
 import { ELEVATE, MACHINE_OF_ARCH, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
@@ -121,7 +121,7 @@ export function cleanEnv(env, extra = {}) {
 /** The folder of the uninstaller an UninstallString names ("C:\...\Uninstall X.exe" /currentuser), or null. */
 export function folderOfUninstallString(s) {
   const m = /^\s*"([^"]+)"/.exec(String(s ?? '')) ?? /^\s*(\S+\.exe)\b/i.exec(String(s ?? ''))
-  return m ? dirname(m[1]) : null
+  return m ? win32.dirname(m[1]) : null
 }
 
 /** The installed files' machine-type check: the package's rules, with the NSIS uninstaller x86. */
@@ -146,7 +146,7 @@ export function probeProblems(r, { arch, installDir }) {
   if (!r || typeof r !== 'object') return ['the probe printed no reading']
   const problems = []
   if (r.platform !== 'win32' || r.arch !== arch) problems.push(`the installed program runs as ${r.platform}-${r.arch}, not win32-${arch}`)
-  const bundled = join(installDir, 'resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty', 'OpenConsole.exe')
+  const bundled = win32.join(installDir, 'resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty', 'OpenConsole.exe')
   if (!r.pty?.answered) problems.push(`the terminal did not answer: ${r.pty?.error ?? 'no output'}`)
   if (!r.pty?.console) problems.push('no OpenConsole.exe was started for the terminal: it did not run under the bundled console')
   else if (r.pty.console.toLowerCase() !== bundled.toLowerCase()) problems.push(`the terminal's console is ${r.pty.console}, not the bundled ${bundled}`)

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, join, resolve, win32 } from 'path'
 import { Script } from 'vm'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
@@ -98,7 +98,9 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
   })
 
   it('reads the install folder from the install record and checks the record\'s version', () => {
-    expect(folderOfUninstallString('"C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor\\Uninstall AI Code Conductor.exe" /currentuser')).toBe(dirname('C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor\\Uninstall AI Code Conductor.exe'))
+    expect(folderOfUninstallString('"C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor\\Uninstall AI Code Conductor.exe" /currentuser')).toBe('C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor')
+    // Windows path rules on every system the suite runs on.
+    expect(folderOfUninstallString('C:\\P\\App\\uninstall.exe /S')).toBe('C:\\P\\App')
     expect(folderOfUninstallString('')).toBeNull()
     expect(recordProblems({ DisplayVersion: '2.1.3-beta.30', folder: 'C:\\x' }, '2.1.3-beta.30')).toEqual([])
     expect(recordProblems({ DisplayVersion: '2.1.3-beta.29', folder: 'C:\\x' }, '2.1.3-beta.30')).toEqual(['the install record says version "2.1.3-beta.29", not 2.1.3-beta.30'])
@@ -120,7 +122,7 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
 
   it('reads the probe: the installed program\'s architecture, the terminal under the bundled console, the database and the screenshot module', () => {
     const dir = 'C:\\P\\AI Code Conductor'
-    const bundled = join(dir, 'resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'win32-arm64', 'conpty', 'OpenConsole.exe')
+    const bundled = win32.join(dir, 'resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'win32-arm64', 'conpty', 'OpenConsole.exe')
     const good = { platform: 'win32', arch: 'arm64', pty: { answered: true, console: bundled }, sqlite: { ok: true }, screenshots: { ok: true } }
     expect(probeProblems(good, { arch: 'arm64', installDir: dir })).toEqual([])
     expect(probeProblems({ ...good, pty: { answered: true, console: bundled.toUpperCase() } }, { arch: 'arm64', installDir: dir })).toEqual([])
@@ -194,7 +196,7 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(step).toContain("foreach ($want in @('win-unpacked', 'win-arm64-unpacked')) {")
     expect(step).toContain("$every = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Filter '*.exe' | Where-Object { $named -notcontains $_.FullName.ToLowerInvariant() })")
     expect(step).toContain('if ($es.Status -ne \'Valid\') { throw "Signature on $file is $($es.Status): $($es.StatusMessage)" }')
-    expect(step).toContain('if ($es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT)')
+    expect(step).toContain('if (-not $microsoftConsole -and $es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT)')
     expect(step).toContain("$microsoftConsole = $item.Name -eq 'OpenConsole.exe' -and $file -like '*\\node_modules\\node-pty\\*'")
   })
 })
