@@ -61,6 +61,11 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   OSCrypt: GNOME_LIBSECRET) and found the case's config id refused by the credentials door,
   which takes only the app's own id shape (src/main/credential-key.ts: letters and digits);
   the case's config now has such an id, and the pinning test checks it against that rule.
+  The sixth dispatch saved it, and found the Add list still calling the password unreadable:
+  the Machines page, in front since E7, reads its list when it comes to the front, so the
+  list predated the save. The case now leaves the page after the save, Add waits for the
+  page's new read before calling a config refused, and the readings say whether Electron's
+  storage reads back what it wrote.
 - The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
   with saved configs) covering the app, so E1's click never landed; the spec now marks it as
   offered in its seed, and closes the app as every isolated app is closed.

@@ -333,7 +333,10 @@ async function addMachine(page: Page, configId: string, what: string): Promise<s
   const select = section.getByLabel('Saved SSH config to add')
   const option = select.locator(`option[value="${configId}"]`)
   await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
-  if ((await option.getAttribute('disabled')) !== null) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
+  // The list is the page's last read of the app's state, made when the page came to the front: wait
+  // for the read after the latest change (a password saved just now) before calling the config refused.
+  const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)
+  if (!addable) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
   await select.selectOption(configId)
   await page.locator('[data-testid="remote-add"]').click()
   const consent = page.locator('[data-testid="remote-consent"]')
@@ -601,7 +604,9 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
         const available = safeStorage.isEncryptionAvailable()
         let backend: string | null = null
         try { backend = safeStorage.getSelectedStorageBackend() } catch { backend = null }
-        return { available, backend }
+        let roundTrip = false
+        try { roundTrip = available && safeStorage.decryptString(safeStorage.encryptString('aicc-e2e')) === 'aicc-e2e' } catch { roundTrip = false }
+        return { available, backend, roundTrip }
       })
       const service = need('REMOTE_APP_SECRET_SERVICE')
       // What the app's main process sees of the D-Bus session and the keyring, and, as the control, what a
@@ -617,8 +622,12 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
       if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${storage.backend ?? 'unknown'} (encryption available: ${storage.available}; the job's secret service: ${service})\n`)
       // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
       if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service}); the app's main process sees ${JSON.stringify(appEnv)}; a bare Electron here reads ${JSON.stringify(control)}; Chromium said: ${storageLines.slice(-12).join(' | ') || 'nothing'}`).not.toMatch(/^(basic_text|unknown)$/)
+      expect(storage.roundTrip, "Electron's storage did not read back what it wrote").toBe(true)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
       expect(saved, `the app did not save the password; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+      // The Machines page is still in front from E7, its Add list read before the save (the sixth dispatch
+      // found it saying the password could not be read): leave it, so Add's page reads the list again.
+      await openPage(page, 'insights')
       const did = await addMachine(page, PASSWORD.id, 'password')
       await checkMachine(page, did, 'password')
       const from = mainLines.length

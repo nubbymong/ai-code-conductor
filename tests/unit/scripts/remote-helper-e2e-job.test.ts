@@ -2316,6 +2316,11 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
     expect(passwordId).toBeDefined()
     expect(isAllowedCredentialKey(passwordId)).toBe(true)
+    // The Add list judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth dispatch).
+    expect(spec).toContain("const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)")
+    const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
+    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
+    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
