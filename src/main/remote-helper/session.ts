@@ -468,8 +468,12 @@ export function windowsProgramStart(m: RemoteMachineRecord, program: string, arg
   if (!shim) return { argv: [program, ...args] }
   checkWindowsLineValues(m, program, args)
   const cmd = windowsCmdExe(m)
-  return { argv: [cmd], line: `"${cmd}" /d /v:off /s /c ""${program}"${windowsLineArgs(args)}"` }
+  return { argv: [cmd], line: `"${cmd}" ${windowsShimArguments(program, args)}` }
 }
+
+/** cmd.exe's arguments on a shim's exact line, after `"<cmd.exe>" `: no
+ *  AutoRun, no `!` expansion, the shim and each value in double quotes. */
+const windowsShimArguments = (program: string, args: readonly string[]): string => `/d /v:off /s /c ""${program}"${windowsLineArgs(args)}"`
 
 /** 2.1.3-beta.30 (plan step L6.2): whether a program on a Windows machine is
  *  a command file (.cmd, .bat: a shim cmd.exe runs) rather than a program
@@ -876,17 +880,26 @@ export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Express
  * CLI's start and `exit` with its status; when it failed or the folder is
  * not there, one line that says why, and PowerShell as a plain shell. The
  * folder, the CLI's name, program and values are single-quoted strings
- * (powershellLiteral). Windows PowerShell drops an empty value and passes a
- * `"` or a backslash at a value's end on wrongly, and runs a shim through
- * cmd.exe, so such a value, one with `%` or a control character, and a shim
- * cmd.exe would act on are refused with a sentence.
+ * (powershellLiteral). A value with `%`, `"` or a control character is
+ * refused with a sentence, as is a shim cmd.exe would act on.
+ *
+ * An `.exe` starts by `&`, from its values. Windows PowerShell drops an
+ * empty value and passes a backslash at a value's end on wrongly, so such a
+ * value is refused for one. A shim (`.cmd`, `.bat`) never starts by `&`:
+ * Windows PowerShell puts a value in double quotes only when it holds white
+ * space, and Windows runs a shim through cmd.exe with no /d or /v:off, so
+ * cmd.exe would act on a `& | < > ^` or `!` in a value (lane L6's fix round,
+ * review MAJOR). It starts as cmd.exe with windowsProgramStart's exact line,
+ * through .NET (powershellShimStart), so every value is in double quotes on
+ * that line, as for a shim started by the holder (step L6.2).
  */
 export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
-  windowsProgramIsShim(m, program)
+  const shim = windowsProgramIsShim(m, program)
   checkWindowsLineValues(m, program, args)
-  for (const a of args) {
+  for (const a of shim ? [] : args) {
     if (a === '' || a.endsWith('\\')) throw new Error(`a value for ${program} on ${m.host} is empty or ends in a backslash, which Windows PowerShell passes on wrongly, so it is not started through the session helper`)
   }
+  const start = shim ? powershellShimStart(m, folder, program, args) : `& ${[program, ...args].map(powershellLiteral).join(' ')}; exit $LASTEXITCODE`
   const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
   const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
   return [
@@ -899,9 +912,32 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container)) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
-    `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; & ${[program, ...args].map(powershellLiteral).join(' ')}; exit $LASTEXITCODE }`,
+    `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
   ].join('\n')
+}
+
+/**
+ * 2.1.3-beta.30 (lane L6's fix round, review MAJOR): Windows PowerShell's
+ * start of a shim in `folder`: cmd.exe (windowsCmdExe) with
+ * windowsShimArguments, the rest of windowsProgramStart's exact line,
+ * through .NET's ProcessStartInfo (UseShellExecute off), which makes the
+ * command line `"<cmd.exe>" <arguments>`, so cmd.exe gets the holder's line
+ * for that shim, character for character. The child shares the tab's
+ * console and the shell's environment; the shell waits for it and exits
+ * with its status.
+ */
+function powershellShimStart(m: RemoteMachineRecord, folder: string, program: string, args: readonly string[]): string {
+  return [
+    '$aicc_start = New-Object System.Diagnostics.ProcessStartInfo',
+    `$aicc_start.FileName = ${powershellLiteral(windowsCmdExe(m))}`,
+    `$aicc_start.Arguments = ${powershellLiteral(windowsShimArguments(program, args))}`,
+    '$aicc_start.UseShellExecute = $false',
+    `$aicc_start.WorkingDirectory = ${powershellLiteral(folder)}`,
+    '$aicc_start = [System.Diagnostics.Process]::Start($aicc_start)',
+    '$aicc_start.WaitForExit()',
+    'exit $aicc_start.ExitCode',
+  ].join('; ')
 }
 
 /** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect

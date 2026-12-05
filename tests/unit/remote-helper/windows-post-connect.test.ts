@@ -12,7 +12,7 @@
  * Windows PC's own cmd.exe and Windows PowerShell for the lane's fragment.
  */
 import { describe, it, expect } from 'vitest'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, SUDO_ENV, powershellLiteral, remoteLaunchSpec, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, SUDO_ENV, powershellLiteral, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import { HELPER_ONLY_STEP, ROUTE_WHY, postConnectShell, routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -177,6 +177,34 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     for (const a of ['50%', 'say "hi"', 'a\nb']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/holds a character cmd\.exe would act on/)
     for (const a of ['', 'C:\\x\\']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/is empty or ends in a backslash, which Windows PowerShell passes on wrongly/)
     expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, program: 'C:\\a^b\\claude.cmd' }, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/holds a character cmd\.exe would act on/)
+  })
+
+  // Lane L6's fix round (review MAJOR): Windows PowerShell quotes a value
+  // only when it holds white space, and Windows runs a shim through cmd.exe
+  // with no /d or /v:off, so `& '<shim>'` let cmd.exe act on & | < > ^ !
+  // in a value (run on a Windows PowerShell 5.1: C:\Users\Tom&Co\x.json
+  // arrived as C:\Users\Tom). A shim starts as cmd.exe with the holder's
+  // exact line, through .NET.
+  it('a shim starts as cmd.exe with its exact line through .NET, each of ^ & ! ( ) | < > in a value inside double quotes; % and " refused', () => {
+    const values = ['C:\\Users\\Tom&Co\\x.json', 'a^b', 'e!f', '(g)', 'p|q', 'r<s', 't>u', 'v w', '', 'C:\\x\\', 'it\'s']
+    const spec = remoteLaunchSpec(WINDOWS_PS, { ...CLI, program: SHIM, args: values }, TERMINAL, '~\\work', 100, 30, undefined, pre)
+    expect(spec.argv.slice(0, 3)).toEqual([PS, '-NoExit', '-EncodedCommand'])
+    const line = `"${CMD}" /d /v:off /s /c ""${SHIM}" "C:\\Users\\Tom&Co\\x.json" "a^b" "e!f" "(g)" "p|q" "r<s" "t>u" "v w" "" "C:\\x\\\\" "it's""`
+    expect(windowsProgramStart(WINDOWS_PS, SHIM, values).line).toBe(line)
+    const start = [
+      '$aicc_start = New-Object System.Diagnostics.ProcessStartInfo',
+      `$aicc_start.FileName = '${CMD}'`,
+      `$aicc_start.Arguments = ${powershellLiteral(line.slice(`"${CMD}" `.length))}`,
+      '$aicc_start.UseShellExecute = $false',
+      '$aicc_start.WorkingDirectory = \'C:\\Users\\ops\\work\'',
+      '$aicc_start = [System.Diagnostics.Process]::Start($aicc_start)',
+      '$aicc_start.WaitForExit()',
+      'exit $aicc_start.ExitCode',
+    ].join('; ')
+    expect(decode(spec.argv[3]).split('\n')[6]).toBe(`else { Set-Location -LiteralPath 'C:\\Users\\ops\\work'; Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue; ${start} }`)
+    expect(decode(spec.argv[3])).not.toContain(`& '${SHIM}'`)
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+    for (const a of ['50%', 'say "hi"', 'a\nb']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, program: SHIM, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/holds a character cmd\.exe would act on/)
   })
 
   it('powershellLiteral doubles every quote PowerShell reads as a single quote, and nothing else', () => {
