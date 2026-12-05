@@ -703,10 +703,10 @@ function main(argv = process.argv.slice(2)) {
   }
   if (!ok) {
     const pkg = PACKAGES[process.platform]
-    const linux = !appHelperOnly && pkg
+    const hostHint = !appHelperOnly && pkg
       ? ` The ${pkg.name} package also carries every host row's files: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, and each Windows row's signed helper with node-pty's two console files for its architecture at ${HOST_FILES.filter((f) => f.row.os === 'Windows').map((f) => f.source).join(', ')} (release.yml's build-windows signs them and uploads them for the other packages), then run node scripts/write-helper-manifest.mjs --package ${pkg.id} before packaging.`
       : ''
-    console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${linux}`)
+    console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${hostHint}`)
     process.exit(1)
   }
   console.log('[verify-bundled-helper] PASS: the session helper is packaged.')
