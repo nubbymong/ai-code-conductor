@@ -1223,6 +1223,88 @@ jobs:
           node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # 2.1.3-beta.30 (plan step L10.6, planning #530): the update paths, one
+  # matrix entry each (scripts/ci/windows-install-check.mjs update):
+  #   - x64 to the new build on an x64 PC stays x64;
+  #   - x64 to the new build on Windows on Arm becomes arm64;
+  #   - arm64 to a later build stays arm64: the new build over itself stands in
+  #     for the later build, which does not exist yet (the job's line says so).
+  # Each keeps a settings file planted in the app's default data folder, byte
+  # for byte, and the updated app starts. The x64 build is 2.1.3-beta.29's
+  # published installer, downloaded from its release and refused unless its
+  # SHA-256 is the one pinned here. A session kept across the update is not
+  # held by these jobs; each says so.
+  release-windows-update:
+    name: Update ${{ matrix.path }} on ${{ matrix.os }}
+    needs: [release-windows-installer]
+    if: |
+      startsWith(github.head_ref, 'release/') &&
+      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - path: x64 to x64
+            os: windows-2025
+            from: beta29
+            before: x64
+            arch: x64
+          - path: x64 to arm64
+            os: windows-11-arm
+            from: beta29
+            before: x64
+            arch: arm64
+          - path: arm64 to arm64
+            os: windows-11-arm
+            from: new
+            before: arm64
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the test installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      - name: Update and check the install
+        shell: pwsh
+        env:
+          FROM: ${{ matrix.from }}
+          BEFORE: ${{ matrix.before }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)" }
+          $to = $exe[0].FullName
+          if ($env:FROM -eq 'beta29') {
+            New-Item -ItemType Directory -Force -Path old | Out-Null
+            $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.29.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.29/AI-Code-Conductor-2.1.3-beta.29.exe" -OutFile $from
+            $sum = '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5'
+          } else {
+            $from = $to
+            $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
+          }
+          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   # The required check `Test (windows-2025)`, for the Windows suite jobs above
   # (`test-windows-part` and `test-windows-build`, not the release/* installer
   # jobs). It needs both of them and starts whatever they ended with (`always()`:

@@ -168,7 +168,17 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(ciInst.strategy).toEqual({ 'fail-fast': false, matrix: { include: BOTH } })
     expect(ciInst.steps.find((s) => s.uses?.startsWith('actions/download-artifact@'))?.with).toEqual({ name: 'windows-installer-${{ github.sha }}', path: 'installer' })
     expect(ciInst.steps.at(-1)!.run).toContain('node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH')
-    expect(JSON.stringify(ciInst)).not.toMatch(/secrets.|GH_TOKEN/)
+    const upd = ci['release-windows-update']
+    expect(upd.strategy!.matrix.include).toEqual([
+      { path: 'x64 to x64', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64' },
+      { path: 'x64 to arm64', os: 'windows-11-arm', from: 'beta29', before: 'x64', arch: 'arm64' },
+      { path: 'arm64 to arm64', os: 'windows-11-arm', from: 'new', before: 'arm64', arch: 'arm64' },
+    ])
+    const updRun = upd.steps.at(-1)!.run!
+    expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
+    expect(updRun).toContain(`$sum = '${BETA29.sha256}'`)
+    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH')
+    for (const job of [ciInst, upd]) expect(JSON.stringify(job)).not.toMatch(/secrets\.|GH_TOKEN/)
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
     const size = steps.findIndex((s) => s.name === "Print the installer's size beside 2.1.3-beta.29's")
