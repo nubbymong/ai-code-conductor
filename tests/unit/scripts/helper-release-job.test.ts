@@ -415,8 +415,37 @@ describe('release.yml: build-windows packages every host row and its manifest', 
     expect(entries).toContainEqual({ from: posix.dirname(LINUX_HELPER_SOURCE), to: 'helper/linux-x64', filter: [posix.basename(LINUX_HELPER_SOURCE)] })
     expect(entries).toContainEqual({ from: posix.dirname(LINUX_ARM64_HELPER_SOURCE), to: 'helper/linux-arm64', filter: [posix.basename(LINUX_ARM64_HELPER_SOURCE)] })
     expect(entries).toContainEqual({ from: posix.dirname(MANIFEST_SOURCE), to: 'helper', filter: [posix.basename(MANIFEST_SOURCE)] })
-    // The Windows helper's entry stays first and stays a folder entry (it is signed).
-    expect(entries[0]).toEqual({ from: 'helper/target/release', to: 'helper', filter: ['aicc-helper.exe'] })
+    // The Windows helper's entry stays first and stays a folder entry (it is
+    // signed). From 2.1.3-beta.30 (plan C13, L10.1) its folder is the
+    // package's architecture's, which electron-builder fills in.
+    expect(entries[0]).toEqual({ from: 'helper/target/app-win-${arch}', to: 'helper', filter: ['aicc-helper.exe'] })
+  })
+
+  it('lays out each Windows app\'s own helper before anything is signed: the x64 app\'s is the build the import check read, the arm64 app\'s the arm64 job\'s, both unsigned (2.1.3-beta.30, plan C13)', () => {
+    const at = (name: string) => indexOf(win, (s) => s.name === name, name)
+    const arm = step(win, 'Download the arm64 Windows helper for the arm64 app')
+    expect(arm.uses).toBe(step(win, 'Download the arm64 Windows helper').uses)
+    expect(arm.with).toEqual({ name: step(release.jobs['helper-windows-arm64'], 'Upload the arm64 Windows helper').with!.name, path: 'helper/target/app-win-arm64' })
+    const x64 = step(win, "Lay out the x64 app's helper")
+    expect(x64.shell).toBe('bash')
+    expect((x64.run ?? '').split('\n').map((l) => l.trim()).filter(Boolean)).toEqual([
+      'set -euo pipefail',
+      'mkdir -p helper/target/app-win-x64',
+      'cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe',
+    ])
+    const esigner = indexOf(win, (s) => s.id === 'esigner', 'the signing setup')
+    const pack = indexOf(win, (s) => /npx electron-builder --win --publish never/.test(s.run ?? ''), 'the packaging')
+    expect(increasing([at('Build the session helper'), at('Download the arm64 Windows helper for the arm64 app'), at("Lay out the x64 app's helper"), esigner, at(SIGN_WIN), pack])).toBe(true)
+    for (const name of ['Download the arm64 Windows helper for the arm64 app', "Lay out the x64 app's helper"]) expect(step(win, name).if, name).toBeUndefined()
+    // The signing step signs the host helpers only, never the app's own (electron-builder signs those in the package).
+    expect(step(win, SIGN_WIN).run).not.toContain('app-win-')
+    // ci.yml's release/* test installer lays them out the same way.
+    const ciWin = ci.jobs['release-windows-installer']
+    expect(step(ciWin, 'Download the arm64 Windows helper for the arm64 app').with).toEqual({ name: step(ciWin, 'Download the arm64 Windows helper').with!.name, path: 'helper/target/app-win-arm64' })
+    expect(step(ciWin, "Lay out the x64 app's helper").run).toBe(x64.run)
+    const ciPack = indexOf(ciWin, (s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the test packaging')
+    expect(indexOf(ciWin, (s) => s.name === "Lay out the x64 app's helper", 'the x64 app helper layout')).toBeLessThan(ciPack)
+    expect(indexOf(ciWin, (s) => s.name === 'Download the arm64 Windows helper for the arm64 app', 'the arm64 app helper download')).toBeLessThan(ciPack)
   })
 })
 

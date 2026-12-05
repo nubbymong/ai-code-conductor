@@ -141,7 +141,8 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -154,7 +155,7 @@
       },
       "extraResources": [
         {
-          "from": "helper/target/release",
+          "from": "helper/target/app-win-${arch}",
           "to": "helper",
           "filter": [
             "aicc-helper.exe"
