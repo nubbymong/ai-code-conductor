@@ -63,6 +63,17 @@ restored byte for byte.
   pins the scope: no command or a blank one, a Terminal only tab, and a cmd.exe or PowerShell
   machine all go through the helper. Mutants D1 (every Git Bash CLI tab refused) and D2 (a
   blank command refused) are red.
+- A helper test race the lane's first final dispatch found (run 47567342220 on f215e72a9,
+  Helper (macos-latest, macOS builds), step "Test the helper on x86-64 macOS, under Rosetta"):
+  `a_connection_that_lets_go_mid_picture_leaves_nothing_and_the_folder_goes_at_the_end`
+  took `busy` for a put right after the replaced connection's partial file had gone. An ended
+  upload removes its partial file in its Drop body and gives the session's slot back when its
+  fields drop after it, so the empty folder can be seen a moment before the slot is free. The
+  helper's order is the safe one (a new upload clears every partial file and may take the
+  same partial name); the test now puts again while answered `busy`, until its wait
+  (`put_once_free`, `helper/tests/paste.rs`). Mutant M4, a 400 ms gap in that Drop: the old
+  test red on all six Helper entries (run 47568485130), the new one green on all six with
+  the gap (run 47568550767). Not re-run: fixed in new commits, then dispatched again.
 
 ### Notes for #320 (plan section 9; no attack pass at beta time)
 
@@ -127,3 +138,7 @@ restored byte for byte.
    start the CLI itself: a helper step of its own.
 8. Step L8.2's check on the windows-x64 leg is lane L7's (`tests/live/**`, steps L7.4 and
    L7.8); none is added here.
+9. The app can meet the same moment the paste test met: a picture pasted right after a
+   re-attach that ended one mid-way can be answered `busy` once. Giving the slot back in the
+   same step as the partial file's removal needs partial names no later upload can take, a
+   helper (L4) step.
