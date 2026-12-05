@@ -919,14 +919,21 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   passed on to the host from a console host that had gone, as a maker's pid
   (a process with no console answers the pid of the process that made it,
   flag bit 0 clear), or after attaching to the host's console from outside
-  the terminal, which the helper cannot tell from a pid that passed on; a process made
-  with the host or after it, or at a time that cannot be read, keeps it; a
-  process the helper cannot open is not read, and one that runs but cannot be
-  read stops the mode from ending anything). It ends each one that
-  is, so two terminals started within about 50 ms of each other whose
-  programs have both ended have both hosts ended, and holds each open from its check to its end. A time
-  longer than ten seconds is refused. It gives the app no new power: the app
-  can already end any process of its user. Tested in
+  the terminal, which the helper cannot tell from a pid that passed on; a
+  process made with the host or after it, or at a time that cannot be read,
+  keeps it; a process the helper cannot open is not read, and one that runs
+  but cannot be read stops the mode from ending anything). It ends each one
+  that is, so two terminals started within about 50 ms of each other whose
+  programs have both ended have both hosts ended, and holds each open from
+  its check to its end. This gives up one case on purpose: a process made
+  before the host that attached to its console from outside the terminal no
+  longer keeps the host, so the host is ended while that process is still
+  attached to it. The rule also rests on creation times from one clock that
+  is not set back in the moment between a host and its program; a step back
+  then, with two terminals started together and one ended, could end a
+  running terminal's host. A time longer than ten seconds is refused. It
+  gives the app no new power: the app can already end any process of its
+  user. Tested in
   `helper/tests/console_hosts.rs` by
   `a_terminal_whose_program_ended_has_its_console_host_ended_once_and_no_other`
   (a host less than 6 s old is not ended, nor a running terminal's host

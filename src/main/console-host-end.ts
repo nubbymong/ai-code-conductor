@@ -28,8 +28,9 @@
  * can hold the host of another terminal started just before or after, an SSH
  * tab's among them. What keeps a running terminal's host is the helper's own
  * check on its program, not the time: the helper ends a host only when no
- * running process still has it as its console host, and only once it is 6 s
- * old (NEW_HOST_WAIT_MS: node-pty gives a program 5 s to start in its
+ * running process made no earlier than the host still has it as its console
+ * host (a terminal's program is made after its host), and only once it is
+ * 6 s old (NEW_HOST_WAIT_MS: node-pty gives a program 5 s to start in its
  * pseudoconsole, and until then a running terminal's host has no program).
  * So the helper is asked no sooner than NEW_HOST_WAIT_MS and the slack after
  * the start. Once node-pty reports the program's exit, the helper ends each

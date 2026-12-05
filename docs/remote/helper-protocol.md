@@ -1313,11 +1313,13 @@ console host that had gone, as a maker's pid (a process with no console answers
 the pid of the process that made it), or after attaching to the console from
 outside the terminal. A process made with the host or after it, or at a time
 that could not be read, keeps it. The widened time can hold the host of a
-terminal started just before or after.
-What keeps a running terminal's host is
-those last two rules, not the time. Two terminals started within about 50 ms of
-each other whose programs have both ended get both hosts ended. Each host is
-held open from its check to its end. It ends nothing when no process meets all
+terminal started just before or after. What keeps a running terminal's host is
+those last two rules, not the time. The order rule rests on creation times from
+one clock that is not set back in the moment between a host and its program; a
+step back then, with two terminals started together and one ended, could end a
+running terminal's host. Two terminals started within about 50 ms of each other
+whose programs have both ended get both hosts ended. Each host is held open
+from its check to its end. It ends nothing when no process meets all
 of that, or when a process that still runs, and could be opened, cannot be read
 for its console host (a process that cannot be opened is not read). It prints
 the line `console-hosts` prints, naming the process that started it, with
