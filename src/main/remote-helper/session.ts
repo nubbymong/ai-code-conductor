@@ -322,19 +322,6 @@ export interface RemoteLaunchPlan {
  * Check that fills it; the scripts' gap is said first. Any other launch,
  * and every launch on a POSIX machine: null.
  */
-export class WindowsStartRefused extends Error {
-  /** `later`: a launch this build does not do on a Windows machine (its
-   *  script table's gap), which no Check mends; else the record's gap (its
-   *  local folder), which a Check mends. */
-  constructor(message: string, readonly later: boolean) {
-    super(message)
-  }
-}
-
-/** Lane L6's second fix round (review item 6a): above, the gate's refusal
- *  (windowsStartGap) as RemoteHelperPty's constructor throws it, so a
- *  marked or helper-only tab's note names a step that mends it (index.ts
- *  remoteHelperPty), not Press Check for a launch no Check mends. */
 export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
   if (!plan || hostFlavour(m) !== 'windows') return null
   const reads = plan.reads.length > 0
@@ -346,6 +333,19 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
   if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
+}
+
+/** Lane L6's second fix round (review item 6a): above, the gate's refusal
+ *  (windowsStartGap) as RemoteHelperPty's constructor throws it, so a
+ *  marked or helper-only tab's note names a step that mends it (index.ts
+ *  remoteHelperPty), not Press Check for a launch no Check mends. */
+export class WindowsStartRefused extends Error {
+  /** `later`: a launch this build does not do on a Windows machine (its
+   *  script table's gap), which no Check mends; else the record's gap (its
+   *  local folder), which a Check mends. */
+  constructor(message: string, readonly later: boolean) {
+    super(message)
+  }
 }
 
 /**
