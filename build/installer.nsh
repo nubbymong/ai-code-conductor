@@ -1187,9 +1187,13 @@
       ; IsWow64Process2, or IsWow64Process) is true under emulation on arm64,
       ; so the APP_64 rule above already gives the 64-bit Program Files. The
       ; per-machine install on windows-11-arm (ci.yml release-windows-install,
-      ; release.yml install-windows) reads where it went. An installer with
-      ; the arm64 app and no x64 app would put it under the 32-bit Program
-      ; Files, here and in multiUser.nsh, so this refuses to build one.
+      ; release.yml install-windows) proves multiUser.nsh's own folder (the
+      ; record in HKLM, the folder under ProgramW6432), not this copy of the
+      ; rule: a runner is an administrator, so that install starts no
+      ; elevated inner instance and this block does not run there. An
+      ; installer with the arm64 app and no x64 app would put it under the
+      ; 32-bit Program Files, here and in multiUser.nsh, so this refuses to
+      ; build one.
       !ifdef APP_ARM64
         !ifndef APP_64
           !error "build/installer.nsh: an arm64 app without the x64 app is not built: multiUser.nsh would install it under the 32-bit Program Files"

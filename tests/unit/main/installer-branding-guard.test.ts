@@ -5208,7 +5208,10 @@ describe('installer: the app-running check closes only this user\'s copies from 
       // so it adds no branch of its own; it only refuses an arm64-only
       // installer, in which both would pick the 32-bit one. The per-machine
       // install on windows-11-arm (ci.yml release-windows-install, release.yml
-      // install-windows) reads where it went.
+      // install-windows) proves multiUser.nsh's own folder (HKLM, under
+      // ProgramW6432), not this copy of the rule: a runner is an
+      // administrator, so that install starts no elevated inner instance and
+      // this block does not run there.
       '!ifdef APP_ARM64',
       '!ifndef APP_64',
       '!error "build/installer.nsh: an arm64 app without the x64 app is not built: multiUser.nsh would install it under the 32-bit Program Files"',
