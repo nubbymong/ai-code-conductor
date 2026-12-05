@@ -1068,9 +1068,13 @@ mod tests {
         // A program in the host's console (flag bit 0 set), made after it, as
         // a terminal's program is: kept.
         assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize | 1), HOST, HOST_MADE));
-        // One attached after its own start, so made before the host: kept too.
-        assert!(keeps_host(&answer(900, Some(HOST_MADE - 1), HOST as usize | 1), HOST, HOST_MADE));
+        // Made at the host's time, or at a time that could not be read: kept
+        // too, so a host that still has a program is never ended.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize | 1), HOST, HOST_MADE));
         assert!(keeps_host(&answer(900, None, HOST as usize | 1), HOST, HOST_MADE));
+        // One made before the host is not its terminal's: not kept (see
+        // `a_process_made_before_the_host_never_keeps_it`).
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE - 1), HOST as usize | 1), HOST, HOST_MADE));
         // Another host's program, no host at all, or the host's own answer:
         // none of them keeps it.
         assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), (HOST as usize + 4) | 1), HOST, HOST_MADE));
@@ -1097,12 +1101,56 @@ mod tests {
         // process 708, was kept as one that "still has a program" though its
         // program had exited. A process with no console names the process
         // that made it (flag bit 0 clear), and that maker ran when it made
-        // it. A host made after that process is not its maker: the pid it
-        // names had passed on from a maker that had gone, to the host.
+        // it. A host made after that process is not its maker: most likely
+        // (the log did not name the process that answered) the pid it names
+        // had passed on from a maker that had gone, to the host.
         assert!(!keeps_host(&answer(600, Some(HOST_MADE - 1), 708), 708, HOST_MADE));
         assert!(!keeps_host(&answer(600, Some(1), 708), 708, HOST_MADE));
-        // The same process attached to the host's console keeps it.
-        assert!(keeps_host(&answer(600, Some(1), 708 | 1), 708, HOST_MADE));
+    }
+
+    #[test]
+    fn a_stale_attached_answer_from_a_process_made_before_the_host_does_not_keep_it() {
+        // Measured on the dev PC (build 26320): running processes that name,
+        // with flag bit 0 set, a console host pid that no process has, because
+        // their own host has gone. A host made later with that pid is not
+        // theirs: such an answer is older than the host, since a pid is one
+        // process's at a time and the process was made while its own host ran.
+        // Process 600 is outside the terminal; the terminal's own program
+        // (process 900) is made after its host.
+        let stale = answer(600, Some(HOST_MADE - 1), HOST as usize | 1);
+        let program = answer(900, Some(HOST_MADE + 1), HOST as usize | 1);
+        assert!(!keeps_host(&stale, HOST, HOST_MADE));
+        // With only the stale answer, nothing keeps the ended terminal's host.
+        assert!(![stale].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+        // The terminal's own program still keeps it, listed after or before.
+        assert!([stale, program].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+        assert!([program, stale].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+    }
+
+    #[test]
+    fn a_process_made_before_the_host_never_keeps_it() {
+        // Whatever its flag bits say: attached to a console (bit 0), or a
+        // maker's pid (bit 0 clear), however far before the host it was made.
+        for flags in 0..=3usize {
+            for before in [1, 10_000_000, HOST_MADE - 1] {
+                let a = answer(600, Some(HOST_MADE - before), HOST as usize | flags);
+                assert!(!keeps_host(&a, HOST, HOST_MADE), "made {before} before the host, flags {flags}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_process_made_with_or_after_the_host_keeps_it_whatever_its_flag_bits() {
+        // A terminal's program, and what it starts, are made after its host,
+        // however long ago: only the order against the host is read.
+        let host_made: u64 = 20 * 24 * 3600 * 10_000_000;
+        for flags in 0..=3usize {
+            for after in [0, 1, 156_250, 3600 * 10_000_000] {
+                let a = answer(900, Some(host_made + after), HOST as usize | flags);
+                assert!(keeps_host(&a, HOST, host_made), "made {after} after the host, flags {flags}");
+            }
+            assert!(keeps_host(&answer(900, None, HOST as usize | flags), HOST, host_made), "no time read, flags {flags}");
+        }
     }
 
     #[test]
