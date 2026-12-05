@@ -79,9 +79,9 @@ import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, windowsShellName } from '../../shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
-import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, type WindowsLanguageMode } from './windows-probe'
 
 /** What the app keeps of one added machine. */
@@ -258,8 +258,18 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | '
 /** A Windows card's line where its SSH Persistent tabs are kept (screen S3). */
 export const WINDOWS_KEPT_NOTE = 'SSH Persistent tabs are kept here after a disconnect, until you end them.'
 /** A Windows card's line where they are not (screen S3): its machine ends
- *  a holder with the connection that started it. */
-export const WINDOWS_NOT_KEPT_NOTE = 'SSH Persistent tabs are not kept here (no re-attach). This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.'
+ *  a holder with the connection that started it. The line is this short
+ *  sentence alone; why, and what a tab does next, is WINDOWS_NOT_KEPT_MORE,
+ *  in its tooltip and for a screen reader (the approved page). */
+export const WINDOWS_NOT_KEPT_NOTE = 'SSH Persistent tabs are not kept here (no re-attach).'
+/** The rest of the not-kept line (screen S3): its title and its screen-reader text. */
+export const WINDOWS_NOT_KEPT_MORE = 'This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.'
+/** 2.1.3-beta.30 (screens S3 and S5): where a Windows machine's folder is,
+ *  in the words its card and its answers use; `~/.aicc` on any other. */
+export const WINDOWS_AICC_FOLDER = 'AppData\\Local\\aicc'
+export function aiccFolderOf(m: Pick<RemoteMachineRecord, 'flavour'>): string {
+  return m.flavour === 'windows' ? WINDOWS_AICC_FOLDER : '~/.aicc'
+}
 
 /** The card's line for a machine where SSH Persistent tabs are not kept
  *  until ended by the helper (logind), or undefined where they are. From
@@ -278,6 +288,15 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 
   if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
   if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
+}
+
+/** A card's persistent line, its tone and (the not-kept Windows line) its
+ *  rest, as views() gives them; nothing where the card has no line. */
+function persistentFields(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): Pick<RemoteMachineView, 'persistentNote' | 'persistentTone' | 'persistentMore'> {
+  const note = persistentNote(m)
+  if (!note) return {}
+  if (note === WINDOWS_KEPT_NOTE) return { persistentNote: note, persistentTone: 'none' }
+  return { persistentNote: note, persistentTone: 'warn', ...(note === WINDOWS_NOT_KEPT_NOTE ? { persistentMore: WINDOWS_NOT_KEPT_MORE } : {}) }
 }
 
 /** 2.1.3-beta.29 (plan decision D7): whether a machine's row of the host
@@ -447,10 +466,33 @@ export function launchHash(m: Pick<RemoteMachineRecord, 'flavour' | 'helper'>): 
   return m.flavour === 'windows' && m.helper.hashes?.length === WINDOWS_HELPER_FILES.length ? windowsLaunchHash(m.helper.hashes) : m.helper.sha256
 }
 
+/** 2.1.3-beta.30 (plan step L5.3): a Windows row's files in the order of
+ *  WINDOWS_HELPER_FILES, each found by its manifest path (`<row>/<file>`,
+ *  the helper first, then its console files), never by the order its
+ *  extras were listed in; each with the name the install script takes. Null
+ *  when a file of the three is not there exactly once. */
+export interface WindowsHelperFile { file: string; size: number; sha256: string; part: string; name: string }
+export function windowsFilesOf(h: BundledHostHelper): WindowsHelperFile[] | null {
+  const all = [{ path: h.path, file: h.file, size: h.size, sha256: h.sha256 }, ...(h.extras ?? [])]
+  if (all.length !== WINDOWS_HELPER_FILES.length) return null
+  const out: WindowsHelperFile[] = []
+  for (const name of WINDOWS_HELPER_FILES) {
+    const tail = `/${name.replace(/\\/g, '/')}`
+    const found = all.filter((f) => f.path.endsWith(tail))
+    if (found.length !== 1) return null
+    out.push({ file: found[0].file, size: found[0].size, sha256: found[0].sha256, part: name.slice(name.lastIndexOf('\\') + 1), name })
+  }
+  return out
+}
+
 /** The same for one of this build's helpers: a row with files beside its
- *  helper (a Windows row) by all of its files. */
+ *  helper (a Windows row) by all of its files, in WINDOWS_HELPER_FILES'
+ *  order. A Windows row whose files do not read gives its helper's hash
+ *  alone, which no launcher there takes (its add stops at noArchHelper). */
 function bundledLaunchHash(h: BundledHostHelper): string {
-  return h.extras ? windowsLaunchHash([h.sha256, ...h.extras.map((e) => e.sha256)]) : h.sha256
+  if (!h.extras) return h.sha256
+  const files = windowsFilesOf(h)
+  return files ? windowsLaunchHash(files.map((f) => f.sha256)) : h.sha256
 }
 
 /** The script host a machine's execs name (host-scripts.ts): its flavour
@@ -552,11 +594,16 @@ export interface SavedConfigLike {
  *  steps L4.4 and L5.10). A machine of a host table row with no vendor CLI
  *  build (D7) is never told it. */
 export const NO_CLI_FOUND = 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)'
+/** 2.1.3-beta.30: the same on a Windows machine, whose probe looks on the
+ *  logon's Path and in the usual install folders (scripts-windows.ts probe). */
+export const WINDOWS_NO_CLI_FOUND = NO_CLI_FOUND.replace('the PATH of its login shell', 'its Path or in the usual places')
 
 /** Plain sentences of the flow. */
 export const MACHINE_TEXT = {
   noConsent: 'Nothing was sent: the question was not answered, or it was asked more than ten minutes ago. Press Add again.',
   notFound: 'That machine is not on this computer\'s list.',
+  // 2.1.3-beta.30 (screen S5): Remove on a Windows machine with a file in use in its folder there.
+  removeInUse: (host: string) => `Not everything was removed from ${host}: a file in the helper's folder there is in use. Close what is using it, or wait a moment, then press Remove again.`,
   // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
   // of the fixed table, then the rows this build carries a helper for, by
   // their names (a semicolon between two, as a name may hold a comma).
@@ -708,6 +755,8 @@ const REFUSED: Record<string, string> = {
   'cannot-set-mode': 'the helper file\'s mode could not be set',
   'nothing-staged': 'the uploaded file was not there to put in place',
   'cannot-replace': 'an older copy could not be replaced',
+  // The sh table's commit (scripts.ts): its helper folder is a link or not a folder.
+  'helper-folder-not-a-folder': 'the helper\'s folder there is not a real folder',
   'cannot-place': 'the file could not be put in place',
   'cannot-remove': 'its folder could not be removed',
   'still-there': 'its folder is still there',
@@ -741,7 +790,6 @@ const REFUSED: Record<string, string> = {
   'cannot-make-folder': 'the helper\'s folder could not be made there',
   'no-stdin-reader': 'PowerShell there gave no way to read the upload',
   'file-in-use': 'a file in the helper\'s folder there is in use',
-  'helper-folder-not-a-folder': 'the helper\'s folder there is not a real folder',
   'language-mode': 'PowerShell there does not run in FullLanguage',
 }
 
@@ -860,21 +908,27 @@ function isWindowsHelper(h: BundledHostHelper): boolean {
  *  build may send, with its size and the first 12 of its SHA-256; the
  *  machine's own answer picks one. 2.1.3-beta.30 (plan C12, screen S4): a
  *  question for a Windows machine names the helper with its two console
- *  files, and the folder under AppData\Local. */
-export function consentDetails(helpers: readonly BundledHostHelper[], system: HostFlavour = 'posix'): string[] {
+ *  files, and the folder under AppData\Local, in the approved page's two
+ *  paragraphs. `again`: the question asked again once the machine turned
+ *  out to be the other system; its one helper is the one for that machine,
+ *  whatever else the build carries. */
+export function consentDetails(helpers: readonly BundledHostHelper[], system: HostFlavour = 'posix', again = false): string[] {
   const size = (h: BundledHostHelper) => `${rowName(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
   if (system === 'windows') {
     return [
       helpers.length > 1
         ? `The session helper, ${helpers.map(size).join(' or ')}, whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.`
         : `The session helper for ${size(helpers[0])}, and its two console files, conpty.dll and OpenConsole.exe.`,
-      'The folder is under AppData\\Local there. No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.',
+      'The folder is under AppData\\Local there.',
+      'No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.',
       `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${rowName(h)})`).join(' · ')}`,
     ]
   }
   const which = helpers.length > 1
     ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
-    : `${size(helpers[0])}; this build carries no other, so only a machine of that kind can be added`
+    : again
+      ? `${size(helpers[0])}, the one for this machine`
+      : `${size(helpers[0])}; this build carries no other, so only a machine of that kind can be added`
   return [
     `One file into ~/.aicc in your account there: ${which}.`,
     'No root, no service: nothing runs when no session uses it. Remove takes it away.',
@@ -972,7 +1026,9 @@ export class RemoteMachines {
         ...(board ? { board } : {}),
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
         reachable: m.check.unreachable !== true,
-        ...(persistentNote(m) ? { persistentNote: persistentNote(m), persistentTone: persistentNote(m) === WINDOWS_KEPT_NOTE ? 'none' as const : 'warn' as const } : {}),
+        // 2.1.3-beta.30 (screen S3): its tone by what it says (a Windows kept
+        // line is quiet, every other line a warning), and the not-kept line's rest.
+        ...persistentFields(m),
         // 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell, on its system line.
         ...(m.flavour === 'windows' && m.outerShell ? { shell: windowsShellName(m.outerShell) } : {}),
         // 2.1.3-beta.30 (plan C4): a WSL distribution through its own ssh server.
@@ -986,7 +1042,7 @@ export class RemoteMachines {
         ...(want !== null && lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
         // 2.1.3-beta.30 (planning #531): a Check that passed with no Claude
         // Code found says so, as its tabs then do not go through the helper.
-        ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: REMOTE_NO_CLAUDE_NOTE } : {}),
+        ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: m.flavour === 'windows' ? REMOTE_NO_CLAUDE_NOTE_WINDOWS : REMOTE_NO_CLAUDE_NOTE } : {}),
       }
     })
   }
@@ -1062,7 +1118,7 @@ export class RemoteMachines {
     this.pending.set(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
-      details: consentDetails([again.helper], again.system),
+      details: consentDetails([again.helper], again.system, true),
       ...(again.system === 'windows' ? { system: 'windows' as const, lead: [...WINDOWS_CONSENT_LEAD] } : {}),
       seen: { kind: machineKind(again.os, again.release), os: systemName(again.os, again.release), arch: archName(again.arch) },
       again: askAgainText(p.label, again.os),
@@ -1164,7 +1220,7 @@ export class RemoteMachines {
       const text = await left()
       this.forget(m)
       this.deps.log(`[remote-helper] forgot ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) without reaching it`)
-      return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ~/.aicc there stays.${text}` }
+      return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ${aiccFolderOf(m)} there stays.${text}` }
     }
     const target = { host: m.host, port: m.port, user: m.user }
     // The user's own press (the recheck at the lane merge, F5): its ssh may
@@ -1188,8 +1244,12 @@ export class RemoteMachines {
       if (listing.sessions.length > 0) return { ok: false, message: MACHINE_TEXT.holds(listing.sessions.length) }
     }
     // 2.1.3-beta.20 section 3.1.8: the accounts signed in there, signed out first.
+    // 2.1.3-beta.30: not on a Windows machine while its table has no account
+    // scripts (plan step L8.1 adds them): no account can be signed in there
+    // through the app before then, and the sh ones it would run get no answer
+    // from a Windows ssh server, which would stop every Remove there.
     let signedOut = ''
-    if (this.deps.signOutAccounts) {
+    if (this.deps.signOutAccounts && !(m.flavour === 'windows' && !hasWindowsScript('signout'))) {
       const s = await this.deps.signOutAccounts(m)
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
@@ -1216,6 +1276,10 @@ export class RemoteMachines {
     if (failed) return { ok: false, message: `${target.host} could not be reached: ${failed}.` }
     const res = readScriptResult(r.stdout, nonce)
     if (!res) return { ok: false, message: `${target.host} did not say whether the helper's folder was removed.` }
+    // 2.1.3-beta.30 (screen S5): a Windows machine's Remove waited once for a
+    // file in use there and then stopped, keeping the folder's owner file,
+    // so Remove can be pressed again.
+    if (!res.ok && res.refused === 'file-in-use') return { ok: false, message: MACHINE_TEXT.removeInUse(target.host) }
     if (!res.ok) return { ok: false, message: `Nothing was removed: ${refusalText(res.refused)}.` }
     return { ok: true, message: 'removed' }
   }
@@ -1311,10 +1375,13 @@ export class RemoteMachines {
       if (p.shell.kind === 'wsl') return no(WINDOWS_TEXT.wslShell(p.shell.path))
       if (p.shell.kind === 'unknown') return no(WINDOWS_TEXT.unknownShell(p.shell.path))
       if (p.missing.length > 0) return no(WINDOWS_TEXT.missing(p.missing))
-      // C8: the machine's own architecture answer (an x64 PowerShell on an
-      // arm64 machine answers AMD64 for itself), else the process's, selects
-      // a row by equality.
-      const arch = p.archMachine || p.arch
+      // C8: the process's own architecture answer selects a row by equality.
+      // An x64 ssh server on an arm64 machine (run under emulation) answers
+      // AMD64 for itself and ARM64 for the machine; it gets the x64 files, as
+      // every exec there runs under that server's x64 PowerShell. The
+      // machine's answer is logged when it differs.
+      const arch = p.arch
+      if (p.archMachine && p.archMachine !== p.arch) this.deps.log(`[remote-helper] ${target.host}: PowerShell there answers ${p.arch} for itself and ${p.archMachine} for the machine; the ${p.arch} files go there`)
       const row = hostHelperRow(WINDOWS_SYSTEM, arch)
       if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
       const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
@@ -1322,15 +1389,17 @@ export class RemoteMachines {
       if (a.offered && a.system !== undefined && a.system !== 'windows') return { ok: false, message: '', seen, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}) } }
       if (a.offered && a.offered[row.id] !== bundledLaunchHash(helper)) return no(MACHINE_TEXT.changed)
       if (a.known && a.known.home.toLowerCase() !== p.home.toLowerCase()) return no(`Its home folder is not the one it had when it was added (${a.known.home}). Remove it and add it again.`)
-      const hashes = [helper.sha256, ...(helper.extras ?? []).map((e) => e.sha256)]
-      if (hashes.length !== WINDOWS_HELPER_FILES.length) return no(MACHINE_TEXT.noArchHelper(row.name))
+      // Each file by its manifest path, in WINDOWS_HELPER_FILES' order: the name
+      // the install takes, the hash checked and the launch hash all follow it.
+      const files = windowsFilesOf(helper)
+      if (!files) return no(MACHINE_TEXT.noArchHelper(row.name))
+      const hashes = files.map((f) => f.sha256)
       const launch = windowsLaunchHash(hashes)
       host = { flavour: 'windows', outerShell: p.shell.shell }
       // 3. install the three files, unless they are there already
       const known = a.known
       const inPlace = !!known && known.helper.sha256 === helper.sha256 && known.helper.hashes?.join(',') === hashes.join(',') && known.check.ok
       if (!inPlace) {
-        const files = [{ file: helper.file, size: helper.size, sha256: helper.sha256 }, ...(helper.extras ?? [])]
         let staged = ''
         for (let i = 0; i < files.length; i++) {
           nonce = newNonce()
@@ -1342,9 +1411,8 @@ export class RemoteMachines {
             return fail(message, a.first)
           }
           if (bytes.length !== f.size) return gone('The app\'s session helper changed while it was being read. Try again.')
-          // Its file's own name: the script puts a console file under conpty\ itself (scripts-windows.ts install).
-          const part = WINDOWS_HELPER_FILES[i].slice(WINDOWS_HELPER_FILES[i].lastIndexOf('\\') + 1)
-          const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(f.size), part, staged], { stdin: windowsUploadLines(bytes), timeoutMs: 180_000, host })
+          // Its file's own name, from its manifest path: the script puts a console file under conpty\ itself (scripts-windows.ts install).
+          const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(f.size), f.part, staged], { stdin: windowsUploadLines(bytes), timeoutMs: 180_000, host })
           const uf = this.sshFailed(target.host, up)
           if (uf) return gone(`${target.host} could not be reached: ${uf}.`)
           const res = readScriptResult(up.stdout, nonce)
@@ -1358,7 +1426,7 @@ export class RemoteMachines {
           // Each file's hash against the installer's manifest for that file: never against host data.
           if (reported !== f.sha256) {
             await this.discard(target, did, install, staged, host)
-            this.deps.log(`[remote-helper] ${target.host}: the uploaded ${WINDOWS_HELPER_FILES[i]}'s hash was ${reported.slice(0, 12)}, not the manifest's ${f.sha256.slice(0, 12)}; removed`)
+            this.deps.log(`[remote-helper] ${target.host}: the uploaded ${f.name}'s hash was ${reported.slice(0, 12)}, not the manifest's ${f.sha256.slice(0, 12)}; removed`)
             return fail(MACHINE_TEXT.hashMismatch(reported), a.first)
           }
         }
@@ -1392,6 +1460,8 @@ export class RemoteMachines {
         ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
       }
       if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
+      // A Windows machine has no login shell: its probe looked on the Path and in the usual folders.
+      if (record.check.detail === NO_CLI_FOUND) record.check = { ...record.check, detail: WINDOWS_NO_CLI_FOUND }
       return { ok: true, record, installed: !inPlace, swept }
     }
     if (!probe) return no(`${target.host} did not answer the session helper's questions (is ${startWindows ? 'PowerShell' : '/bin/sh'} there?).`)

@@ -10,8 +10,9 @@
  *   Windows ssh server is refused; WSL's own ssh server is added as Linux,
  *   and its card says so. No answer from either says which shell it looked
  *   for.
- * - C8: the machine's own architecture answer selects its row by equality
- *   (x64, arm64, and an x64 PowerShell on an arm64 machine).
+ * - C8: the process's own architecture answer selects its row by equality
+ *   (x64, arm64, and an x64 PowerShell on an arm64 machine, which gets the
+ *   x64 files); each file by its manifest path, whatever its row's order.
  * - L5.3: three installs, each its file's base64 lines on standard input
  *   and each checked against its own manifest hash; the first one's nonce is
  *   the staging key; a mismatch discards; then one commit. The launchers get
@@ -33,15 +34,15 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ChildProcess } from 'child_process'
-import { RemoteMachines, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_NOTE, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_FORMS, WINDOWS_HELPER_FILES, WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsLaunchHash, windowsScriptCommand, windowsScriptSpec, windowsScriptText, windowsUploadLines, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_FORMS, WINDOWS_HELPER_FILES, WINDOWS_SCRIPT_NAMES, hasWindowsScript, WINDOWS_STATUS_MARKER, windowsLaunchHash, windowsScriptCommand, windowsScriptSpec, windowsScriptText, windowsUploadLines, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
 import { WINDOWS_OUTER_SHELLS, type WindowsOuterShell } from '../../../src/main/remote-helper/host-flavour'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
-import { WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
 import { FakeChild } from './fake-ssh'
 
 const sha = (c: string) => c.repeat(64)
@@ -161,7 +162,8 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     const n = c.values[0]
     // A Windows machine's ssh shell runs no /bin/sh: the sh probe gets no marked answer.
     if (!c.windows) return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
-    const helper = w.archMachine === 'ARM64' || w.arch === 'ARM64' ? WIN_ARM64 : WIN_X64
+    // C8: the process's own answer picks the row (an x64 server on an arm64 machine gets the x64 files).
+    const helper = w.arch === 'ARM64' ? WIN_ARM64 : WIN_X64
     switch (c.script) {
       case 'probe': return {
         stdout: result(n, {
@@ -253,19 +255,46 @@ describe('C4 and C8: which system, and which row', () => {
     // The question named the Windows files only, in the Windows words (S4).
     expect(asked).toMatchObject({ system: 'windows', lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET })
     expect((asked as RemoteConsentAsk).details[0]).toBe('The session helper, Windows x86-64 (0.0 MB) or Windows arm64 (0.0 MB), whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.')
-    expect((asked as RemoteConsentAsk).details[1]).toBe('The folder is under AppData\\Local there. No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.')
+    // Fix round (review NIT): the approved page's two paragraphs.
+    expect((asked as RemoteConsentAsk).details.slice(1, 3)).toEqual(['The folder is under AppData\\Local there.', 'No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.'])
   })
 
-  it('an arm64 machine takes the arm64 row; an x64 PowerShell on an arm64 machine (AMD64 for itself, ARM64 for the machine) takes the arm64 row too', async () => {
-    for (const [what, w] of [['arm64', { ...WIN, arch: 'ARM64', archMachine: 'ARM64' }], ['x64 on arm64', { ...WIN, arch: 'AMD64', archMachine: 'ARM64' }]] as const) {
+  // Fix round (review MAJOR): plan C8 picks the row by the process's own answer. An x64 ssh server
+  // on an arm64 machine (under emulation) answers AMD64 for itself and ARM64 for the machine; every
+  // exec there runs under its x64 PowerShell, and it gets the x64 files.
+  it('an arm64 machine takes the arm64 row; an x64 PowerShell on an arm64 machine (AMD64 for itself, ARM64 for the machine) takes the x64 row, by the process\'s answer', async () => {
+    for (const [what, w, helper, arch] of [['arm64', { ...WIN, arch: 'ARM64', archMachine: 'ARM64' }, WIN_ARM64, 'ARM64'], ['x64 on arm64', { ...WIN, arch: 'AMD64', archMachine: 'ARM64' }, WIN_X64, 'AMD64']] as const) {
       const ssh = new Ssh(windowsHost(w))
       const m = machines(ssh)
       const { done } = await addFrom(m, 'windows')
       expect(done.ok, what).toBe(true)
-      expect(m.list()[0].helper.path, what).toBe(WIN_ARM64.path)
-      expect(m.list()[0].arch, what).toBe('ARM64')
-      expect(ssh.calls.find((c) => c.script === 'version')!.values[4], what).toBe(launchOf(WIN_ARM64))
+      expect(m.list()[0].helper.path, what).toBe(helper.path)
+      expect(m.list()[0].arch, what).toBe(arch)
+      expect(ssh.calls.find((c) => c.script === 'version')!.values[4], what).toBe(launchOf(helper))
+      // The bytes sent are that row's files.
+      ssh.calls.filter((c) => c.script === 'install').forEach((c, i) => expect(c.stdin.equals(windowsUploadLines(bytesOf(filesOf(helper)[i].file))), `${what} ${PARTS[i]}`).toBe(true))
     }
+    expect(logs).toContain('[remote-helper] render.lan: PowerShell there answers AMD64 for itself and ARM64 for the machine; the AMD64 files go there')
+  })
+
+  // Fix round (review NIT): each file is named, hashed and sent by its manifest path, never by the
+  // order its row's extras were listed in.
+  it('a row whose console files are listed in the other order: each upload still names its own file, and the launch hash keeps the fixed order', async () => {
+    const swapped: BundledHostHelper = { ...WIN_X64, extras: [...WIN_X64.extras!].reverse() }
+    const ssh = new Ssh(windowsHost(WIN, { install: (c) => ({ stdout: result(c.values[0], { hash: filesOf(WIN_X64)[PARTS.indexOf(c.values[4])].sha256 }) }) }))
+    const m = machines(ssh, memoryStore(), [POSIX_HELPER, swapped, WIN_ARM64])
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    const installs = ssh.calls.filter((c) => c.script === 'install')
+    expect(installs.map((c) => c.values[4])).toEqual(PARTS)
+    installs.forEach((c, i) => expect(c.stdin.equals(windowsUploadLines(bytesOf(filesOf(WIN_X64)[i].file))), PARTS[i]).toBe(true))
+    expect(m.list()[0].helper.hashes).toEqual(filesOf(WIN_X64).map((f) => f.sha256))
+    expect(ssh.calls.find((c) => c.script === 'version')!.values[4]).toBe(launchOf(WIN_X64))
+    // The question named the same launch hash for the row (C12).
+    expect(windowsFilesOf(swapped)!.map((f) => f.part)).toEqual(PARTS)
+    // A row missing a file, or with one twice, reads as none.
+    expect(windowsFilesOf({ ...WIN_X64, extras: [WIN_X64.extras![0], WIN_X64.extras![0]] })).toBeNull()
+    expect(windowsFilesOf({ ...WIN_X64, extras: [WIN_X64.extras![0]] })).toBeNull()
   })
 
   it('a non-ASCII account and an account with a space: the home folder is kept as it is and reads back from the store', async () => {
@@ -316,7 +345,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect(done.again).toMatchObject({
       ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message,
       seen: { kind: 'windows', os: 'Windows 11 24H2', arch: 'x86-64' },
-      details: ['The session helper for Windows x86-64 (0.0 MB), and its two console files, conpty.dll and OpenConsole.exe.', expect.any(String), `SHA-256 ${WIN_X64.sha256.slice(0, 12)} (Windows x86-64)`],
+      details: ['The session helper for Windows x86-64 (0.0 MB), and its two console files, conpty.dll and OpenConsole.exe.', 'The folder is under AppData\\Local there.', expect.any(String), `SHA-256 ${WIN_X64.sha256.slice(0, 12)} (Windows x86-64)`],
     })
     expect(m.list()).toEqual([])
     // The question asked again: the Windows probe goes first now, and the machine is added.
@@ -342,7 +371,8 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect(done.message).toBe('render-box is a Linux machine, so different files go there. Nothing was installed yet.')
     expect(done.again).toMatchObject({ ok: true, seen: { kind: 'linux', arch: 'x86-64' } })
     expect(done.again).not.toHaveProperty('system')
-    expect(done.again!.details[0]).toMatch(/^One file into ~\/\.aicc in your account there: Linux x86-64/)
+    // Fix round (review MINOR): asked again, its one file is the one for this machine, whatever else the build carries.
+    expect(done.again!.details[0]).toBe('One file into ~/.aicc in your account there: Linux x86-64 (0.0 MB), the one for this machine.')
     expect((await m.add(done.again!.token)).ok).toBe(true)
     expect(ssh.scripts().slice(2, 4)).toEqual(['probe', 'install'])
   })
@@ -407,8 +437,10 @@ describe('L5.6: the route and the card, by the job reading and the ssh shell', (
       expect(persistentNote(m)).toBe(WINDOWS_NOT_KEPT_NOTE)
     }
     expect(WINDOWS_KEPT_NOTE).toBe('SSH Persistent tabs are kept here after a disconnect, until you end them.')
-    expect(WINDOWS_NOT_KEPT_NOTE).toMatch(/^SSH Persistent tabs are not kept here \(no re-attach\)\. /)
-    expect(`${WINDOWS_KEPT_NOTE} ${WINDOWS_NOT_KEPT_NOTE}`).not.toMatch(/logind/)
+    // Fix round (review MAJOR): the line is the short sentence alone; the rest is its title and screen-reader text.
+    expect(WINDOWS_NOT_KEPT_NOTE).toBe('SSH Persistent tabs are not kept here (no re-attach).')
+    expect(WINDOWS_NOT_KEPT_MORE).toBe('This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.')
+    expect(`${WINDOWS_KEPT_NOTE} ${WINDOWS_NOT_KEPT_NOTE} ${WINDOWS_NOT_KEPT_MORE}`).not.toMatch(/logind/)
   })
 
   it('the card: its ssh shell by name on its system line, its note with its tone; each shell\'s start form is the form table\'s', () => {
@@ -419,10 +451,67 @@ describe('L5.6: the route and the card, by the job reading and the ssh shell', (
         store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ outerShell: shell, ...(job ? { jobReading: job } : {}) })] }
         const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
         expect(view).toMatchObject({ kind: 'windows', shell: NAMES[shell], persistentNote: note, persistentTone: tone })
+        // Only the not-kept line carries the rest.
+        if (tone === 'warn') expect(view.persistentMore).toBe(WINDOWS_NOT_KEPT_MORE)
+        else expect(view).not.toHaveProperty('persistentMore')
       }
       const values = ['0'.repeat(32), 'd'.repeat(32), 'f'.repeat(32), WIN_X64.folder, launchOf(WIN_X64)]
       expect(hostScriptCommand('version', values, { flavour: 'windows', outerShell: shell }).command).toBe(windowsScriptCommand('version', values, WINDOWS_FORMS[shell].form))
     }
+  })
+
+  // Fix round (review MINOR): a Windows card and its answers name no POSIX place.
+  it('a Windows machine\'s words: no Claude Code on its Path or in the usual places; neither CLI the same; its folder in AppData\\Local\\aicc', async () => {
+    const store = memoryStore()
+    store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ claudePath: null })] }
+    const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
+    expect(view.noClaudeNote).toBe(REMOTE_NO_CLAUDE_NOTE_WINDOWS)
+    expect(REMOTE_NO_CLAUDE_NOTE_WINDOWS).toBe('Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.')
+    expect(WINDOWS_NO_CLI_FOUND).toMatch(/ was found on it \(not on its Path or in the usual places\)$/)
+    // A Check that found neither: the Windows words.
+    const none = new Ssh(windowsHost({ ...WIN, clis: {} }))
+    const m = machines(none)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0].check.detail).toBe(WINDOWS_NO_CLI_FOUND)
+    // Forgotten without reaching it: its folder by its Windows name.
+    const forgot = await m.remove(m.list()[0].did, { forget: true })
+    expect(forgot.message).toBe('The app forgot render-box (dev@render.lan:22); its folder in AppData\\Local\\aicc there stays.')
+    expect(aiccFolderOf({ flavour: 'windows' })).toBe(WINDOWS_AICC_FOLDER)
+    expect(aiccFolderOf({})).toBe('~/.aicc')
+  })
+})
+
+describe('Remove on a Windows machine (L5.5)', () => {
+  const removing = async (over: Partial<Record<ScriptName, (c: Call) => Answer>> = {}, signOut?: () => Promise<{ ok: boolean; message: string }>) => {
+    const store = memoryStore()
+    const ssh = new Ssh(windowsHost(WIN, over))
+    const deps = { runner: ssh, store, bundled: async () => ({ ok: true as const, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f: string) => bytesOf(f), inUse: () => 0, log: (l: string) => { logs.push(l) }, ...(signOut ? { signOutAccounts: signOut } : {}) }
+    const m = new RemoteMachines(deps)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    return { m, ssh, did: m.list()[0].did }
+  }
+
+  // Fix round (review MAJOR): the script waited once for a file in use there and stopped, keeping the
+  // owner file; the card says so in its own words, and the machine stays on the list for another press.
+  it('a file in use: its own sentence, and the machine stays on the list', async () => {
+    const { m, did } = await removing({ remove: (c) => ({ stdout: result(c.values[0], {}, 'refused file-in-use') }) })
+    const r = await m.remove(did)
+    expect(r).toEqual({ ok: false, message: MACHINE_TEXT.removeInUse('render.lan') })
+    expect(r.message).toBe('Not everything was removed from render.lan: a file in the helper\'s folder there is in use. Close what is using it, or wait a moment, then press Remove again.')
+    expect(m.list().map((x) => x.did)).toEqual([did])
+  })
+
+  // Fix round (review MINOR, the hand-off): the account sign-outs are sh scripts until plan step L8.1
+  // adds the Windows ones, and a Windows ssh server answers none, which stopped every Remove there.
+  it('runs no account sign-out while the Windows table has none, and removes the folder', async () => {
+    let asked = 0
+    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: false, message: 'no answer' } })
+    expect(hasWindowsScript('signout')).toBe(false)
+    const r = await m.remove(did)
+    expect(r.ok).toBe(true)
+    expect(asked).toBe(0)
+    expect(ssh.scripts().slice(-2)).toEqual(['w:list', 'w:remove'])
+    expect(m.list()).toEqual([])
   })
 })
 

@@ -71,6 +71,9 @@ export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this 
  *  starts nothing and says so on the tab where only the helper may take
  *  it); the owner's rule: a fallback says why on the tab or on the card. */
 export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+/** The same line on a Windows machine, which has no login shell: its probe
+ *  looks on the logon's Path and in the usual install folders. */
+export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
 
 /** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
  *  preload drops a longer one). */
@@ -156,6 +159,10 @@ export interface RemoteMachineView {
    *  (muted) for a Windows machine's line that says they are kept. Present
    *  whenever persistentNote is. */
   persistentTone?: 'warn' | 'none'
+  /** 2.1.3-beta.30 (screen S3): the rest of a Windows machine's not-kept
+   *  line (why, and what a tab does next), shown as its tooltip and read by
+   *  a screen reader, never as text on the card; absent on any other line. */
+  persistentMore?: string
   /** 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell, as its system
    *  line names it (windowsShellName); absent on any other machine. */
   shell?: string
