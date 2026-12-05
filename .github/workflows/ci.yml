@@ -3143,7 +3143,7 @@ jobs:
       # machine" case of restart-program.test.ts), the renderer's menu and
       # one-click offer (unit tested, remote-restart-control.test.tsx), and
       # a Windows machine (a Mac host: the macOS job's macos-arm64 entry).
-      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3185,7 +3185,7 @@ jobs:
       # and a bridge, each given its sign-in per ssh, whatever the tab), and
       # the device and paste checks run those tabs over the key sshd; what
       # differs per tab kind is above the ssh, not in its sign-in.
-      - name: Provision a password sshd beside it (planning #487)
+      - name: "Provision a password sshd beside it (planning #487)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3232,7 +3232,7 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: Run the password sign-in check on the machine (planning #487)
+      - name: "Run the password sign-in check on the machine (planning #487)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3276,7 +3276,7 @@ jobs:
       # command calls no sudo by name, which keeps the usual SSH path (its
       # route is unit tested). A wrong saved password and a second sudo are
       # asked in the terminal, where the check types the password.
-      - name: Provision a sudo that asks for a password, and a container (planning #488)
+      - name: "Provision a sudo that asks for a password, and a container (planning #488)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3298,7 +3298,7 @@ jobs:
           for i in $(seq 1 40); do docker exec aicc-e2e-box test -e /aicc-e2e-mark && break; sleep 0.5; done
           docker exec aicc-e2e-box test -e /aicc-e2e-mark || { echo "::error::the container did not start"; exit 1; }
 
-      - name: Run the sudo and container check on the machine (planning #488)
+      - name: "Run the sudo and container check on the machine (planning #488)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3344,7 +3344,7 @@ jobs:
       # restore of such a tab after a quit (the renderer's; unit tested), a
       # link that drops on the network with no end on either computer, and
       # a macOS or Windows machine (no logind).
-      - name: Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)
+      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3383,7 +3383,7 @@ jobs:
           echo "a login's cgroup there: $cg"
           case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
 
-      - name: Run the logind check on the machine (planning #489)
+      - name: "Run the logind check on the machine (planning #489)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3401,6 +3401,107 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-logind.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519;
+      # fact F21), on the linux-x64 entry only, after every module check: the
+      # real app on this runner as the app machine, built here and run under
+      # Playwright's Electron on a virtual display, the runner its own other
+      # machine over the key sshd on 2222 (tests/e2e/remote-app-machine.spec.ts:
+      # #519's E1 to E7 through the Machines page and the app's own tabs);
+      # then a saved password, saved through the app's own door into
+      # Electron's storage, which a GNOME keyring unlocked on the step's own
+      # D-Bus session backs (fact F21's recipe), and the password sshd on 2223
+      # added, checked and opened, each ssh signed in by the app's askpass.
+      # Its readings name the storage back end Electron used. logind is put
+      # back first: the logind step left KillUserProcesses=yes, under which a
+      # Check reads that the machine ends a login's processes, and an SSH
+      # Persistent tab there is held, not kept. The account gets a new
+      # password of the run's, masked, set through chpasswd's standard input
+      # and kept in a 0600 file whose path, never the password, the spec is
+      # given; the keyring's own password is made the same way. The keyring
+      # and the D-Bus session get a runtime folder of the run's (0700): the
+      # logind check ended the account's last session, and logind took
+      # /run/user/<uid> away with it, so a keyring there makes no control
+      # socket and Electron falls back to its basic text store (second
+      # dispatch). The unpackaged app reads the leg's helper, its manifest and its own helper
+      # (the askpass) beside out/main, where the build step puts them. What it
+      # cannot reach: the Windows app machine (its run waits for lane L6), a
+      # packaged app (the release dry run), a real Claude Code turn (the
+      # restart check), and a host other than the runner itself.
+      - name: Put logind back as the runner had it, for the app machine check (linux-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          kup() { busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses; }
+          sudo rm -f /etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf
+          sudo systemctl kill -s HUP systemd-logind
+          for i in $(seq 1 20); do [ "$(kup)" = 'b false' ] && break; sleep 0.5; done
+          if [ "$(kup)" != 'b false' ]; then sudo systemctl restart systemd-logind; sleep 3; fi
+          [ "$(kup)" = 'b false' ] || { echo "::error::logind still ends a login's processes"; exit 1; }
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        with:
+          python-version: '3.12'
+
+      - name: Build the app, and put the helpers beside it where it reads them (linux-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        shell: bash
+        env:
+          HELPER_DIR: ${{ matrix.helper_dir }}
+        run: |
+          set -euo pipefail
+          pip install setuptools
+          node node_modules/electron/install.js
+          node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get install -y -q xvfb gnome-keyring dbus-x11
+          npm run build
+          A=out/main/helper/target
+          mkdir -p "$A/$HELPER_DIR" "$A/helper-manifest" "$A/release"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/$HELPER_DIR/aicc-helper"
+          cp helper/target/helper-manifest/manifest.json "$A/helper-manifest/manifest.json"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/release/aicc-helper"
+
+      - name: Give the account a password of the run's for the app machine check, and the keyring one (linux-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          D="$RUNNER_TEMP/app-e2e"; mkdir -p "$D"
+          PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PW"
+          printf '%s:%s\n' "$(whoami)" "$PW" | sudo chpasswd
+          printf '%s' "$PW" > "$D/password"
+          KP="$(openssl rand -hex 24)"
+          echo "::add-mask::$KP"
+          printf '%s' "$KP" > "$D/keyring"
+          unset PW KP
+          mkdir -p "$D/xdg"
+
+      - name: Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_APP_PASSWORD_PORT: '2223'
+          REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
+          REMOTE_APP_SECRET_SERVICE: gnome-keyring
+          REMOTE_APP_KEYRING_FILE: ${{ runner.temp }}/app-e2e/keyring
+          XDG_RUNTIME_DIR: ${{ runner.temp }}/app-e2e/xdg
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: |
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" dbus-run-session -- sh -c 'eval "$(gnome-keyring-daemon --unlock --components=secrets < "$REMOTE_APP_KEYRING_FILE")"; eval "$(gnome-keyring-daemon --start --components=secrets)"; export GNOME_KEYRING_CONTROL; export XDG_CURRENT_DESKTOP=GNOME; exec npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json'
+
+      - name: Fail the app machine check when Playwright retried it, or a test did not pass
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # Plan section 5.7's acceptance (step L5.10): the leg's job summary
       # lists the checks it ran, each with its verdict as its report reads
@@ -3420,6 +3521,11 @@ jobs:
             said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
             echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
           }
+          pw() {
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi
+            said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?
+            echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) ($(printf '%s\n' "$said" | head -n 1))"
+          }
           {
             echo "### Remote helper e2e ($LEG): the checks it ran"
             row 'no-CLI check' vitest-no-cli.json
@@ -3430,6 +3536,8 @@ jobs:
             row 'password check' vitest-password.json
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
+            if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
+            if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings
@@ -3470,8 +3578,7 @@ jobs:
   # its own. A step that always runs deletes the keychain and puts the
   # account's search list back. Not on this job, each for its reason: the
   # review check (unproven on a Mac by design, plan decision D14), the paste
-  # check (its stand-in is Linux only), the password check (the app's askpass
-  # is not built for macOS, #491), the sudo check (it needs Docker), the
+  # check (its stand-in is Linux only), the sudo check (it needs Docker), the
   # logind check (not a macOS thing) and the no-CLI check (both vendors ship
   # macOS builds). The second part (plan step L5.8), on every entry: the
   # pinned toolchain, the helper and the fake CLI built for the entry's target
@@ -3491,7 +3598,13 @@ jobs:
   # the restart check (plan step L5.9; tests/live/remote-restart.live.ts,
   # planning #498): a real Claude Code tab there, restarted on its machine
   # keeping its conversation, against P11's model stand-in with a made-up
-  # key (no keychain), with its own verdict step.
+  # key (no keychain), with its own verdict step. Then, on that entry too
+  # (plan 2.1.3-beta.30, steps L7.6 and L7.9): the real app through #519's
+  # E1 to E7 (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
+  # linux-x64 entry runs it), and the password check
+  # (tests/live/remote-password.live.ts, the direct proof of the app's
+  # askpass on macOS, step L4.1) on a password-only sshd of its own, each
+  # with its own verdict step.
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -3939,7 +4052,7 @@ jobs:
       # ended, restarted on its machine keeping its conversation, against
       # P11's model stand-in with a made-up key (no keychain). After the
       # folder check (never beside it: both use the account's ~/.aicc).
-      - name: Run the restart check on the machine (planning #498, real Claude Code 2.1.332)
+      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -3955,6 +4068,176 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519), on the
+      # macos-arm64 entry only, after every module check: the real app on
+      # this runner as the app machine, built here and run under Playwright's
+      # Electron, the runner its own other machine over the job's key sshd
+      # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E7 through the
+      # Machines page and the app's own tabs), as the Linux job's linux-x64
+      # entry runs it; its saved password case is Linux only, and a Mac's
+      # askpass is proved by the password check after it. What neither proves
+      # is the app's read of a saved password from the Keychain: the password
+      # check gives the askpass its password itself, and Playwright's Electron
+      # runs with a mock keychain (the summary says so). The unpackaged app
+      # reads the entry's helper, its manifest and its own helper beside
+      # out/main, where the build step puts them, each keeping its ad hoc
+      # signature. Then step L7.9: the password check
+      # (tests/live/remote-password.live.ts) as the Linux job runs it, the
+      # direct proof of the app's askpass on macOS (step L4.1). A second sshd
+      # on 127.0.0.1:2223 takes a password and no key (UsePAM yes, as a Mac
+      # runs its own), its host key known here (ssh-keyscan). It signs in a
+      # throwaway account of the run's (REMOTE_PASSWORD_USER), made here with
+      # dscl: the runner's own account holds a secure token, so its password
+      # is not set without the old one (dscl: eDSAuthFailed). Its login PATH
+      # gets the fake CLI as claude, as the runner's does, so its Check finds
+      # one (second dispatch: "Neither ... was found"). That account's
+      # password is a new random one of the run's, masked, kept in a 0600
+      # file whose path, never the password, the check is given, and set with
+      # dscl reading its commands from standard input (never an argument),
+      # or, if that is not taken, by passwd answered by expect from the file;
+      # the step signs in with it once (an askpass that reads the file)
+      # before the check, or fails, and says which way set it. A key with a
+      # passphrase, allowed by the key sshd and reached through an
+      # ~/.ssh/config alias that offers that key only, is made as on Linux.
+      # After the app check, and last, since it adds an account and a key
+      # the earlier checks do not expect. What it cannot
+      # reach, as on Linux: the app's dialog itself (the check answers in its
+      # place), and a host that offers keyboard-interactive sign-in only.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        with:
+          python-version: '3.12'
+
+      - name: Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          HELPER_DIR: ${{ matrix.helper_dir }}
+        run: |
+          set -euo pipefail
+          pip install setuptools
+          node node_modules/electron/install.js
+          node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
+          npm run build
+          A=out/main/helper/target
+          mkdir -p "$A/$HELPER_DIR" "$A/helper-manifest" "$A/release"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/$HELPER_DIR/aicc-helper"
+          cp helper/target/helper-manifest/manifest.json "$A/helper-manifest/manifest.json"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/release/aicc-helper"
+          codesign --verify --strict "$A/$HELPER_DIR/aicc-helper"
+          codesign --verify --strict "$A/release/aicc-helper"
+
+      - name: Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail the app machine check when Playwright retried it, or a test did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Provision a password sshd beside it on the Mac (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          set -euo pipefail
+          umask 077
+          u=aiccpw
+          D="$RUNNER_TEMP/sshd-password"; mkdir -p "$D"
+          PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PW"
+          printf '%s' "$PW" > "$D/password"
+          unset PW
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/password" > "$D/password-askpass"
+          chmod 700 "$D/password-askpass"
+          uid=$(dscl . -list /Users UniqueID | awk 'BEGIN { m = 600 } $2 > m && $2 < 60000 { m = $2 } END { print m + 1 }')
+          sudo dscl . -create "/Users/$u"
+          sudo dscl . -create "/Users/$u" UniqueID "$uid"
+          sudo dscl . -create "/Users/$u" PrimaryGroupID 20
+          sudo dscl . -create "/Users/$u" UserShell /bin/zsh
+          sudo dscl . -create "/Users/$u" RealName 'AICC password check'
+          sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"
+          sudo mkdir -p "/Users/$u"
+          sudo chown "$uid:20" "/Users/$u"
+          sudo chmod 755 "/Users/$u"
+          node_dir=$(dirname "$(command -v node)")
+          sudo install -d -o "$u" -g staff -m 755 "/Users/$u/aicc-e2e-bin"
+          sudo install -o "$u" -g staff -m 755 helper/target/remote-helper-e2e/aicc-fake-cli "/Users/$u/aicc-e2e-bin/claude"
+          { echo 'if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; elif [ -x /usr/local/bin/brew ]; then eval "$(/usr/local/bin/brew shellenv)"; fi'; printf 'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\n' "$node_dir"; } | sudo tee "/Users/$u/.zprofile" >/dev/null
+          sudo chown "$u:staff" "/Users/$u/.zprofile"
+          if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then sudo dseditgroup -o edit -a "$u" -t user com.apple.access_ssh; fi
+          sudo dscacheutil -flushcache
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          printf '%s\n' "Port 2223" "ListenAddress 127.0.0.1" "HostKey $D/hostkey" "PidFile $D/sshd.pid" "PasswordAuthentication yes" "PubkeyAuthentication no" "KbdInteractiveAuthentication no" "PermitEmptyPasswords no" "AllowTcpForwarding no" "UsePAM yes" "StrictModes no" "LogLevel VERBOSE" > "$D/sshd_config"
+          if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo 'PerSourcePenalties no' >> "$D/sshd_config"; fi
+          sudo /usr/sbin/sshd -t -f "$D/sshd_config"
+          sudo /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2223 && break; sleep 0.5; done
+          nc -z 127.0.0.1 2223 || { echo "the password sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
+          ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          grep -q '^\[127\.0\.0\.1\]:2223 ' ~/.ssh/known_hosts || { echo "::error::the password sshd's host key was not read"; exit 1; }
+          signs_in() { [ "$(SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh -o BatchMode=no -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 -p 2223 "$u@127.0.0.1" 'echo PASSWORD_OK' < /dev/null 2>>"$D/client.log" | tail -n 1)" = PASSWORD_OK ]; }
+          printf 'passwd /Users/%s %s\n' "$u" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true
+          if signs_in; then how='dscl, its commands on standard input'
+          else
+            sudo env PWFILE="$D/password" ME="$u" expect -c 'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME); expect -re {[Nn]ew [Pp]assword:}; send -- "$pw\r"; expect -re {[Rr]etype|[Vv]erify|[Aa]gain}; send -- "$pw\r"; expect eof' 2>>"$D/set.log" || true
+            if signs_in; then how='passwd, answered by expect'
+            else
+              echo "::error::the account's password could not be set, or the password sshd does not take it"
+              for f in "$D/set.log" "$D/client.log" "$D/sshd.log"; do echo "== $f"; sudo cat "$f" 2>/dev/null || true; done
+              sudo sysadminctl -secureTokenStatus "$u" 2>&1 || true
+              exit 1
+            fi
+          fi
+          echo "the password check signs in as the run's own account $u (uid $uid); its password was set with: $how"
+          rm -f -- "$D/password-askpass"
+          PP="$(openssl rand -hex 24)"
+          echo "::add-mask::$PP"
+          printf '%s' "$PP" > "$D/passphrase"
+          unset PP
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/passphrase" > "$D/passphrase-askpass"
+          chmod 700 "$D/passphrase-askpass"
+          SSH_ASKPASS="$D/passphrase-askpass" SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C aicc-e2e-passphrase -f "$D/passphrase-key" < /dev/null
+          if ssh-keygen -y -P '' -f "$D/passphrase-key" >/dev/null 2>&1; then echo "::error::the passphrase key opens with no passphrase"; exit 1; fi
+          cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys
+          printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$PORT" "$D/passphrase-key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty and better-sqlite3 for Electron's ABI,
+      # so it must load neither: a later import of either would fail it with an
+      # ABI error that reads as a product bug. The pin test walks the live
+      # file's imports and fails first.
+      - name: "Run the password sign-in check on the machine (planning #487)"
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_PASSWORD_PORT: '2223'
+          REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
+          REMOTE_PASSPHRASE_HOST: aicc-passphrase
+          REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/sshd-password/passphrase
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_PASSWORD_USER: aiccpw
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"
+
+      - name: Fail the password check when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-password.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       # Plan section 5.7's acceptance (step L5.10), as on the Linux job: the
@@ -3973,13 +4256,21 @@ jobs:
             said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?
             echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) (${said#vitest-ran: })"
           }
+          pw() {
+            if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi
+            said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?
+            echo "- $1: $([ "$got" = 0 ] && echo passed || echo FAILED) ($(printf '%s\n' "$said" | head -n 1))"
+          }
           {
             echo "### Remote helper e2e ($LEG): the checks it ran"
             if [ "$LEG" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
-            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the password check (the app'\''s askpass is not built for macOS, #491), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+            if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
+            if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
+            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+            echo '- not proved on a Mac entry: the read of a saved password from the Keychain by the app (the password check gives the askpass its password itself, and the real app under Playwright runs with a mock keychain)'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings

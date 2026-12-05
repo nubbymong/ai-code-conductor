@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
-import { resolve } from 'path'
+import { createRequire } from 'module'
+import { dirname, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
@@ -8,6 +9,7 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
+import { isAllowedCredentialKey } from '../../../src/main/credential-key'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -935,7 +937,11 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const macRun = String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi")
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry")
-    for (const c of ['the review check', 'the paste check', 'the password check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    // Plan 2.1.3-beta.30, step L7.9: the password check runs on the macos-arm64 entry (the app's askpass is built for macOS, step L4.1), so no Mac entry names it as not run.
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi")
+    expect(macRun).not.toMatch(/the password check \(/)
+    expect(macRun).not.toContain('not built for macOS')
+    for (const c of ['the review check', 'the paste check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
   })
 
   it('has a job timeout, which no step raises', () => {
@@ -1167,7 +1173,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
 
   it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
     const all = JSON.stringify(mac.steps)
-    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    // The password check is given to the macos-arm64 entry from plan 2.1.3-beta.30, step L7.9 (its pins below).
+    for (const f of ['remote-review', 'remote-paste', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    expect(read('.github/workflows/ci.yml')).not.toContain('askpass is not built for macOS')
   })
 
   it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
@@ -1290,9 +1298,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the leg's summary of the checks it ran, and the upload (step L5.10).
-    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the restart check when no test ran') + 1)
-    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 2)
+    // Then the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].uses)).toMatch(/^actions\/setup-python@/)
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
     expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
     expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
@@ -1954,5 +1963,702 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(upload.if).toBe('always()')
     expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
     expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT])
+  })
+})
+
+// Plan 2.1.3-beta.30, step L7.7 (section 5: the test "fails when a host row
+// has no leg"; aicc_planning#519: each new system lands with its own CI leg).
+// Every row of the helper table is the row of exactly one entry of the three
+// Remote helper e2e jobs, and every entry's row is one of the table's. Both
+// Windows entries are pinned one by one above (step L7.2).
+const E2E_JOBS = ['remote-helper-e2e', 'remote-helper-e2e-macos', 'remote-helper-e2e-windows'] as const
+/** Every entry of the three jobs in `jobs`, with the job it is in. */
+const e2eEntries = (jobs: Record<string, Job>): Array<{ job: string; entry: Entry }> =>
+  E2E_JOBS.flatMap((id) => (jobs[id]?.strategy?.matrix?.include ?? []).map((entry) => ({ job: id, entry })))
+/** The ids of the rows of `rows` that no entry of the three jobs names. */
+function rowsWithoutLeg(jobs: Record<string, Job>, rows: readonly HostHelperRow[] = HOST_HELPER_ROWS): string[] {
+  const named = new Set(e2eEntries(jobs).map((x) => x.entry.row))
+  return rows.map((r) => r.id).filter((id) => !named.has(id))
+}
+/** Each entry whose row is not a row of `rows`, as `<job>: <leg> (<row>)`. */
+function legsWithoutRow(jobs: Record<string, Job>, rows: readonly HostHelperRow[] = HOST_HELPER_ROWS): string[] {
+  const ids = new Set<string>(rows.map((r) => r.id))
+  return e2eEntries(jobs).filter((x) => !ids.has(x.entry.row)).map((x) => `${x.job}: ${x.entry.leg} (${x.entry.row})`)
+}
+/** The jobs with the entry of `row` taken out of `job`'s matrix, all else as in ci.yml. */
+const without = (job: string, row: string): Record<string, Job> => {
+  const copy = JSON.parse(JSON.stringify(ci.jobs)) as Record<string, Job>
+  const m = copy[job].strategy!.matrix!
+  m.include = (m.include ?? []).filter((e) => e.row !== row)
+  return copy
+}
+
+describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta.30, step L7.7)', () => {
+  it('names each row of the table in exactly one entry of the three Remote helper e2e jobs, and no entry names a row the table does not have', () => {
+    expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'windows-x64', 'windows-arm64'])
+    expect(rowsWithoutLeg(ci.jobs)).toEqual([])
+    expect(legsWithoutRow(ci.jobs)).toEqual([])
+    const rows = e2eEntries(ci.jobs).map((x) => x.entry.row)
+    expect([...rows].sort()).toEqual(HOST_HELPER_ROWS.map((r) => r.id).sort())
+    // Each row in the job of its own system.
+    const jobOf = Object.fromEntries(e2eEntries(ci.jobs).map((x) => [x.entry.row, x.job]))
+    for (const r of HOST_HELPER_ROWS) expect(jobOf[r.id], r.id).toBe({ Linux: 'remote-helper-e2e', Darwin: 'remote-helper-e2e-macos', Windows: 'remote-helper-e2e-windows' }[r.os])
+  })
+
+  it('goes red, naming the row, when an entry is taken out, a job is gone, the table gains a row with no leg, or an entry names a row the table does not have', () => {
+    expect(rowsWithoutLeg(without('remote-helper-e2e-windows', 'windows-arm64'))).toEqual(['windows-arm64'])
+    expect(rowsWithoutLeg(without('remote-helper-e2e', 'linux-arm64'))).toEqual(['linux-arm64'])
+    expect(rowsWithoutLeg(without('remote-helper-e2e-macos', 'darwin-x64'))).toEqual(['darwin-x64'])
+    const noWindowsJob = Object.fromEntries(Object.entries(ci.jobs).filter(([id]) => id !== 'remote-helper-e2e-windows'))
+    expect(rowsWithoutLeg(noWindowsJob)).toEqual(['windows-x64', 'windows-arm64'])
+    const newRow = { ...HOST_HELPER_ROWS[0], id: 'linux-riscv64', arches: ['riscv64'] } as unknown as HostHelperRow
+    expect(rowsWithoutLeg(ci.jobs, [...HOST_HELPER_ROWS, newRow])).toEqual(['linux-riscv64'])
+    const stray = JSON.parse(JSON.stringify(ci.jobs)) as Record<string, Job>
+    stray['remote-helper-e2e'].strategy!.matrix!.include!.push({ ...legs()[0], leg: 'linux-riscv64', row: 'linux-riscv64' })
+    expect(legsWithoutRow(stray)).toEqual(['remote-helper-e2e: linux-riscv64 (linux-riscv64)'])
+  })
+})
+
+// Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
+// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E7, on the
+// Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
+// after every module check of its entry; and step L7.9: on the linux-x64
+// entry, a saved password through the app with a GNOME keyring backing
+// Electron's storage (fact F21), and on the macos-arm64 entry the password
+// check (tests/live/remote-password.live.ts) as the Linux job runs it, the
+// direct proof of the app's askpass on macOS (step L4.1). The windows-x64
+// run of the spec waits for lane L6.
+const APP_SPEC = 'tests/e2e/remote-app-machine.spec.ts'
+const LINUX_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'linux-x64' }}"
+const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
+const PW_COMMAND = `npx playwright test ${APP_SPEC} --retries=0 --workers=1 --reporter=list,json`
+const OUT_DIR = '${{ runner.temp }}/remote-helper-e2e'
+/** The Linux job's steps of steps L7.6 and L7.9, in order, after the logind check's verdict and before the summary. */
+const LINUX_APP_STEPS = [
+  'Put logind back as the runner had it, for the app machine check (linux-x64 entry)',
+  'actions/setup-python',
+  'Build the app, and put the helpers beside it where it reads them (linux-x64 entry)',
+  'Give the account a password of the run\'s for the app machine check, and the keyring one (linux-x64 entry)',
+  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)',
+  'Fail the app machine check when Playwright retried it, or a test did not pass',
+]
+/** The macOS job's, after the restart check's verdict and before the summary. */
+const MAC_APP_STEPS = [
+  'actions/setup-python',
+  'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
+  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)',
+  'Fail the app machine check when Playwright retried it, or a test did not pass',
+  'Provision a password sshd beside it on the Mac (macos-arm64 entry)',
+  // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
+  String(ci.jobs['remote-helper-e2e'].steps.find((s) => String(s.name ?? '').startsWith('Run the password sign-in check on the machine'))?.name),
+  'Fail the password check when no test ran, or one did not pass',
+]
+/** A step's name, or for an action's step its action without the pin. */
+const stepId = (s: Step) => String(s.name ?? String(s.uses ?? '').replace(/@.*$/, ''))
+/** The run's lines, trimmed. */
+const linesOf = (s: Step) => String(s.run ?? '').trim().split('\n').map((l) => l.trim())
+/** The entry `leg` of the Linux job, or of the macOS job. */
+const entry = (j: Job, leg: string): Entry => (j.strategy?.matrix?.include ?? []).find((e) => e.leg === leg) as Entry
+
+/**
+ * Each way a Playwright step of `steps` could pass without its tests
+ * passing once: it is found by what it runs (`playwright test`), not by its
+ * name. Retries off exactly once, one worker, a JSON report named by
+ * PLAYWRIGHT_JSON_OUTPUT_NAME under the step's own REMOTE_HELPER_OUT (the
+ * folder the job uploads), nothing that swallows a failure, and the step
+ * after it the report's own verdict, which runs after a red check and on
+ * the same entries.
+ */
+function playwrightProblems(steps: Step[]): string[] {
+  const problems: string[] = []
+  steps.forEach((s, i) => {
+    const run = String(s.run ?? '')
+    if (!/\bplaywright\b[^\n]*\btest\b/.test(run)) return
+    const name = String(s.name)
+    if (run.split(/\s+/).filter((t) => t === '--retries=0').length !== 1 || (run.match(/--retries\b/g) ?? []).length !== 1) problems.push(`${name}: --retries=0 must be there exactly once`)
+    if (!run.split(/\s+/).includes('--workers=1')) problems.push(`${name}: not one worker`)
+    if (!/--reporter=\S*\bjson\b/.test(run)) problems.push(`${name}: does not write a json report`)
+    if (/--pass-with-no-tests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
+    const report = String(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME ?? '')
+    if (!report.startsWith(`${String(s.env?.REMOTE_HELPER_OUT)}/`) || s.env?.REMOTE_HELPER_OUT !== OUT_DIR) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
+    const next = steps[i + 1]
+    if (!next || String(next.run ?? '').trim() !== PW_VERDICT) problems.push(`${name}: the step after it is not \`${PW_VERDICT}\``)
+    else {
+      if (!String(next.if ?? '').includes('!cancelled()')) problems.push(`${name}: its verdict step does not run after a red check (needs !cancelled())`)
+      if (String(next.if ?? '').replace('!cancelled() && ', '') !== String(s.if ?? '').replace('!cancelled() && ', '')) problems.push(`${name}: its verdict step does not run on the same entries`)
+      if (next.env?.REPORT !== report) problems.push(`${name}: its verdict step reads ${String(next.env?.REPORT)}, not its own report ${report}`)
+      if (next['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: its verdict step may fail without failing the job`)
+    }
+  })
+  return problems
+}
+
+describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
+  it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
+    const ids = job.steps.map(stepId)
+    const start = ids.indexOf('Fail the logind check when no test ran, or one did not pass') + 1
+    expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
+    expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
+    for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
+      expect(s.if, stepId(s)).toBe(LINUX_X64_UNLESS_CANCELLED)
+      expect(evalIf(s.if, { matrix: entry(job, 'linux-x64') }), stepId(s)).toBe(true)
+      expect(evalIf(s.if, { matrix: entry(job, 'linux-arm64') }), stepId(s)).toBe(false)
+    }
+  })
+
+  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the app, then the password check', () => {
+    const ids = mac.steps.map(stepId)
+    const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
+    expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
+    expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
+    for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
+      expect(s.if, stepId(s)).toBe(ARM64_UNLESS_CANCELLED)
+      expect(evalIf(s.if, { matrix: macLegs()[0] }), stepId(s)).toBe(true)
+      expect(evalIf(s.if, { matrix: OTHER }), stepId(s)).toBe(false)
+    }
+    // Python for the native rebuild, as the Paste e2e job sets it up, pinned.
+    for (const j of [job, mac]) {
+      const py = j.steps.find((s) => String(s.uses ?? '').startsWith('actions/setup-python@'))
+      expect(py?.uses).toBe(ci.jobs['paste-e2e'].steps.find((s) => String(s.uses ?? '').startsWith('actions/setup-python@'))?.uses)
+      expect(py?.with).toEqual({ 'python-version': '3.12' })
+    }
+  })
+
+  it('puts logind back first on Linux, read back from logind itself: the logind step left KillUserProcesses=yes, under which an SSH Persistent tab is held, not kept', () => {
+    const back = linesOf(step('Put logind back as the runner had it'))
+    expect(back[0]).toBe('set -euo pipefail')
+    // The drop-in the logind step wrote, by its own path, and logind's own answer.
+    const dropIn = /printf '\[Login\]\\nKillUserProcesses=yes\\n' \| sudo tee (\S+) >\/dev\/null/.exec(String(step('Provision a logind that ends').run))?.[1]
+    expect(dropIn).toBe('/etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf')
+    expect(back).toContain(`sudo rm -f ${dropIn}`)
+    expect(back).toContain('sudo systemctl kill -s HUP systemd-logind')
+    expect(back).toContain('[ "$(kup)" = \'b false\' ] || { echo "::error::logind still ends a login\'s processes"; exit 1; }')
+  })
+
+  it('builds the app as the Paste e2e job does, and puts the entry\'s helper, its manifest and the app\'s own helper where an unpackaged app reads them (beside out/main)', () => {
+    const paste = ci.jobs['paste-e2e'].steps.map((s) => String(s.run ?? '').trim())
+    for (const [j, leg] of [[job, 'linux-x64'], [mac, 'macos-arm64']] as const) {
+      const build = j.steps.find((s) => s.name === `Build the app, and put the helpers beside it where it reads them (${leg} entry)`) as Step
+      expect(build, leg).toBeDefined()
+      expect(build.env).toEqual({ HELPER_DIR: '${{ matrix.helper_dir }}' })
+      const lines = linesOf(build)
+      expect(lines[0]).toBe('set -euo pipefail')
+      for (const l of ['pip install setuptools', 'node node_modules/electron/install.js', 'npm run build']) {
+        expect(lines, `${leg}: ${l}`).toContain(l)
+        expect(paste, l).toContain(l)
+      }
+      expect(lines.some((l) => l.startsWith('node -e ') && l.includes("require('@electron/rebuild').rebuild(") && l.includes("onlyModules: ['node-pty', 'better-sqlite3']")), leg).toBe(true)
+      // Where the app reads them: <app path>/<DEV_MANIFEST>, <app path>/<row's dev path>, and its own helper (session-helper/install.ts: helper/target/release).
+      const e = entry(j, leg)
+      const target = (p: string) => p.replace(/"/g, '').replace(/\$HELPER_DIR\b/g, e.helper_dir).replace(/\$A\b/g, 'out/main/helper/target')
+      expect(lines).toContain('A=out/main/helper/target')
+      const copies = lines.filter((l) => l.startsWith('cp ')).map((l) => target(l).split(/\s+/).slice(1))
+      expect(copies).toEqual([
+        [BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), `out/main/${hostHelperRowById(e.row)!.dev}`],
+        [DEV_MANIFEST, `out/main/${DEV_MANIFEST}`],
+        [BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), 'out/main/helper/target/release/aicc-helper'],
+      ])
+      expect(read('src/main/session-helper/install.ts')).toContain(": path.join(opts.appPath, 'helper', 'target', 'release', exe)")
+      expect(read('src/main/remote-helper/manifest.ts')).toContain('return { manifest: path.join(opts.appPath, ...DEV_MANIFEST.split(\'/\')), file: path.join(opts.appPath, ...row.dev.split(\'/\')) }')
+    }
+    // On Linux: Electron's sandbox let run, and the virtual display, D-Bus and the GNOME keyring (fact F21's recipe) installed.
+    const linux = linesOf(step('Build the app, and put the helpers beside it'))
+    expect(linux).toContain('sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0')
+    expect(linux).toContain('sudo apt-get install -y -q xvfb gnome-keyring dbus-x11')
+    // On a Mac, the copies keep the entry's ad hoc signature.
+    const macBuild = linesOf(macStep('Build the app, and put the helpers beside it'))
+    expect(macBuild).toContain('codesign --verify --strict "$A/$HELPER_DIR/aicc-helper"')
+    expect(macBuild).toContain('codesign --verify --strict "$A/release/aicc-helper"')
+  })
+
+  it('runs the spec under Playwright with retries off, one worker and a JSON report in the readings folder, each run followed by its own verdict (found by what it runs)', () => {
+    const count = (steps: Step[]) => steps.filter((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? ''))).length
+    expect(count(job.steps)).toBe(1)
+    expect(count(mac.steps)).toBe(1)
+    expect(playwrightProblems(job.steps)).toEqual([])
+    expect(playwrightProblems(mac.steps)).toEqual([])
+    const linuxRun = step('Run the app machine check, the real app on this runner')
+    const macRun = macStep('Run the app machine check, the real app on this runner')
+    expect(String(macRun.run).trim()).toBe(PW_COMMAND)
+    expect(String(linuxRun.run)).toContain(PW_COMMAND)
+    for (const s of [linuxRun, macRun]) {
+      expect(s.env?.REMOTE_HELPER_HOSTS).toBe(`${OUT_DIR}/hosts.json`)
+      expect(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(`${OUT_DIR}/playwright-app.json`)
+    }
+    expect(Object.keys(macRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
+    // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
+    // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
+    expect(linuxRun.env?.XDG_RUNTIME_DIR).toBe('${{ runner.temp }}/app-e2e/xdg')
+    expect(linesOf(step('Give the account a password of the run\'s for the app machine check'))).toContain('mkdir -p "$D/xdg"')
+    // On Linux: on a virtual display, in a D-Bus session of its own with a GNOME keyring unlocked from the keyring file (fact F21's recipe), Electron told it is on GNOME.
+    const linux = String(linuxRun.run).trim()
+    expect(linux.startsWith('xvfb-run -a --server-args="-screen 0 1920x1080x24" dbus-run-session -- sh -c \'')).toBe(true)
+    expect(linux).toContain('eval "$(gnome-keyring-daemon --unlock --components=secrets < "$REMOTE_APP_KEYRING_FILE")"; eval "$(gnome-keyring-daemon --start --components=secrets)"; export GNOME_KEYRING_CONTROL; export XDG_CURRENT_DESKTOP=GNOME; exec ')
+    expect(linuxRun.env).toMatchObject({ REMOTE_APP_PASSWORD_PORT: '2223', REMOTE_APP_SECRET_SERVICE: 'gnome-keyring', REMOTE_APP_PASSWORD_FILE: '${{ runner.temp }}/app-e2e/password', REMOTE_APP_KEYRING_FILE: '${{ runner.temp }}/app-e2e/keyring' })
+    // The password sshd on 2223 is the one the password check signs in to.
+    expect(step('Run the password sign-in check on the machine').env?.REMOTE_PASSWORD_PORT).toBe(linuxRun.env?.REMOTE_APP_PASSWORD_PORT)
+  })
+
+  it('goes red for each way a Playwright step or its verdict can be weakened (the sweep proved reachable)', () => {
+    const base = structuredClone(job.steps)
+    const at = base.findIndex((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? '')))
+    expect(at).toBeGreaterThan(0)
+    const mutate = (f: (steps: Step[], i: number) => void): string[] => {
+      const steps = structuredClone(base)
+      f(steps, at)
+      return playwrightProblems(steps)
+    }
+    expect(mutate(() => {})).toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', '') }), 'retries not set off').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=1') }), 'retries on').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=0 --retries=0') }), 'twice').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --workers=1', '') }), 'more workers').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('--reporter=list,json', '--reporter=list') }), 'no json report').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} || true` }), 'a failure swallowed').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} --pass-with-no-tests` }), 'zero tests pass').not.toEqual([])
+    expect(mutate((s, i) => { s[i]['continue-on-error' as keyof Step] = true as never }), 'the step may fail').not.toEqual([])
+    expect(mutate((s, i) => { s[i].env = { ...s[i].env, PLAYWRIGHT_JSON_OUTPUT_NAME: '/tmp/elsewhere/report.json' }; s[i + 1].env = { REPORT: '/tmp/elsewhere/report.json' } }), 'a report outside the readings folder').not.toEqual([])
+    expect(mutate((s, i) => { s.splice(i + 1, 1) }), 'no verdict step').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = 'success()' }), 'a verdict that skips after a red check').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = '${{ !cancelled() }}' }), 'a verdict on other entries').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].env = { REPORT: `${OUT_DIR}/another.json` } }), 'a verdict on another report').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = `${PW_VERDICT} || true` }), 'a verdict that cannot fail').not.toEqual([])
+    // A step that only names the spec, and runs nothing, is not a Playwright step: no false red.
+    expect(mutate((s, i) => { s.splice(i + 2, 0, { name: 'Show the report', run: 'cat "$REMOTE_HELPER_OUT/playwright-app.json"' }) })).toEqual([])
+  })
+
+  it('gives the account its passwords masked, through standard input and 0600 files only, never on a command line', () => {
+    const linux = linesOf(step('Give the account a password of the run\'s for the app machine check'))
+    expect(linux.slice(0, 3)).toEqual(['set -euo pipefail', 'umask 077', 'D="$RUNNER_TEMP/app-e2e"; mkdir -p "$D"'])
+    for (const l of [
+      'PW="$(openssl rand -hex 24)"', 'echo "::add-mask::$PW"', 'printf \'%s:%s\\n\' "$(whoami)" "$PW" | sudo chpasswd', 'printf \'%s\' "$PW" > "$D/password"',
+      'KP="$(openssl rand -hex 24)"', 'echo "::add-mask::$KP"', 'printf \'%s\' "$KP" > "$D/keyring"', 'unset PW KP',
+    ]) expect(linux, l).toContain(l)
+    // Each value is masked before anything else reads it.
+    expect(linux.indexOf('echo "::add-mask::$PW"')).toBe(linux.indexOf('PW="$(openssl rand -hex 24)"') + 1)
+    expect(linux.indexOf('echo "::add-mask::$KP"')).toBe(linux.indexOf('KP="$(openssl rand -hex 24)"') + 1)
+    const macPw = linesOf(macStep('Provision a password sshd beside it on the Mac (macos-arm64 entry)'))
+    expect(macPw.slice(0, 2)).toEqual(['set -euo pipefail', 'umask 077'])
+    expect(macPw.indexOf('echo "::add-mask::$PW"')).toBe(macPw.indexOf('PW="$(openssl rand -hex 24)"') + 1)
+    expect(macPw).toContain('printf \'%s\' "$PW" > "$D/password"')
+    // dscl takes the password on its standard input; passwd, if dscl does not take it, from expect reading the file.
+    expect(macPw).toContain('printf \'passwd /Users/%s %s\\n\' "$u" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true')
+    expect(macPw.some((l) => l.startsWith('sudo env PWFILE="$D/password" ME="$u" expect -c \'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME);'))).toBe(true)
+    // The variable is never a word of any command but the shell's own printf and the mask.
+    for (const [lines, v] of [[linux, 'PW'], [linux, 'KP'], [macPw, 'PW']] as const) {
+      for (const l of lines.filter((x) => x.includes(`$${v}`))) expect(l, l).toMatch(new RegExp(`^(echo "::add-mask::\\$${v}"|printf .*"\\$${v}"( \\| sudo chpasswd| > "\\$D/(password|keyring)")|unset PW( KP)?)$`))
+    }
+    expect(JSON.stringify([...job.steps, ...mac.steps])).not.toMatch(/dscl \. -passwd|chpasswd -e|sysadminctl[^\n]*-newPassword/)
+  })
+
+  it('on the macos-arm64 entry, provisions a password-only sshd on 2223 as the Linux job does (UsePAM yes, a Mac\'s), signs in with the password once before the check, and makes the passphrase key\'s alias on the job\'s key sshd', () => {
+    const s = macStep('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(s.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const lines = linesOf(s)
+    const config = /^printf '%s\\n' (.*) > "\$D\/sshd_config"$/.exec(lines.find((l) => l.endsWith('> "$D/sshd_config"')) ?? '')?.[1] ?? ''
+    for (const o of ['Port 2223', 'ListenAddress 127.0.0.1', 'PasswordAuthentication yes', 'PubkeyAuthentication no', 'KbdInteractiveAuthentication no', 'PermitEmptyPasswords no', 'UsePAM yes']) expect(config, o).toContain(`"${o}"`)
+    expect(lines).toContain('if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo \'PerSourcePenalties no\' >> "$D/sshd_config"; fi')
+    expect(lines).toContain('ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts')
+    expect(lines.some((l) => l.startsWith('signs_in() {') && l.includes('SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh ') && l.includes('-p 2223 "$u@127.0.0.1" '))).toBe(true)
+    // A throwaway account of the run's, made with dscl before its password is set (the runner's own holds a secure token: its password is not set without the old one).
+    expect(lines).toContain('u=aiccpw')
+    for (const l of ['sudo dscl . -create "/Users/$u"', 'sudo dscl . -create "/Users/$u" UniqueID "$uid"', 'sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"', 'sudo chown "$uid:20" "/Users/$u"']) expect(lines, l).toContain(l)
+    expect(lines.indexOf('sudo dscl . -create "/Users/$u"')).toBeLessThan(lines.findIndex((l) => l.startsWith('printf \'passwd /Users/%s')))
+    expect(lines.join('\n')).not.toMatch(/\$me\b|whoami/)
+    // Its login PATH has the fake CLI as claude, as the runner's has (second dispatch: its Check found no CLI).
+    expect(lines).toContain('sudo install -o "$u" -g staff -m 755 helper/target/remote-helper-e2e/aicc-fake-cli "/Users/$u/aicc-e2e-bin/claude"')
+    expect(lines.some((l) => l.includes('printf \'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\\n\' "$node_dir"; } | sudo tee "/Users/$u/.zprofile" >/dev/null'))).toBe(true)
+    expect(lines).toContain('sudo chown "$u:staff" "/Users/$u/.zprofile"')
+    // The passphrase key, as the Linux step makes it, its alias on this job's key sshd's port.
+    const linux = linesOf(step('Provision a password sshd beside it'))
+    for (const l of linux.filter((x) => /passphrase/.test(x) && !x.startsWith('printf \'Host aicc-passphrase'))) expect(lines, l).toContain(l)
+    expect(lines).toContain('printf \'Host aicc-passphrase\\n  HostName 127.0.0.1\\n  Port %s\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n  IdentityAgent none\\n\' "$PORT" "$D/passphrase-key" >> ~/.ssh/config')
+    // The check itself, and its verdict, as the Linux job runs them.
+    const check = macStep('Run the password sign-in check on the machine')
+    expect(check.run).toBe(step('Run the password sign-in check on the machine').run)
+    // The Linux step's values, and the account the step made.
+    expect(check.env).toEqual({ ...step('Run the password sign-in check on the machine').env, REMOTE_PASSWORD_USER: 'aiccpw' })
+    expect(String(check.run)).toContain('tests/live/remote-password.live.ts')
+    expect(macStep('Fail the password check when no test ran').env).toEqual(step('Fail the password check when no test ran').env)
+    // The check signs in that account, and reads its device folder as that account, there before Remove and gone after.
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live).toContain('user: process.env.REMOTE_PASSWORD_USER || hosts.user }')
+    expect(live).toContain("spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', ")
+    expect(live).toContain("expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)")
+    expect(live).toContain('expect(deviceFolderThere(machine.did)).toBe(false)')
+    // After the app check, and last, since it adds an account and a key the earlier checks do not expect.
+    expect(macAt('Provision a password sshd beside it')).toBeGreaterThan(macAt('Fail the app machine check'))
+  })
+
+  it('lists the app check (and on Linux the storage Electron used) in each entry\'s summary, read with the Playwright verdict', () => {
+    for (const [j, leg] of [[job, 'linux-x64'], [mac, 'macos-arm64']] as const) {
+      const lines = linesOf(j.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
+      expect(lines).toContain('pw() {')
+      expect(lines).toContain('said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?')
+      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+    }
+    expect(linesOf(step('List the checks the leg ran in its summary'))).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
+  })
+
+  // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
+  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, and the password in no reading', () => {
+    const spec = read(APP_SPEC)
+    expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
+    expect(spec).toContain("test.skip(!HOSTS, ")
+    expect(spec.match(/test\.skip\(/g)).toHaveLength(1)
+    expect(spec).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
+    // The Allow Multi Spawn page (a start with saved configs) marked as offered, or it covers the app (first dispatch: E1's click held behind it);
+    // the app closed as every isolated app is (a tree kill after a 5 s quit), or the worker's teardown waits on it.
+    expect(spec).toContain('multiSpawnIntroVersion: meta.setupVersion')
+    expect(spec).toContain('if (live) await closeIsolatedApp({ app: live.app, page: live.page, dataDir })')
+    // The saved password's config has an id of the app's own shape, or the credentials door refuses the save (fifth dispatch).
+    const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
+    expect(passwordId).toBeDefined()
+    expect(isAllowedCredentialKey(passwordId)).toBe(true)
+    // The Add list judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth dispatch).
+    expect(spec).toContain("const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)")
+    const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
+    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
+    expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
+    // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
+    for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
+    }
+    expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
+    expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")
+    expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
+    expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
+    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
+    for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+  })
+
+  it('the password check\'s live file says it runs on the macos-arm64 entry too, its askpass the leg\'s own helper', () => {
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live).not.toContain('the static Linux helper')
+    expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
+    expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
+  })
+
+  it('keeps the app\'s own storage choice under Playwright on Linux: the relaunch names a helper as the next -r after the loader\'s, which takes --password-store away (or drops it when appended later) and no other switch, in Electron\'s main process only', () => {
+    const spec = read(APP_SPEC)
+    expect(spec).toContain("const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')")
+    expect(spec).toContain("const keep = IS_LINUX ? ['-r', KEEP_STORE_CHOICE] : []")
+    expect(spec).toContain('args: [...keep, APP_PATH, ')
+    // Not through NODE_OPTIONS: Playwright deletes it from the environment it launches Electron with (fourth dispatch).
+    expect(spec).not.toContain('NODE_OPTIONS')
+    // Its readings say what the app's command line holds, and what a bare Electron reads in the same session (the control).
+    expect(spec).toContain("passwordStore: app.commandLine.getSwitchValue('password-store')")
+    expect(spec).toContain('asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false)')
+    // The helper itself, with a stand-in for Electron's command line.
+    const helper = resolve(ROOT, 'tests/e2e/helpers/keep-store-choice.cjs')
+    const req = createRequire(helper)
+    const electronPath = req.resolve('electron')
+    const was = { type: (process as { type?: string }).type, electron: req.cache[electronPath] }
+    /** Load the helper in a process of `type` over a command line that holds `before`, then append the loader's switch and another; what it holds then. */
+    const run = (type: string | undefined, before: Record<string, string>) => {
+      const switches = new Map(Object.entries(before))
+      const commandLine = {
+        hasSwitch: (name: string) => switches.has(name),
+        removeSwitch: (name: string) => { switches.delete(name) },
+        appendSwitch: (name: string, value?: string) => { switches.set(name, value ?? '') },
+      }
+      ;(process as { type?: string }).type = type
+      req.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { app: { commandLine } } } as never
+      delete req.cache[helper]
+      req(helper)
+      const after = Object.fromEntries(switches)
+      commandLine.appendSwitch('password-store', 'basic')
+      commandLine.appendSwitch('disable-sync', '')
+      return { after, then: Object.fromEntries(switches) }
+    }
+    try {
+      // After the loader (the spec's order): the switch it appended is taken away; the others stay.
+      expect(run('browser', { 'password-store': 'basic', 'no-first-run': '' })).toEqual({ after: { 'no-first-run': '' }, then: { 'no-first-run': '', 'disable-sync': '' } })
+      // Before it: the switch is dropped when it is appended.
+      expect(run('browser', {})).toEqual({ after: {}, then: { 'disable-sync': '' } })
+      // Not Electron's main process: nothing changed.
+      expect(run(undefined, { 'password-store': 'basic' })).toEqual({ after: { 'password-store': 'basic' }, then: { 'password-store': 'basic', 'disable-sync': '' } })
+    } finally {
+      ;(process as { type?: string }).type = was.type
+      if (was.electron) req.cache[electronPath] = was.electron
+      else delete req.cache[electronPath]
+      delete req.cache[helper]
+    }
+  })
+})
+
+// Fix round of the first review of steps L7.6 and L7.9 (plan 2.1.3-beta.30,
+// lane L7 part 2a): what the Mac's checks do not prove is said, a workflow
+// name is never cut by a YAML comment, and the Mac's password check, which
+// runs under Node after the build step has rebuilt the native modules for
+// Electron's ABI, loads none of them.
+
+/**
+ * The bare module names that the files reached from `root` load as they run:
+ * its value imports (`import x from`, `export ... from`, `import 'x'`,
+ * `import('x')`, `require('x')`), followed through every relative one. A
+ * type-only import (`import type`, `export type`) is erased and is neither
+ * counted nor followed. `readSource` gives a file's text by its absolute path,
+ * or undefined when there is no such file.
+ */
+function runtimeBareImports(root: string, readSource: (abs: string) => string | undefined): { bare: Set<string>; files: string[] } {
+  const bare = new Set<string>()
+  const files: string[] = []
+  const seen = new Set<string>()
+  const resolveRelative = (from: string, spec: string): string | undefined => {
+    const base = resolve(dirname(from), spec)
+    for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}/index.ts`]) {
+      if (readSource(c) !== undefined) return c
+    }
+    return undefined
+  }
+  const visit = (file: string): void => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const text = (readSource(file) ?? '').replace(/\r\n/g, '\n')
+    files.push(file)
+    const specs: string[] = []
+    for (const m of text.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/gm)) specs.push(m[1])
+    for (const m of text.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm)) specs.push(m[1])
+    for (const m of text.matchAll(/\b(?:import|require)\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(m[1])
+    for (const spec of specs) {
+      if (spec.startsWith('.')) {
+        const next = resolveRelative(file, spec)
+        if (next) visit(next)
+      } else bare.add(spec.replace(/^node:/, ''))
+    }
+  }
+  visit(root)
+  return { bare, files }
+}
+
+/**
+ * A block comment's text with its wrapped lines joined: each line break, with
+ * the " * " that leads the next line, becomes one space. A phrase that a
+ * negative check keeps out of a comment is matched against this, never against
+ * the raw lines, or the line break that wraps it lets it through.
+ */
+const joinWrappedComment = (comment: string): string => comment.replace(/(?:[ \t]*\r?\n[ \t]*\*?)+[ \t]*/g, ' ')
+
+/** What a name that the check below flags is to be made into. */
+const NAME_ADVICE = 'quote the name, or keep it on one line'
+
+/**
+ * The `name:` keys of a workflow's text (a step's, a job's, any other) that YAML
+ * may read as something other than what is written, as "line: why; quote the
+ * name, or keep it on one line". It does not model how YAML folds a plain value
+ * over lines: a wrap can land anywhere (mid-line, on the space before a " #",
+ * right after the key), and each shape that is modelled is one a wrap gets past.
+ * So a PLAIN name must hold its whole value on the key's own line:
+ *   (a) an empty value is flagged, and so is a next non-blank line that is
+ *       indented deeper than the key (a continuation, or a comment);
+ *   (b) a value that holds " #", or starts with "#", is flagged: YAML ends it there;
+ *   (c) for each plain name that passes (a), (b) and (d), the name js-yaml reads
+ *       must be the text on the key's line (a tag, an anchor, a number or a flow
+ *       value fails). The key lines are paired in order with the names js-yaml
+ *       reads, so a differing count is flagged too: a `name:` line inside a
+ *       script is no key;
+ *   (d) a next non-blank line that is a "#" line at or left of the key's column
+ *       (YAML ignores a comment's indentation, so it is no continuation to YAML)
+ *       is flagged when the "#" is followed directly by a non-space character (a
+ *       wrapped "#487)") or when the name opens more brackets than it closes (a
+ *       wrapped "(planning" whose rest is "# 487)"). A "# " comment line under a
+ *       balanced plain name is indistinguishable from an annotation in YAML and is
+ *       accepted by design.
+ * A quoted value (even one that continues) and a block scalar (`|`, `>`) are
+ * exempt from (a) to (d): their text is read as it is written.
+ */
+function plainNameFaults(workflow: string): string[] {
+  const lines = workflow.replace(/\r\n/g, '\n').split('\n')
+  const faults: Array<{ line: number; text: string }> = []
+  const keys: Array<{ line: number; value: string; checked: boolean }> = []
+  lines.forEach((text, i) => {
+    const key = /^([ \t]*)(-[ \t]+)?name:(?:[ \t]+(.*?))?[ \t]*$/.exec(text)
+    if (!key) return
+    const value = key[3] ?? ''
+    if (/^['"|>]/.test(value)) {
+      keys.push({ line: i + 1, value, checked: false })
+      return
+    }
+    let next = i + 1
+    while (next < lines.length && lines[next].trim() === '') next++
+    const keyColumn = key[1].length + (key[2]?.length ?? 0)
+    const nextText = next < lines.length ? lines[next].trimStart() : ''
+    const nextIndent = next < lines.length ? lines[next].length - nextText.length : 0
+    const deeper = next < lines.length && nextIndent > keyColumn
+    const opens = (value.match(/[([{]/g) ?? []).length
+    const closes = (value.match(/[)\]}]/g) ?? []).length
+    const wrappedComment = nextText.startsWith('#') && nextIndent <= keyColumn && (/^#\S/.test(nextText) || opens > closes)
+    const why =
+      value === '' ? 'has no value on its own line'
+      : deeper ? `goes on under its own line (${value})`
+      : /(?:^|[ \t])#/.test(value) ? `holds a " #", where YAML ends it (${value})`
+      : wrappedComment ? `has a "#" line under it that YAML drops, where the rest of the name may have wrapped (${nextText})`
+      : ''
+    if (why) faults.push({ line: i + 1, text: `${i + 1}: ${why}; ${NAME_ADVICE}` })
+    keys.push({ line: i + 1, value, checked: why === '' })
+  })
+  const read: unknown[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk)
+    else if (node !== null && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === 'name') read.push(v)
+        walk(v)
+      }
+    }
+  }
+  try {
+    walk(yaml.load(lines.join('\n')))
+  } catch (e) {
+    const at = (e as { mark?: { line: number } }).mark?.line ?? -1
+    faults.push({ line: at + 1, text: `${at + 1}: YAML cannot read the workflow: ${String((e as Error).message).split('\n')[0]}` })
+    return faults.sort((a, b) => a.line - b.line).map((f) => f.text)
+  }
+  if (read.length !== keys.length) {
+    faults.push({ line: 0, text: `0: ${keys.length} name: key line(s) in the text, ${read.length} name(s) read by YAML; a name: line inside a script or a flow mapping is not a key to YAML` })
+  } else {
+    keys.forEach((k, i) => {
+      if (k.checked && read[i] !== k.value) faults.push({ line: k.line, text: `${k.line}: is read by YAML as ${JSON.stringify(read[i])} (${k.value}); ${NAME_ADVICE}` })
+    })
+  }
+  return faults.sort((a, b) => a.line - b.line).map((f) => f.text)
+}
+
+describe('ci.yml: names read as they are written, and the Mac\'s password check (fix round of the first review of steps L7.6 and L7.9)', () => {
+  it('has no step or job name that YAML may read as cut: a plain (unquoted) name holds its whole value on its own line, with no " #" in it, or the Actions UI shows it cut', () => {
+    expect(plainNameFaults(read('.github/workflows/ci.yml'))).toEqual([])
+    // The password check's name, as YAML reads it, is the whole of it on both jobs.
+    for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
+  })
+
+  // Control fixtures for the name check: a workflow of one job, with one step's name lines (or the job's) in it.
+  const stepWith = (...nameLines: string[]): string => ['jobs:', '  a:', '    steps:', ...nameLines, '        run: echo hi'].join('\n')
+  const jobWith = (...jobLines: string[]): string => ['jobs:', '  a:', ...jobLines, '    steps:', '      - run: echo hi'].join('\n')
+  const stepName = (workflow: string): unknown => (yaml.load(workflow) as { jobs: { a: { steps: Array<{ name?: unknown }> } } }).jobs.a.steps[0].name
+  const fault = (line: number, why: string): string => `${line}: ${why}; ${NAME_ADVICE}`
+  const CUT = 'Run the password sign-in check on the machine (planning'
+  /** The fault for a "#" line under a name, at or left of the key's column, that may be the rest of a wrapped name. */
+  const hashLine = (line: number, text: string): string => fault(line, `has a "#" line under it that YAML drops, where the rest of the name may have wrapped (${text})`)
+
+  const wraps: Array<{ shape: string; lines: string[]; flagged: string }> = [
+    { shape: 'A, cut mid-line on the line it continues on', lines: ['      - name: Run the password sign-in check on the machine', '          (planning #487)'], flagged: fault(4, 'goes on under its own line (Run the password sign-in check on the machine)') },
+    { shape: 'B, the wrap lands on the space before the " #"', lines: ['      - name: Run the password sign-in check on the machine (planning', '          #487)'], flagged: fault(4, `goes on under its own line (${CUT})`) },
+    { shape: 'C, an empty key with the whole name on the line under it', lines: ['      - name:', '          Run the password sign-in check on the machine (planning #487)'], flagged: fault(4, 'has no value on its own line') },
+    { shape: 'D, shape B with the wrapped "#487)" at the key\'s own column, where YAML reads it as a comment', lines: ['      - name: Run the password sign-in check on the machine (planning', '        #487)'], flagged: hashLine(4, '#487)') },
+  ]
+  for (const w of wraps) {
+    it(`flags wrap shape ${w.shape}: YAML reads the name cut at "(planning"`, () => {
+      const workflow = stepWith(...w.lines)
+      expect(stepName(workflow)).toBe(CUT)
+      expect(plainNameFaults(workflow)).toEqual([w.flagged])
+    })
+  }
+
+  const exempt: Array<{ title: string; lines: string[]; name: string }> = [
+    { title: 'a clean one-line name', lines: ['      - name: Run the check (planning)'], name: 'Run the check (planning)' },
+    { title: 'a "#" with no space before it', lines: ['      - name: See issue#487 at https://example.test/a#b'], name: 'See issue#487 at https://example.test/a#b' },
+    { title: 'a double-quoted name that holds " #"', lines: ['      - name: "Run the check (planning #487)"'], name: 'Run the check (planning #487)' },
+    { title: 'a single-quoted name that holds " #"', lines: ["      - name: 'Run the check (planning #487)'"], name: 'Run the check (planning #487)' },
+    { title: 'a quoted name that continues on the next line', lines: ["      - name: 'Quoted and", "          continued # not a comment'"], name: 'Quoted and continued # not a comment' },
+    { title: 'a block-scalar name', lines: ['      - name: |', '          a block # scalar'], name: 'a block # scalar\n' },
+    { title: 'a folded block-scalar name', lines: ['      - name: >-', '          a folded # scalar'], name: 'a folded # scalar' },
+    { title: "a comment line at the key's own column under a name", lines: ['      - name: A comment line under it', '        # not a part of the name # at all'], name: 'A comment line under it' },
+    // YAML cannot tell this comment from the rest of a cut name; ci.yml has one (the annotation under the installer step's name). Accepted by design.
+    { title: "a spaced comment line at the key's own column under a balanced name that holds brackets", lines: ['      - name: Package the installer (release branches only)', '        # --config.npmRebuild=false: as the Windows tests do'], name: 'Package the installer (release branches only)' },
+    { title: 'a spaced comment line left of the key column under a balanced name', lines: ['      - name: Run the check (planning)', '      # a note about the step'], name: 'Run the check (planning)' },
+    { title: 'a name that opens a bracket it does not close, with no comment under it', lines: ['      - name: Run the check (planning'], name: 'Run the check (planning' },
+  ]
+  for (const e of exempt) {
+    it(`flags nothing for ${e.title}, which YAML reads as it is written`, () => {
+      const workflow = stepWith(...e.lines)
+      expect(stepName(workflow)).toBe(e.name)
+      expect(plainNameFaults(workflow)).toEqual([])
+    })
+  }
+
+  const others: Array<{ title: string; workflow: string; flagged: string[] }> = [
+    { title: 'a name that wraps whole onto a second line (read whole by YAML, but a wrap is not modelled)', workflow: stepWith('      - name: Wrapped but whole', '          across two lines'), flagged: [fault(4, 'goes on under its own line (Wrapped but whole)')] },
+    { title: 'a comment line under a name that is deeper than its key', workflow: stepWith('      - name: Whole name', '          # a comment, deeper than the key'), flagged: [fault(4, 'goes on under its own line (Whole name)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line at the key column under it', workflow: stepWith('      - name: Run the check (planning', '        # 487)'), flagged: [hashLine(4, '# 487)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line left of the key column under it', workflow: stepWith('      - name: Run the check [planning', '      # 487]'), flagged: [hashLine(4, '# 487]')] },
+    { title: 'a wrapped "#487)" left of the key column under a cut name', workflow: stepWith('      - name: Run the check (planning', '      #487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a wrapped "#487)" at column 0 under a cut name', workflow: stepWith('      - name: Run the check (planning', '#487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a wrapped "#487)" at the key column under a cut job name', workflow: jobWith('    name: Job check (planning', '    #487)'), flagged: [hashLine(3, '#487)')] },
+    { title: 'a comment glued to its "#" at the key column under a balanced name (read as a wrapped "#487)")', workflow: stepWith('      - name: Run the check (planning)', '        #487'), flagged: [hashLine(4, '#487')] },
+    { title: 'a wrapped "#487)" under a cut name after a blank line', workflow: stepWith('      - name: Run the check (planning', '', '        #487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a name with " #" on its own line', workflow: stepWith('      - name: Cut on its own line # a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut on its own line # a comment)')] },
+    { title: 'a name cut by a tab before the "#"', workflow: stepWith('      - name: Cut by a tab\t# a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut by a tab\t# a comment)')] },
+    { title: 'a name that starts with "#" (YAML reads it empty)', workflow: stepWith('      - name: #only a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (#only a comment)')] },
+    { title: 'a job name cut by a comment', workflow: jobWith('    name: Job # cut'), flagged: [fault(3, 'holds a " #", where YAML ends it (Job # cut)')] },
+    { title: 'a job name with an empty value', workflow: jobWith('    name:'), flagged: [fault(3, 'has no value on its own line')] },
+    { title: 'a name with an anchor, which YAML reads without it', workflow: stepWith('      - name: &tag Tagged'), flagged: [fault(4, 'is read by YAML as "Tagged" (&tag Tagged)')] },
+    { title: 'a name that YAML reads as a number', workflow: stepWith('      - name: 2026'), flagged: [fault(4, 'is read by YAML as 2026 (2026)')] },
+  ]
+  for (const o of others) {
+    it(`flags ${o.title}`, () => {
+      expect(plainNameFaults(o.workflow)).toEqual(o.flagged)
+    })
+  }
+
+  it('flags a workflow that YAML cannot read, and a name: line that YAML does not read as a key', () => {
+    expect(plainNameFaults(stepWith('      - name: Foo: bar'))).toEqual([expect.stringMatching(/^4: YAML cannot read the workflow: /)])
+    expect(plainNameFaults(['jobs:', '  a:', '    steps:', '      - run: |', '          name: inside a script', '          echo hi'].join('\n'))).toEqual([
+      '0: 1 name: key line(s) in the text, 0 name(s) read by YAML; a name: line inside a script or a flow mapping is not a key to YAML',
+    ])
+  })
+
+  it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {
+    const rebuilt = /onlyModules: \[([^\]]*)\]/.exec(String(macStep('Build the app, and put the helpers beside it').run))?.[1]
+    const native = [...String(rebuilt).matchAll(/'([^']+)'/g)].map((m) => m[1])
+    expect(native).toEqual(['node-pty', 'better-sqlite3'])
+    // The check runs after that step, on the same entry.
+    expect(macAt('Run the password sign-in check on the machine')).toBeGreaterThan(macAt('Build the app, and put the helpers beside it'))
+    const live = resolve(ROOT, 'tests/live/remote-password.live.ts')
+    const reached = runtimeBareImports(live, (abs) => { try { return readFileSync(abs, 'utf-8') } catch { return undefined } })
+    // The walk reads the check's own sources, not nothing (it reached the app's askpass and the host tools).
+    expect(reached.files.map((f) => f.replace(/\\/g, '/').replace(/^.*\/(?=src\/|tests\/)/, ''))).toEqual(expect.arrayContaining(['tests/live/remote-password.live.ts', 'src/main/remote-helper/askpass.ts', 'tests/live/host-tools.ts']))
+    expect([...reached.bare].filter((m) => native.includes(m))).toEqual([])
+    // Its step names the hazard where the next person reads it.
+    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty and better-sqlite3 for Electron')
+  })
+
+  it('the import walk can see a native module: a value import is found through a chain of relative ones, a type-only import is not', () => {
+    const tree: Record<string, string> = {
+      '/r/a.ts': "import { b } from './b'\nimport type { IPty } from 'node-pty'\n",
+      '/r/b.ts': "export * from './c/index'\nexport type { X } from 'better-sqlite3'\n",
+      '/r/c/index.ts': "import fs from 'node:fs'\nconst db = await import('better-sqlite3')\n",
+    }
+    const read1 = (abs: string) => tree[abs.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')]
+    const got = runtimeBareImports('/r/a.ts', read1)
+    expect([...got.bare].sort()).toEqual(['better-sqlite3', 'fs'])
+    expect(got.files).toHaveLength(3)
+    const typeOnly = runtimeBareImports('/r/a.ts', (abs) => (abs.replace(/\\/g, '/').endsWith('/a.ts') ? "import type { IPty } from 'node-pty'\nimport { b } from './b'\n" : "export type { X } from 'better-sqlite3'\n"))
+    expect([...typeOnly.bare]).toEqual([])
+  })
+
+  it('the wrapped-comment join lets a negative check see a claim that a comment wraps across lines (the spec\'s old header cut it after "macOS app")', () => {
+    const old = " * permission (localhost is exempt, #448); a saved password on a macOS app\n * machine (the macOS job's password check, under Node: plan step L7.9).\n"
+    const claim = /a saved password on a macOS app machine \(the macOS job's password check/
+    expect(claim.test(old), 'the raw lines hide it').toBe(false)
+    expect(claim.test(joinWrappedComment(old)), 'the joined text shows it').toBe(true)
+    expect(joinWrappedComment('/**\r\n * one\r\n *   two\r\n *\r\n * three')).toBe('/** one two three')
+  })
+
+  it('says the app\'s read of a saved password from the macOS Keychain is not proved in CI: the spec\'s header, the check\'s header and the Mac entry\'s summary, with Playwright\'s mock keychain as the reason', () => {
+    const spec = read(APP_SPEC)
+    const header = joinWrappedComment(spec.slice(0, spec.indexOf('*/')))
+    expect(header).toContain("the app's read of a saved password from the macOS Keychain")
+    expect(header).toContain('not proved in CI')
+    expect(header).not.toMatch(/a saved password on a macOS app machine \(the macOS job's password check/)
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live.slice(0, live.indexOf('*/'))).toContain("does not prove the app's read of a saved password from the macOS Keychain")
+    const lines = linesOf(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
+    expect(lines.some((l) => l.startsWith("echo '- not proved on a Mac entry: ") && l.includes('read of a saved password from the Keychain') && l.includes('mock keychain'))).toBe(true)
+    // The reason holds: Playwright's Electron loader gives every app it launches the mock keychain, and the check hands the askpass its password itself.
+    expect(read('node_modules/playwright-core/lib/server/electron/loader.js')).toContain('"--use-mock-keychain"')
+    expect(live).toContain('password: (t) => (!typed && ')
   })
 })

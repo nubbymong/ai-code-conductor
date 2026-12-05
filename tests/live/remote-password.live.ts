@@ -6,7 +6,12 @@
  * helper/src/askpass.rs, as SSH_ASKPASS).
  *
  * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml, after
- * the device, review and paste checks: a second localhost sshd on the
+ * the device, review and paste checks, and (plan 2.1.3-beta.30, step L7.9)
+ * the `remote-helper-e2e-macos` job's macos-arm64 entry, after its app
+ * machine check, the direct proof of the app's askpass on macOS (step L4.1).
+ * It does not prove the app's read of a saved password from the macOS Keychain:
+ * the askpass broker is given the password here, and the real app under
+ * Playwright runs with a mock keychain. It uses a second localhost sshd on the
  * runner, on its own port, with password sign-in on and key sign-in off,
  * its host key known here (ssh-keyscan) and the account's password a random
  * one of the run's, in a file only the account reads. It is not part of any
@@ -18,11 +23,17 @@
  *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... });
  *                           its host and user, with REMOTE_PASSWORD_PORT
  *   REMOTE_PASSWORD_PORT    the password sshd's port
+ *   REMOTE_PASSWORD_USER    the account the password sshd signs in, when not the hosts
+ *                           file's (optional): the macOS job's throwaway one, since the
+ *                           runner's own account holds a secure token there and its
+ *                           password is not set without the old one. Its device folder
+ *                           is then read as that account (sudo -n -H -u)
  *   REMOTE_PASSWORD_FILE    a file holding the account's password (0600); the
  *                           password is read from it here and is never in an
  *                           argument, a variable, a log line or a reading
- *   REMOTE_HELPER_BIN       the static Linux helper: the program ssh runs as its askpass,
- *                           and the helper Add installs
+ *   REMOTE_HELPER_BIN       the leg's own helper (its row's build: the static Linux one, or
+ *                           the Mac one signed ad hoc): the program ssh runs as its
+ *                           askpass, and the helper Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_PASSPHRASE_HOST  an ~/.ssh/config alias of the key sshd that offers one key only,
  *                           a key with a passphrase (the job makes both)
@@ -64,7 +75,7 @@
  * dispatch's Remove failed on the wrong password a red step left saved).
  *
  * What it cannot reach (each named in the job's comment): the Windows ssh
- * client and the app's named pipe (the CI runner is Linux: the unit tests
+ * client and the app's named pipe (the CI runners are Linux and macOS: the unit tests
  * hold the pipe's server; the helper's Windows askpass is compiled and unit
  * tested by the Helper job), an app folder whose name has a letter outside
  * ASCII (given to ssh by its 8.3 short name; unit tested with cmd.exe's
@@ -153,11 +164,21 @@ async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void
 const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true } }]
 
 const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
+
+/** Whether the machine's device folder is in the password account's home: this
+ *  account's own, or (the macOS job's throwaway account) read as that account. */
+function deviceFolderThere(did: string): boolean {
+  if (target.user === os.userInfo().username) return fs.existsSync(path.join(os.homedir(), '.aicc', did))
+  const r = spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', 'if [ -d "$HOME/.aicc/$1" ]; then echo THERE; else echo GONE; fi', 'sh', did], { encoding: 'utf8', timeout: 30_000 })
+  const said = String(r.stdout).trim()
+  if (said !== 'THERE' && said !== 'GONE') throw new Error(`the device folder of ${target.user} could not be read: ${String(r.stderr).slice(0, 300)}`)
+  return said === 'THERE'
+}
 const ssh = () => 'ssh'
 
 beforeAll(async () => {
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string; port: number }
-  target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: hosts.user }
+  target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: process.env.REMOTE_PASSWORD_USER || hosts.user }
   ppTarget = { host: need('REMOTE_PASSPHRASE_HOST'), port: Number(hosts.port), user: hosts.user }
   passphrase = fs.readFileSync(need('REMOTE_PASSPHRASE_FILE'), 'utf8').replace(/\r?\n$/, '')
   if (passphrase.length < 16) throw new Error('the passphrase file holds no passphrase of the run')
@@ -431,9 +452,10 @@ describe('password sign-in through the session helper (planning #487)', () => {
   })
 
   it('Remove takes it away: its device folder is gone', async () => {
+    expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)
     const r = await machines.remove(machine.did)
     note('remove', r)
     expect(r.ok, JSON.stringify(r)).toBe(true)
-    expect(fs.existsSync(path.join(os.homedir(), '.aicc', machine.did))).toBe(false)
+    expect(deviceFolderThere(machine.did)).toBe(false)
   })
 })
