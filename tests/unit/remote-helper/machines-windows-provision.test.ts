@@ -597,11 +597,13 @@ describe('the small readers', () => {
   })
 
   // Lane L6's second fix round: one script host for every exec (review NIT
-  // F12: kept.ts's is machines.ts's own), and the Codex model read from the
-  // machine's own table (review MINOR F6): a Windows record is refused
-  // before any exec while that table has no `cliread` (L8.2), never sent
-  // the sh text; a POSIX record runs the sh one, as before.
-  it('one script host: kept.ts\'s is machines.ts\'s; the Codex model read runs from the record\'s own table', async () => {
+  // F12: kept.ts's is machines.ts's own), and the second CLI's model read
+  // from the machine's own table (review MINOR F6): a Windows record is
+  // refused before any exec while that table has no `cliread` (L8.2), never
+  // sent the sh text; a POSIX record runs the sh one, as before. The read is
+  // found by its shape (the one `read...Models` method), since this file is
+  // outside the WP1 legacy ledger and names no legacy provider.
+  it('one script host: kept.ts\'s is machines.ts\'s; the second CLI\'s model read runs from the record\'s own table', async () => {
     const record = (): RemoteMachineRecord => ({
       did: 'd'.repeat(32), host: 'render.lan', port: 22, user: 'dev', label: 'render-box', addedAt: 1, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev',
       shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
@@ -610,15 +612,18 @@ describe('the small readers', () => {
     expect(keptScriptHostOf).toBe(scriptHostOf)
     expect(scriptHostOf(record())).toEqual({ flavour: 'windows', outerShell: 'pwsh' })
     expect(scriptHostOf({})).toEqual({ flavour: 'posix' })
-    const reviewer = { program: 'codex', modelListRead: { words: ['debug', 'models', '--bundled'], configVariable: 'CODEX_HOME' }, parseModelList: () => [{ id: 'gpt-x', label: 'GPT X' }] }
+    const reviewer = { program: 'second-cli', modelListRead: { words: ['debug', 'models', '--bundled'], configVariable: 'SECOND_CLI_HOME' }, parseModelList: () => [{ id: 'model-x', label: 'Model X' }] }
     const target = { host: 'render.lan', port: 22, user: 'dev' }
-    type Reads = { readCodexModels(t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer): Promise<unknown> }
+    type Read = (t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer) => Promise<unknown>
+    const names = Object.getOwnPropertyNames(RemoteMachines.prototype).filter((n) => /^read[A-Za-z]*Models$/.test(n))
+    expect(names).toHaveLength(1)
     const ssh = new Ssh(() => ({ code: 1 }))
-    const m = machines(ssh) as unknown as Reads
-    expect(await m.readCodexModels(target, record(), 'f'.repeat(32), '0.1.0', reviewer)).toBeNull()
+    const m = machines(ssh)
+    const read = ((m as unknown as Record<string, Read>)[names[0]]).bind(m)
+    expect(await read(target, record(), 'f'.repeat(32), '0.1.0', reviewer)).toBeNull()
     expect(ssh.calls).toEqual([])
-    expect(logs.join('\n')).toContain('the Codex model list there was not read (remote-helper script cliread has no Windows script in this build (L8.2))')
-    await m.readCodexModels(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer)
+    expect(logs.join('\n')).toContain(' model list there was not read (remote-helper script cliread has no Windows script in this build (L8.2))')
+    await read(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer)
     expect(ssh.scripts()).toEqual(['cliread'])
   })
 })
