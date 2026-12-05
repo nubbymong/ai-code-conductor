@@ -285,9 +285,9 @@ describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s s
 // has no tmux (the usual path starts its tabs with none, ssh-tmux.ts), so no
 // session of its is under tmux to keep a tab on the usual path for: a restored
 // tab with no mark, and a Restart of a tab started on the usual path, are
-// routed past the three standing rules there. (Until plan lane L6 builds a
-// Windows launch, the launch that follows refuses and the tab takes the usual
-// path with that reason, said on the tab; never with a standing reason.)
+// routed past the three standing rules there. From plan lane L6 (L5's
+// hand-off 5), which builds the Windows launch, such a tab goes through the
+// helper: no node-pty, and no usual-path line at all.
 describe('a Windows machine: no session there is under tmux', () => {
   const { logind: _none, ...posix } = MACHINE
   const WINDOWS: RemoteMachineRecord = {
@@ -295,11 +295,14 @@ describe('a Windows machine: no session there is under tmux', () => {
     claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
   }
   const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
-  /** The tab was routed past the standing rules: through the helper, or the usual path for a later reason. */
+  /** The tab was routed past the standing rules, through the helper (plan
+   *  lane L6; L5's hand-off 5): node-pty got nothing, and no usual-path line. */
   const pastStanding = (id: string, got: unknown): void => {
     const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
     for (const why of STANDING) expect(said, said).not.toContain(why)
-    expect(got === null || said.includes(`${id}: the usual SSH path, because `), said).toBe(true)
+    expect(got, said).toBeNull()
+    expect(said, said).not.toContain(`${id}: the usual SSH path, because `)
+    expect(isRemoteHelperTab(id), said).toBe(true)
   }
 
   it('a restored SSH Persistent tab with no mark is not kept on the usual path for a tmux session', () => {
