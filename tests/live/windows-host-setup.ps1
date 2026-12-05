@@ -227,12 +227,26 @@ function New-Key([string] $Role) {
 
 # One process started as the account with its profile loaded (the second
 # recipe): the profile is made then, and its folder named by the name the
-# account has at that moment.
+# account has at that moment. The name and its machine go to .NET as they
+# are (CreateProcessWithLogonW): a PSCredential would read `machine\name`
+# itself first.
 function New-Profile($Account) {
-  $cred = New-Object System.Management.Automation.PSCredential(($env:COMPUTERNAME + '\' + $Account.name), $Account.secure)
-  $p = Start-Process -FilePath (Join-Path $Sys32 'cmd.exe') -ArgumentList '/c', 'exit 0' -Credential $cred -LoadUserProfile -WorkingDirectory $Sys32 -WindowStyle Hidden -Wait -PassThru
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = Join-Path $Sys32 'cmd.exe'
+  $psi.Arguments = '/c exit 0'
+  $psi.WorkingDirectory = $Sys32
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.UserName = $Account.user
+  $psi.Domain = $env:COMPUTERNAME
+  $psi.Password = $Account.secure
+  $psi.LoadUserProfile = $true
+  $p = [Diagnostics.Process]::Start($psi)
+  if (-not $p.WaitForExit(120000)) { throw "the process started as $($Account.role) did not end in 2 minutes" }
   if ($p.ExitCode -ne 0) { throw "the process started as $($Account.role) exited $($p.ExitCode)" }
-  return Get-ProfilePath $Account.sid
+  $folder = Get-ProfilePath $Account.sid
+  if (-not $folder) { throw "the process started as $($Account.role) ended, and no profile is listed for it" }
+  return $folder
 }
 
 # The same, but a refusal is a reading and not the end of the set-up: the

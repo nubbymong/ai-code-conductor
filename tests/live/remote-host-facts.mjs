@@ -175,7 +175,10 @@ function setShell(shell) {
   return true
 }
 
-/** The name of the process that started the wrapper's powershell.exe: the outer shell that ran. */
+/** The name of the process that started the wrapper's powershell.exe: the outer shell that ran.
+ *  Read as the administrator account: the parent comes from WMI, which a
+ *  standard account's ssh logon is refused ("Access denied", run
+ *  47488515976), and DefaultShell is the machine's, the same for each account. */
 async function outerShell(a) {
   const s = script("$pp = ([wmi]('Win32_Process.Handle=''' + $PID + '''')).ParentProcessId; [Console]::Out.WriteLine('AICC-OUTER ' + [Diagnostics.Process]::GetProcessById($pp).ProcessName)")
   const r = await run(a, s)
@@ -270,7 +273,7 @@ async function f1() {
   const std = acct('standard')
   const setup = JSON.parse(readFileSync(join(need('FACTS_OUT'), 'setup.json'), 'utf8'))
   const ok = (r) => r.code === 0 && r.exit?.status === 0
-  const s = () => script("[Console]::Out.WriteLine('AICC-UP')")
+  const s = () => script("[Console]::Out.WriteLine('AICC-UP yes')")
   const keyOn22 = await run(std, s())
   const keyOn2223 = await run(std, s(), { port: hosts.passwordPort })
   const pwOn2223 = await run(std, s(), { port: hosts.passwordPort, password: true })
@@ -550,9 +553,10 @@ async function f2Shell(std) {
   const r = {}
   const enc = {}
   for (const want of ['mid', 'end-slash', 'end-plus']) {
-    const s = shaped("[Console]::Out.WriteLine('AICC-SHAPED')", want)
+    // A tag with a word after it: `field` reads `<tag> <value>` lines only.
+    const s = shaped("[Console]::Out.WriteLine('AICC-SHAPED came')", want)
     const x = await ssh(std, wrapper(s.b64))
-    enc[want] = { ok: field(x.out, 'AICC-SHAPED').length === 1 && exitLine(x.err, s.nonce)?.status === 0, ssh: x.code, tail: s.b64.slice(-6) }
+    enc[want] = { ok: field(x.out, 'AICC-SHAPED')[0] === 'came' && exitLine(x.err, s.nonce)?.status === 0, ssh: x.code, tail: s.b64.slice(-6) }
   }
   r.encodings = enc
   const con = await run(std, script(CONSOLE))
@@ -596,29 +600,107 @@ function pattern(size) {
   return b
 }
 
-async function f4Shell(std, data) {
+/** F4's reading of the exec's standard input handle: its file type and its
+ *  mode bits (FILE_SYNCHRONOUS_IO_ALERT 0x10, _NONALERT 0x20; neither: the
+ *  handle is for overlapped reads), which .NET's own reads do not take. */
+const STDIN_MODE = [
+  "$src = 'using System; using System.Runtime.InteropServices; public static class AiccStdin { [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n); [DllImport(\"kernel32.dll\")] public static extern int GetFileType(IntPtr h); [StructLayout(LayoutKind.Sequential)] public struct Io { public IntPtr Status; public IntPtr Info; } [DllImport(\"ntdll.dll\")] public static extern int NtQueryInformationFile(IntPtr h, out Io io, out int mode, int len, int cls); public static string Read() { IntPtr h = GetStdHandle(-10); Io io; int mode; int st = NtQueryInformationFile(h, out io, out mode, 4, 16); return GetFileType(h) + \" \" + st.ToString(\"x\") + \" \" + mode.ToString(\"x\"); } }'",
+  'Add-Type -TypeDefinition $src',
+  "[Console]::Out.WriteLine('AICC-STDIN ' + [AiccStdin]::Read())",
+]
+const readStdinMode = (out) => {
+  const [type, status, mode] = (field(out, 'AICC-STDIN')[0] ?? '').split(' ')
+  if (mode === undefined) return null
+  const m = parseInt(mode, 16)
+  return { fileType: Number(type) === 3 ? 'pipe' : `type ${type}`, ntStatus: status, mode, reads: m & 0x30 ? 'synchronous' : 'overlapped' }
+}
+
+const HASH_LINE = "$null = $h.TransformFinalBlock([Array]::CreateInstance([byte], 0), 0, 0); [Console]::Out.WriteLine('AICC-HASH ' + $n + ' ' + [BitConverter]::ToString($h.Hash).Replace('-', '').ToLowerInvariant())"
+/** The script says it is ready before it reads a byte, then how far it came after each 256 KiB. */
+const UPLOAD_READERS = {
+  lines: [
+    "[Console]::Out.WriteLine('AICC-READY lines')",
+    '$r = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)',
+    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0; $next = 262144',
+    "while ($true) { $l = $r.ReadLine(); if ($null -eq $l) { break }; $l = $l.Trim(); if ($l.Length -eq 0) { continue }; $b = [Convert]::FromBase64String($l); $null = $h.TransformBlock($b, 0, $b.Length, $null, 0); $n += $b.Length; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }",
+    HASH_LINE,
+  ],
+  raw: [
+    "[Console]::Out.WriteLine('AICC-READY raw')",
+    '$in = [Console]::OpenStandardInput(); $buf = [Array]::CreateInstance([byte], 65536)',
+    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0; $next = 262144',
+    "while (($k = $in.Read($buf, 0, $buf.Length)) -gt 0) { $null = $h.TransformBlock($buf, 0, $k, $null, 0); $n += $k; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }",
+    HASH_LINE,
+  ],
+}
+const base64Lines = (data) => {
   const lines = []
   for (let i = 0; i < data.length; i += 3072) lines.push(data.subarray(i, i + 3072).toString('base64'))
-  const b64 = Buffer.from(`${lines.join('\n')}\n`, 'ascii')
-  const read64 = [
-    '$r = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)',
-    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0',
-    'while ($true) { $l = $r.ReadLine(); if ($null -eq $l) { break }; $l = $l.Trim(); if ($l.Length -eq 0) { continue }; $b = [Convert]::FromBase64String($l); $null = $h.TransformBlock($b, 0, $b.Length, $null, 0); $n += $b.Length }',
-    "$null = $h.TransformFinalBlock([Array]::CreateInstance([byte], 0), 0, 0); [Console]::Out.WriteLine('AICC-HASH ' + $n + ' ' + [BitConverter]::ToString($h.Hash).Replace('-', '').ToLowerInvariant())",
-  ]
-  const readRaw = [
-    '$in = [Console]::OpenStandardInput(); $buf = [Array]::CreateInstance([byte], 65536)',
-    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0',
-    'while (($k = $in.Read($buf, 0, $buf.Length)) -gt 0) { $null = $h.TransformBlock($buf, 0, $k, $null, 0); $n += $k }',
-    "$null = $h.TransformFinalBlock([Array]::CreateInstance([byte], 0), 0, 0); [Console]::Out.WriteLine('AICC-HASH ' + $n + ' ' + [BitConverter]::ToString($h.Hash).Replace('-', '').ToLowerInvariant())",
-  ]
-  const want = sha256(data)
-  const one = async (body, input) => {
-    const x = await run(std, script(body), { input, ms: 180_000 })
-    const [n, h] = (field(x.out, 'AICC-HASH')[0] ?? '').split(' ')
-    return { right: h === want, bytes: Number(n) || null, ...brief(x) }
-  }
-  return { base64Lines: await one(read64, b64), rawBytes: await one(readRaw, data) }
+  return Buffer.from(`${lines.join('\n')}\n`, 'ascii')
+}
+
+/** One upload round. Unless `early`, nothing is written before the script's
+ *  ready line; then the input with back-pressure, then its end. The round
+ *  ends at the hash line, or when no output came for 20 s, and says how far
+ *  the script read (its last AICC-GOT) and whether the writes stalled. */
+function uploadRound(std, reader, data, early) {
+  const input = reader === 'lines' ? base64Lines(data) : data
+  return new Promise((resolve) => {
+    const s = script(UPLOAD_READERS[reader])
+    const t0 = Date.now()
+    const child = sshSpawn(std, wrapper(encode(s.text)))
+    const out = []
+    const err = []
+    let text = ''
+    let last = Date.now()
+    let closed = false
+    child.stdout.on('data', (d) => { out.push(d); text += d.toString('latin1'); last = Date.now() })
+    child.stderr.on('data', (d) => err.push(d))
+    child.stdin.on('error', () => {})
+    const result = { reader, size: data.length, early }
+    const kill = setTimeout(() => { result.timedOut = true; child.kill() }, 240_000)
+    child.on('close', (code) => {
+      closed = true
+      clearTimeout(kill)
+      const all = Buffer.concat(out)
+      const got = field(all, 'AICC-GOT').map(Number)
+      const [n, h] = (field(all, 'AICC-HASH')[0] ?? '').split(' ')
+      resolve({ ...result, right: h === sha256(data), bytes: n === undefined ? null : Number(n), lastGot: got.length ? got[got.length - 1] : 0, ssh: code, line: exitLine(Buffer.concat(err), s.nonce)?.status ?? null, err: err.length ? shown(Buffer.concat(err), 300) : undefined, ms: Date.now() - t0 })
+    })
+    const until = async (ok, ms, idle) => {
+      const t = Date.now()
+      for (;;) {
+        if (ok()) return true
+        if (closed || Date.now() - t > ms || (idle && Date.now() - last > idle)) return false
+        await sleep(50)
+      }
+    }
+    ;(async () => {
+      if (!early) {
+        result.ready = await until(() => text.includes('AICC-READY'), 30_000)
+        if (!result.ready) { child.kill(); return }
+      }
+      for (let i = 0; i < input.length && !closed; i += 65536) {
+        if (!child.stdin.write(input.subarray(i, i + 65536))) {
+          const drained = await Promise.race([new Promise((r) => child.stdin.once('drain', () => r(true))), sleep(20_000).then(() => false)])
+          if (!drained) { result.stalledAt = i; break }
+        }
+      }
+      child.stdin.end()
+      if (!(await until(() => text.includes('AICC-HASH'), 120_000, 20_000)) && !closed) { result.idleEnd = true; child.kill() }
+    })()
+  })
+}
+
+async function f4Shell(std, data) {
+  const mode = await run(std, script(STDIN_MODE))
+  const small = data.subarray(0, 64 * 1024)
+  const rounds = []
+  for (const reader of ['lines', 'raw']) for (const d of [small, data]) rounds.push(await uploadRound(std, reader, d, false))
+  // As the first measuring did it (run 47488515976): 64 KiB of lines written at once, before the script reads.
+  rounds.push(await uploadRound(std, 'lines', small, true))
+  const big = (reader) => rounds.find((x) => x.reader === reader && x.size === data.length && !x.early)
+  return { stdin: readStdinMode(mode.out) ?? { none: brief(mode) }, rounds, base64Lines: big('lines'), rawBytes: big('raw') }
 }
 
 /** One bridge-shaped round: warm-up, one byte timed, 4 MiB both ways, then
@@ -681,10 +763,10 @@ function echoRound(std, form, status, data) {
 
 async function f7Shell(std) {
   const probe = async (k) => {
-    const s = script(["[Console]::Out.WriteLine('AICC-LEN-OK')", `# ${'x'.repeat(k)}`])
+    const s = script(["[Console]::Out.WriteLine('AICC-LEN-OK yes')", `# ${'x'.repeat(k)}`])
     const command = wrapper(encode(s.text))
     const x = await ssh(std, command, { ms: 60_000 })
-    return { ok: field(x.out, 'AICC-LEN-OK').length === 1, length: command.length, says: shown(Buffer.concat([x.out, x.err]), 160) }
+    return { ok: field(x.out, 'AICC-LEN-OK')[0] === 'yes', length: command.length, says: shown(Buffer.concat([x.out, x.err]), 160) }
   }
   let lo = 0
   let hi = 16_000
@@ -700,7 +782,7 @@ async function f7Shell(std) {
     else { hi = mid; bad = p }
   }
   const good = await probe(lo)
-  return { longest: good.length, firstRefused: bad.length, refusedSays: bad.says, scriptText: script(["[Console]::Out.WriteLine('AICC-LEN-OK')", `# ${'x'.repeat(lo)}`]).text.length }
+  return { longest: good.length, firstRefused: bad.length, refusedSays: bad.says, scriptText: script(["[Console]::Out.WriteLine('AICC-LEN-OK yes')", `# ${'x'.repeat(lo)}`]).text.length }
 }
 
 async function perShell() {
@@ -716,7 +798,7 @@ async function perShell() {
         for (const o of [f2, f4, f51, f7]) o[shell.name] = { notOnImage: shell.path }
         continue
       }
-      const outer = await outerShell(std)
+      const outer = await outerShell(acct('administrator'))
       const guard = async (o, f) => { try { o[shell.name] = { outer, ...(await f()) } } catch (err) { o[shell.name] = { outer, error: String(err?.stack ?? err).slice(0, 600) } } }
       await guard(f2, () => f2Shell(std))
       await guard(f4, () => f4Shell(std, data))
@@ -764,7 +846,8 @@ async function measure() {
     return { answer: shellAnswer(shells[key], say), detail: { imageDefaultShell, ...shells[key] } }
   })
   await each('F2', 'f2', (v) => `${v.outer}: ${v.verdict}`)
-  await each('F4', 'f4', (v) => `${v.outer}: base64 lines ${v.base64Lines.right ? 'right' : 'wrong'}, raw bytes ${v.rawBytes.right ? 'right' : 'wrong'} (a reading)`)
+  const upload = (x) => (x.right ? `right in ${x.ms} ms` : `wrong (${x.ready === false ? 'no ready line; ' : ''}read ${x.lastGot} of ${x.size}${x.stalledAt === undefined ? '' : `, writes stalled at ${x.stalledAt}`}${x.idleEnd ? ', no output for 20 s' : ''})`)
+  await each('F4', 'f4', (v) => `${v.outer}: standard input ${v.stdin.reads ? `${v.stdin.fileType}, ${v.stdin.reads}` : 'unread'}; 4 MiB as base64 lines ${upload(v.base64Lines)}; raw bytes ${upload(v.rawBytes)} (a reading); 64 KiB as lines ${upload(v.rounds[0])}, written before the script read ${upload(v.rounds[4])}`)
   await each('F5.1', 'f51', (v) => `${v.outer}: ${v.rounds.map((x) => `form ${x.form} status ${x.status}: ${x.exact ? 'exact' : `not exact (${x.received} bytes back, first mismatch ${x.firstMismatch})`}, one byte back ${x.promptMs === null ? 'never' : `in ${x.promptMs} ms`}, end line ${x.endLine}`).join(', ')}`)
   await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
 }

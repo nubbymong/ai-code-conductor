@@ -1662,4 +1662,20 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(f21[pw + 1]).toBe('echo "::add-mask::$pw"')
     for (const l of f21.slice(pw + 2).filter((x) => x.includes('$pw'))) expect(l, l).toMatch(/^with=\$\(printf '%s' "\$pw" \| /)
   })
+
+  it('reads what it measured: each tagged line the scripts write carries a value, the outer shell is read by the account WMI answers, and an upload waits for the script', () => {
+    const driver = read(FACTS_DRIVER)
+    // The C1 module's `field` reads `<tag> <value>` lines only: a bare tag
+    // read as no answer (F2's encodings and F7 in run 47488515976).
+    expect(driver).not.toMatch(/WriteLine\('AICC-[A-Z0-9-]+'\)/)
+    // A standard account's ssh logon is refused WMI (run 47488515976).
+    expect(driver).toContain("const outer = await outerShell(acct('administrator'))")
+    // F4: nothing is written before the script's ready line, except in the one round that says so.
+    expect(driver).toContain("result.ready = await until(() => text.includes('AICC-READY'), 30_000)")
+    expect(driver).toContain("rounds.push(await uploadRound(std, 'lines', small, true))")
+    // The second recipe names the account by its own name (an ordered table has no `name`).
+    const setup = read(FACTS_SETUP)
+    expect(setup).toContain('$psi.UserName = $Account.user')
+    expect(setup).not.toMatch(/\$Account\.name\b/)
+  })
 })
