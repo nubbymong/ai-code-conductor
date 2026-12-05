@@ -66,6 +66,10 @@
       "reason": "Runs read-only git (ls-files, check-attr) against this checkout; changes nothing."
     },
     {
+      "path": "tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "reason": "Names icacls only inside the ci.yml step text it pins (the Windows job's step that puts the fake CLI in a folder every account can read). It reads the workflow, the live files and the scripts as text, parses YAML, and imports only constants and pure functions from scripts that run nothing unless started directly; its one mock swaps the helper manifest's rows in memory. No process starts, no ACL is changed and no link is made."
+    },
+    {
       "path": "tests/unit/shared/app-knowledge.test.ts",
       "reason": "Names icacls only inside the Feature Guide words it pins (what to let run when the sign-in folder check gets no answer); it only reads the app's text, its documents and recorded fixtures. No process starts, no ACL is changed and no link is made."
     },
