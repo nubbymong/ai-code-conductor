@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.29] - 2026-12-04
+
+### Warnings
+- An update onto this version from 2.1.3-beta.27 or earlier still asks you to resume your sessions, once, because those versions do not mark the tabs they save for an update. You see the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab. On Windows, if the update kept Claude Code or Codex sessions running, answer the resume prompt within five minutes of this version opening, and each tab's account question within five minutes of that tab first showing, or those sessions are ended. An update from 2.1.3-beta.28 reopens your tabs by itself, with nothing asked.
+- Signing a Claude Code account in on a Mac you added (a preview on Windows, off by default) has not been tried with a real account. Claude Code on a Mac keeps its sign-in in the Mac's keychain when it can, a session over SSH finds that keychain locked, and the app reads the sign-in from a file in the account's own folder there. If Claude Code's sign-in over SSH does not leave that file, the account reads as not signed in on that Mac, and a tab with no account, which runs on the Mac's own sign-in, may show Claude Code's Not logged in screen. Terminal only tabs and partner terminals there are not affected.
+- A Claude Code tab over SSH is matched to one of your accounts by the email in the .claude.json file in your home folder on that machine. If you run Claude Code there with a CLAUDE_CONFIG_DIR of your own, signed in as another account, the tab's status line still names the account in that .claude.json file, so the Accounts page shows the tab's figures on that account's line and counts it In use. Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.
+- This beta series begins moving the app's background services, and over the next betas your sessions, onto one helper per machine. If you want a quiet build, stay on the stable release.
+- The app no longer renews a Claude Code account's sign-in. Claude Code renews it when you next open a session on that account. Until then an idle account whose sign-in has lapsed shows its last reading, marked as an estimate, and use made elsewhere on it does not show.
+- On Windows, choosing Save sessions at an update keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing. The installer's pages count toward those two minutes, so finish the installer promptly. The update dialog says how many of your tabs it keeps running.
+- On Windows, Snap takes its picture with the app's own capture and overlay by default. If a press cannot take a picture, the earlier Snap opens for that press; to use the earlier Snap every time, choose Settings, Custom Commands, Snap, Snap on Windows: Previous.
+- A picture you paste or Snap now goes through your clipboard. Snap leaves its picture there, and an image file you copied and paste into Claude Code is replaced on the clipboard by its picture. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.
+- Signing a Claude Code or Codex account in on a Linux machine (a preview on Windows, off by default) keeps that sign-in on that machine, in a folder only your user there can read. Nothing is copied from this computer. Sign out on the Machines page ends it, and Remove signs the accounts out first.
+- If you later install a stable release and want stable releases only, open Settings, General, Update Channel and choose Stable. A beta build can leave Beta saved, and a stable release would then keep offering betas.
+- To go back to 2.1.3-beta.28, download its installer from the GitHub releases page and run it over this version.
+
+> On Windows, the Machines page now adds a Mac, Apple silicon or Intel, and runs Claude Code, Terminal only and partner tabs there through the session helper (a preview, off by default). The Machines page shows each machine as one card, and each session there names its tab and its account. The Accounts page counts each reset down, and a Claude Code session's context meter reads against the level where it compacts.
+
+### Added
+- On Windows, the Machines page now adds a Mac, Apple silicon or Intel, the way it adds a Linux machine, with Settings, General, Remote sessions through the session helper on (a preview, off by default). Turn on Remote Login on the Mac, save an SSH config for it that signs in with a key or with a saved password, and press Add a machine. The installer carries a session helper for each kind of Mac beside the Linux ones, and Add picks the file by the machine's system and its architecture. Claude Code tabs, Terminal only tabs and partner terminals to that Mac then run through the session helper there, and a Codex config to it is taken but has not been tried. The app's tests add Macs, check them and run sessions on them on GitHub's own Macs, signing in with a key; a Mac of your own has not been tried yet, and neither has a saved password on a Mac. Image paste and code reviews are not available on a Mac yet, and a project in Documents, Desktop, Downloads or iCloud Drive cannot be read over SSH there: the Feature Guide's known issues say what to do.
+- A Mac's card on the Machines page shows a plain laptop outline, and names macOS with its version as the Mac gives it (macOS 15.1, for example) and its architecture, arm64 or x86-64.
+
+### Changed
+- An SSH Persistent tab to a Mac you added is kept until you end it, as on a Linux machine that keeps your processes when you log out: a Mac has no logind, and the app reads it as such a machine.
+- On a Mac you added, a session through the session helper gets LANG en_US.UTF-8 when your login there sets none, because C.UTF-8, the default on a Linux machine, is not on every Mac. A LANG your login sets is kept.
+- The Machines page shows This computer and each machine you added as one full-width card: the mark of its system in relief at the top left, its name, its state and one line of facts, then the sessions it holds, in columns. Each session's row says first whether a tab of the app shows it, In a tab or No tab, names the account its tab runs on, as the Accounts page names and colours it, and has Go to tab when the app has that tab open. This computer's card no longer lists your accounts: they are on the Accounts page.
+- The Accounts page has a Resets column. It counts down to each limit's reset while the page is on screen, for example in 2h 14m, or in 3d 4h when the reset is a day or more away, rounded up, so it never reads sooner than the reset. A used-up limit says when it is back, for example back in 2h 14m. Point at it for the exact day and time.
+- The Accounts page sorts by Resets soonest too: the line whose 5-hour or weekly limit resets soonest comes first, a used-up limit by when it is back, and lines with no reset ahead come last. The page keeps your choice.
+- A per-model weekly limit at 90% or more is named over the bar of the line's last limit, for example Opus 92% used, so the line keeps its reset in the Resets column.
+
+### Fixed
+- From Claude Code 2.1.336, the share of the context window that Claude Code reports is a share of the level where it compacts the conversation, not of the whole window, so a session's context meter could read 64% beside 258k / 1.0m. The meter now reads the tokens against that auto-compact level, with the whole window in brackets, for example 258k / 400k (1.0m), and its percentage, bar and colour follow that level, so they show how close the session is to compacting. The session's card in the side panel shows the same percentage. Claude Code does not name that level, so the app works it out from the figures it sends, usually from the first reply; until then, and where there is no such level (2.1.335 and older, or auto-compact off), the meter reads against the whole window, for example 258k / 1.0m.
+- On a narrow status line, the end of a working session's row was cut. Now, once the context bar is at its narrowest and the window in brackets has gone, the duration gives way whole, then the lines changed, then the API-equivalent cost. Point at the cost to see the figures that gave way.
+- A Check on a machine whose .aicc folder in your home folder is not private to your user now says that, instead of saying the helper file there did not pass its hash check. The machine was right to refuse the folder; only what the Check said about it was wrong. A Linux machine and a Mac are alike in this. Starting a tab on such a machine, the list of kept sessions on its card and a code review run there now say so too, instead of saying the machine did not answer, and so does the app's log when it reads a tab's account there. Each of them names any other reason the machine gave for not starting the session helper in the same way.
+
 ## [2.1.3-beta.28] - 2026-12-04
 
 ### Warnings
@@ -2570,6 +2604,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.29]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.29
 [2.1.3-beta.28]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.28
 [2.1.3-beta.27]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.27
 [2.1.3-beta.26]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.26

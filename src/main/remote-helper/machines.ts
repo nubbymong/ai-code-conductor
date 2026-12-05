@@ -1,23 +1,28 @@
 /**
- * The Linux machines added on the Machines page (2.1.3-beta.17, plan section
- * A2; ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half).
+ * The machines added on the Machines page (2.1.3-beta.17, plan section A2;
+ * ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half): Linux
+ * machines, and from 2.1.3-beta.29 (aicc_planning#490) Macs too, one row of
+ * the fixed host table each (its 32-bit ARM Linux row is on HOLD: plan step
+ * L5.11).
  *
  * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
  * planning #487, with its saved password through the app's askpass, where
  * the app can run that: ./askpass.ts), in this order, each step only once
  * the one before it passed:
- *   1. prepare: nothing reaches the machine. The app checks its own Linux
+ *   1. prepare: nothing reaches the machine. The app checks its own host
  *      helpers against the installer's manifest and hands the renderer the
- *      question to ask (each file it may send, x86-64 and arm64, with its
- *      size and SHA-256, and where it goes) with a one-time token that holds
- *      those hashes. No token, no upload: Add takes only a token prepare
- *      made, once, within ten minutes.
- *   2. probe: what the host is (Linux on x86-64 or arm64 only), its home and
+ *      question to ask (each file it may send, one per row it carries, with
+ *      its size and SHA-256, and where it goes) with a one-time token that
+ *      holds those hashes, by row. No token, no upload: Add takes only a
+ *      token prepare made, once, within ten minutes.
+ *   2. probe: what the host is (its system and architecture, which must be a
+ *      row of the table), its home and
  *      login shell, and where `claude` is, through one `-il` lookup (P6's
- *      fallback). Its `uname -m` answer only selects a row of the fixed table
- *      (manifest.ts LINUX_HELPER_ROWS: x86_64 or aarch64) and never forms a
- *      path; the file of that row is the one sent, and on Add it must be the
- *      one the question named for that row.
+ *      fallback). Its `uname -s` and `uname -m` answers together only select
+ *      a row of the fixed table (manifest.ts HOST_HELPER_ROWS; 2.1.3-beta.29,
+ *      plan section 5.2: a row is its id, never an architecture alone) and
+ *      never form a path; the file of that row is the one sent, and on Add it
+ *      must be the one the question named for that row.
  *   3. install: the file goes on standard input into a new temporary folder,
  *      is set 0700 and hashed there; the app compares that hash with the
  *      manifest's. Equal: commit moves it into its folder. Not equal (or no
@@ -32,9 +37,10 @@
  *      until a Check passes.
  *
  * Check runs the probe, version and self-test again (and installs this
- * build's helper for the machine's architecture first when the machine has
- * another). Every compare of a machine's helper with this build's uses the
- * manifest entry of that machine's architecture. A Check that passed its
+ * build's helper for the machine's row first when the machine has another).
+ * Every compare of a machine's helper with this build's uses the manifest
+ * entry of that machine's row: its system and architecture together, never
+ * the architecture alone (2.1.3-beta.29, plan section 5.2). A Check that passed its
  * self-test then removes the earlier builds' helper folders there that no
  * kept session uses, over its own connection, and its answer names how many
  * it removed (with their size) and kept (2.1.3-beta.24, aicc_planning#442);
@@ -67,12 +73,12 @@ import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
-import { LINUX_HELPER_ROWS, linuxHelperRow, type BundledLinuxHelper, type LinuxArch } from './manifest'
+import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId } from './manifest'
 import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE } from '../../shared/remote-machines'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -98,7 +104,7 @@ export interface RemoteMachineRecord {
   path: string
   lang: string | null
   /** The helper installed there: its file (its manifest path, the row of the
-   *  machine's architecture), version, SHA-256 and folder. */
+   *  machine's system and architecture), version, SHA-256 and folder. */
   helper: { path: string; version: string; sha256: string; folder: string }
   /** The last Add or Check: when, whether it passed, why not, and (from
    *  2.1.3-beta.23, aicc_planning#464) `unreachable` when its ssh could not
@@ -193,9 +199,13 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  then sits in no session scope, outlives its exec, which does no harm.
  *  The user's Linger is read and shown, and decides nothing: a holder runs
  *  in the login's own scope, which KillUserProcesses ends whatever Linger
- *  says. */
+ *  says. 2.1.3-beta.29 (plan decision D8): a Mac has no logind and no
+ *  loginctl, and a holder there outlives the login that started it (probe
+ *  P3, and the CI leg's keep-through-a-quit run on every aggregate), so a
+ *  Darwin record reads `off` whatever its Check read. */
 export type LogoutCleanUp = 'on' | 'off' | 'unknown' | 'unread'
-export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): LogoutCleanUp {
+export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): LogoutCleanUp {
+  if (m.os === 'Darwin') return 'off'
   const l = m.logind
   if (!l) return 'unknown'
   if (l.kill === 'no') return 'off'
@@ -209,14 +219,22 @@ export function logoutCleanUp(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): 
  *  re-attach"); an `unread` one keeps them on the usual path, as before
  *  (planning #489's review), but for a Codex session, which has none and goes
  *  through the helper not kept; an `unknown` one keeps them on the usual
- *  path until a Check. */
-export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user'>): string | undefined {
+ *  path until a Check. A Mac reads `off` (D8), so its card has no line. */
+export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os'>): string | undefined {
   const c = logoutCleanUp(m)
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
   if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
   if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
   return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
+}
+
+/** 2.1.3-beta.29 (plan decision D7): whether a machine's row of the host
+ *  table is one with no vendor CLI build. No row of the table is one while
+ *  the 32-bit ARM Linux row is on HOLD (plan step L5.11); the rule stays for
+ *  its return. */
+function noCliRow(m: Pick<RemoteMachineRecord, 'os' | 'arch'>): boolean {
+  return hostHelperRow(m.os, m.arch)?.vendorCli === false
 }
 
 /** A machine as its card names it (2.1.3-beta.19 release smoke): its label,
@@ -314,14 +332,17 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
   const p = hostText(r.path, 32767)
   if (!home || !shell || !p) return null
   // A record from before 2.1.3-beta.19 has no architecture's file named: its
-  // architecture (x86_64 when it has none) gives the row.
+  // system and architecture (Linux and x86_64 when it has none) give the row
+  // (2.1.3-beta.29, plan section 5.2: both answers, never the architecture
+  // alone).
+  const os = hostText(r.os, 64) ?? 'Linux'
   const arch = hostText(r.arch, 64) ?? 'x86_64'
-  const file = LINUX_HELPER_ROWS.find((row) => row.path === helper.path)?.path ?? linuxHelperRow(arch)?.path ?? LINUX_HELPER_ROWS[0].path
+  const file = HOST_HELPER_ROWS.find((row) => row.path === helper.path)?.path ?? hostHelperRow(os, arch)?.path ?? HOST_HELPER_ROWS[0].path
   return {
     did: r.did, host: r.host as string, port: r.port as number, user: r.user as string,
     label: hostText(r.label, 200) ?? `${r.user}@${r.host}`,
     addedAt: typeof r.addedAt === 'number' ? r.addedAt : 0,
-    os: hostText(r.os, 64) ?? 'Linux', arch,
+    os, arch,
     home, shell, shellIsSh: r.shellIsSh === true,
     claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096),
     ...(r.claudePath !== null && typeof r.claudeVersion === 'string' && RECORD_VERSION_RE.test(r.claudeVersion) ? { claudeVersion: r.claudeVersion } : {}),
@@ -372,13 +393,24 @@ export interface SavedConfigLike {
   }
 }
 
+/** A Check's sentence for a machine where neither CLI was found (2.1.3-beta.25
+ *  phase 2), exported so a live test compares against it (2.1.3-beta.29, plan
+ *  steps L4.4 and L5.10). A machine of a host table row with no vendor CLI
+ *  build (D7) is never told it. */
+export const NO_CLI_FOUND = 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)'
+
 /** Plain sentences of the flow. */
 export const MACHINE_TEXT = {
   noConsent: 'Nothing was sent: the question was not answered, or it was asked more than ten minutes ago. Press Add again.',
   notFound: 'That machine is not on this computer\'s list.',
-  notLinux: (os: string, arch: string) => `It is ${os} on ${arch}. This preview adds Linux x86-64 or arm64 machines only.`,
-  noArchHelper: (name: string) => `This build of the app carries no session helper for Linux ${name} machines, so nothing was installed on it.`,
-  changed: 'The app\'s Linux helper changed after the question was asked, so nothing was sent. Press Add again.',
+  // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
+  // of the fixed table, then the rows this build carries a helper for, by
+  // their names (a semicolon between two, as a name may hold a comma).
+  noRow: (os: string, arch: string, carried: readonly string[]) => `It is ${os} on ${arch}. This build of the app adds only these machines: ${carried.join('; ')}.`,
+  // `name`: the row's whole name (manifest.ts HostHelperRow.name), in brackets,
+  // as a name may hold a comma ("Mac, Apple silicon").
+  noArchHelper: (name: string) => `This build of the app carries no session helper for this kind of machine (${name}), so nothing was installed on it.`,
+  changed: 'The app\'s session helper changed after the question was asked, so nothing was sent. Press Add again.',
   noHashTool: 'The machine has no sha256sum, shasum or openssl, so the helper file cannot be checked there. Nothing was left on it.',
   hashMismatch: (hex: string) => `The file on the machine did not match the installer's (SHA-256 ${hex.slice(0, 12)}), so it was removed and nothing was left on it.`,
   inUse: (n: number) => `${n === 1 ? 'A tab runs' : `${n} tabs run`} through the session helper on this machine. Close ${n === 1 ? 'it' : 'them'} first.`,
@@ -390,6 +422,26 @@ export const MACHINE_TEXT = {
   // 2.1.3-beta.25 (aicc_planning#475): the folders of sessions that ended
   // there (a quit or a dropped connection left them), after a space.
   endedRemoved: (n: number, size: string) => ` Removed the files of ${n === 1 ? 'an ended session' : `${n} ended sessions`} there (${size}).`,
+}
+
+/** This build's host helpers, each checked against its manifest
+ *  (manifest.ts readBundledHostHelpers), or why there is none. */
+export type BundledHelpers = { ok: true; helpers: BundledHostHelper[] } | { ok: false; why: string }
+
+/** This build's host helpers as Add and the Machines state read them: the
+ *  manifest reader's answer (manifest.ts readBundledHostHelpers), its
+ *  sentences as it says them (2.1.3-beta.29: a build with no usable helper,
+ *  or a changed one, is named without a system, as Add takes more than
+ *  Linux machines). */
+export async function readBuildHelpers(where: Parameters<typeof readBundledHostHelpers>[0]): Promise<BundledHelpers> {
+  return readBundledHostHelpers(where)
+}
+
+/** A helper's row as Add's sentences and its question name it: the row's
+ *  whole name ("Linux x86-64", "Mac, Apple silicon"), found by its id, never
+ *  by an architecture. */
+function rowName(h: BundledHostHelper): string {
+  return hostHelperRowById(h.id)?.name ?? h.id
 }
 
 /** What a Check's sweep did with one kind of folder on a machine: each folder
@@ -536,12 +588,58 @@ export function refusalText(word: string | null): string {
   return (word && REFUSED[word]) || `it refused (${word ?? 'no reason given'})`
 }
 
+/** How one reader of a launcher's answer says that it started no helper
+ *  (launchFailure): a hash line that is not `ok` (`hash`, given its state),
+ *  the script's refusal (`refused`, given refusalText's sentence for it), or
+ *  an answer with neither (`noAnswer`). */
+export interface LaunchWords {
+  hash: (state: string) => string
+  refused: (why: string) => string
+  noAnswer: string
+}
+
+/** A Check's words (selfCheck): the reason alone, after "did not pass its check: ". */
+const CHECK_LAUNCH_WORDS: LaunchWords = {
+  hash: (state) => `the helper file there did not pass its hash check (${state})`,
+  refused: (why) => why,
+  noAnswer: 'the helper file there did not pass its hash check (no answer)',
+}
+
+/** Why a launcher script's answer (scripts.ts LAUNCH) started no helper, in
+ *  `words`, or null when its hash line read `ok`. The hash line is read
+ *  first, so a hash that failed reads as one. The launcher's first checks
+ *  (scripts.ts EXISTING: ~/.aicc and the device folder private, the marker
+ *  this install's) refuse before it prints any hash line, and that refusal
+ *  is named in the script's own words. 2.1.3-beta.29 (plan step L4.10): an
+ *  access list on a Mac's ~/.aicc was refused there, and the Check said the
+ *  helper file had not passed its hash check (no answer). planning #527:
+ *  read here, each in its own words: the Check (selfCheck), a tab's start
+ *  (session.ts startHolder), the kept-session list (kept.ts listKept), a
+ *  review's run (review.ts runOnHost) and the account read at a start
+ *  (host-reads.ts readAccountField). Two other readers of a launcher's
+ *  answer name a refusal their own way: the accounts read (host-accounts.ts
+ *  runAccountsRead) reads its script's result before the hash line, as that
+ *  script also refuses after it, and the bridge's stream (ssh-exec.ts
+ *  ExecStream) reads the launcher's lines as they come and carries the
+ *  refusal's word on its error, which session.ts connectOnce says. The
+ *  Check's sweep names a refusal through its script's result
+ *  (sweepCutText). Remove's list step and session.ts leftover read the hash
+ *  line only to know whether the helper ran, and give no reason of their
+ *  own. */
+export function launchFailure(stdout: string, nonce: string, words: LaunchWords): string | null {
+  const hash = readHashLine(stdout, nonce)
+  if (hash?.state === 'ok') return null
+  if (hash) return words.hash(hash.state)
+  const res = readScriptResult(stdout, nonce)
+  return res && !res.ok ? words.refused(refusalText(res.refused)) : words.noAnswer
+}
+
 export interface MachinesDeps {
   runner: SshRunner
   store: MachineStore
-  /** This build's Linux helpers, one per architecture it carries, each checked
-   *  against its manifest (manifest.ts readBundledLinuxHelpers). */
-  bundled: () => Promise<{ ok: true; helpers: BundledLinuxHelper[] } | { ok: false; why: string }>
+  /** This build's host helpers, one per row of the table it carries, each
+   *  checked against its manifest (manifest.ts readBundledHostHelpers). */
+  bundled: () => Promise<BundledHelpers>
   /** The helper file's bytes, for the upload. */
   readFile?: (file: string) => Promise<Buffer>
   /** How many open tabs go through the helper on this machine. */
@@ -574,11 +672,11 @@ export interface MachinesDeps {
 }
 
 /** A prepared Add: what the user was asked about, until its token is used.
- *  `offered`: the SHA-256 of each file the question named, by architecture. */
+ *  `offered`: the SHA-256 of each file the question named, by its row's id. */
 interface Pending {
   target: SshTarget
   label: string
-  offered: Partial<Record<LinuxArch, string>>
+  offered: Partial<Record<HostRowId, string>>
   expires: number
   /** 2.1.3-beta.26 (planning #487): the config keeps a password itself; else
    *  the Add's first connection signs in by key as before (askpass.ts). */
@@ -590,23 +688,22 @@ interface Pending {
  *  card's question names the machine by its config's name): each file this
  *  build may send, with its size and the first 12 of its SHA-256; the
  *  machine's own answer picks one. */
-export function consentDetails(helpers: readonly BundledLinuxHelper[]): string[] {
-  const name = (h: BundledLinuxHelper) => linuxHelperRow(h.arch)?.name ?? h.arch
-  const size = (h: BundledLinuxHelper) => `${name(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
+export function consentDetails(helpers: readonly BundledHostHelper[]): string[] {
+  const size = (h: BundledHostHelper) => `${rowName(h)} (${(h.size / (1024 * 1024)).toFixed(1)} MB)`
   const which = helpers.length > 1
     ? `${helpers.map(size).join(' or ')}, whichever the machine says it is`
-    : `${size(helpers[0])}; this build carries no other, so only a Linux ${name(helpers[0])} machine can be added`
+    : `${size(helpers[0])}; this build carries no other, so only a machine of that kind can be added`
   return [
     `One file into ~/.aicc in your account there: ${which}.`,
     'No root, no service: nothing runs when no session uses it. Remove takes it away.',
-    `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${name(h)})`).join(' · ')}`,
+    `SHA-256 ${helpers.map((h) => `${h.sha256.slice(0, 12)} (${rowName(h)})`).join(' · ')}`,
   ]
 }
 
-/** The SHA-256 of each helper, by architecture. */
-function hashesOf(helpers: readonly BundledLinuxHelper[]): Partial<Record<LinuxArch, string>> {
-  const out: Partial<Record<LinuxArch, string>> = {}
-  for (const h of helpers) out[h.arch] = h.sha256
+/** The SHA-256 of each helper, by its row's id. */
+function hashesOf(helpers: readonly BundledHostHelper[]): Partial<Record<HostRowId, string>> {
+  const out: Partial<Record<HostRowId, string>> = {}
+  for (const h of helpers) out[h.id] = h.sha256
   return out
 }
 
@@ -660,13 +757,13 @@ export class RemoteMachines {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
   }
 
-  /** The cards. `bundledSha256`: the SHA-256 of this build's Linux helper for
-   *  an architecture (null: none for it), asked with each machine's own. A
-   *  machine holding another reads not checked, and says Check updates it, as
-   *  the routing sends its tabs the usual way (route.ts). */
-  views(bundledSha256: (arch: string) => string | null): RemoteMachineView[] {
+  /** The cards. `bundledSha256`: the SHA-256 of this build's helper for a
+   *  host's row (null: none for it), asked with each machine's own system and
+   *  architecture. A machine holding another reads not checked, and says
+   *  Check updates it, as the routing sends its tabs the usual way (route.ts). */
+  views(bundledSha256: (host: HostPair) => string | null): RemoteMachineView[] {
     return this.list().map((m) => {
-      const want = bundledSha256(m.arch)
+      const want = bundledSha256(m)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
       // 2.1.3-beta.23 (aicc_planning#464): its mark, its system by name and
@@ -683,6 +780,13 @@ export class RemoteMachines {
         ...(m.seenAt !== undefined ? { lastSeen: m.seenAt } : {}),
         reachable: m.check.unreachable !== true,
         ...(persistentNote(m) ? { persistentNote: persistentNote(m) } : {}),
+        // Only while its last Check passed and this build holds a file for it:
+        // the line says its Terminal only tabs run through the helper, which
+        // route.ts does for a checked machine holding this build's file and no
+        // other (`lastCheck` is not ok for a failed Check, an unreachable machine
+        // or another file; `want` is null when this build carries no file for the
+        // row, and route.ts then sends its tabs the usual way, as 'noHelper').
+        ...(want !== null && lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
       }
     })
   }
@@ -705,7 +809,7 @@ export class RemoteMachines {
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       const why = problem ? `It cannot be added: ${problem}.`
         : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
-          : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux machines only.'
+          : s.remoteOs === 'windows' ? 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
             : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
               : undefined
       out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })
@@ -755,7 +859,7 @@ export class RemoteMachines {
       // Every file the question named must still be this build's, before the
       // machine is reached; the one sent is then the probe's row's (provision).
       const now = hashesOf(b.helpers)
-      for (const [arch, sha256] of Object.entries(p.offered)) if (now[arch as LinuxArch] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
+      for (const [id, sha256] of Object.entries(p.offered)) if (now[id as HostRowId] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       const did = this.rand()
       const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
@@ -771,7 +875,7 @@ export class RemoteMachines {
     }
   }
 
-  /** Check: probe, version and self-test again (and this build's helper for its architecture first, when the machine has another). */
+  /** Check: probe, version and self-test again (and this build's helper for its row first, when the machine has another). */
   async check(did: unknown): Promise<RemoteActionResult> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
@@ -884,15 +988,14 @@ export class RemoteMachines {
   }
 
   /**
-   * Probe, install when the machine lacks this build's helper for its
-   * architecture, version and self-test. `helpers`: this build's, one per
-   * architecture it carries; the probe's answer picks one through the fixed
-   * table. `offered`: on Add, the hashes the question named, by architecture
-   * (the file sent must be the one named for its row). `first`: the machine's
-   * first connection (a host key not known yet is kept); a failure then
-   * removes what this Add made.
+   * Probe, install when the machine lacks this build's helper for its row,
+   * version and self-test. `helpers`: this build's, one per row it carries;
+   * the probe's two answers pick one through the fixed table. `offered`: on
+   * Add, the hashes the question named, by row id (the file sent must be the
+   * one named for its row). `first`: the machine's first connection (a host
+   * key not known yet is kept); a failure then removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledLinuxHelper[]; offered?: Partial<Record<LinuxArch, string>>; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledHostHelper[]; offered?: Partial<Record<HostRowId, string>>; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
     // 2.1.3-beta.23: set once the probe answered, so every refusal after it
@@ -923,13 +1026,18 @@ export class RemoteMachines {
     if (!probe.ok) return no(`${target.host} was not used: ${refusalText(probe.refused)}.`)
     const os = hostText(probe.values.get('os'), 64) ?? 'unknown'
     const arch = hostText(probe.values.get('arch'), 64) ?? 'unknown'
-    // The host's answer only selects a row of the fixed table, by equality;
-    // the file is the row's, never a path made from the answer.
-    const row = os === 'Linux' ? linuxHelperRow(arch) : null
-    if (!row) return no(MACHINE_TEXT.notLinux(os, arch))
-    const helper = a.helpers.find((h) => h.arch === row.arch && h.path === row.path)
+    // The host's two answers only select a row of the fixed table, each by
+    // equality; the file is the row's (by its id), never a path made from an
+    // answer.
+    // 2.1.3-beta.29 (plan step L4.1): every row of the table is taken; a host
+    // with no row is refused with the rows this build carries. With the 32-bit
+    // ARM Linux row on HOLD (plan step L5.11), armv6l, armv7l and armv8l are
+    // such hosts, each refused with that one sentence.
+    const row = hostHelperRow(os, arch)
+    if (!row) return no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
+    const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
-    if (a.offered && a.offered[row.arch] !== helper.sha256) return no(MACHINE_TEXT.changed)
+    if (a.offered && a.offered[row.id] !== helper.sha256) return no(MACHINE_TEXT.changed)
     const home = hostPath(probe.values.get('home'))
     const shell = hostPath(probe.values.get('shell'), 4096)
     if (!home || !shell) return no(`${target.host} gave a home folder or login shell the session helper does not take.`)
@@ -959,7 +1067,7 @@ export class RemoteMachines {
     if (!inPlace) {
       nonce = newNonce()
       const bytes = await (this.deps.readFile ?? fs.promises.readFile)(helper.file)
-      if (bytes.length !== helper.size) return no('The app\'s Linux helper changed while it was being read. Try again.')
+      if (bytes.length !== helper.size) return no('The app\'s session helper changed while it was being read. Try again.')
       const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(helper.size)], { stdin: bytes, timeoutMs: 180_000 })
       const uf = this.sshFailed(target.host, up)
       if (uf) return fail(`${target.host} could not be reached: ${uf}.`, a.first)
@@ -990,7 +1098,7 @@ export class RemoteMachines {
     const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper) : NO_SWEEP
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
-      os, arch: row.arch, home, shell, shellIsSh, claudePath,
+      os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
       path: shellIsSh && ilPath ? ilPath : execPath,
@@ -1010,7 +1118,9 @@ export class RemoteMachines {
     // machine with Codex alone runs Codex tabs through the helper; a tab of
     // the assistant its Check did not find is refused by that assistant's
     // own launch, saying to install it there (providers/*/remote-launch.ts).
-    if (checked.ok && !claudePath && !codexPath) record.check = { at: record.check.at, ok: false, detail: 'Neither Claude Code nor Codex was found on it (not on the PATH of its login shell)' }
+    // 2.1.3-beta.29 (plan decision D7): a row with no vendor CLI build passes
+    // on the helper's self-test alone, and its card says what runs there.
+    if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
     return { ok: true, record, installed: !inPlace, swept }
   }
 
@@ -1080,7 +1190,7 @@ export class RemoteMachines {
    *  it answers both, for the Check's answer to name. An answer cut short
    *  says in the log how far it came (sweepCutText). A failure changes
    *  nothing else of the Check's answer. */
-  private async sweep(target: SshTarget, did: string, install: string, helper: BundledLinuxHelper): Promise<Swept> {
+  private async sweep(target: SshTarget, did: string, install: string, helper: BundledHostHelper): Promise<Swept> {
     const nonce = newNonce()
     const r = await runScript(this.deps.runner, target, 'sweep', [nonce, did, install, helper.folder, helper.sha256]).catch((): ExecResult => ({ code: null, stdout: '', stderr: '', timedOut: false }))
     const failed = sshFailure(r)
@@ -1108,21 +1218,22 @@ export class RemoteMachines {
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept } }
   }
 
-  /** `version` then `selftest`, both through the launcher's hash check. */
-  private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledLinuxHelper): Promise<{ ok: true } | { ok: false; why: string }> {
+  /** `version` then `selftest`, both through the launcher's checks (launchFailure). */
+  private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledHostHelper): Promise<{ ok: true } | { ok: false; why: string }> {
     let nonce = newNonce()
     const v = await runScript(this.deps.runner, target, 'version', [nonce, did, install, helper.folder, helper.sha256])
     const vf = this.sshFailed(target.host, v)
     if (vf) return { ok: false, why: `it could not be reached (${vf})` }
-    const vh = readHashLine(v.stdout, nonce)
-    if (vh?.state !== 'ok') return { ok: false, why: `the helper file there did not pass its hash check (${vh?.state ?? 'no answer'})` }
+    const vl = launchFailure(v.stdout, nonce, CHECK_LAUNCH_WORDS)
+    if (vl) return { ok: false, why: vl }
     const version = parseVersionLine(afterHashLine(v.stdout, nonce).split(/\r?\n/)[0] ?? '')
     if (version !== helper.version) return { ok: false, why: `the helper there reports version ${version ?? 'nothing'}, not ${helper.version}` }
     nonce = newNonce()
     const s = await runScript(this.deps.runner, target, 'selftest', [nonce, did, install, helper.folder, helper.sha256])
     const sf = this.sshFailed(target.host, s)
     if (sf) return { ok: false, why: `it could not be reached (${sf})` }
-    if (readHashLine(s.stdout, nonce)?.state !== 'ok') return { ok: false, why: 'the helper file there did not pass its hash check' }
+    const sl = launchFailure(s.stdout, nonce, CHECK_LAUNCH_WORDS)
+    if (sl) return { ok: false, why: sl }
     const report = parseSelfTestResult(afterHashLine(s.stdout, nonce), nonce)
     if (!report) return { ok: false, why: 'its self-test gave no result' }
     if (!report.ok) {

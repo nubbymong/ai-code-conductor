@@ -13,30 +13,40 @@
 // From 2.1.3-beta.17 (A1, remote step 1) the Windows package also carries the
 // static Linux helper the app uploads to a Linux machine, and a manifest beside
 // the Windows helper, resources/helper/manifest.json. From 2.1.3-beta.19
-// (section 1.3) it carries two, one per machine architecture (LINUX_HELPERS):
+// (section 1.3) it carries two, one per machine architecture:
 // resources/helper/linux-x64/aicc-helper (x86-64) and
 // resources/helper/linux-arm64/aicc-helper (arm64, which Linux reports as
-// aarch64), and the manifest lists both, in that order:
+// aarch64). From 2.1.3-beta.29 (plan section 5.1) it carries four host
+// helpers, one per row of the host table (HOST_HELPERS), each in the folder
+// named by its row's id: linux-x64, linux-arm64, darwin-arm64 (Apple silicon)
+// and darwin-x64 (Intel Macs). The 32-bit ARM Linux row is on HOLD (plan step
+// L5.11), so it is not in the table; its file check (elf32ArmStaticProblems)
+// stays for its return. The manifest lists all four, in that order:
 //
 //   {"v":1,"files":[{"path":"linux-x64/aicc-helper","version":"<helper/Cargo.toml>","sha256":"<64 lower-case hex>"},
-//                   {"path":"linux-arm64/aicc-helper","version":"<helper/Cargo.toml>","sha256":"<64 lower-case hex>"}]}
+//                   {"path":"linux-arm64/aicc-helper", ...},
+//                   {"path":"darwin-arm64/aicc-helper", ...}, {"path":"darwin-x64/aicc-helper", ...}]}
 //
 // `path` is relative to resources/helper/. scripts/write-helper-manifest.mjs
-// writes it BEFORE packaging, so it lists the Linux helpers only: it never
+// writes it BEFORE packaging, so it lists the host helpers only: it never
 // lists aicc-helper.exe, which electron-builder signs in the packaged folder
 // (release.yml's build-windows), changing its bytes after any hash written
-// earlier. On Windows this then fails the package when either Linux helper is
-// missing or not alone in its folder, is not a static ELF program for its own
-// machine (x86-64 or AArch64; the Helper job's rule: no program interpreter,
-// no shared library), or when the manifest is missing, is not exactly that
-// shape, names the Windows helper, says another version, or holds another
-// hash than a packaged Linux file's. The Linux helpers cannot run here, so
-// their version is the manifest's, checked against helper/Cargo.toml.
+// earlier. On Windows this then fails the package when any host helper is
+// missing or not alone in its folder, or is not its row's kind of file: a
+// static ELF64 program for its own machine (x86-64 or AArch64), a static
+// 32-bit ARM ELF program built for EABI version 5 and hard-float, or a thin,
+// signed 64-bit Mach-O program for its own CPU (the static rule for each ELF
+// file is the Helper job's: no program interpreter, no shared library); or
+// when the manifest is missing, is not exactly that shape, names the Windows
+// helper, says another version, or holds another hash than a packaged file's.
+// The host helpers cannot run here, so their version is the manifest's,
+// checked against helper/Cargo.toml.
 //
 // Run after `npm run verify:package` in every release packaging job, and at
 // the end of every package script (`npm run verify:helper`). The checks
-// themselves (bundledHelperProblems, elfStaticProblems, manifestProblems) are
-// pure apart from what they are handed, so the unit test drives them.
+// themselves (bundledHelperProblems, elfStaticProblems, elf32ArmStaticProblems,
+// machoProblems, manifestProblems) are pure apart from what they are handed,
+// so the unit test drives them.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -58,27 +68,45 @@ export const LINUX_HELPER_SOURCE = 'helper/target/helper-linux-musl/aicc-helper'
 export const LINUX_ARM64_HELPER_SOURCE = 'helper/target/helper-linux-musl-arm64/aicc-helper'
 /** Where scripts/write-helper-manifest.mjs writes the manifest before packaging. */
 export const MANIFEST_SOURCE = 'helper/target/helper-manifest/manifest.json'
+/** The arm64 (Apple silicon) macOS helper in the Windows package, relative to resources/helper/ (2.1.3-beta.29). */
+export const DARWIN_ARM64_HELPER = 'darwin-arm64/aicc-helper'
+/** The x86-64 (Intel) macOS helper in the Windows package, relative to resources/helper/ (2.1.3-beta.29). */
+export const DARWIN_X64_HELPER = 'darwin-x64/aicc-helper'
+/** Where the release job puts the arm64 macOS helper before packaging (the helper-darwin-arm64 artifact). */
+export const DARWIN_ARM64_HELPER_SOURCE = 'helper/target/helper-darwin-arm64/aicc-helper'
+/** Where the release job puts the x86-64 macOS helper before packaging (the helper-darwin-x64 artifact). */
+export const DARWIN_X64_HELPER_SOURCE = 'helper/target/helper-darwin-x64/aicc-helper'
 
 const EM_X86_64 = 62
 const EM_AARCH64 = 183
+const EM_ARM = 40
 /** Each ELF machine a Linux helper is built for, by the name readelf gives it. */
-const MACHINE_NAMES = { [EM_X86_64]: 'x86-64', [EM_AARCH64]: 'AArch64' }
+const MACHINE_NAMES = { [EM_X86_64]: 'x86-64', [EM_AARCH64]: 'AArch64', [EM_ARM]: 'ARM' }
+/** The Mach-O CPU types a macOS helper is built for (CPU_TYPE_ARM64, CPU_TYPE_X86_64). */
+const MACHO_ARM64 = 0x0100000c
+const MACHO_X86_64 = 0x01000007
+const CPU_NAMES = { [MACHO_ARM64]: 'arm64', [MACHO_X86_64]: 'x86-64' }
 
 /**
- * The static Linux helpers the Windows package carries, one per machine
- * architecture, in the manifest's order: each one's path under
- * resources/helper/, where the release job puts it before packaging, and the
- * ELF machine it must be built for. src/main/remote-helper/manifest.ts
- * (LINUX_HELPER_ROWS) holds the app's side of the same table.
+ * The host helpers the Windows package carries from 2.1.3-beta.29 (plan
+ * section 5.1), one per host row, in the manifest's order: each row's id (its
+ * folder under resources/helper/), its system as `uname -s` names it, its path
+ * under resources/helper/, where the release job puts it before packaging,
+ * the file check it must pass, and how a problem names it.
+ * src/main/remote-helper/manifest.ts (HOST_HELPER_ROWS) holds the app's side
+ * of the same table.
  */
-export const LINUX_HELPERS = Object.freeze([
-  Object.freeze({ path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, machine: EM_X86_64 }),
-  Object.freeze({ path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, machine: EM_AARCH64 }),
+export const HOST_HELPERS = Object.freeze([
+  Object.freeze({ id: 'linux-x64', os: 'Linux', path: LINUX_HELPER, source: LINUX_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_X86_64 }), what: 'static x86-64 Linux helper' }),
+  Object.freeze({ id: 'linux-arm64', os: 'Linux', path: LINUX_ARM64_HELPER, source: LINUX_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'elf64', machine: EM_AARCH64 }), what: 'static AArch64 Linux helper' }),
+  Object.freeze({ id: 'darwin-arm64', os: 'Darwin', path: DARWIN_ARM64_HELPER, source: DARWIN_ARM64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_ARM64 }), what: 'arm64 macOS helper' }),
+  Object.freeze({ id: 'darwin-x64', os: 'Darwin', path: DARWIN_X64_HELPER, source: DARWIN_X64_HELPER_SOURCE, check: Object.freeze({ kind: 'mach-o', cpu: MACHO_X86_64 }), what: 'x86-64 macOS helper' }),
 ])
 
-/** What each OS's resources/helper/ holds, and nothing else. */
+/** What each OS's resources/helper/ holds, and nothing else: on Windows the
+ *  helper, one folder per host row (its id), and the manifest. */
 export function expectedEntries(platform) {
-  return platform === 'win32' ? [helperExeName(platform), ...LINUX_HELPERS.map((h) => h.path.split('/')[0]), MANIFEST] : [helperExeName(platform)]
+  return platform === 'win32' ? [helperExeName(platform), ...HOST_HELPERS.map((h) => h.path.split('/')[0]), MANIFEST] : [helperExeName(platform)]
 }
 
 /** The first bytes a program for each OS starts with. */
@@ -100,7 +128,11 @@ export const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('h
 
 const PT_DYNAMIC = 2
 const PT_INTERP = 3
+const DT_NULL = 0n
 const DT_NEEDED = 1n
+// The same two tags in the 32-bit layout, where a dynamic entry's tag is 32 bits (a number, not a bigint).
+const DT_NULL32 = 0
+const DT_NEEDED32 = 1
 
 /**
  * Why `bytes` is not a static ELF program for `machine` (x86-64 unless
@@ -137,7 +169,7 @@ export function elfStaticProblems(bytes, machine = EM_X86_64) {
     }
     for (let e = offset; e + 16 <= offset + size; e += 16) {
       const tag = b.readBigInt64LE(e)
-      if (tag === 0n) break
+      if (tag === DT_NULL) break
       if (tag === DT_NEEDED) needed = true
     }
   }
@@ -145,11 +177,118 @@ export function elfStaticProblems(bytes, machine = EM_X86_64) {
   return problems
 }
 
-/** The manifest for the Linux helpers of this version: `sha256` gives each
- *  one's SHA-256 by its path, and the entries keep LINUX_HELPERS' order (a
+const hex8 = (n) => `0x${(n >>> 0).toString(16).padStart(8, '0')}`
+
+/**
+ * Why `bytes` is not a static 32-bit ARM ELF program built for EABI version 5
+ * and the hard-float ABI (the 32-bit ARM helper's file): an empty list when it
+ * is one. Read from the file itself, at fixed offsets: a 32-bit little-endian
+ * ELF file for `machine` (ARM, 40) whose flags word (offset 36) has 5 in its
+ * top byte and the hard-float bit 0x400, then the static rule of
+ * elfStaticProblems in the 32-bit layout: the program header table's offset at
+ * 28 (32 bits), entry size at 42 (at least 32), count at 44; in each entry the
+ * type at +0, the file offset at +4 and the file size at +16; dynamic entries
+ * of 8 bytes, a 32-bit tag then a 32-bit value. No INTERP header, no NEEDED
+ * entry. The Helper job's readelf check (statuses 0 static, 1 not static, 2
+ * not a 32-bit ARM ELF file, 3 not hard-float) reads the same things.
+ */
+export function elf32ArmStaticProblems(bytes, machine = EM_ARM) {
+  const b = Buffer.from(bytes)
+  if (b.length < 52 || !b.subarray(0, 4).equals(MAGIC.linux[0])) return ['is not an ELF file']
+  if (b[4] !== 1) return ['is not a 32-bit ELF file']
+  if (b[5] !== 1) return ['is not a little-endian ELF file']
+  const built = b.readUInt16LE(18)
+  if (built !== machine) return [`is built for ELF machine ${built}, not ${MACHINE_NAMES[machine] ?? 'that machine'} (${machine})`]
+  const flags = b.readUInt32LE(36)
+  const abi = []
+  if (flags >>> 24 !== 5) abi.push(`is built for ARM EABI version ${flags >>> 24}, not 5 (its flags are ${hex8(flags)})`)
+  if ((flags & 0x400) === 0) abi.push(`is not built for the hard-float ABI (its flags are ${hex8(flags)}, without 0x400)`)
+  if (abi.length > 0) return abi
+  const phoff = b.readUInt32LE(28)
+  const phentsize = b.readUInt16LE(42)
+  const phnum = b.readUInt16LE(44)
+  if (phnum === 0 || phentsize < 32 || phoff + phnum * phentsize > b.length) return ['has no program headers that can be read']
+  const problems = []
+  let needed = false
+  for (let i = 0; i < phnum; i++) {
+    const at = phoff + i * phentsize
+    const type = b.readUInt32LE(at)
+    if (type === PT_INTERP) problems.push('names a program interpreter (an INTERP header), so it is not static')
+    if (type !== PT_DYNAMIC) continue
+    const offset = b.readUInt32LE(at + 4)
+    const size = b.readUInt32LE(at + 16)
+    if (offset + size > b.length) {
+      problems.push('has a dynamic section that cannot be read')
+      continue
+    }
+    for (let e = offset; e + 8 <= offset + size; e += 8) {
+      const tag = b.readInt32LE(e)
+      if (tag === DT_NULL32) break
+      if (tag === DT_NEEDED32) needed = true
+    }
+  }
+  if (needed) problems.push('names a shared library (a NEEDED entry), so it is not static')
+  return problems
+}
+
+const MH_MAGIC_64 = 0xfeedfacf
+const FAT_MAGICS = [0xcafebabe, 0xcafebabf]
+const MH_EXECUTE = 2
+const LC_CODE_SIGNATURE = 0x1d
+
+/**
+ * Why `bytes` is not a thin, signed 64-bit Mach-O program for `cpu` (a macOS
+ * helper's file): an empty list when it is one. Read from the file itself, at
+ * fixed offsets: at least the 32-byte header; the magic 0xfeedfacf at 0 (a
+ * universal file, 0xcafebabe, is refused by name); the CPU type at 4; the file
+ * type 2, an executable, at 12. The load commands start at offset 32, their
+ * count at 16 and their total size at 20, and the walk is bounded: 32 plus the
+ * stated total stays within the file, each command is at least 8 bytes, and
+ * the running total never passes the stated total. One of them must be the
+ * code-signature command (LC_CODE_SIGNATURE, 0x1d): the build job signs both
+ * macOS files. The macOS job's own checks (lipo, codesign, otool) read the
+ * same files with Apple's tools.
+ */
+export function machoProblems(bytes, cpu) {
+  const b = Buffer.from(bytes)
+  if (b.length >= 4 && FAT_MAGICS.includes(b.readUInt32BE(0))) return ['is a universal (fat) Mach-O file, not a thin one for one architecture']
+  if (b.length < 32 || b.readUInt32LE(0) !== MH_MAGIC_64) return ['is not a 64-bit Mach-O file']
+  const built = b.readUInt32LE(4)
+  if (built !== cpu) return [`is built for Mach-O CPU ${hex8(built)}, not ${CPU_NAMES[cpu] ?? 'that CPU'} (${hex8(cpu)})`]
+  const type = b.readUInt32LE(12)
+  if (type !== MH_EXECUTE) return [`is Mach-O file type ${type}, not an executable (2)`]
+  const count = b.readUInt32LE(16)
+  const total = b.readUInt32LE(20)
+  if (32 + total > b.length) return [`has load commands whose stated total (${total} bytes) runs past the end of the file`]
+  let used = 0
+  let signed = false
+  for (let i = 0; i < count; i++) {
+    if (used + 8 > total) return [`states ${count} load commands, more than their stated total (${total} bytes) holds`]
+    const cmd = b.readUInt32LE(32 + used)
+    const size = b.readUInt32LE(32 + used + 4)
+    if (size < 8) return [`has a load command of ${size} bytes, less than 8`]
+    if (used + size > total) return [`has load commands that run past their stated total (${total} bytes)`]
+    if (cmd === LC_CODE_SIGNATURE) signed = true
+    used += size
+  }
+  if (!signed) return ['carries no code signature (no LC_CODE_SIGNATURE load command)']
+  return []
+}
+
+/** Why `bytes` fails a host row's file check (`check`, a row of HOST_HELPERS'
+ *  check): an empty list when it passes. */
+export function hostFileProblems(bytes, check) {
+  if (check?.kind === 'elf64') return elfStaticProblems(bytes, check.machine)
+  if (check?.kind === 'elf32-arm-hard-float') return elf32ArmStaticProblems(bytes, check.machine)
+  if (check?.kind === 'mach-o') return machoProblems(bytes, check.cpu)
+  return [`has no file check of kind ${JSON.stringify(check?.kind)}`]
+}
+
+/** The manifest for the host helpers of this version: `sha256` gives each
+ *  one's SHA-256 by its path, and the entries keep HOST_HELPERS' order (a
  *  path that is not in the table is never listed). */
 export function makeManifest({ version, sha256 }) {
-  return { v: 1, files: LINUX_HELPERS.filter((h) => typeof sha256[h.path] === 'string').map((h) => ({ path: h.path, version, sha256: sha256[h.path] })) }
+  return { v: 1, files: HOST_HELPERS.filter((h) => typeof sha256[h.path] === 'string').map((h) => ({ path: h.path, version, sha256: sha256[h.path] })) }
 }
 
 /** The manifest as written: two-space JSON and a line end. */
@@ -159,11 +298,11 @@ const isWindowsHelper = (p) => typeof p === 'string' && /(^|[\\/])aicc-helper\.e
 
 /**
  * What is wrong with a manifest's text, against the version helper/Cargo.toml
- * names and the SHA-256 of each packaged Linux helper (`sha256`, by its
+ * names and the SHA-256 of each packaged host helper (`sha256`, by its
  * path): an empty list when it is right. Exactly
- * `{v: 1, files: [{path, version, sha256}, {path, version, sha256}]}`, one
- * entry per Linux helper in LINUX_HELPERS' order; one that names the Windows
- * helper is refused.
+ * `{v: 1, files: [{path, version, sha256}, ...]}`, one entry per host helper
+ * in HOST_HELPERS' order, four in all; one that names the Windows helper is
+ * refused.
  */
 export function manifestProblems(text, { expectedVersion, sha256 }) {
   let m
@@ -177,11 +316,11 @@ export function manifestProblems(text, { expectedVersion, sha256 }) {
   if (keys.join(',') !== 'files,v') return [`has the fields ${keys.join(', ') || '(none)'}, not exactly v and files`]
   if (m.v !== 1) return [`is version ${JSON.stringify(m.v)}, not 1`]
   if (!Array.isArray(m.files)) return ['files is not a list']
-  if (m.files.some((f) => isWindowsHelper(f?.path))) return ['lists the Windows helper, which electron-builder signs in the package after the manifest is written, so its hash could never hold: only the Linux helpers are listed']
-  if (m.files.length !== LINUX_HELPERS.length) return [`lists ${m.files.length} files, not exactly ${LINUX_HELPERS.length} (the Linux helpers ${LINUX_HELPERS.map((h) => h.path).join(' and ')})`]
+  if (m.files.some((f) => isWindowsHelper(f?.path))) return ['lists the Windows helper, which electron-builder signs in the package after the manifest is written, so its hash could never hold: only the host helpers are listed']
+  if (m.files.length !== HOST_HELPERS.length) return [`lists ${m.files.length} files, not exactly ${HOST_HELPERS.length} (the host helpers ${HOST_HELPERS.map((h) => h.path).join(', ')}, in that order)`]
   const problems = []
   m.files.forEach((f, i) => {
-    const want = LINUX_HELPERS[i]
+    const want = HOST_HELPERS[i]
     const at = `its entry ${i + 1}`
     const fields = f && typeof f === 'object' && !Array.isArray(f) ? Object.keys(f).sort() : []
     if (fields.join(',') !== 'path,sha256,version') {
@@ -197,37 +336,37 @@ export function manifestProblems(text, { expectedVersion, sha256 }) {
 }
 
 /**
- * What is wrong with one static Linux helper (`want`, a row of LINUX_HELPERS)
- * in a Windows package's resources/helper/ (`folder`): its problems, and its
- * bytes once it is there to read.
+ * What is wrong with one host helper (`want`, a row of HOST_HELPERS) in a
+ * Windows package's resources/helper/ (`folder`): its problems, and its bytes
+ * once it is there to read.
  */
-function oneLinuxHelper(folder, want, fs) {
+function oneHostHelper(folder, want, fs) {
   const [sub, name] = want.path.split('/')
   const subFolder = join(folder, sub)
   const file = join(folder, sub, name)
   const entries = fs.list(subFolder)
-  if (entries === null) return { problems: [`${subFolder} is missing: the Windows package carries the static ${MACHINE_NAMES[want.machine]} Linux helper there`] }
+  if (entries === null) return { problems: [`${subFolder} is missing: the Windows package carries the ${want.what} there`] }
   const problems = []
   const others = entries.filter((n) => n !== name)
-  if (others.length > 0) problems.push(`${subFolder} holds more than the Linux helper: ${others.join(', ')}`)
+  if (others.length > 0) problems.push(`${subFolder} holds more than the ${want.os === 'Darwin' ? 'macOS' : 'Linux'} helper: ${others.join(', ')}`)
   if (!entries.includes(name)) return { problems: [...problems, `${file} is missing`] }
   if (!fs.size(file)) return { problems: [...problems, `${file} is empty or not a file`] }
   const bytes = fs.read(file)
-  for (const p of elfStaticProblems(bytes, want.machine)) problems.push(`${file} ${p}`)
+  for (const p of hostFileProblems(bytes, want.check)) problems.push(`${file} ${p}`)
   return { problems, bytes }
 }
 
 /**
- * What is wrong with the static Linux helpers and the manifest in a Windows
- * package's resources/helper/ (`folder`): an empty list when all are right.
- * Each helper is checked for its own machine, and a package without either
- * fails.
+ * What is wrong with the host helpers and the manifest in a Windows package's
+ * resources/helper/ (`folder`): an empty list when all are right. Each helper
+ * is checked for its own row's kind of file, and a package without any one of
+ * the four fails.
  */
-function linuxHelperProblems(folder, { expectedVersion, fs }) {
+function hostHelperProblems(folder, { expectedVersion, fs }) {
   const problems = []
   const sha256 = {}
-  for (const want of LINUX_HELPERS) {
-    const one = oneLinuxHelper(folder, want, fs)
+  for (const want of HOST_HELPERS) {
+    const one = oneHostHelper(folder, want, fs)
     problems.push(...one.problems)
     if (one.bytes) sha256[want.path] = sha256Hex(one.bytes)
   }
@@ -272,8 +411,8 @@ export function bundledHelperProblems(resourcesDir, opts) {
     }
     const wrong = importProblems(found)
     if (wrong.length > 0) return wrong.map((p) => `${file} ${p}`)
-    const linux = linuxHelperProblems(folder, { expectedVersion, fs })
-    if (linux.length > 0) return linux
+    const hosts = hostHelperProblems(folder, { expectedVersion, fs })
+    if (hosts.length > 0) return hosts
   }
   let said = ''
   try {
@@ -336,7 +475,7 @@ function main() {
       version: (file) => execFileSync(file, ['version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }),
     })
     if (problems.length === 0) {
-      const extra = process.platform === 'win32' ? `, with ${LINUX_HELPERS.map((h) => h.path).join(', ')} and ${MANIFEST}` : ''
+      const extra = process.platform === 'win32' ? `, with ${HOST_HELPERS.map((h) => h.path).join(', ')} and ${MANIFEST}` : ''
       console.log(`[verify-bundled-helper] ${join(dir, 'helper', helperExeName())}: OK (aicc-helper ${expectedVersion}${extra})`)
     }
     for (const p of problems) {
@@ -346,7 +485,7 @@ function main() {
   }
   if (!ok) {
     const linux = process.platform === 'win32'
-      ? ` The Windows package also carries the two static Linux helpers: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE} and the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, then run node scripts/write-helper-manifest.mjs before packaging.`
+      ? ` The Windows package also carries the four host helpers: put the helper-linux-musl artifact of a Helper run on this commit (or release.yml's) at ${LINUX_HELPER_SOURCE}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_ARM64_HELPER_SOURCE}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${DARWIN_ARM64_HELPER_SOURCE} and ${DARWIN_X64_HELPER_SOURCE}, then run node scripts/write-helper-manifest.mjs before packaging.`
       : ''
     console.error(`[verify-bundled-helper] FAIL: the installer must ship the session helper, and on Windows one that carries its own C runtime. Build it first: cargo build --release --locked, run in helper/ (so it reads helper/.cargo/config.toml).${linux}`)
     process.exit(1)

@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { posix, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
 import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
+import { DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 
 /**
  * The Helper (os) job of ci.yml, as the workflow carries it out. It builds the
@@ -451,5 +452,233 @@ describe('ci.yml: the arm64 Helper job', () => {
     const upload = armStep('Upload the static arm64 Linux helper')
     expect(upload.uses).toBe(named('Upload the static Linux helper').uses)
     expect(upload.with).toEqual({ name: 'helper-linux-musl-arm64', path: 'helper/target/helper-linux-musl-arm64', 'if-no-files-found': 'error', 'retention-days': 14 })
+  })
+})
+
+/**
+ * The 32-bit ARM Helper job (2.1.3-beta.29, plan section 5.5) is out of
+ * ci.yml: the 32-bit ARM Linux row is on HOLD (plan step L5.11). Facts F2 and
+ * F14 are false, so no CI leg could run its file, natively or emulated (run
+ * 47358355166). The linker block in helper/.cargo/config.toml, the controls'
+ * generator (scripts/ci/elf32-arm-fixture.mjs) and the file check stay for the
+ * row's return; the job and its pins come back with it.
+ */
+describe('ci.yml: no 32-bit ARM Helper job while that row is on HOLD', () => {
+  it('no job builds, checks or uploads a 32-bit ARM helper, and none names its target', () => {
+    for (const [id, j] of Object.entries(ci.jobs)) expect(JSON.stringify(j), id).not.toMatch(/armv7|musleabihf|elf32-arm/)
+  })
+})
+
+/**
+ * The macOS Helper job (2.1.3-beta.29, plan section 5.6, aicc_planning#490):
+ * on GitHub's arm64 macOS runner it builds two thin macOS helpers, one for
+ * aarch64-apple-darwin and one for x86_64-apple-darwin, signs each ad hoc
+ * (plan D2), checks each with three checks that each prove themselves on a
+ * control, runs both once (the x86-64 one under Rosetta), runs the helper's
+ * tests for x86_64-apple-darwin under Rosetta, writes their manifest with the
+ * app's own Mach-O check and uploads each as its row's dev folder. Modelled
+ * on the Helper job: the same condition, checkout, decision, toolchain step,
+ * permissions and environment.
+ *
+ * Not checked here: that the x86-64 build links on the arm64 runner, that
+ * lipo, codesign and otool print what the checks read, or that Rosetta is
+ * there (a dispatch shows those: each check proves itself on its control,
+ * and the run step says whether Rosetta is on the runner).
+ */
+describe('ci.yml: the macOS Helper job', () => {
+  const mac = ci.jobs['helper-darwin'] as Job & { 'runs-on'?: string; env?: Record<string, string> }
+  const arm = ci.jobs['helper-linux-arm64'] as Job & { 'runs-on'?: string; env?: Record<string, string> }
+  const macStep = (name: string) => {
+    const s = mac.steps.find((x) => x.name === name)
+    if (!s) throw new Error(`no step named "${name}"`)
+    return s
+  }
+  const macCtx = (helper: string | undefined): GhaContext => ({ github: { event_name: 'pull_request' }, runner: { os: 'macOS' }, steps: { scope: { outputs: helper === undefined ? {} : { helper } } } })
+  /** A step as it does its work: everything but its condition. */
+  const work = (s: Step) => ({ name: s.name, uses: s.uses, with: s.with, shell: s.shell, run: s.run, wd: s['working-directory'] })
+  const linesOf = (s: Step) => (s.run ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  /** Every redirection that writes a file: not a stream joined to another (2>&1) or dropped (2>/dev/null). */
+  const writesOf = (run: string) => (run.match(/>>?\s*\S+/g) ?? []).filter((w) => !w.startsWith('>&') && !/^>\s*\/dev\/null\b/.test(w))
+  const BUILD_ARM = 'Build the arm64 macOS helper'
+  const BUILD_X64 = 'Build the x86-64 macOS helper'
+  const CONTROLS = 'Make the negative controls of the macOS checks'
+  const CHECK = 'Check the macOS helpers'
+  const RUN = 'Run the macOS helpers once'
+  const TEST = 'Test the helper on x86-64 macOS, under Rosetta'
+  const MANIFEST = 'Write the manifest for the macOS helpers'
+  const UPLOAD_ARM = 'Upload the arm64 macOS helper'
+  const UPLOAD_X64 = 'Upload the x86-64 macOS helper'
+  /** The job's own steps, after the toolchain, in order (plan section 5.6). */
+  const MAC_STEPS = [BUILD_ARM, BUILD_X64, CONTROLS, CHECK, RUN, TEST, MANIFEST, UPLOAD_ARM, UPLOAD_X64]
+
+  it('exists once, directly after the arm64 Helper job, on the macOS runner the Helper job uses, under a name that is no required check and no Test job, reading only, with the Helper job\'s environment', () => {
+    expect(mac, 'ci.yml has no helper-darwin job').toBeDefined()
+    expect(mac.name).toBe('Helper (macos-latest, macOS builds)')
+    expect(Object.values(ci.jobs).filter((j) => j.name === mac.name)).toHaveLength(1)
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('helper-darwin')).toBe(ids.indexOf('helper-linux-arm64') + 1)
+    expect(mac['runs-on']).toBe('macos-latest')
+    expect(OSES).toContain(mac['runs-on'])
+    expect(REQUIRED_CHECKS).not.toContain(mac.name)
+    expect(mac.name!.startsWith('Test (')).toBe(false)
+    expect(mac.strategy).toBeUndefined()
+    expect(mac.needs).toBeUndefined()
+    expect(mac['continue-on-error']).toBeUndefined()
+    expect(mac.permissions).toEqual(arm.permissions)
+    expect(mac.permissions).toEqual({ contents: 'read' })
+    expect(mac['timeout-minutes']).toBe(job['timeout-minutes'])
+    expect(mac.env).toEqual((job as Job & { env?: Record<string, string> }).env)
+    expect(JSON.stringify(mac.steps)).not.toMatch(/secrets\.|github\.token|GITHUB_TOKEN/)
+    for (const s of mac.steps) {
+      if (s.uses) expect(s.uses, s.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
+      expect(s['continue-on-error'], s.name).toBeUndefined()
+    }
+  })
+
+  it('starts exactly when the Helper job does: the same condition, so a dispatch that names helper runs it, and no other dispatch does', () => {
+    expect(mac.if).toBe(job.if)
+    expect(evalIf(mac.if, dispatch({ helper: 'true' }))).toBe(true)
+    expect(evalIf(mac.if, dispatch({}))).toBe(false)
+    for (const name of Object.keys(ci.on.workflow_dispatch.inputs).filter((n) => n !== 'helper')) {
+      const value = ci.on.workflow_dispatch.inputs[name].type === 'boolean' ? 'true' : 'set'
+      expect(evalIf(mac.if, dispatch({ [name]: value })), name).toBe(false)
+    }
+  })
+
+  it('checks out with the base and decides as the Helper job does, then installs the pinned toolchain the same way; every later step is skipped by the literal helper=false only', () => {
+    const [checkout, scope, ...rest] = mac.steps
+    expect(checkout).toEqual(job.steps[0])
+    expect(scope).toEqual(job.steps[1])
+    expect(mac.steps.map((s) => s.name ?? s.uses)).toEqual([job.steps[0].uses, 'Decide whether the helper changed', 'Install the pinned Rust toolchain', ...MAC_STEPS])
+    expect(work(macStep('Install the pinned Rust toolchain'))).toEqual(work(named('Install the pinned Rust toolchain')))
+    for (const s of rest) {
+      expect(s.if, `${s.name} has no condition`).toBeDefined()
+      expect(evalIf(s.if, macCtx('false')), s.name).toBe(false)
+      expect(evalIf(s.if, macCtx('true')), s.name).toBe(true)
+      expect(evalIf(s.if, macCtx(undefined)), s.name).toBe(true)
+    }
+  })
+
+  it('builds each target with --locked into its row\'s dev folder and signs the copy ad hoc, with no secret, no other identity and no deployment-target setting', () => {
+    for (const [name, triple, source] of [
+      [BUILD_ARM, 'aarch64-apple-darwin', DARWIN_ARM64_HELPER_SOURCE],
+      [BUILD_X64, 'x86_64-apple-darwin', DARWIN_X64_HELPER_SOURCE],
+    ]) {
+      const s = macStep(name)
+      expect(s['working-directory'], name).toBe('helper')
+      expect(s.shell, name).toBe('bash')
+      const folder = posix.relative('helper', posix.dirname(source))
+      expect(linesOf(s), name).toEqual([
+        `rustup target add ${triple}`,
+        `cargo build --locked --release --target ${triple} --bin aicc-helper`,
+        `mkdir -p ${folder}`,
+        `cp target/${triple}/release/aicc-helper ${folder}/`,
+        `codesign --force --sign - ${folder}/aicc-helper`,
+      ])
+    }
+    expect(posix.dirname(DARWIN_ARM64_HELPER_SOURCE)).toBe('helper/target/helper-darwin-arm64')
+    expect(posix.dirname(DARWIN_X64_HELPER_SOURCE)).toBe('helper/target/helper-darwin-x64')
+    const text = JSON.stringify(mac)
+    // Every signature is ad hoc; no Developer ID, keychain or notarization (plan D2).
+    expect([...text.matchAll(/codesign --force --sign (\S+)/g)].map((m) => m[1])).toEqual(['-', '-'])
+    expect(text).not.toMatch(/Developer ID|security import|notarytool|keychain|APPLE_/i)
+    expect(text).not.toMatch(/MACOSX_DEPLOYMENT_TARGET|RUSTFLAGS|CARGO_TARGET_|CARGO_BUILD_|--config\b/)
+    for (const s of mac.steps) {
+      if (/^\s*(cargo|rustup|rustc)\b/m.test(s.run ?? '')) expect(s['working-directory'], s.name).toBe('helper')
+      for (const line of (s.run ?? '').split('\n')) if (/^\s*cargo (build|test|run|check|clippy)\b/.test(line)) expect(line, `${s.name}: ${line}`).toContain('--locked')
+    }
+  })
+
+  it('makes one control per check from the built files and the system: a universal file, an unsigned copy, and /usr/bin/security', () => {
+    const s = macStep(CONTROLS)
+    expect(s['working-directory']).toBe('helper')
+    expect(linesOf(s)).toEqual([
+      'mkdir -p "$RUNNER_TEMP/macho-controls"',
+      'lipo -create target/helper-darwin-arm64/aicc-helper target/helper-darwin-x64/aicc-helper -output "$RUNNER_TEMP/macho-controls/fat"',
+      'cp target/helper-darwin-arm64/aicc-helper "$RUNNER_TEMP/macho-controls/unsigned"',
+      'codesign --remove-signature "$RUNNER_TEMP/macho-controls/unsigned"',
+    ])
+    // The signature comes off the copy only: the built files are never changed here.
+    for (const line of linesOf(s).filter((l) => /^(codesign|lipo)\b/.test(l))) expect(line).toMatch(/"\$RUNNER_TEMP\/macho-controls\/(fat|unsigned)"$/)
+  })
+
+  it('the check passes each built file only when it is one architecture, signed and links system libraries only, and fails unless each control fails its own check', () => {
+    const s = macStep(CHECK)
+    expect(s['working-directory']).toBe('helper')
+    const run = s.run ?? ''
+    expect(run).toContain('one_arch() { [ "$(lipo -archs "$1" 2>/dev/null)" = "$2" ]; }')
+    expect(run).toContain('signed() { codesign --verify --strict "$1" 2>/dev/null; }')
+    expect(run).toContain(`libs=$(otool -L "$1" 2>/dev/null | awk '/^[[:space:]]/ { print $1 }') || return 2`)
+    expect(run).toContain('[ -n "$libs" ] || return 2')
+    expect(run).toContain('case "$lib" in /usr/lib/*) ;; *) return 1 ;; esac')
+    // Each built file must pass all three, or the step fails.
+    expect(run).toMatch(/one_arch "\$1" "\$2" \|\| \{ [^\n]*; exit 1; \}/)
+    expect(run).toMatch(/signed "\$1" \|\| \{ [^\n]*; exit 1; \}/)
+    expect(run).toMatch(/system_libs_only "\$1" \|\| \{ [^\n]*; exit 1; \}/)
+    expect([...run.matchAll(/^\s*built (\S+) (\S+)$/gm)].map((m) => [m[1], m[2]])).toEqual([
+      ['target/helper-darwin-arm64/aicc-helper', 'arm64'],
+      ['target/helper-darwin-x64/aicc-helper', 'x86_64'],
+    ])
+    // Each control must fail its check: a check that passes it fails the step.
+    expect(run).toMatch(/refused\(\) \{\n\s*local what=\$1\n\s*shift\n\s*if "\$@"; then\n[^\n]*\n\s*exit 1\n\s*fi/)
+    expect([...run.matchAll(/^\s*refused "[^"]+" (\S+) (\S+)(?: (\S+))?$/gm)].map((m) => [m[1], m[2], m[3]])).toEqual([
+      ['one_arch', '"$RUNNER_TEMP/macho-controls/fat"', 'arm64'],
+      ['one_arch', '"$RUNNER_TEMP/macho-controls/fat"', 'x86_64'],
+      ['signed', '"$RUNNER_TEMP/macho-controls/unsigned"', undefined],
+    ])
+    // The library control is the system's own /usr/bin/security, which refused() would accept for any
+    // non-zero status, so it is held to one: status 1 (a library outside /usr/lib), not 2 (otool read
+    // nothing). A control the check cannot read proves nothing, and the step fails on it.
+    expect(run).not.toMatch(/refused "[^"]*" system_libs_only/)
+    expect(run).toMatch(/^\s*rc=0\n\s*system_libs_only \/usr\/bin\/security \|\| rc=\$\?\n\s*if \[ "\$rc" != 1 \]; then\n\s*echo "::error::[^\n]*\$rc[^\n]*proves nothing"\n\s*exit 1\n\s*fi$/m)
+    expect(run).toContain('control_libs=$(otool -L /usr/bin/security | awk ')
+    expect(run).toContain('echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs" >> "$GITHUB_STEP_SUMMARY"')
+    // It only reads: no expression, no file written but the step summary.
+    expect(run).not.toMatch(/\$\{\{/)
+    expect(run).not.toMatch(/(^|[\s;&|])(rm|mv|cp|chmod|chown|ln|tee|dd|install|strip)\s/m)
+    expect(run).not.toMatch(/codesign --(force|sign|remove-signature)|lipo -(create|output|remove|thin)/)
+    expect(writesOf(run).length).toBeGreaterThan(0)
+    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
+    // The summary names each file's type and size and each control's answer.
+    expect(run).toContain('echo "macOS helper $1: $(file -b "$1"), $(( $(wc -c < "$1") )) bytes, libraries: ')
+    expect(run).toContain('echo "Control $2: $what refuses it, as it must." >> "$GITHUB_STEP_SUMMARY"')
+  })
+
+  it('runs both files once, the x86-64 one under Rosetta (which it first checks is there): `version` must print this crate\'s version and `selftest` must pass', () => {
+    const s = macStep(RUN)
+    expect(s['working-directory']).toBe('helper')
+    const run = s.run ?? ''
+    expect(run).toContain(`want="aicc-helper $(awk -F'"' '/^\\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"`)
+    expect(run).toContain('if arch -x86_64 /usr/bin/true 2>/dev/null; then rosetta=yes; else rosetta=no; fi')
+    expect(run).toMatch(/if \[ "\$rosetta" != yes \]; then\n[^\n]*\n\s*exit 1/)
+    expect(run).toMatch(/said=\$\("\$@" version\) \|\| \{ [^\n]*; exit 1; \}/)
+    expect(run).toMatch(/if \[ "\$said" != "\$want" \]; then\n[^\n]*\n\s*exit 1/)
+    expect(run).toMatch(/result=\$\("\$@" selftest\) \|\| \{ [^\n]*; exit 1; \}/)
+    expect([...run.matchAll(/^\s*run_once (.+)$/gm)].map((m) => m[1])).toEqual([
+      'arm64 target/helper-darwin-arm64/aicc-helper',
+      'x86-64 arch -x86_64 target/helper-darwin-x64/aicc-helper',
+    ])
+    expect(run).not.toMatch(/\$\{\{/)
+    for (const w of writesOf(run)) expect(w).toMatch(/^>>\s*"\$GITHUB_STEP_SUMMARY"$/)
+  })
+
+  it('runs the helper\'s tests for x86_64-apple-darwin, under Rosetta, with --locked and the Helper job\'s time limit', () => {
+    const s = macStep(TEST)
+    expect(s['working-directory']).toBe('helper')
+    expect(s.shell).toBe('bash')
+    expect(s.run).toBe('cargo test --locked --target x86_64-apple-darwin')
+    expect((s as Record<string, unknown>)['timeout-minutes']).toBe((named('Test') as Record<string, unknown>)['timeout-minutes'])
+  })
+
+  it('writes the manifest of what is there with the app\'s own Mach-O check, then uploads each file as its row\'s dev folder', () => {
+    const manifest = macStep(MANIFEST)
+    expect(manifest.run).toBe('node scripts/write-helper-manifest.mjs --only-present')
+    expect(manifest['working-directory']).toBeUndefined()
+    for (const [name, source] of [[UPLOAD_ARM, DARWIN_ARM64_HELPER_SOURCE], [UPLOAD_X64, DARWIN_X64_HELPER_SOURCE]]) {
+      const upload = macStep(name)
+      expect(upload.uses, name).toBe(named('Upload the static Linux helper').uses)
+      expect(upload.with, name).toEqual({ name: posix.basename(posix.dirname(source)), path: posix.dirname(source), 'if-no-files-found': 'error', 'retention-days': 14 })
+    }
+    expect([UPLOAD_ARM, UPLOAD_X64].map((n) => macStep(n).with!.name)).toEqual(['helper-darwin-arm64', 'helper-darwin-x64'])
   })
 })

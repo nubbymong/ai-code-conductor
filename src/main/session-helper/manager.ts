@@ -142,10 +142,11 @@ import * as path from 'path'
 import { randomBytes } from 'crypto'
 import * as pty from 'node-pty'
 import type { IPty } from 'node-pty'
-import type { HeldSession, HelperState, MachineActionResult, MachineStatus, MachinesSource, SelfTestResult } from '../../shared/machines'
+import { REATTACH_TAB_ID, type HeldSession, type HelperState, type MachineActionResult, type MachineStatus, type MachinesSource, type SelfTestResult } from '../../shared/machines'
 import { isPartnerPtyId, parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { randomId } from '../../shared/id'
-import { PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
+import { PROVIDER_IDS, isOpaqueId, type ProviderId } from '../../shared/providers/ids'
+import { isValidProfileId } from '../../shared/profile-id'
 import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
 import { processGone } from '../process-alive'
@@ -464,6 +465,13 @@ function runName(label: string): string | null {
   return first !== undefined && Object.prototype.hasOwnProperty.call(RUN_NAMES, first) ? RUN_NAMES[first] : null
 }
 
+/** Planning #518: the Machines page's `tabId` for the tab that shows a held
+ *  terminal, only in the shape of the app's own session ids (what Go to tab
+ *  can name); nothing for any other string. */
+function shownIn(tabId: string): { tabId?: string } {
+  return REATTACH_TAB_ID.test(tabId) ? { tabId } : {}
+}
+
 /** This process's id for a launch's or an attach's `appPid` on `conn`
  *  (2.1.3-beta.24, aicc_planning#473): only to a holder whose hello offers
  *  `app` (an older one refuses the field). Every holder this manager reaches
@@ -779,6 +787,9 @@ export class SessionHelperManager implements MachinesSource {
   private readonly bindings = new Map<string, string>()
   /** The tabs the app last saved, by id, with their names. */
   private readonly savedTabs = new Map<string, string>()
+  /** Planning #518: the accounts those tabs run on, by tab id, each in its
+   *  id's own shape (a profile id, a registry account id) or not kept. */
+  private readonly savedTabAccounts = new Map<string, { profileId?: string; providerAccountId?: string }>()
   private listing: HolderRecord[] = []
   private changeListener: (() => void) | null = null
 
@@ -2651,10 +2662,18 @@ export class SessionHelperManager implements MachinesSource {
     return waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
   }
 
-  /** The app saved its tabs: which ones are open, and what they are called. */
-  noteSavedTabs(tabs: ReadonlyArray<{ id: string; label?: string; customName?: string }>): void {
+  /** The app saved its tabs: which ones are open, what they are called, and
+   *  (planning #518) the account each runs on, for the Machines page's rows. */
+  noteSavedTabs(tabs: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }>): void {
     this.savedTabs.clear()
-    for (const t of tabs) if (typeof t.id === 'string') this.savedTabs.set(t.id, t.customName || t.label || '')
+    this.savedTabAccounts.clear()
+    for (const t of tabs) {
+      if (typeof t.id !== 'string') continue
+      this.savedTabs.set(t.id, t.customName || t.label || '')
+      const profileId = isValidProfileId(t.profileId) ? t.profileId : undefined
+      const providerAccountId = isOpaqueId(t.providerAccountId, 'account') ? t.providerAccountId as string : undefined
+      if (profileId || providerAccountId) this.savedTabAccounts.set(t.id, { ...(profileId ? { profileId } : {}), ...(providerAccountId ? { providerAccountId } : {}) })
+    }
   }
 
   serviceState(): SessionHelperServiceState {
@@ -2698,14 +2717,26 @@ export class SessionHelperManager implements MachinesSource {
       // run of the app's own goes by what it is (an Insights report), and is
       // marked as one, so the page asks about the report, not a tab.
       const run = runName(r.label)
+      const tabOpen = !!own || forTab
+      // Planning #518: the tab that shows it is its label (the tab's app id),
+      // and its account the one the app's save names for that tab: its
+      // registry account when it names one (only a registry provider's
+      // launch takes one), else its profile. No provider name is compared
+      // here: the page looks the id up under the session's own provider, so
+      // an id of another provider's accounts names nothing there. A report
+      // has neither: no tab shows it.
+      const saved = run === null ? this.savedTabAccounts.get(r.label) : undefined
+      const accountId = saved?.providerAccountId ?? saved?.profileId
       return {
         id: r.session,
         kind: provider,
         label: run ?? (this.savedTabs.get(r.label) || 'Session'),
         startedAt: r.started,
         attached: !!own && own.isAttached,
-        tabOpen: !!own || forTab,
+        tabOpen,
         ...(run !== null ? { run: true } : {}),
+        ...(run === null && tabOpen ? shownIn(r.label) : {}),
+        ...(accountId ? { accountId } : {}),
       }
     }
     const appId = this.appIdOf(r)
@@ -2714,13 +2745,16 @@ export class SessionHelperManager implements MachinesSource {
     const name = this.savedTabs.get(base) || this.savedTabs.get(parentOfPartnerPtyId(r.label) ?? r.label) || ''
     const label = partner ? (name ? `${name}, partner terminal` : 'Partner terminal') : (name || 'Terminal')
     const w = this.live.get(r.session)
+    const tabOpen = !!w || this.savedTabs.has(base)
     return {
       id: r.session,
       kind: partner ? 'partner' : 'plain',
       label,
       startedAt: r.started,
       attached: !!w && w.isAttached,
-      tabOpen: !!w || this.savedTabs.has(base),
+      tabOpen,
+      // Planning #518: its tab (a partner terminal's, the tab beside it).
+      ...(tabOpen ? shownIn(base) : {}),
     }
   }
 

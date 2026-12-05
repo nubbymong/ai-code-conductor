@@ -84,6 +84,7 @@ import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-fi
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import type { SshRunner, SshTarget } from './ssh-exec'
+import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 
 export type { RemoteSignalDeps } from './signals'
@@ -94,9 +95,9 @@ export interface RemoteHelperDeps {
   settings: () => Record<string, unknown> | null
   machines: RemoteMachines
   runner: SshRunner
-  /** The SHA-256 the installer's manifest gives the Linux helper for an
-   *  architecture (the machine's own); null: none for it. */
-  bundledSha256: (arch: string) => string | null
+  /** The SHA-256 the installer's manifest gives the helper of a host's row
+   *  (the machine's own system and architecture); null: none for it. */
+  bundledSha256: (host: HostPair) => string | null
   /** The system's dark preference (Electron's nativeTheme), for the theme 'system'. */
   systemPrefersDark: () => boolean
   /** What the tab was sent, for the PTY integrity count: the session id and the text's length. */

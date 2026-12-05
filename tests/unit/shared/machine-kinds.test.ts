@@ -128,4 +128,12 @@ describe('the architecture chip', () => {
     expect(archName('riscv64')).toBe('riscv64')
     expect(archName('toString')).toBe('toString')
   })
+
+  // 2.1.3-beta.29 (the host table's 32-bit ARM Linux row, on HOLD from plan step L5.11; the word stays for its
+  // return): a 32-bit ARM Linux machine answers armv7l, or armv8l on a 64-bit processor in its 32-bit mode; both
+  // read 32-bit ARM. armv6l keeps its own word.
+  it('32-bit ARM for armv7l and armv8l', () => {
+    for (const a of ['armv7l', 'armv8l']) expect(archName(a), a).toBe('32-bit ARM')
+    expect(archName('armv6l')).toBe('armv6l')
+  })
 })

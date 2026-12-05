@@ -539,7 +539,7 @@ describe('every Windows build of the shipped helper is checked right after it is
   })
 })
 
-describe('helper/.cargo/config.toml links the C runtime in and delay-loads the window-manager DLLs, for Windows MSVC builds only', () => {
+describe('helper/.cargo/config.toml links the C runtime in and delay-loads the window-manager DLLs, for Windows MSVC builds only, and names the 32-bit ARM Linux linker', () => {
   const config = () => read('helper/.cargo/config.toml')
   // CI reads the committed tree, so a file that was never committed fails here too.
   it('says exactly that and nothing else', () => {
@@ -556,6 +556,10 @@ describe('helper/.cargo/config.toml links the C runtime in and delay-loads the w
       '"-C", "link-arg=/DELAYLOAD:api-ms-win-shcore-scaling-l1-1-1.dll",',
       '"-C", "link-arg=delayimp.lib",',
       ']',
+      // 2.1.3-beta.29 (plan D5): the toolchain's own linker for the one 32-bit
+      // ARM Linux target, a table of its own, so no other build reads it.
+      '[target.armv7-unknown-linux-musleabihf]',
+      'linker = "rust-lld"',
     ])
   })
 

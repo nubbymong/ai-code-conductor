@@ -553,12 +553,20 @@ export function readScriptLines(stdout: string, nonce: string, opts: { endedOnly
   return { values, end }
 }
 
+/** The refusal word of a script's end line (`ok`, or `refused <reason>`):
+ *  null for `ok`, the reason for a refusal, and `unknown` for anything else,
+ *  a reason the scripts would not print included. The one reading of it, for
+ *  readScriptResult and for the bridge's stream (ExecStream), which reads the
+ *  launcher's refusal as it comes (planning #527). */
+export function refusalWord(end: string): string | null {
+  return end === 'ok' ? null : (/^refused ([a-z-]{1,40})$/.exec(end)?.[1] ?? 'unknown')
+}
+
 export function readScriptResult(stdout: string, nonce: string): ScriptResult | null {
   const { values, end } = readScriptLines(stdout, nonce)
   if (end === null) return null
-  const ok = end === 'ok'
-  const refused = ok ? null : (/^refused ([a-z-]{1,40})$/.exec(end)?.[1] ?? 'unknown')
-  return { values, ok, refused }
+  const refused = refusalWord(end)
+  return { values, ok: refused === null, refused }
 }
 
 /** The launcher's hash line (section 13): its state and hex, or null when
@@ -596,6 +604,14 @@ export const EXIT_AFTER_OUTPUT_MS = 2_000
  * output's end, and used to end ssh with it before its exit, so a re-attach
  * that found no holder read as a link not back yet (2.1.3-beta.19 section
  * 1.2, the Rocky host line's finding 1).
+ *
+ * One thing before the hash line is not dropped (planning #527): the
+ * launcher's own refusal (scripts.ts EXISTING: ~/.aicc or the device folder
+ * is not as the app left it), an end line the launcher prints before any
+ * hash line and then exits 0. It ends the stream with an error that carries
+ * the refusal's word as `refused`, which the caller says in plain words. A
+ * hash line that is not ok still ends it as before; only what comes before
+ * the hash line counts, so the holder's own output never reads as a refusal.
  */
 export class ExecStream extends Duplex {
   private passed = false
@@ -618,6 +634,7 @@ export class ExecStream extends Duplex {
     if (this.passed) { if (!this.push(c)) this.child.stdout?.pause(); return }
     this.head = Buffer.concat([this.head, c])
     const marker = Buffer.from(`AICC-HASH ${this.nonce} `)
+    const ending = Buffer.from(`AICC-RESULT ${this.nonce} end `)
     for (;;) {
       const nl = this.head.indexOf(0x0a)
       if (nl < 0) break
@@ -632,6 +649,10 @@ export class ExecStream extends Duplex {
         this.head = Buffer.alloc(0)
         if (rest.length > 0) this.push(rest)
         return
+      }
+      if (line.subarray(0, ending.length).equals(ending)) {
+        const refused = refusalWord(line.subarray(ending.length).toString('utf8').replace(/\r$/, ''))
+        if (refused !== null) { this.destroy(Object.assign(new Error(`the session helper on the machine refused to start (${refused})`), { refused })); return }
       }
     }
     if (this.head.length > PREAMBLE_MAX) this.destroy(new Error('the machine printed more than 64 KiB before the session helper answered'))
@@ -677,9 +698,13 @@ export class ExecStream extends Duplex {
 /**
  * Start one long exec of `script` and answer its stream once the launcher's
  * hash line said `ok` (ExecStream). Rejects, with ssh ended, when ssh fails,
- * the hash line says anything else, or nothing comes within `timeoutMs`. The
- * error carries `final`, and, when ssh never started, `startError`: the error
- * its start got, for the caller's log (notStartedLogLine).
+ * the hash line says anything else, the launcher refuses before it, or nothing
+ * comes within `timeoutMs`. The error carries `final`, and, when ssh never
+ * started, `startError`: the error its start got, for the caller's log
+ * (notStartedLogLine). A launcher's refusal (planning #527) carries `refused`,
+ * the word it printed, for the caller to say in plain words (this file cannot
+ * reach machines.ts's refusalText); it is final, as a hash that failed is: the
+ * folder is not as the app left it, which no new try mends.
  */
 export async function openScriptStream(
   runner: SshRunner,
@@ -729,17 +754,22 @@ export async function openScriptStream(
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
     // that is not the app's, no holder for the session): section 11.
-    const fail = (why: string, final: boolean, startError?: string) => {
+    const fail = (why: string, final: boolean, startError?: string, refused?: string) => {
       if (settled) return
       settled = true
       timer.clear()
       stream.destroy()
-      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }) }))
+      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }) }))
     }
     const timer = waitingTimer(() => fail('the machine did not answer in time', false), timeoutMs, lease)
     stream.on('error', (e) => {
       if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message)
-      else fail(e.message, /hash check/.test(e.message))
+      else {
+        // The launcher's refusal (ExecStream) is final, as a hash check that failed is.
+        const refused = (e as { refused?: unknown }).refused
+        if (typeof refused === 'string') fail(e.message, true, undefined, refused)
+        else fail(e.message, /hash check/.test(e.message))
+      }
     })
     // Which side ended: ssh on this computer (killed: the link was cut), or
     // the helper's launcher on the machine (its exit status).

@@ -68,6 +68,19 @@
   --surface-sunken: #0c121a;
   --surface-overlay: #222c39;
 
+  /* A machine's mark on its Machines page card (planning #518,
+     MachineMark.tsx): a low relief in the card's own surface, so its five
+     tones are the panel's colour, lighter and darker. Solid colours, not
+     see-through, so where two edges meet they do not add up. Tuned on this
+     dark panel, where the light edge is 1.74:1 and the faces 1.05:1 to
+     1.12:1, so the text reads first; the light theme has strengths of its
+     own ([data-theme="light"] below). */
+  --mark-light: color-mix(in srgb, var(--surface-panel), #fff 18%);
+  --mark-shade: color-mix(in srgb, var(--surface-panel), #000 70%);
+  --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 4.5%);
+  --mark-plate: color-mix(in srgb, var(--surface-panel), #fff 2%);
+  --mark-ink: color-mix(in srgb, var(--surface-panel), #000 50%);
+
   --border-subtle: #1f2731;
   --border-strong: #33404f;
 
@@ -206,6 +219,21 @@
   --surface-base: #dfe4ec;
   --surface-sunken: #d6dce6;
   --surface-overlay: #f6f8fb;
+
+  /* A machine's mark (planning #518), tuned for this panel: the dark
+     strengths gave a light edge of 1.07:1 that hardly shows, a 7.2:1 black
+     shade, a 3.7:1 hole and faces of 1.01:1 to 1.02:1. The relief mirrors
+     the dark one instead: the edge whose side has room is the strong one, as
+     the dark theme's light is (here the shade, 1.75:1 below the panel); the
+     other takes three quarters of the little room its side has, as the dark
+     shade does (here the light, 1.30:1); the faces keep the dark ratios
+     (figure 1.12, plate 1.05, hole 1.09). No pure white. Measured in
+     machine-mark.test.tsx, for both themes. */
+  --mark-light: color-mix(in srgb, var(--surface-panel), #fff 72%);
+  --mark-shade: color-mix(in srgb, var(--surface-panel), #000 24%);
+  --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 29%);
+  --mark-plate: color-mix(in srgb, var(--surface-panel), #fff 13%);
+  --mark-ink: color-mix(in srgb, var(--surface-panel), #000 4%);
 
   --border-subtle: #c2cad6;
   --border-strong: #a7b2c2;
@@ -359,6 +387,17 @@ body {
 }
 /* Header/section dividers inside a settings card. */
 .settings-divider { border-color: var(--border-subtle) !important; }
+
+/* A machine card's facts line on the Machines page (planning #518,
+   MachineRows.tsx Facts): the facts wrap with no dot at a line's start. Each
+   fact carries its middle dot in its own left padding, and the line is
+   pulled left by that much inside a clipped box. A group of facts read as
+   one thing (a machine's CLIs) lays out as its facts. */
+.machine-facts { min-width: 0; overflow: hidden; }
+.machine-facts > div { display: flex; align-items: center; flex-wrap: wrap; margin-left: -19px; }
+.machine-fact { position: relative; display: inline-flex; align-items: center; gap: 6px; padding-left: 19px; white-space: nowrap; }
+.machine-fact::before { content: '\00B7'; position: absolute; left: 0; width: 19px; text-align: center; color: var(--text-muted); }
+.machine-fact-group { display: contents; }
 
 /* Native form controls carried Chromium's stock accent (a blue that ignored
    both the palette and the light/dark theme). Theme them to the app accent in

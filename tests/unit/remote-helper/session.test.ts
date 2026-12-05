@@ -16,11 +16,11 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remoteCwd, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
 import { composeFetchHostScreenshotPrompt } from '../../../src/renderer/utils/imageTransfer'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
-import { FakeSsh, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -95,6 +95,30 @@ describe('remote session: the launch', () => {
     await until('the resize', () => holder.size?.cols === 120 && holder.size.rows === 40)
     t.pty.kill()
     await t.pty.ended
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.4, step L4.6): LANG where the host's login gave none is chosen by its
+// system, as not every macOS has a C.UTF-8 locale: en_US.UTF-8 on a Mac, C.UTF-8 on Linux. A host's own
+// LANG is kept on either. The CLI's launch, a plain terminal's and the run mode's environment all take it.
+describe('remote session: LANG by system', () => {
+  const MAC: RemoteMachineRecord = { ...MACHINE, host: 'mac.lan', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', claudePath: '/opt/homebrew/bin/claude', path: '/opt/homebrew/bin:/usr/bin:/bin' }
+  const langs = (m: RemoteMachineRecord) => [
+    remoteLaunchSpec(m, { program: m.claudePath!, args: [], env: {} }, {}, '~', 100, 30).env.LANG,
+    remotePlainLaunchSpec(m, { partner: false }, {}, '~', 100, 30).env.LANG,
+    hostRunEnv(m).LANG,
+  ]
+
+  it('a Mac whose login gave no LANG gets en_US.UTF-8, and a Linux machine C.UTF-8', () => {
+    expect(hostLang({ os: 'Darwin', lang: null })).toBe('en_US.UTF-8')
+    expect(hostLang({ os: 'Linux', lang: null })).toBe('C.UTF-8')
+    expect(langs({ ...MAC, lang: null })).toEqual(['en_US.UTF-8', 'en_US.UTF-8', 'en_US.UTF-8'])
+    expect(langs({ ...MACHINE, lang: null })).toEqual(['C.UTF-8', 'C.UTF-8', 'C.UTF-8'])
+  })
+
+  it('a LANG the host gave is kept, on a Mac and on Linux', () => {
+    expect(langs({ ...MAC, lang: 'fr_FR.UTF-8' })).toEqual(['fr_FR.UTF-8', 'fr_FR.UTF-8', 'fr_FR.UTF-8'])
+    expect(langs({ ...MACHINE, lang: 'en_GB.UTF-8' })).toEqual(['en_GB.UTF-8', 'en_GB.UTF-8', 'en_GB.UTF-8'])
   })
 })
 
@@ -287,6 +311,74 @@ describe('remote session: the end', () => {
     expect(t.out()).toContain('could not start through the session helper on rocky.lan')
     expect(t.out()).toContain('did not pass its hash check (mismatch)')
     expect(ssh.scripts()).toEqual(['hold'])
+  })
+
+  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // start of LAUNCH) refuse before it prints its hash line, in the script's
+  // own words. The start read only the hash line, so a ~/.aicc that is not
+  // private read as "did not answer". The hash line is still read first.
+  it('a launcher that refuses starts nothing: the tab names its reason; a hash line still reads first, and an answer with neither still did not answer', async () => {
+    const cases: Array<[string, (c: ExecCall) => FakeAnswer, string]> = [
+      ['a refusal', (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'rocky.lan did not start the session helper: ~/.aicc there is not a private folder of yours'],
+      ['a hash that failed beside a refusal', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }),
+        'the session helper file on rocky.lan did not pass its hash check (mismatch)'],
+      ['neither', () => ({ stdout: 'Welcome!\n' }),
+        'rocky.lan did not answer the session helper (is it still added?)'],
+    ]
+    for (const [i, [name, answer, why]] of cases.entries()) {
+      const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? answer(c) : { code: 1 }) })
+      const t = tab(ssh, `tab-launch-refused-${i}`)
+      await until('the end', () => t.exit() !== null)
+      expect(t.exit(), name).toBe(1)
+      expect(t.out(), name).toContain(`could not start through the session helper on rocky.lan: ${why}.`)
+      // The note's own next step says to press Check, and the sentence before it does not say it again.
+      expect(t.out(), name).toContain(`${why}. Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.`)
+      expect(t.out().match(/press Check/gi), name).toHaveLength(1)
+      expect(ssh.scripts(), name).toEqual(['hold'])
+    }
+  })
+
+  // planning #527: the bridge exec runs the same launcher. When the folder
+  // changed while a tab ran (a link that dropped and came back to a launcher
+  // that now refuses), the log named "ended before it answered (exit 0)" and
+  // the link was tried again through the whole back-off. A refusal is named,
+  // as a start names it, and no new try mends it.
+  it('a link that comes back to a launcher that refuses: the log names the refusal and no new try is made', async () => {
+    const sid = remoteSessionId('tab-bridge-refused')
+    const holder = new FakeHolder(sid, 'tab-bridge-refused', store)
+    let bridges = 0
+    const ssh = new FakeSsh({
+      answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }),
+      bridge: () => holder.connect(),
+      bridgeRefused: () => (++bridges >= 2 ? 'aicc-folder-not-private' : undefined),
+    })
+    const logs: string[] = []
+    const t = tab(ssh, 'tab-bridge-refused', logs)
+    await until('attached', () => holder.attached !== null)
+    ssh.children[1].kill()
+    await until('the end', () => t.exit() !== null, 6000)
+    expect(logs.some((l) => l.includes('the terminal could not be attached again: rocky.lan did not start the session helper: ~/.aicc there is not a private folder of yours'))).toBe(true)
+    expect(logs.some((l) => l.includes('ended before it answered'))).toBe(false)
+    expect(logs.some((l) => l.includes('is not back yet'))).toBe(false)
+    // The first link, the one try to come back (refused), and the end's own try: never the back-off.
+    expect(ssh.scripts().filter((s) => s === 'bridge').length).toBe(3)
+  })
+
+  it('a bridge whose launcher refuses at a start (the folder changed after the hold) names the refusal, as the start does', async () => {
+    const sid = remoteSessionId('tab-bridge-refused-start')
+    const holder = new FakeHolder(sid, 'tab-bridge-refused-start', store)
+    const ssh = new FakeSsh({
+      answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }),
+      bridgeRefused: () => 'not-this-install',
+    })
+    const t = tab(ssh, 'tab-bridge-refused-start')
+    await until('the end', () => t.exit() !== null)
+    expect(t.out()).toContain("could not start through the session helper on rocky.lan: rocky.lan did not start the session helper: the helper's folder there belongs to another install of the app.")
+    expect(t.out()).not.toContain('ended before it answered')
+    expect(t.out().match(/press Check/gi)).toHaveLength(1)
+    // The start's one try, then the end's one try at term.end: never the back-off.
+    expect(ssh.scripts()).toEqual(['hold', 'bridge', 'bridge'])
   })
 })
 

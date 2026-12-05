@@ -13,7 +13,7 @@ import { useRenderEvery } from '../../../src/renderer/hooks/useRenderEvery'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 let renders = 0
-function Probe({ ms }: { ms: number }) {
+function Probe({ ms }: { ms: number | null }) {
   useRenderEvery(ms)
   renders++
   return null
@@ -56,5 +56,24 @@ describe('useRenderEvery', () => {
     act(() => root!.render(<Probe ms={30_000} />))
     act(() => root!.render(<Probe ms={10_000} />))
     expect(vi.getTimerCount()).toBe(1)
+  })
+
+  // Planning #518: the Accounts page keeps no clock while it cannot be seen
+  // (kept open behind another tab), and passes null for its period then.
+  it('null: no timer at all, and a period turned to null clears its timer', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    renders = 0
+    act(() => root!.render(<Probe ms={null} />))
+    const first = renders
+    expect(vi.getTimerCount()).toBe(0)
+    act(() => { vi.advanceTimersByTime(120_000) })
+    expect(renders).toBe(first)
+    act(() => root!.render(<Probe ms={30_000} />))
+    expect(vi.getTimerCount()).toBe(1)
+    act(() => root!.render(<Probe ms={null} />))
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

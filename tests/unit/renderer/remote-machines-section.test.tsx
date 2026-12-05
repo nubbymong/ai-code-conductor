@@ -18,6 +18,9 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { REMOTE_OTHER_HELPER, REMOTE_ROUTE_POINTS, REMOTE_SESSIONS_SETTING, REMOTE_SWITCH_TEXT, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+// The sentence the main process sends when the build carries no helper for another machine (L3: readBundledHostHelpers),
+// so a fixture cannot keep quoting a sentence no code makes any more.
+import { NO_HOST_HELPER } from '../../../src/main/remote-helper/manifest'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -106,11 +109,11 @@ describe('Other machines on the Machines page', () => {
     expect(container.querySelector('[data-testid="remote-consent"]')).toBeNull()
   })
 
-  it('says when the switch is off, and offers no Add without a Linux helper in the build', async () => {
-    install(state({ switchOn: false, bundled: { ok: false, why: 'This build of the app carries no Linux session helper, so no machine can be added from it.' } }))
+  it('says when the switch is off, and offers no Add without a session helper for another machine in the build', async () => {
+    install(state({ switchOn: false, bundled: { ok: false, why: NO_HOST_HELPER } }))
     await mount()
     expect(container.querySelector('[data-testid="remote-switch-off"]')?.textContent).toContain('Settings, General, under Terminal')
-    expect(container.querySelector('[data-testid="remote-no-helper"]')?.textContent).toContain('no Linux session helper')
+    expect(container.querySelector('[data-testid="remote-no-helper"]')?.textContent).toContain('no session helper for another machine')
     expect(button('Add a machine')?.disabled).toBe(true)
   })
 
@@ -228,8 +231,11 @@ describe('Other machines on the Machines page', () => {
     install(state({ machines: [{ ...base, claudeVersion: '2.1.332', codexVersion: '0.157.1' }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-clis"]') as HTMLElement
-    expect(line.textContent).toBe(`Claude Code 2.1.332 ${String.fromCharCode(0xb7)} Codex 0.157.1`)
+    // Planning #518: each CLI is a fact of its own on the card's facts line,
+    // after the helper's version (the dots between facts are drawn, not text).
+    expect([...line.querySelectorAll('.machine-fact')].map((f) => f.textContent)).toEqual(['Claude Code 2.1.332', 'Codex 0.157.1'])
     expect(line.title).toBe('As its last Check found them')
+    expect(line.previousElementSibling).toBe(container.querySelector('[data-testid="remote-machine-helper"]'))
     expect([...container.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((t) => /install|update/i.test(t))).toEqual([])
     act(() => root.unmount())
     container.remove()
@@ -252,7 +258,9 @@ describe('Other machines on the Machines page', () => {
       if (!switchOn) { act(() => root.unmount()); container.remove() }
       install(state({ switchOn, machines: [m, { ...m, did: 'e'.repeat(32), label: 'Ubuntu' }] }))
       await mount()
-      expect(container.querySelector('h2')?.textContent).toBe('Other machines (preview)')
+      // Planning #518 (section 6): the title, then its count and its note ("Other machines 2 · preview").
+      expect(container.querySelector('h2')?.textContent).toBe('Other machines')
+      expect(container.querySelector('h2')?.parentElement?.textContent).toMatch(/^Other machines2 machines· preview/)
       const notes = container.querySelectorAll('[data-testid="remote-route-note"]')
       expect(notes).toHaveLength(1)
       const note = notes[0] as HTMLDetailsElement
@@ -340,7 +348,7 @@ describe('the Add list when no saved SSH config is left to add', () => {
   it('one added and one with key sign-in to a Windows host: the same line, true for both', async () => {
     install(state({ candidates: [
       { configId: 'cfg-a', label: 'Rocky', target: 'dev@rocky.lan:22', addable: false, why: 'Added already.' },
-      { configId: 'cfg-w', label: 'Win box', target: 'dev@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux machines only.' },
+      { configId: 'cfg-w', label: 'Win box', target: 'dev@win.lan:22', addable: false, why: 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.' },
     ] }))
     await mount()
     const select = container.querySelector('select[aria-label="Saved SSH config to add"]') as HTMLSelectElement

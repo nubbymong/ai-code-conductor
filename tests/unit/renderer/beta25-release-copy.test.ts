@@ -168,8 +168,11 @@ describe('the user guide', () => {
   it('no longer says there is no Codex over SSH, and names the Windows preview, Linux machines and arm64 not tried', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).not.toContain('No Codex over SSH in this release')
-    expect(g).toContain('**Codex on another machine is a preview in the app on Windows, for Linux machines only.**')
-    expect(g).toContain('A Codex session on an arm64 machine, such as a Raspberry Pi, has not been tried yet, and Windows and macOS machines are not taken.')
+    // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is taken now, and not tried, so the
+    // released sentences that said Linux only and macOS not taken were changed to say so.
+    expect(g).toContain('**Codex on another machine is a preview in the app on Windows, for Linux machines and Macs.**')
+    expect(g).toContain('A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has not been tried yet, nor has one on a Mac, and Windows machines are not taken.')
+    expect(g).not.toMatch(/for Linux machines only|macOS machines are not taken/)
   })
 
   it('the hooks bullet says Codex asks again after an update brings a new session helper to a machine', () => {

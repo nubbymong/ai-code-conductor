@@ -41,3 +41,13 @@ rustflags = [
   "-C", "link-arg=/DELAYLOAD:api-ms-win-shcore-scaling-l1-1-1.dll",
   "-C", "link-arg=delayimp.lib",
 ]
+
+# The 32-bit ARM Linux helper (2.1.3-beta.29, plan D5, aicc_planning#490) is
+# linked by the pinned toolchain's own rust-lld: no cross linker, no download,
+# and not RUSTFLAGS. With a bare linker, rustc links the musl target's own start
+# files and C library, so the program is static by construction. No ci.yml job
+# builds it while its row is on HOLD (plan step L5.11): the block stays, with its
+# pin, so the row's return needs no change here. The table names this one
+# target, so no other build changes.
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"

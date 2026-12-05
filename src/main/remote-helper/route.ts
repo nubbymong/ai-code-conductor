@@ -132,6 +132,7 @@
 import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
+import type { HostPair } from './manifest'
 import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
@@ -188,10 +189,12 @@ export interface RouteInput {
   shellOnly: boolean
   /** The machine added for this tab's host, port and user, if any. */
   machine: RemoteMachineRecord | undefined
-  /** The SHA-256 of this build's Linux helper for an architecture, from its
+  /** The SHA-256 of this build's helper for a host's row, from its
    *  manifest; null when it has none for it. Asked with the machine's own
-   *  architecture (2.1.3-beta.19: x86_64 and aarch64 each have their own). */
-  bundledSha256: (arch: string) => string | null
+   *  system and architecture (2.1.3-beta.19: each row has its own; from
+   *  2.1.3-beta.29, plan section 5.2, a row is both answers, never the
+   *  architecture alone). */
+  bundledSha256: (host: HostPair) => string | null
   /** An SSH Persistent tab's standing; absent reads as a new, unmarked tab
    *  whose config has nothing under tmux. */
   standing?: PersistentStanding
@@ -259,10 +262,10 @@ export const ROUTE_WHY = {
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
-  windowsHost: 'its remote OS is Windows; the session helper runs on Linux machines only in this preview',
+  windowsHost: 'its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
-  noHelper: 'this build of the app carries no Linux session helper for its machine\'s architecture',
+  noHelper: 'this build of the app carries no session helper for its machine\'s system and architecture',
   oldHelper: 'its machine has a different session helper file from the one this build carries; press Check on the Machines page to install it',
 } as const
 
@@ -305,10 +308,10 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
-  windowsHost: 'point its config at a Linux machine, then Restart',
+  windowsHost: 'point its config at a Linux or Mac machine, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
-  noHelper: 'use a machine whose architecture this build carries a session helper for',
+  noHelper: 'use a machine whose system and architecture this build carries a session helper for',
   oldHelper: 'press Check on the Machines page, then Restart',
 }
 
@@ -376,7 +379,7 @@ export function routeSshTab(i: RouteInput): Route {
   if (ssh.remoteOs === 'windows') return today('windowsHost')
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
-  const bundled = i.bundledSha256(i.machine.arch)
+  const bundled = i.bundledSha256(i.machine)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
   // The post-connect wrappers are sh text (session.ts POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER).

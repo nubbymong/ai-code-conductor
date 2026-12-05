@@ -59,8 +59,8 @@ instance of it. You can run many sessions from the same config.
 - **Plain terminals on another machine.** With *Remote sessions through the
   session helper* on (Windows, a preview, off by default), a **Terminal only**
   SSH tab, and the **partner terminal** beside any SSH tab
-  (on the machine itself, also for a container config), to a Linux machine you
-  added and checked on the Machines page, run through the
+  (on the machine itself, also for a container config), to a Linux machine or a
+  Mac you added and checked on the Machines page, run through the
   session helper there: the machine's login shell, in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
@@ -93,7 +93,8 @@ instance of it. You can run many sessions from the same config.
   password, or a second sudo on a machine set to ask again for every sudo)
   asks in the terminal, where you type the password; it is not shown. `su`,
   `doas` and a sudo you type later ask in the terminal too. To fix a wrong
-  saved password, edit the config and Restart the tab.
+  saved password, edit the config and Restart the tab. On a Mac, a saved sudo
+  password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
   With the same preview on, a Claude Code or Codex SSH tab whose config has an
   *After connecting, run* command runs through the session helper too. The
@@ -123,8 +124,10 @@ instance of it. You can run many sessions from the same config.
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
-  that signs in with a key, or with the password saved in it, is taken. For a
-  saved password the app answers ssh's own password prompt for that machine,
+  that signs in with a key, or with the password saved in it, is taken. On a
+  Mac, the app's tests signed in with a key; a saved password has not been
+  tried there yet. For a saved password the app answers ssh's own password
+  prompt for that machine,
   once for each connection, and only on a host key this computer already
   knows: open an SSH tab to the machine once with the setting off, to accept
   its key before you add it. The password is never put on a command line, in
@@ -152,7 +155,9 @@ instance of it. You can run many sessions from the same config.
 - **SSH Persistent where logind ends your processes at logout.** With the
   same preview on, an SSH Persistent tab goes through the session helper on a
   checked machine. Where the machine's logind does not end your processes
-  when you log out, the helper keeps it until you end it. Where it does
+  when you log out, the helper keeps it until you end it; a Mac has no logind,
+  and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
+  kept until you end it. Where the machine's logind does
   (KillUserProcesses), the machine's card says SSH Persistent tabs are not
   kept (no re-attach), as do the tab's SSH pill and its config's SSH
   Persistent chip when you point at them: the tab's session ends when you
@@ -164,8 +169,8 @@ instance of it. You can run many sessions from the same config.
   tab says so when it ends that way. Turning linger on does not change this. To have such
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
   its logind settings, or to add your user to `KillExcludeUsers`, then press
-  Check. Where the Check got no answer from logind (no loginctl there, or no
-  logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
+  Check. On a Linux machine where the Check got no answer from logind (no
+  loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
   them, and a Codex session, which has no usual SSH path, goes through the
   helper not kept; the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
@@ -315,8 +320,9 @@ and *Test connection* is now **Check sign-in**, on the Codex row of each
 account's open line. The ChatGPT plan label is no longer shown.
 
 Codex runs on this computer, or, with the remote sessions preview turned on
-(Windows only, off by default: Settings, General), on a Linux machine you
-added on the Machines page, through the session helper only, on its Codex
+(Windows only, off by default: Settings, General), on a Linux machine or a Mac
+you added on the Machines page (a Mac not tried yet), through the session
+helper only, on its Codex
 account signed in on that machine, or that machine's own Codex sign-in for a
 config with no account. A Codex session never takes the usual SSH path:
 where the helper cannot take it, nothing starts and the tab says what to
@@ -679,13 +685,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
 - **Codex on another machine is a preview in the app on Windows, for Linux
-  machines only.** With *Remote sessions through the session helper* on (off by
-  default: Settings, General), a Codex config can run on a Linux machine you
-  added on the Machines page, through the session helper only. On a Mac or a
+  machines and Macs.** With *Remote sessions through the session helper* on (off
+  by default: Settings, General), a Codex config can run on a Linux machine or a
+  Mac you added on the Machines page, through the session helper only. On a Mac or a
   Linux computer the app has no such setting, and a Codex config for another
   machine starts nothing and its tab says so: run Codex from a local config
-  there. A Codex session on an arm64 machine, such as a Raspberry Pi, has not
-  been tried yet, and Windows and macOS machines are not taken. Where the
+  there. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
+  not been tried yet, nor has one on a Mac, and Windows machines are not taken.
+  Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
   change. See the Feature Guide's known issues (Codex on another machine) for
   what it has so far and the workarounds.
@@ -778,7 +785,7 @@ not show it. The conversation itself stays in Claude Code's files.
 The **Accounts** page (Accounts on the left rail) shows every account at once,
 Codex beside Claude Code, one line each, grouped In use, Not in use and Not
 usable now: sort by Room,
-Weekly or Name, and with both assistants on, show one of them. Each bar fills
+Weekly, Name or Resets soonest, and with both assistants on, show one of them. Each bar fills
 as the allowance is used and says how much is used, as claude.ai does. Each
 Codex account shows its 5-hour and weekly allowance and its plan:
 

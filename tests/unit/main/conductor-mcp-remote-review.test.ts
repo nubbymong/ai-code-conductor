@@ -159,7 +159,7 @@ function stream(sid: string, provider: 'claude' | 'codex' = 'claude'): FakeLink 
 
 describe('codex_review for a Claude Code tab through the session helper', () => {
   it('with no PASS of the probes recorded for the machine\'s architecture: offered, and a call is refused with the reason; nothing runs anywhere', async () => {
-    runningProof.value = { x86_64: null, aarch64: null }
+    runningProof.value = { 'linux-x64': null, 'linux-arm64': null }
     expect(sessions.registerRemoteReviewSession('rr-mcp-0', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
     const link = stream('rr-mcp-0')
     expect((await link.tools()).map((t) => t.name)).toContain('codex_review')
@@ -172,7 +172,7 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
   })
 
   it('is offered naming the machine, and runs the review there: no account of this computer is asked for', async () => {
-    runningProof.value = { x86_64: { codex: '0.157.1', git: '2.47.1' }, aarch64: null }
+    runningProof.value = { 'linux-x64': { codex: '0.157.1', git: '2.47.1' }, 'linux-arm64': null }
     expect(sessions.registerRemoteReviewSession('rr-mcp-1', { did: MACHINE.did, cwd: '/home/dev/proj' }, MACHINE.home)).toBe(true)
     const link = stream('rr-mcp-1')
     const tool = (await link.tools()).find((t) => t.name === 'codex_review')

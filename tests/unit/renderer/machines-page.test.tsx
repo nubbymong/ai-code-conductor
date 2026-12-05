@@ -130,7 +130,9 @@ describe('Machines page: what it shows for each helper state', () => {
     // Recheck of the fixes: the default view's line reads in words, not
     // "Helper Not known" (beta's two-column "Helper version | Not known").
     expect(byTestId('machines-version')?.textContent).toBe('Helper version not known')
-    expect(byTestId('machines-version')?.parentElement?.textContent).toBe('Helper version not known · Self-test not run yet')
+    // Planning #518: the version and the self-test are facts on the card's one facts line.
+    const facts = [...byTestId('machines-version')!.closest('.machine-facts')!.querySelectorAll('.machine-fact')].map((f) => f.textContent)
+    expect(facts).toEqual(['Helper version not known', 'Self-test not run yet'])
     expect(byText('Run self-test')?.disabled).toBe(true)
     expect(container.querySelectorAll('[data-testid="machines-session"]')).toHaveLength(0)
   })
@@ -177,9 +179,10 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(byText('Run self-test')?.disabled).toBe(false)
   })
 
-  // 2.1.3-beta.23 (aicc_planning#464): each row is the approved mockup's one
-  // line: the name with its kind and start time beside it, a dot with a few
-  // words of state (the longer sentence is the hover text), small buttons.
+  // Planning #518 (the approved mockup "machines-uniform" v4): each row is a
+  // session row: the tab's name and a dot with a few words of state (the
+  // longer sentence is the hover text), then its kind and start time, with
+  // its buttons under the state. Its state says first whether a tab shows it.
   it('ready with one attached terminal: its name, kind, start time and state, with Re-attach off and End on', async () => {
     install(status({}, [held()]))
     await open()
@@ -189,7 +192,8 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(row.textContent).toContain('build watcher')
     expect(kindLine(row).textContent).toMatch(/^Terminal · \S/)
     expect(kindLine(row).title).toMatch(/^Started at \S/)
-    expect(byTestId('machines-session-state')?.textContent).toBe('Attached')
+    expect(visible(byTestId('machines-session-state'))).toBe('In a tab')
+    expect(byTestId('machines-session-state')?.textContent).toBe('In a tab. Attached to the app.')
     expect(byTestId('machines-session-state')?.dataset.tone).toBe('ok')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(true)
     expect(byLabel('End build watcher')?.disabled).toBe(false)
@@ -198,11 +202,11 @@ describe('Machines page: what it shows for each helper state', () => {
   it('one left by a crash (attached false, tabOpen false): waiting for the app, with no tab, and Re-attach on', async () => {
     install(status({}, [held({ attached: false, tabOpen: false })]))
     await open()
-    expect(visible(byTestId('machines-session-state'))).toBe('Detached, no tab shows it')
+    expect(visible(byTestId('machines-session-state'))).toBe('No tab')
     expect(byTestId('machines-session-state')?.title).toBe('Waiting for the app. No tab shows it.')
     expect(byTestId('machines-session-state')?.dataset.tone).toBe('warn')
     // A screen reader hears the sentence after the words.
-    expect(byTestId('machines-session-state')?.textContent).toBe('Detached, no tab shows it. Waiting for the app. No tab shows it.')
+    expect(byTestId('machines-session-state')?.textContent).toBe('No tab. Waiting for the app. No tab shows it.')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(false)
     expect(byLabel('End build watcher')?.disabled).toBe(false)
   })
@@ -210,7 +214,7 @@ describe('Machines page: what it shows for each helper state', () => {
   it('attached to the app with no tab open: says so, with the sentence on hover', async () => {
     install(status({}, [held({ attached: true, tabOpen: false })]))
     await open()
-    expect(visible(byTestId('machines-session-state'))).toBe('Attached, no tab shows it')
+    expect(visible(byTestId('machines-session-state'))).toBe('No tab, attached')
     expect(byTestId('machines-session-state')?.title).toBe('Attached to the app. No tab shows it.')
     expect(byLabel('Re-attach build watcher')?.disabled).toBe(true)
   })
@@ -253,7 +257,7 @@ describe('Machines page: what it shows for each helper state', () => {
     const rows = Array.from(container.querySelectorAll('[data-testid="machines-session"]')) as HTMLElement[]
     expect(rows.map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
     expect(kindLine(rows[0]).textContent).toMatch(/^Partner terminal · /)
-    expect(visible(rows[1].querySelector('[data-testid="machines-session-state"]'))).toBe('Detached')
+    expect(visible(rows[1].querySelector('[data-testid="machines-session-state"]'))).toBe('In a tab, detached')
     expect(rows[1].textContent).not.toMatch(/no tab shows it/i)
   })
 
@@ -282,11 +286,11 @@ describe('Machines page: what it shows for each helper state', () => {
     // crash or a quit left, being ended, never waiting to be shown again. One
     // its tab shows reads as attached; a plain one left reads as before.
     const state = (r: HTMLElement) => visible(r.querySelector('[data-testid="machines-session-state"]'))
-    expect(state(rows[0])).toBe('Being ended')
+    expect(state(rows[0])).toBe('No tab, ending')
     expect((rows[0].querySelector('[data-testid="machines-session-state"]') as HTMLElement).title).toBe('A crash or a quit left it, and the app is ending it.')
-    expect(state(rows[1])).toBe('Attached')
-    expect(state(rows[2])).toBe('Detached, no tab shows it')
-    expect(state(rows[3])).toBe('Detached, no tab shows it')
+    expect(state(rows[1])).toBe('In a tab')
+    expect(state(rows[2])).toBe('No tab')
+    expect(state(rows[3])).toBe('No tab')
     // End on an agent session asks first, in its own words (its tab keeps its
     // scrollback and can resume the conversation), and ends it through the bridge.
     await click(byLabel('End Payments'))
@@ -297,10 +301,10 @@ describe('Machines page: what it shows for each helper state', () => {
     expect(bridge.endSession).toHaveBeenCalledWith('c')
   })
 
-  it('a Claude Code session an update kept for its restored tab (not attached, its tab open) reads Detached, waiting for the app, not Being ended, and keeps End (aicc_planning#423)', async () => {
+  it('a Claude Code session an update kept for its restored tab (not attached, its tab open) reads In a tab, detached, waiting for the app, not ending, and keeps End (aicc_planning#423)', async () => {
     install(status({}, [held({ id: 'k', label: 'Payments', kind: 'claude', attached: false, tabOpen: true })]))
     await open()
-    expect(visible(byTestId('machines-session-state'))).toBe('Detached')
+    expect(visible(byTestId('machines-session-state'))).toBe('In a tab, detached')
     expect(byTestId('machines-session-state')?.title).toBe('Waiting for the app.')
     expect(byLabel('End Payments')?.disabled).toBe(false)
     expect(byLabel('Re-attach Payments')).toBeNull()
@@ -644,7 +648,8 @@ describe('Machines page: staying true to what is on screen', () => {
     expect(focused).not.toBe(document.body)
     expect(container.contains(focused)).toBe(true)
     expect(focused.tagName).toBe('H3')
-    expect(focused.textContent).toBe('Held terminals')
+    // Planning #518: the list's heading says where its sessions run.
+    expect(focused.textContent).toBe('Running on this computer')
   })
 
   it('after an End that was refused, focus also lands on the heading, and the terminal is still listed', async () => {
@@ -653,7 +658,7 @@ describe('Machines page: staying true to what is on screen', () => {
     await open()
     await click(byLabel('End build watcher'))
     await click(byLabel('End terminal build watcher'))
-    expect((document.activeElement as HTMLElement).textContent).toBe('Held terminals')
+    expect((document.activeElement as HTMLElement).firstElementChild?.textContent).toBe('Running on this computer')
     expect(byLabel('End build watcher')).toBeTruthy()
   })
 

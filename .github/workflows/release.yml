@@ -322,9 +322,176 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # ── The macOS helpers (2.1.3-beta.29, plan section 5.6) ──
+  # The Windows installer also carries two thin macOS helpers
+  # (resources/helper/darwin-arm64/aicc-helper and
+  # resources/helper/darwin-x64/aicc-helper), listed in the same manifest, so
+  # a Mac can be added. This job builds, signs ad hoc, checks and runs both on
+  # GitHub's arm64 macOS runner with the macOS Helper job's steps after its
+  # toolchain step, word for word (ci.yml helper-darwin), all but its test
+  # run, and uploads them as helper-darwin-arm64 and helper-darwin-x64.
+  # build-windows needs it as it needs helper-linux. No `if`: a dry run runs
+  # it too. It holds no secret (the signatures are ad hoc) and only reads the
+  # repository.
+  helper-darwin:
+    name: macOS helpers
+    needs: gate
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the arm64 macOS helper
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin --bin aicc-helper
+          mkdir -p target/helper-darwin-arm64
+          cp target/aarch64-apple-darwin/release/aicc-helper target/helper-darwin-arm64/
+          codesign --force --sign - target/helper-darwin-arm64/aicc-helper
+
+      - name: Build the x86-64 macOS helper
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin --bin aicc-helper
+          mkdir -p target/helper-darwin-x64
+          cp target/x86_64-apple-darwin/release/aicc-helper target/helper-darwin-x64/
+          codesign --force --sign - target/helper-darwin-x64/aicc-helper
+
+      - name: Make the negative controls of the macOS checks
+        shell: bash
+        working-directory: helper
+        run: |
+          mkdir -p "$RUNNER_TEMP/macho-controls"
+          lipo -create target/helper-darwin-arm64/aicc-helper target/helper-darwin-x64/aicc-helper -output "$RUNNER_TEMP/macho-controls/fat"
+          cp target/helper-darwin-arm64/aicc-helper "$RUNNER_TEMP/macho-controls/unsigned"
+          codesign --remove-signature "$RUNNER_TEMP/macho-controls/unsigned"
+
+      - name: Check the macOS helpers
+        shell: bash
+        working-directory: helper
+        run: |
+          # Each check answers 0 when the file passes it.
+          # One architecture: lipo -archs names exactly the wanted one.
+          one_arch() { [ "$(lipo -archs "$1" 2>/dev/null)" = "$2" ]; }
+          # Signed: codesign --verify passes.
+          signed() { codesign --verify --strict "$1" 2>/dev/null; }
+          # System libraries only: every library otool -L lists is under /usr/lib.
+          system_libs_only() {
+            local libs lib
+            libs=$(otool -L "$1" 2>/dev/null | awk '/^[[:space:]]/ { print $1 }') || return 2
+            [ -n "$libs" ] || return 2
+            while IFS= read -r lib; do
+              case "$lib" in /usr/lib/*) ;; *) return 1 ;; esac
+            done <<<"$libs"
+            return 0
+          }
+          built() {
+            file "$1"
+            echo "macOS helper $1: $(file -b "$1"), $(( $(wc -c < "$1") )) bytes, libraries: $(otool -L "$1" | awk '/^[[:space:]]/ { printf "%s ", $1 }')" >> "$GITHUB_STEP_SUMMARY"
+            one_arch "$1" "$2" || { echo "::error::$1 is not a thin $2 file (lipo -archs: $(lipo -archs "$1" 2>&1))"; exit 1; }
+            signed "$1" || { echo "::error::$1 is not signed: $(codesign --verify --strict "$1" 2>&1)"; exit 1; }
+            system_libs_only "$1" || { echo "::error::$1 links a library outside /usr/lib: $(otool -L "$1" 2>&1)"; exit 1; }
+            echo "$1: one architecture ($2), signed, system libraries only"
+          }
+          refused() {
+            local what=$1
+            shift
+            if "$@"; then
+              echo "::error::$what passed $2, its control, so it proves nothing"
+              exit 1
+            fi
+            echo "Control $2: $what refuses it, as it must."
+            echo "Control $2: $what refuses it, as it must." >> "$GITHUB_STEP_SUMMARY"
+          }
+          built target/helper-darwin-arm64/aicc-helper arm64
+          built target/helper-darwin-x64/aicc-helper x86_64
+          refused "the one-architecture check (arm64)" one_arch "$RUNNER_TEMP/macho-controls/fat" arm64
+          refused "the one-architecture check (x86_64)" one_arch "$RUNNER_TEMP/macho-controls/fat" x86_64
+          refused "the signature check" signed "$RUNNER_TEMP/macho-controls/unsigned"
+          # The library check's control is the system's own /usr/bin/security, which
+          # links frameworks outside /usr/lib. It must be refused for that (status 1),
+          # not because otool could not read the file (status 2): a control the
+          # check cannot read would prove nothing.
+          rc=0
+          system_libs_only /usr/bin/security || rc=$?
+          if [ "$rc" != 1 ]; then
+            echo "::error::the library check gave /usr/bin/security status $rc, not 1, so it proves nothing"
+            exit 1
+          fi
+          control_libs=$(otool -L /usr/bin/security | awk '/^[[:space:]]/ { printf "%s ", $1 }')
+          echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs"
+          echo "Control /usr/bin/security: the library check refuses it (status 1), as it must. Libraries: $control_libs" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the macOS helpers once
+        shell: bash
+        working-directory: helper
+        run: |
+          want="aicc-helper $(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = / { print $2; exit }' Cargo.toml)"
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then rosetta=yes; else rosetta=no; fi
+          echo "Rosetta on this runner (arch -x86_64 /usr/bin/true): $rosetta"
+          echo "Rosetta on this runner (arch -x86_64 /usr/bin/true): $rosetta" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rosetta" != yes ]; then
+            echo "::error::Rosetta is not on this runner, so the x86-64 macOS helper cannot run here"
+            exit 1
+          fi
+          run_once() {
+            local what=$1 said result
+            shift
+            said=$("$@" version) || { echo "::error::the $what macOS helper did not run here: $* version (exit $?)"; exit 1; }
+            echo "The $what macOS helper ran here: $said" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$said" != "$want" ]; then
+              echo "::error::$* version says \"$said\", not \"$want\""
+              exit 1
+            fi
+            echo "ran ($what): $said"
+            result=$("$@" selftest) || { echo "::error::the self-test of the $what macOS helper failed (exit $?): $result"; exit 1; }
+            echo "Its self-test passed: $result" >> "$GITHUB_STEP_SUMMARY"
+            echo "self-test ($what): $result"
+          }
+          run_once arm64 target/helper-darwin-arm64/aicc-helper
+          run_once x86-64 arch -x86_64 target/helper-darwin-x64/aicc-helper
+
+      - name: Write the manifest for the macOS helpers
+        run: node scripts/write-helper-manifest.mjs --only-present
+
+      - name: Upload the arm64 macOS helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-darwin-arm64
+          path: helper/target/helper-darwin-arm64
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the x86-64 macOS helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-darwin-x64
+          path: helper/target/helper-darwin-x64
+          if-no-files-found: error
+          retention-days: 14
+
   # ── Build Windows installer ──
   build-windows:
-    needs: [gate, ci-reuse, helper-linux, helper-linux-arm64]
+    needs: [gate, ci-reuse, helper-linux, helper-linux-arm64, helper-darwin]
     # Pinned off windows-latest: the new vs2026 image breaks @electron/node-gyp
     # (no supported Visual Studio). Same pin as ci.yml — unpin together.
     runs-on: windows-2025
@@ -446,13 +613,15 @@ jobs:
       - name: Check the session helper carries its own C runtime
         run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
-      # The static Linux helpers the installer carries for Linux machines
-      # (2.1.3-beta.17, remote step 1; arm64 from 2.1.3-beta.19), from this
-      # run's helper-linux and helper-linux-arm64 jobs, and the manifest of
-      # their hashes, written before packaging. electron-builder signs
+      # The helpers the installer carries for other machines: the static Linux
+      # helpers (2.1.3-beta.17, remote step 1; arm64 from 2.1.3-beta.19) and
+      # the two macOS helpers (2.1.3-beta.29), from this run's helper-linux,
+      # helper-linux-arm64 and helper-darwin jobs, and the manifest of their
+      # hashes, written before packaging. electron-builder signs
       # aicc-helper.exe in the packaged folder, which changes its bytes, so the
-      # manifest lists the Linux helpers only; they never change, as only
-      # Windows programs are signed (scripts/write-helper-manifest.mjs).
+      # manifest lists these helpers only; they never change here, as only
+      # Windows programs are signed (the macOS helpers carry the ad hoc
+      # signature their job gave them) (scripts/write-helper-manifest.mjs).
       - name: Download the static Linux helper
         uses: actions/download-artifact@v8
         with:
@@ -464,6 +633,18 @@ jobs:
         with:
           name: helper-linux-musl-arm64
           path: helper/target/helper-linux-musl-arm64
+
+      - name: Download the arm64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-arm64
+          path: helper/target/helper-darwin-arm64
+
+      - name: Download the x86-64 macOS helper
+        uses: actions/download-artifact@v8
+        with:
+          name: helper-darwin-x64
+          path: helper/target/helper-darwin-x64
 
       - name: Write the session helper manifest
         run: node scripts/write-helper-manifest.mjs

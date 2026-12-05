@@ -14,14 +14,15 @@
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { SYSTEM_READS, scriptText } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { OS_RELEASE } from './os-release-fixtures'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
-const ARM: BundledLinuxHelper = { arch: 'aarch64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const ARM: BundledHostHelper = { id: 'linux-arm64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: 'b'.repeat(64), size: 4096, folder: `0.1.0-${'b'.repeat(12)}` }
+const MAC: BundledHostHelper = { id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper', version: '0.1.0', sha256: 'c'.repeat(64), size: 4096, folder: `0.1.0-${'c'.repeat(12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Build box', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev' } }]
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 
@@ -56,7 +57,7 @@ function machinesOn(ssh: FakeSsh, store: MachineStore, clock: { t: number }, hel
   return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {}, now: () => clock.t })
 }
 
-async function added(probe: Probe, opts: { helpers?: BundledLinuxHelper[]; sha?: string } = {}) {
+async function added(probe: Probe, opts: { helpers?: BundledHostHelper[]; sha?: string } = {}) {
   const ssh = new FakeSsh(host(probe, opts.sha))
   const store = memoryStore()
   const clock = { t: 1_750_000_000_000 }
@@ -65,7 +66,7 @@ async function added(probe: Probe, opts: { helpers?: BundledLinuxHelper[]; sha?:
   if (!q.ok) throw new Error(q.message)
   const r = await m.add(q.token)
   expect(r.ok, r.message).toBe(true)
-  return { m, ssh, store, clock, view: () => m.views((a) => (a === 'aarch64' ? ARM.sha256 : SHA))[0] }
+  return { m, ssh, store, clock, view: () => m.views((h) => (h.arch === 'aarch64' ? ARM.sha256 : SHA))[0] }
 }
 
 const ROCKY = { 'os-release': hex(OS_RELEASE.rocky), board: '' }
@@ -81,6 +82,8 @@ describe('the probe reads what the machine is, and nothing more', () => {
       'r os-release "$(head -c 4096 "$f" 2>/dev/null | hx)"',
       'r board "$(head -c 128 /proc/device-tree/model 2>/dev/null | hx)"',
       '[ -f /etc/rpi-issue ] && r rpi-os yes',
+      // 2.1.3-beta.29 (plan section 5.4): a Mac's version, on a Mac only, bounded and as hex too.
+      '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
     ])
   })
 
@@ -103,6 +106,30 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(view()).toMatchObject({ label: 'Build box', target: 'dev@build.lan:22', name: 'Build box (dev@build.lan:22)' })
     expect(view()).not.toHaveProperty('system')
     expect(view().board).toBeUndefined()
+  })
+
+  // 2.1.3-beta.29 (plan steps L4.1 and L4.2): a Mac has no os-release; its card says macOS with sw_vers's version.
+  it('a Mac on Apple silicon: the Mac\'s mark, macOS 15.1 from sw_vers, arm64; an answer that is not a version leaves macOS alone', async () => {
+    const macProbe = (version: string): Probe => (n) => ({
+      stdout: result(n, { os: 'Darwin', arch: 'arm64', 'os-release': '', board: '', 'macos-version': hex(version), home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }),
+    })
+    const { m } = await added(macProbe('15.1\n'), { helpers: [HELPER, MAC], sha: MAC.sha256 })
+    expect(m.list()[0].release).toEqual({ id: '', version: '15.1', name: '', pretty: '', rpi: false, board: '' })
+    expect(m.views(() => MAC.sha256)[0]).toMatchObject({ kind: 'macos', os: 'macOS 15.1', arch: 'arm64', checked: true })
+    const { m: other } = await added(macProbe('15.1; reboot\n'), { helpers: [HELPER, MAC], sha: MAC.sha256 })
+    expect(other.views(() => MAC.sha256)[0]).toMatchObject({ kind: 'macos', os: 'macOS', arch: 'arm64' })
+  })
+
+  // Plan step L5.11: the 32-bit ARM Linux row is on HOLD, so no such machine is added and no card of this build
+  // reads 32-bit ARM (machine-kinds.ts still names armv7l and armv8l so, for the row's return).
+  it('a 32-bit ARM Linux machine (armv7l or armv8l) is refused while that row is on HOLD, naming the rows this build carries, and nothing is kept', async () => {
+    for (const arch of ['armv7l', 'armv8l']) {
+      const m = machinesOn(new FakeSsh(host(probeOf(ROCKY, arch))), memoryStore(), { t: 1_750_000_000_000 }, [HELPER, ARM])
+      const q = await m.prepare(CONFIGS, 'cfg-key')
+      if (!q.ok) throw new Error(q.message)
+      expect(await m.add(q.token), arch).toEqual({ ok: false, message: `It is Linux on ${arch}. This build of the app adds only these machines: Linux x86-64; Linux arm64.` })
+      expect(m.list(), arch).toEqual([])
+    }
   })
 
   it('a Raspberry Pi 5 on Raspberry Pi OS: the Pi\'s mark, Raspberry Pi OS 12, arm64, and the board beside the address', async () => {
@@ -132,6 +159,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(v2()).toMatchObject({ kind: 'linux', os: 'Linux' })
   })
 
+  // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now, so a build without its file is what refuses it here.
   it('an Add the machine refuses answers with its sentence only, and keeps nothing', async () => {
     const ssh = new FakeSsh(host((n) => ({ stdout: result(n, { os: 'Darwin', arch: 'arm64', 'os-release': '' }) })))
     const store = memoryStore()
@@ -139,7 +167,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
-    expect(r).toEqual({ ok: false, message: 'It is Darwin on arm64. This preview adds Linux x86-64 or arm64 machines only.' })
+    expect(r).toEqual({ ok: false, message: 'This build of the app carries no session helper for this kind of machine (Mac, Apple silicon), so nothing was installed on it.' })
     expect(m.list()).toEqual([])
   })
 })

@@ -8,12 +8,12 @@
  */
 import { describe, it, expect } from 'vitest'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const CONFIGS = [{ id: 'cfg-key', label: 'Ubuntu', sessionType: 'ssh', sshConfig: { host: 'ubuntu.lan', port: 22, username: 'dev' } }]
 
 function host(logind: Record<string, string>) {
@@ -93,5 +93,24 @@ describe('the record keeps what it read', () => {
     delete old.machines[0].logind
     expect(again.list()[0].logind).toBeUndefined()
     expect(again.views(() => SHA)[0].persistentNote).toContain('Press Check')
+  })
+})
+
+// 2.1.3-beta.29 (plan decision D8, step L4.3): a Mac has no loginctl, so its
+// Check reads nothing of logind, which on Linux keeps SSH Persistent tabs on
+// the usual path. A holder on a Mac outlives the login that started it (probe
+// P3), so its record reads as not ending your processes, and its card has no
+// note.
+describe('a Mac, which has no logind', () => {
+  it('its Check reads nothing of logind, and its card has no note', async () => {
+    const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+    const mac = { os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', claude: '/opt/homebrew/bin/claude', 'logind-kill': '', 'logind-exclude': '', linger: '' }
+    const m = new RemoteMachines({ runner: new FakeSsh(host(mac)), store: memoryStore(), bundled: async () => ({ ok: true, helpers: [HELPER, MAC] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    const r = await m.add(q.token)
+    expect(r.ok, r.message).toBe(true)
+    expect(m.list()[0]).toMatchObject({ os: 'Darwin', arch: 'arm64', logind: { kill: '', exclude: '', linger: '' } })
+    expect(m.views(() => SHA)[0].persistentNote).toBeUndefined()
   })
 })

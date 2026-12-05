@@ -1,14 +1,15 @@
-import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { readFileSync, readdirSync } from 'fs'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
-import { evalIf, type GhaContext } from '../../helpers/gha-expr'
+import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
-import { DEV_LINUX_HELPER, DEV_MANIFEST } from '../../../src/main/remote-helper/manifest'
+import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
+import { hostTools, legOf } from '../../live/host-tools'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -28,11 +29,46 @@ import { DEV_LINUX_HELPER, DEV_MANIFEST } from '../../../src/main/remote-helper/
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
 type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string }
-type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: unknown; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
+type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { 'fail-fast'?: unknown; matrix?: { include?: Entry[] } & Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
+/** One leg of the matrix (2.1.3-beta.29, plan section 5.7). */
+type Entry = Record<string, string>
 type Input = { type?: string; default?: unknown; required?: boolean }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
+/** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+
+// The helper's `run` request refuses an environment that names one variable
+// twice with the case ignored (helper/src/run.rs parse_request: "an environment
+// name is given twice (case ignored)", exit EXIT_NOT_RUN), and the review
+// check's run environment reaches the host only in that request. So the names
+// a real-ci run sends must stay distinct once upper-cased. They are read from
+// the sources, so no name is repeated here.
+/** The names written as `NAME:` in `text`. */
+const keysOf = (text: string): string[] => [...text.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:/g)].map((m) => m[1])
+/** The names of the review check's dead-port guard (FAIL_CLOSED_ENV), in the live file's order. */
+const guardNames = (live: string): string[] => keysOf(/const FAIL_CLOSED_ENV[^=]*=\s*\{([^}]*)\}/.exec(live)?.[1] ?? '')
+/** Every name a real-ci run of the review check sends: the host account's and LANG (session.ts), the guard's, and the entry's own after it. */
+function realCiEnvNames(live: string, session: string): string[] {
+  const account = keysOf(/const hostAccountEnv = [^{]*\(\{([^}]*)\}\)/.exec(session)?.[1] ?? '')
+  const lang = keysOf(/export function hostRunEnv[\s\S]*?\{ \.\.\.hostAccountEnv\(m\), ([^}]*)\}/.exec(session)?.[1] ?? '')
+  const own = keysOf(/return \{ \.\.\.hostRunEnv\(m\), \.\.\.FAIL_CLOSED_ENV, ([^}]*)\}/.exec(live)?.[1] ?? '')
+  return [...account, ...lang, ...guardNames(live), ...own]
+}
+/** The names among `names` that another one repeats once the case is ignored. */
+const foldedRepeats = (names: string[]): string[] => {
+  const up = names.map((n) => n.toUpperCase())
+  return [...new Set(up.filter((n, i) => up.indexOf(n) !== i))]
+}
+/** The no-CLI check (plan decision D7, section 5.7, step L5.5). */
+const NO_CLI = 'tests/live/remote-no-cli.live.ts'
+/** How every live file reads its helper (plan section 5.8, step L5.7): the host helper reader, given the leg's row. */
+const HOST_READ = "readBundledHostHelper({ manifest: need('REMOTE_HELPER_MANIFEST'), file: need('REMOTE_HELPER_BIN') }, LEG.row)"
+/** An architecture as a computed key or an index (`{ [machine.arch]: x }`, `proof[arch]`), or as the key an own-property read asks for. */
+const ARCH_KEY = /\[\s*(?:[\w$]+[!?]?\.)*arch\s*\]|hasOwnProperty\.call\([^,()]+,\s*(?:[\w$]+[!?]?\.)*arch\s*\)/
+/** The Linux-only names of manifest.ts and the packaging scripts, which plan step L7.2 deleted: no live file names one again. */
+const OLD_NAMES = /\b(readBundledLinuxHelpers?|BundledLinuxHelper|legLinuxRow|linuxHelperRow|LinuxHelperRow|LINUX_HELPER_ROWS|LINUX_HELPERS|helperManifest)\b/
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
 const pr = (action: string, label?: string): GhaContext => ({
@@ -54,14 +90,54 @@ const step = (start: string): Step => {
   return s as Step
 }
 const names = () => job.steps.map((s) => String(s.name ?? s.uses))
+/** The matrix's legs, each a runner, a Rust target, a dev folder and a row of the helper table (plan section 5.7). */
+const legs = (): Entry[] => job.strategy?.matrix?.include ?? []
+/** Where each check step is told the helper is: the leg's own dev folder. */
+const BIN = 'helper/target/${{ matrix.helper_dir }}/aicc-helper'
+/** A step's `run` with the leg's values put in for its TARGET and HELPER_DIR and the quotes taken out, as the runner's shell reads it. */
+const forLeg = (run: string, e: Entry) => run.replace(/"/g, '').replace(/\$TARGET\b/g, e.target).replace(/\$HELPER_DIR\b/g, e.helper_dir)
 
 describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names it', () => {
-  it('exists once, on the Linux runner', () => {
+  // 2.1.3-beta.29 (plan section 5.7, aicc_planning#519): one leg per Linux host system, side by side.
+  it('exists once, as a matrix of Linux legs that run side by side, each named by its leg and on its own runner', () => {
     expect(job).toBeDefined()
-    expect(String(job.name)).toBe('Remote helper e2e')
-    expect(job['runs-on']).toBe('ubuntu-latest')
-    expect(job.strategy).toBeUndefined()
-    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e'])
+    expect(String(job.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
+    expect(job['runs-on']).toBe('${{ matrix.runner }}')
+    expect(job.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(job.strategy?.matrix ?? {})).toEqual(['include'])
+    expect(legs().map((e) => e.leg)).toEqual(['linux-x64', 'linux-arm64'])
+    // Step L5.10: the 32-bit ARM row is on HOLD (fact F2 false, and fact F14 false on this job, run 47358355166), so no entry is its, and nothing of the emulated entry is left.
+    expect(legs().map((e) => e.row)).not.toContain('linux-armv7')
+    expect(JSON.stringify(job)).not.toMatch(/qemu|binfmt|setarch|armv7/)
+    // 2.1.3-beta.29 (plan section 5.7, step L5.4): arm64 Linux on GitHub's own arm64 runner, built natively.
+    expect(legs().find((e) => e.leg === 'linux-arm64')).toMatchObject({ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-musl', arch: 'aarch64' })
+    // From step L5.6 the Mac host legs are a job of their own beside it (its own pins below).
+    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e', 'remote-helper-e2e-macos'])
+  })
+
+  it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
+    expect(legs().length).toBeGreaterThan(0)
+    for (const e of legs()) {
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'no_cli', 'review_codex', 'row', 'runner', 'sshd_prefix', 'target'])
+      // How its review check runs (plan section 5.7): the stand-in, or real-ci.
+      expect(['stand-in', 'real-ci'], e.leg).toContain(e.review_codex)
+      // What its row gives a machine with no CLI (plan decision D7): not checked, or checked.
+      expect(['not-checked', 'checked'], e.leg).toContain(e.no_cli)
+      // What goes in front of the sshd a step starts: empty on both Linux legs, and no step reads it (the linux-armv7 entry, which would have been emulated, is on HOLD: step L5.10).
+      expect(e.sshd_prefix, e.leg).toBe('')
+      expect(JSON.stringify(job.steps), e.leg).not.toContain('matrix.sshd_prefix')
+      const row = hostHelperRowById(e.row)
+      expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
+      // The host's own `uname -m` answer the leg expects is one its row takes.
+      expect(row?.arches, e.leg).toContain(e.arch)
+      // A Linux leg is named by its row, runs on a Linux runner and builds a musl target.
+      expect(row?.os, e.leg).toBe('Linux')
+      expect(e.leg).toBe(e.row)
+      expect(e.runner, e.leg).toMatch(/^ubuntu-/)
+      expect(e.target, e.leg).toMatch(/^[a-z0-9_]+-unknown-linux-musl[a-z]*$/)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(row?.dev)
+    }
+    expect(new Set(legs().map((e) => e.leg)).size).toBe(legs().length)
   })
 
   it('never starts on a pull request, whatever the action or the labels, nor on a push', () => {
@@ -100,6 +176,13 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     expect(REQUIRED_CHECKS).not.toContain(name)
     expect(name.startsWith('Test (')).toBe(false)
     expect(TEST_JOB_RE.test(name)).toBe(false)
+    // Nor is any leg's own name, as GitHub shows it.
+    for (const e of legs()) {
+      const leg = name.replace('${{ matrix.leg }}', e.leg)
+      expect(leg).toBe(`Remote helper e2e (${e.leg})`)
+      expect(REQUIRED_CHECKS).not.toContain(leg)
+      expect(TEST_JOB_RE.test(leg)).toBe(false)
+    }
     expect(job.needs).toBeUndefined()
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e'))).toBe(false)
     expect(job['continue-on-error']).toBeUndefined()
@@ -127,18 +210,35 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(JSON.stringify(job.env ?? {})).not.toContain('runner.')
   })
 
-  it('builds the static helper and the fake CLI with the lock file, as the Helper job builds its static helper, before the check runs', () => {
+  it('builds the static helper and the fake CLI with the lock file, as the Helper jobs build each leg\'s static helper, before the check runs', () => {
     const build = step('Build the static helper and the fake CLI')
-    expect(String(build.run)).toContain('cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper --bin aicc-fake-cli')
+    expect(String(build.run)).toContain('cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli')
     expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ TARGET: '${{ matrix.target }}', HELPER_DIR: '${{ matrix.helper_dir }}' })
+    // A Linux build on every leg (each runner is ubuntu-*), which the Windows import check's scan reads from this condition.
+    expect(build.if).toBe("runner.os == 'Linux'")
+    const toolchain = step('Install the pinned Rust toolchain and the musl target')
+    expect(String(toolchain.run)).toContain('rustup target add "$TARGET"')
+    expect(toolchain.env).toEqual({ TARGET: '${{ matrix.target }}' })
     // The helper goes where release.yml hands it to the Windows package, and where a dev run reads it.
-    expect(String(build.run)).toContain('cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/')
+    expect(String(build.run)).toContain('cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"')
     expect(LINUX_HELPER_SOURCE).toBe(`helper/target/helper-linux-musl/aicc-helper`)
-    expect(DEV_LINUX_HELPER).toBe(LINUX_HELPER_SOURCE)
-    const order = ['Install the pinned Rust toolchain and the musl target', 'Build the static helper and the fake CLI', 'Install dependencies', 'Write the helper\'s manifest as for the installer', 'Provision an ephemeral key-auth sshd', 'Give the account rc files as a real one has', 'Write the hosts file (no secret)', 'Run the remote helper device check', 'Fail a run in which no test ran, or one did not pass', 'Upload the two programs, the manifest and the readings']
-    const at = order.map((n) => names().indexOf(n))
+    expect(hostHelperRowById('linux-x64')!.dev).toBe(LINUX_HELPER_SOURCE)
+    // For each leg, the build is the one a Helper job runs for that target, into the same dev folder.
+    const helperSteps = Object.entries(ci.jobs).filter(([id]) => /^helper(-|$)/.test(id)).flatMap(([, j]) => j.steps).map((s) => String(s.run ?? ''))
+    for (const e of legs()) {
+      const own = [`cargo build --locked --release --target ${e.target} --bin aicc-helper`, `cp target/${e.target}/release/aicc-helper target/${e.helper_dir}/`]
+      expect(forLeg(String(build.run), e), e.leg).toContain(`${own[0]} --bin aicc-fake-cli`)
+      expect(forLeg(String(build.run), e), e.leg).toContain(own[1])
+      expect(forLeg(String(toolchain.run), e), e.leg).toContain(`rustup target add ${e.target}`)
+      expect(helperSteps.some((r) => own.every((l) => r.includes(l))), `no Helper job builds ${e.target} into target/${e.helper_dir}`).toBe(true)
+    }
+    // 2.1.3-beta.29 (plan section 5.7, step L5.5): the hosts file right after the sshd, so the no-CLI check can run before the rc step.
+    const order = ['Install the pinned Rust toolchain and the musl target', 'Build the static helper and the fake CLI', 'Install dependencies', 'Write the helper\'s manifest as for the installer', 'Provision an ephemeral key-auth sshd', 'Write the hosts file (no secret)', 'Run the no-CLI check on the machine', 'Fail the no-CLI check when no test ran, or one did not pass', 'Give the account rc files as a real one has', 'Run the remote helper device check', 'Fail a run in which no test ran, or one did not pass', 'Upload the two programs, the manifest and the readings']
+    const at = order.map((n) => names().findIndex((x) => x.startsWith(n)))
     expect(at.every((i) => i >= 0), JSON.stringify(names())).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(names()[names().indexOf('Provision an ephemeral key-auth sshd') + 1]).toBe('Write the hosts file (no secret)')
   })
 
   it('writes the manifest with the installer\'s own script (A1\'s), which refuses a helper that is not static, and keeps a copy beside the programs', () => {
@@ -163,22 +263,226 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest.json"')
     expect(run.env?.REMOTE_HELPER_HOSTS).toBe('${{ runner.temp }}/remote-helper-e2e/hosts.json')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(run.env?.REMOTE_HELPER_FAKE_CLI).toBe('helper/target/remote-helper-e2e/aicc-fake-cli')
     // The default config never picks the live file up, so no other suite runs it.
     expect(read('vitest.config.ts')).not.toMatch(/tests\/live/)
     expect(read('vitest.live.config.ts')).toContain("'tests/live/**/*.live.ts'")
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_FAKE_CLI']) expect(read(LIVE)).toContain(v)
-    // The live file reads the helper through the app's own manifest reader.
-    expect(read(LIVE)).toMatch(/readBundledLinuxHelper\(\{ manifest: need\('REMOTE_HELPER_MANIFEST'\), file: need\('REMOTE_HELPER_BIN'\) \}\)/)
+    // The live file reads the helper through the app's own host helper reader, for its leg's row (plan step L5.7).
+    expect(read(LIVE)).toContain(HOST_READ)
+  })
+
+  // 2.1.3-beta.29 (plan section 5.8): each leg's values reach the live files from the job's env, never from the host.
+  it('hands every live file its leg: the row, the host\'s expected architecture, the Rust target and the rc file the rc step writes', () => {
+    expect(job.env).toMatchObject({ REMOTE_HELPER_ROW: '${{ matrix.row }}', REMOTE_HELPER_ARCH: '${{ matrix.arch }}', REMOTE_HELPER_TARGET: '${{ matrix.target }}', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+    // The rc file the leg names is the one whose line the rc step prints.
+    expect(String(step('Give the account rc files').run)).toContain(`echo 'echo "rc file: hello from ${String(job.env?.REMOTE_HELPER_RC_FILE)}"'`)
+    for (const file of LIVE_FILES) {
+      const text = read(file)
+      expect(text, file).toContain("from './host-tools'")
+      expect(text, file).toContain('const LEG = legOf()')
+      // The host helper reader, given the leg's row: RemoteMachines matches a bundled helper by its row's id (plan section 5.8, step L5.7).
+      expect(text, file).toContain(HOST_READ)
+      expect(text, file).toContain('let helper: BundledHostHelper')
+      expect(text.match(/readBundledHostHelper\(/g)?.length, file).toBe(file === LIVE ? 2 : 1)
+      expect(text, file).not.toMatch(/toBe\('Linux'\)/)
+    }
+    // The device check's other build: the leg's target and the leg's row, and both its reads of a helper on the leg's row.
+    const device = read(LIVE)
+    expect(device).toContain("spawnSync('cargo', ['build', '--locked', '--release', '--target', rustTarget, '--bin', 'aicc-helper']")
+    expect(device).toContain('const rustTarget = legTarget()')
+    expect(device).toContain('readBundledHostHelper(await otherBuild(), LEG.row)')
+    // Its manifest by the packaging's own host table and writer, for the leg's row.
+    expect(device).toContain('const packaged = HOST_HELPERS.find((h: { id: string }) => h.id === LEG.row.id)')
+    expect(device).toContain('const made = hostHelperManifest(')
+    expect(device).not.toMatch(/x86_64-unknown-linux-musl|LINUX_HELPERS|\bhelperManifest\(/)
+    expect(device).toContain('expect(machine.os).toBe(LEG.os)')
+    expect(device).toContain('expect(machine.arch).toBe(LEG.arch)')
+    expect(device).toContain('expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)')
+    // Every leg the matrix runs reads as its own row of the table, the one the host reader is given.
+    for (const e of legs()) expect(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: e.row, REMOTE_HELPER_ARCH: e.arch, REMOTE_HELPER_TARGET: e.target, REMOTE_HELPER_RC_FILE: '~/.bashrc' }).row, e.leg).toBe(hostHelperRowById(e.row))
+  })
+
+  it('reads the leg from the environment, every value given in CI, and refuses a row or an answer the table does not have', () => {
+    const ci = { GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-arm64', REMOTE_HELPER_ARCH: 'aarch64', REMOTE_HELPER_RC_FILE: '~/.bashrc' }
+    const arm = legOf(ci)
+    expect([arm.row.id, arm.os, arm.arch, arm.rcFile]).toEqual(['linux-arm64', 'Linux', 'aarch64', '~/.bashrc'])
+    expect(arm.row.path).toBe('linux-arm64/aicc-helper')
+    for (const name of ['REMOTE_HELPER_ROW', 'REMOTE_HELPER_ARCH', 'REMOTE_HELPER_RC_FILE']) expect(() => legOf({ ...ci, [name]: '' }), name).toThrow(`${name} is not set`)
+    // A host line that names no leg is read as the one before 2.1.3-beta.29: Linux x86-64, ~/.bashrc.
+    const plain = legOf({})
+    expect([plain.row.id, plain.os, plain.arch, plain.rcFile]).toEqual(['linux-x64', 'Linux', 'x86_64', '~/.bashrc'])
+    // A row with two answers would need the leg's own (host-tools.ts legOf); no row of the table has two while
+    // the 32-bit ARM Linux row is on HOLD (plan step L5.11).
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x86' })).toThrow('no row of the helper table')
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
+    expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
+    // A Mac leg reads as its own row too: the host reader takes every row (plan step L5.7).
+    expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
+  })
+
+  // legOf's two-answer rule (tests/live/host-tools.ts): a row that takes two `uname -m` answers is read only when the
+  // leg gives its own, and one of the row's, never guessed. No row of the shipped table takes two while the 32-bit ARM
+  // Linux row is on HOLD (plan step L5.11), so the rule is tested on a row of the tests' own (TWO_ANSWERS_ROW, never
+  // shipped) through a fresh host-tools.ts loaded against the table with that row added, and only here.
+  describe('a row that takes two answers', () => {
+    const MANIFEST = '../../../src/main/remote-helper/manifest'
+    const TWO_ANSWERS_ROW: HostHelperRow = Object.freeze({
+      id: 'test-two-answers' as string as HostRowId, os: 'Linux', arches: Object.freeze(['ppc64le', 'ppc64']), name: 'Linux test row',
+      path: 'test-two-answers/aicc-helper', dev: 'helper/target/test-two-answers/aicc-helper', check: Object.freeze({ kind: 'elf64', machine: 21 } as const), vendorCli: true,
+    })
+    let legOfTwo: typeof legOf
+    beforeAll(async () => {
+      vi.resetModules()
+      vi.doMock(MANIFEST, async (importOriginal) => {
+        const real = await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()
+        const rows: readonly HostHelperRow[] = Object.freeze([...real.HOST_HELPER_ROWS, TWO_ANSWERS_ROW])
+        return {
+          ...real,
+          HOST_HELPER_ROWS: rows,
+          hostHelperRow: (os: unknown, arch: unknown) => rows.find((r) => r.os === os && r.arches.some((a) => a === arch)) ?? null,
+          hostHelperRowById: (id: unknown) => rows.find((r) => r.id === id) ?? null,
+        }
+      })
+      legOfTwo = (await import('../../live/host-tools')).legOf
+    })
+    afterAll(() => {
+      vi.doUnmock(MANIFEST)
+      vi.resetModules()
+    })
+
+    it('is a row of the tests\' own, not of the shipped table, and no shipped row takes two answers', () => {
+      expect(hostHelperRowById(TWO_ANSWERS_ROW.id)).toBeNull()
+      for (const row of HOST_HELPER_ROWS) expect(row.arches, row.id).toHaveLength(1)
+    })
+
+    it('needs the leg to give its own answer, in CI or not, and takes only one of the row\'s', () => {
+      const row = { REMOTE_HELPER_ROW: TWO_ANSWERS_ROW.id }
+      expect(() => legOfTwo(row)).toThrow('REMOTE_HELPER_ARCH is not set')
+      expect(() => legOfTwo({ ...row, GITHUB_ACTIONS: 'true', REMOTE_HELPER_RC_FILE: '~/.bashrc' })).toThrow('REMOTE_HELPER_ARCH is not set')
+      expect(() => legOfTwo({ ...row, REMOTE_HELPER_ARCH: 'aarch64' })).toThrow('does not take')
+      for (const arch of TWO_ANSWERS_ROW.arches) {
+        const leg = legOfTwo({ ...row, REMOTE_HELPER_ARCH: arch })
+        expect([leg.row, leg.os, leg.arch], arch).toEqual([TWO_ANSWERS_ROW, 'Linux', arch])
+      }
+    })
+
+    it('leaves a row with one answer to the plain default, as before', () => {
+      expect(legOfTwo({ REMOTE_HELPER_ROW: 'linux-arm64' }).arch).toBe('aarch64')
+      expect(() => legOfTwo({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-arm64' })).toThrow('REMOTE_HELPER_ARCH is not set')
+    })
+  })
+
+  // 2.1.3-beta.29 (plan sections 5.2 and 5.8, step L5.7): a helper and a review proof are found by the host's row, never by its architecture alone.
+  it('finds a helper and a review proof by the host\'s row in every file under tests/live: no architecture as a computed key, none of the old Linux-only names', () => {
+    const files = readdirSync(resolve(ROOT, 'tests/live')).filter((n) => n.endsWith('.ts')).map((n) => `tests/live/${n}`)
+    for (const f of [...LIVE_FILES, 'tests/live/host-tools.ts']) expect(files, 'the scan reads every live file').toContain(f)
+    for (const file of files) {
+      const text = read(file)
+      expect(text.match(ARCH_KEY)?.[0], file).toBeUndefined()
+      expect(text.match(OLD_NAMES)?.[0], file).toBeUndefined()
+    }
+    // The review check's proof table is keyed by the app's own key function, and the entry it prints names the row.
+    const review = read('tests/live/remote-review.live.ts')
+    expect(review).toContain('const key = reviewProofKey(m)')
+    expect(review).toContain('{ proven: { ...REMOTE_REVIEW_PROVEN, [proofKey(machine)]: proof } }')
+    expect(review).toContain('proven: { ...REMOTE_REVIEW_PROVEN, [key]: null },')
+    expect(review).toContain("in the commit that records this PASS: '${proofKey(machine)}': Object.freeze(")
+    expect(review).toContain("const entry = codexKind !== 'stand-in' ? `'${proofKey(machine)}': Object.freeze(")
+    // Proved reachable: each way an architecture can be a key again is found, and a row's key is not.
+    for (const bad of ['{ ...REMOTE_REVIEW_PROVEN, [machine.arch]: proof }', 'REMOTE_REVIEW_PROVEN[machine.arch]', '{ [LEG.arch]: 1 }', 'proof[arch]', 'x[machine!.arch]', 'Object.prototype.hasOwnProperty.call(REMOTE_REVIEW_PROVEN, machine.arch)']) expect(bad, bad).toMatch(ARCH_KEY)
+    for (const good of ['{ [proofKey(machine)]: proof }', 'row.arches[0]', '[key]: null', 'expect(machine.arch).toBe(LEG.arch)']) expect(good, good).not.toMatch(ARCH_KEY)
+    for (const bad of ['readBundledLinuxHelper(', 'type BundledLinuxHelper', 'legLinuxRow(LEG)', 'LINUX_HELPERS.find(', 'helperManifest({']) expect(bad, bad).toMatch(OLD_NAMES)
+    expect('hostHelperManifest({ readBundledHostHelper(').not.toMatch(OLD_NAMES)
+  })
+
+  it('runs the host\'s own commands through host-tools.ts: on Linux the ones each check ran before, on a Mac their BSD forms', () => {
+    const linux = hostTools(legOf({}))
+    expect([linux.sha256, linux.modeAndUid, linux.mode, linux.ownerAndMode, linux.modeAndSize, linux.processList, linux.commandLine('$p')])
+      .toEqual(['sha256sum', "stat -c '%a %u'", 'stat -c %a', "stat -c '%U %a'", "stat -c '%a %s'", 'pgrep -a -f', 'tr "\\0" " " < /proc/$p/cmdline'])
+    const mac = hostTools(legOf({ REMOTE_HELPER_ROW: 'darwin-arm64' }))
+    expect([mac.sha256, mac.modeAndUid, mac.mode, mac.ownerAndMode, mac.modeAndSize, mac.processList, mac.commandLine('$p')])
+      .toEqual(['shasum -a 256', "stat -f '%Lp %u'", 'stat -f %Lp', "stat -f '%Su %Lp'", "stat -f '%Lp %z'", 'pgrep -l -f', 'ps -o command= -ww -p $p'])
+    // The device check names none of the Linux-only forms itself.
+    const device = read(LIVE)
+    expect(device).toContain('const TOOLS = hostTools(LEG)')
+    expect(device).not.toMatch(/sha256sum|stat -c|pgrep -a/)
+  })
+
+  // 2.1.3-beta.29 (plan section 5.8, step L5.3): a joined process command line cannot show argument boundaries.
+  it('reads the CLI\'s exact argv from the fake CLI\'s own argv answer, on every leg, and reads no process\'s command line for it', () => {
+    const device = read(LIVE)
+    expect(device).toContain("pty.write('argv\\r')")
+    expect(device).toContain('const ARGV_LINE = /argv (\\d+): ([0-9a-f,]*)\\r?\\n/')
+    expect(device).toContain("const argv = list.split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))")
+    expect(device).toContain('expect(argv.length).toBe(Number(count))')
+    expect(device).toContain('expect(argv).toEqual(plan.spec.argv.slice(8))')
+    // No read of /proc anywhere in the device check: the loose check goes through host-tools.ts.
+    expect(device).not.toMatch(/\/proc\/|base64 </)
+    // The fake CLI answers it (our program), and a Rust test beside the others that start it reads the answer back.
+    const cli = read('helper/src/bin/aicc-fake-cli.rs')
+    expect(cli).toContain('if text == "argv" {')
+    expect(cli).toContain('let all: Vec<String> = std::env::args_os().map(|a| hex(&os_bytes(&a))).collect();')
+    expect(cli).toContain('let _ = writeln!(out, "argv {}: {}", all.len(), all.join(","));')
+    const rust = read('helper/tests/fake_cli_argv.rs')
+    expect(rust).toContain('const FAKE: &str = env!("CARGO_BIN_EXE_aicc-fake-cli");')
+    expect(rust).toContain('run(args, "argv\\n")')
+  })
+
+  // 2.1.3-beta.29 (plan decision D7 and section 5.7, step L5.5): a machine
+  // with no assistant CLI on it, on every leg, before any CLI is on the login PATH.
+  it('runs the no-CLI check on every leg before the rc step: its own live file, retries off, what the entry\'s row gives such a machine, its own report that must show a pass', () => {
+    const run = step('Run the no-CLI check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${NO_CLI} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-no-cli.json"')
+    expect(run.if).toBeUndefined()
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: BIN,
+      REMOTE_HELPER_MANIFEST: DEV_MANIFEST,
+      REMOTE_NO_CLI_EXPECT: '${{ matrix.no_cli }}',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    const check = step('Fail the no-CLI check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-no-cli.json')
+    // Both Linux legs' rows have a vendor CLI build: not checked, the control (the row with none, 32-bit ARM, is on HOLD: step L5.10).
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_NO_CLI_EXPECT, { matrix: e })]))).toEqual({ 'linux-x64': 'not-checked', 'linux-arm64': 'not-checked' })
+    for (const e of legs()) expect(e.no_cli, e.leg).toBe(hostHelperRowById(e.row)?.vendorCli === false ? 'checked' : 'not-checked')
+    // Before any CLI is on the login PATH: before the rc step and before the device check.
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    expect(at('Run the no-CLI check on the machine')).toBeGreaterThan(at('Write the hosts file (no secret)'))
+    expect(at('Give the account rc files')).toBeGreaterThan(at('Fail the no-CLI check when no test ran'))
+    // The live file (plan step L5.10): the machine reached; `not-checked` compared with L4.4's NO_CLI_FOUND, `checked` with its card's note; no other value taken.
+    const live = read(NO_CLI)
+    expect(live).toContain("need('REMOTE_NO_CLI_EXPECT')")
+    expect(live).toContain("if (expect_ !== 'not-checked' && expect_ !== 'checked') throw new Error(")
+    expect(live).toContain("import { NO_CLI_FOUND, RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'")
+    expect(live).toContain('    expect(m?.check.detail).toBe(NO_CLI_FOUND)')
+    expect(live).toContain('      expect(answer.message).toContain(NO_CLI_FOUND)')
+    expect(live).toContain('    expect(view?.noCliNote).toBe(REMOTE_NO_CLI_NOTE)')
+    expect(live.match(/expectWhatTheRowGives\('(add|check)', [a-z]+\)/g)).toEqual(["expectWhatTheRowGives('add', r)", "expectWhatTheRowGives('check', c)"])
+    expect(live).toContain("expect(machine!.check.unreachable, 'the machine was not reached').toBeUndefined()")
+    // The sentence is the constant's, never written out here (it names both assistants).
+    expect(live).not.toMatch(/Neither .* was found/)
+    // It names the assistants only through the imported provider ids (plan section 7.0).
+    expect(live).toContain("import { PROVIDER_IDS } from '../../src/shared/providers/ids'")
+    expect(live).not.toMatch(/claude code/i)
+    expect(live).not.toMatch(/codex/i)
   })
 
   // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a
   // review on the machine, after the device check, never beside it. Its
   // caller is real Claude Code 2.1.332 (plan 6.3's CI line), the one install
   // the paste check runs, made before the machine is added and Checked.
-  it('then runs the review check: its own live file, retries off, the stand-in Codex the rc step put on the login PATH, its own report that must show a pass', () => {
+  it('then runs the review check: its own live file, retries off, the Codex its entry names (the stand-in the rc step put on the login PATH, or on a real-ci entry the installed one), its own report that must show a pass', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const rc = step('Give the account rc files')
     expect(String(rc.run)).toContain('cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')
@@ -190,8 +494,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-review.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
-    expect(run.env?.REMOTE_REVIEW_CODEX).toBe('stand-in')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    // 2.1.3-beta.29 (plan section 5.7): the entry's mode. real-ci did not hold on linux-arm64 (plan fact F12, run 47323438162), so every entry runs the stand-in.
+    expect(run.env?.REMOTE_REVIEW_CODEX).toBe('${{ matrix.review_codex }}')
+    expect(Object.fromEntries(legs().map((e) => [e.leg, evalValue(run.env?.REMOTE_REVIEW_CODEX, { matrix: e })]))).toEqual({ 'linux-x64': 'stand-in', 'linux-arm64': 'stand-in' })
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the review check when no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
@@ -204,11 +510,14 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_FAKE_CLI', 'REMOTE_REVIEW_CODEX', 'REMOTE_REVIEW_CLAUDE']) expect(read('tests/live/remote-review.live.ts')).toContain(v)
   })
 
-  it('the review check\'s caller is the real Claude Code the job installed once, not the fake CLI, pointed at P11\'s model stand-in by the rc step\'s env file', () => {
+  it('the review check\'s caller is the real Claude Code the job installed once, not the fake CLI, pointed at P11\'s model stand-in by the rc step\'s env file (a real-ci entry\'s step 6 asks through the fake CLI\'s tab)', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const run = step('Run the review check on the machine')
     expect(run.env?.REMOTE_REVIEW_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_FAKE_CLI).toBeUndefined()
+    // 2.1.3-beta.29 (plan section 5.7): the fake CLI on a real-ci entry only, empty on every other.
+    const fake = run.env?.REMOTE_HELPER_FAKE_CLI
+    expect(fake).toBe("${{ matrix.review_codex == 'real-ci' && 'helper/target/remote-helper-e2e/aicc-fake-cli' || '' }}")
+    for (const e of legs()) expect(evalValue(fake, { matrix: e }), e.leg).toBe(e.review_codex === 'real-ci' ? 'helper/target/remote-helper-e2e/aicc-fake-cli' : '')
     // One install of Claude Code in the job, the paste check's, before the machine is added and Checked.
     // 2.1.3-beta.25 plan phase 5: and one of Codex, the paste check's Codex case's (below).
     expect(names().filter((n) => /^Install Claude Code/.test(n))).toHaveLength(1)
@@ -222,6 +531,83 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("const ENV_FILE = '.aicc-e2e-paste-env'")
     expect(live).toContain("req('../../helper/probes/p11-model-stand-in.cjs')")
     expect(live).toContain("from './review-tool-host'")
+  })
+
+  // 2.1.3-beta.29 (plan section 5.7, step L5.4; decided, plan Q6): on a
+  // real-ci entry the review check runs the real Codex the job installed,
+  // against P11's model stand-in, and only the review check sees it there.
+  it('on a real-ci entry puts the installed Codex on the login PATH for the review check alone: after the device check\'s verdict, and the stand-in back after the review check\'s verdict, before the paste check', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const swap = step('Put the installed Codex on the login PATH for the review check')
+    const restore = step('Put the stand-in Codex back on the login PATH after the review check')
+    // Both whenever the review check runs, on a real-ci entry only.
+    const cond = "${{ !cancelled() && matrix.review_codex == 'real-ci' }}"
+    expect(swap.if).toBe(cond)
+    expect(restore.if).toBe(cond)
+    expect(step('Run the review check on the machine').if).toBe('${{ !cancelled() }}')
+    for (const e of legs()) for (const s of [swap, restore]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${String(s.name)}`).toBe(e.review_codex === 'real-ci')
+    // The swap: after the device check's verdict, before the review check.
+    expect(at('Put the installed Codex on the login PATH')).toBeGreaterThan(at('Fail a run in which no test ran'))
+    expect(at('Run the review check on the machine')).toBeGreaterThan(at('Put the installed Codex on the login PATH'))
+    // The restore: after the review check's verdict, before the paste check.
+    expect(at('Put the stand-in Codex back on the login PATH')).toBeGreaterThan(at('Fail the review check when no test ran'))
+    expect(at('Run the clipboard paste check on the machine')).toBeGreaterThan(at('Put the stand-in Codex back on the login PATH'))
+    // The swap links the login PATH's codex to the installed one, and a login shell runs it, here and over the key sshd.
+    expect(swap.env).toEqual({ CODEX_BIN: '${{ runner.temp }}/rh-codex/bin/codex' })
+    expect(swap.env?.CODEX_BIN).toBe(step('Run the clipboard paste check on the machine').env?.REMOTE_PASTE_CODEX)
+    const sw = String(swap.run).split('\n').map((l) => l.trim())
+    expect(sw).toContain('set -euo pipefail')
+    expect(sw.indexOf('ln -s "$CODEX_BIN" "$HOME/aicc-e2e-bin/codex"')).toBeGreaterThan(sw.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"'))
+    expect(sw.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"')).toBeGreaterThan(0)
+    expect(String(swap.run)).toContain('[ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    expect(String(swap.run)).toContain('[ "$ssh_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    // The restore takes the link away first (a copy through it would overwrite the installed Codex), then puts the stand-in back and checks it is the file the rc step put there.
+    const re = String(restore.run).split('\n').map((l) => l.trim())
+    expect(re).toContain('set -euo pipefail')
+    expect(re.indexOf('cp helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')).toBeGreaterThan(re.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"'))
+    expect(re.indexOf('rm -f -- "${HOME:?}/aicc-e2e-bin/codex"')).toBeGreaterThan(0)
+    expect(String(restore.run)).toContain('cmp -s helper/probes/pv-codex-stand-in.cjs "$HOME/aicc-e2e-bin/codex"')
+    expect(String(restore.run)).toContain('[ "$codex_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ]')
+    // Neither installs anything or signs anything in: the live file signs its own home in, on standard input.
+    for (const s of [swap, restore]) expect(String(s.run)).not.toMatch(/\bnpm\b|with-api-key/)
+    const live = read('tests/live/remote-review.live.ts')
+    expect(live).toContain("if (kind !== 'stand-in' && kind !== 'real' && kind !== 'real-ci')")
+    expect(live).toContain('OPENAI_BASE_URL: standInBase')
+    // The mode's run environment fails closed: every address but the loopback goes to a dead port (its first run, 47323438162, let the made-up key reach the vendor's address), and only the real-ci branch has it.
+    expect(live).toContain("if (codexKind !== 'real-ci') return hostRunEnv(m)")
+    expect(live).toContain('return { ...hostRunEnv(m), ...FAIL_CLOSED_ENV, ')
+    expect(live).toContain("const DEAD_PROXY = 'http://127.0.0.1:9'")
+    expect(live).toContain("const LOOPBACK_ONLY = '127.0.0.1,localhost'")
+    // Upper-case names, each once: the run request that carries them refuses names that differ only in case (the next case).
+    for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']) expect(live, k).toContain(`${k}: DEAD_PROXY`)
+    expect(live).toContain('NO_PROXY: LOOPBACK_ONLY')
+    expect(guardNames(live)).toEqual(['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'])
+    expect(live).toContain('env: codexRunEnv,')
+    expect(live).toContain('login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`sk-e2e-${randomBytes(16).toString(\'hex\')}\\n`))')
+    expect(live).toContain("const responsesSince = (from: number) => modelEvents.slice(from).filter((e) => e.ev === 'request' && e.path === '/v1/responses')")
+    expect(live).toContain("if (codexKind !== 'stand-in') fakeCli = need('REMOTE_HELPER_FAKE_CLI')")
+  })
+
+  // 2.1.3-beta.29 (plan section 5.7): the helper refuses a run request whose
+  // environment names a variable twice with the case ignored, so a real-ci run
+  // that sent http_proxy beside HTTP_PROXY would be refused before it started
+  // (and a check that wants a run to fail to connect would pass on the refusal).
+  it('a real-ci run of the review check sends no environment name twice with the case ignored (the helper\'s run request refuses that)', () => {
+    const live = read('tests/live/remote-review.live.ts')
+    const session = read('src/main/remote-helper/session.ts')
+    const names = realCiEnvNames(live, session)
+    expect(foldedRepeats(names), names.join(',')).toEqual([])
+    // The sources were read: the account's five names, LANG, the guard's four, the entry's two.
+    expect(names.length, names.join(',')).toBe(12)
+    // The rule is the helper's own: pinned at its source, so a change to it shows here.
+    expect(read('helper/src/run.rs')).toContain('an environment name is given twice (case ignored)')
+    // Proved reachable: a lower-case copy of a guard name, or of one the host account or the entry sends, is found.
+    const withLower = live.replace('NO_PROXY: LOOPBACK_ONLY,', 'NO_PROXY: LOOPBACK_ONLY, no_proxy: LOOPBACK_ONLY,')
+    expect(withLower, 'the mutant changed nothing').not.toBe(live)
+    expect(foldedRepeats(realCiEnvNames(withLower, session))).toEqual(['NO_PROXY'])
+    const withHome = live.replace('...FAIL_CLOSED_ENV, ', '...FAIL_CLOSED_ENV, home: m.home, ')
+    expect(withHome, 'the mutant changed nothing').not.toBe(live)
+    expect(foldedRepeats(realCiEnvNames(withHome, session))).toEqual(['HOME'])
   })
 
   // 2.1.3-beta.21 (plan block 5.3's CI line, ADR-032): a picture into a
@@ -250,7 +636,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-paste.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_PASTE_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     const check = step('Fail the paste check when no test ran')
     expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
@@ -268,9 +654,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
 
   // 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): the paste
   // check's Codex case runs a real Codex 0.157.1, installed into a prefix of
-  // its own with scripts off and named by path, never on the login PATH (the
+  // its own with scripts off and named by path, never on the login PATH
+  // except between the swap and restore steps on a `real-ci` entry (the
   // review check's stand-in Codex stays there).
-  it('the paste check\'s Codex case: real Codex 0.157.1 with scripts off into its own prefix, named to the check by path, never put on the login PATH', () => {
+  it('the paste check\'s Codex case: real Codex 0.157.1 with scripts off into its own prefix, named to the check by path, never put on the login PATH except between the swap and restore steps on a `real-ci` entry', () => {
     const at = (start: string) => names().findIndex((n) => n.startsWith(start))
     const install = step('Install Codex 0.157.1 into its own prefix')
     expect(String(install.run).trim()).toBe('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
@@ -300,7 +687,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-restart.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_RESTART_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_RESTART_CLAUDE'])
     const check = step('Fail the restart check when no test ran')
@@ -364,7 +751,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(lines.some((l) => l.startsWith('if ssh-keygen -y -P \'\' -f "$D/passphrase-key"') && l.includes('exit 1'))).toBe(true)
     expect(lines).toContain('cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys')
     expect(lines.some((l) => l.startsWith("printf 'Host aicc-passphrase") && l.includes('IdentitiesOnly yes'))).toBe(true)
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_PASSPHRASE_FILE', 'REMOTE_PASSPHRASE_HOST', 'REMOTE_PASSWORD_FILE', 'REMOTE_PASSWORD_PORT'])
     // The password's folder is not uploaded.
@@ -418,7 +805,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_SUDO_FILE).toBe('${{ runner.temp }}/sudo-e2e/password')
     expect(run.env?.REMOTE_SUDO_CONTAINER).toBe('aicc-e2e-box')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_SUDO_CONTAINER', 'REMOTE_SUDO_FILE'])
     // The password's folder is not uploaded.
@@ -472,7 +859,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-logind.json"')
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
-    expect(run.env?.REMOTE_HELPER_BIN).toBe(DEV_LINUX_HELPER)
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
     // planning #489's review: the real Claude Code the job installed, for the Claude Code tab there.
     expect(run.env?.REMOTE_LOGIND_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
@@ -510,18 +897,565 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(judge({ numTotalTests: 6, numPassedTests: 6, numFailedTests: 0 }).ok).toBe(true)
   })
 
-  it('uploads the two programs, the manifest and the readings even when a step failed', () => {
+  it('uploads the two programs, the manifest and the readings even when a step failed, each leg under its own name', () => {
     const upload = step('Upload the two programs, the manifest and the readings')
     expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
     expect(upload.if).toBe('always()')
-    expect(upload.with?.name).toBe('remote-helper-e2e')
+    expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
     expect(String(upload.with?.path)).toContain('helper/target/remote-helper-e2e')
     expect(String(upload.with?.path)).toContain('${{ runner.temp }}/remote-helper-e2e')
+  })
+
+  // Plan section 5.7's acceptance (step L5.10): each leg's summary lists the
+  // checks it ran, with each verdict as its report reads, and a check with
+  // no report says it has none (it did not run, or ended before writing
+  // one); on the macOS job also each check an entry, or every Mac entry,
+  // does not run, with its reason.
+  it('lists, in each leg\'s job summary, every check its job runs with its verdict, and says when one did not run', () => {
+    for (const [j, stepNames, mac_] of [[job, names(), false], [mac, macNames(), true]] as const) {
+      const s = j.steps.find((x) => x.name === 'List the checks the leg ran in its summary')
+      expect(s, mac_ ? 'macOS job' : 'Linux job').toBeDefined()
+      expect(s?.if).toBe('always()')
+      expect(stepNames.indexOf('List the checks the leg ran in its summary')).toBe(stepNames.length - 2)
+      expect(stepNames[stepNames.length - 1]).toBe('Upload the two programs, the manifest and the readings')
+      expect(s?.env).toEqual({ OUT: '${{ runner.temp }}/remote-helper-e2e', LEG: '${{ matrix.leg }}' })
+      const lines = String(s?.run).split('\n')
+      // It never fails the leg itself, and writes to the job summary and the log.
+      expect(lines[0]).toBe('set +e')
+      expect(lines).toContain('  if [ ! -f "$OUT/$2" ]; then echo "- $1: no report (not run, or it ended before its report was written)"; return; fi')
+      expect(lines).toContain('  said=$(node scripts/ci/vitest-ran.mjs "$OUT/$2" 2>&1); got=$?')
+      expect(lines).toContain('} | tee -a "$GITHUB_STEP_SUMMARY"')
+      // Every report a vitest step of the job writes has its row, and every row is one of them.
+      const reports = j.steps.map((x) => /--outputFile\.json="\$REMOTE_HELPER_OUT\/([^"]+)"/.exec(String(x.run ?? ''))?.[1]).filter((x): x is string => !!x)
+      const rows = [...String(s?.run).matchAll(/\brow '[^']+' ([\w.-]+)/g)].map((m) => m[1])
+      expect(rows.length).toBeGreaterThan(0)
+      expect([...rows].sort()).toEqual([...reports].sort())
+    }
+    // The macOS job names what an entry does not run, and what no Mac entry runs, with each reason.
+    const macRun = String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi")
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry")
+    for (const c of ['the review check', 'the paste check', 'the password check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
   })
 
   it('has a job timeout, which no step raises', () => {
     // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
     expect(job['timeout-minutes']).toBe(40)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519): the
+// Mac host legs, a job of their own, and its first part: zsh, the sshd
+// cascade (fact F5), and on the macos-arm64 entry the two CLIs (fact F7) and
+// the keychain readings of plan section 5.9 (fact F9).
+const mac = ci.jobs['remote-helper-e2e-macos']
+const macStep = (start: string): Step => {
+  const s = mac.steps.find((x) => String(x.name ?? '').startsWith(start))
+  expect(s, `no step of the macOS job named "${start}..."`).toBeDefined()
+  return s as Step
+}
+const macNames = () => mac.steps.map((s) => String(s.name ?? s.uses))
+const macAt = (start: string) => macNames().findIndex((n) => n.startsWith(start))
+const macLegs = (): Entry[] => mac.strategy?.matrix?.include ?? []
+const KEYCHAIN = 'tests/live/remote-keychain.live.ts'
+/** The folder check, on a Mac host only (plan decision D13, fact F11; step L5.8). */
+const MAC_FOLDER = 'tests/live/remote-mac-folder.live.ts'
+/** The restart check, on the Linux job and the macOS job's macos-arm64 entry (plan step L5.9). */
+const RESTART = 'tests/live/remote-restart.live.ts'
+const ARM64 = "${{ matrix.leg == 'macos-arm64' }}"
+const ARM64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-arm64' }}"
+const ARM64_ALWAYS = "${{ always() && matrix.leg == 'macos-arm64' }}"
+/** The job's Intel entry (plan step L5.10, fact F4), for what runs on macos-arm64 only. */
+const OTHER: Entry = { leg: 'macos-x64', runner: 'macos-15-intel', target: 'x86_64-apple-darwin', helper_dir: 'helper-darwin-x64', row: 'darwin-x64', arch: 'x86_64', sshd_prefix: '' }
+
+describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 5.7, step L5.6)', () => {
+  it('starts exactly when the Linux job does, on a dispatch that names it, and is none of the required checks, needed by no job, nor in release.yml or the release gate', () => {
+    expect(mac, 'ci.yml has no `remote-helper-e2e-macos` job').toBeDefined()
+    expect(mac.if).toBe(job.if)
+    for (const action of ci.on.pull_request.types) expect(evalIf(mac.if, pr(action, action === 'labeled' || action === 'unlabeled' ? 'ci-run' : undefined)), `pull_request ${action}`).toBe(false)
+    expect(evalIf(mac.if, push())).toBe(false)
+    expect(evalIf(mac.if, dispatch({ remote_helper_e2e: true }))).toBe(true)
+    expect(evalIf(mac.if, dispatch({ remote_helper_e2e: false }))).toBe(false)
+    expect(evalIf(mac.if, dispatch({ helper: true }))).toBe(false)
+    expect(String(mac.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
+    expect(mac['runs-on']).toBe('${{ matrix.runner }}')
+    expect(mac.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(mac.strategy?.matrix ?? {})).toEqual(['include'])
+    for (const e of macLegs()) {
+      const leg = String(mac.name).replace('${{ matrix.leg }}', e.leg)
+      expect(REQUIRED_CHECKS).not.toContain(leg)
+      expect(leg.startsWith('Test (')).toBe(false)
+      expect(TEST_JOB_RE.test(leg)).toBe(false)
+    }
+    expect(mac.needs).toBeUndefined()
+    expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-macos'))).toBe(false)
+    expect(mac['continue-on-error']).toBeUndefined()
+    // Placed directly after the Linux job and before the Helper job (plan section 7.5).
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('remote-helper-e2e-macos')).toBe(ids.indexOf('remote-helper-e2e') + 1)
+    expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
+    expect(mac['timeout-minutes']).toBe(40)
+    for (const s of mac.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+  })
+
+  it('names, in each entry, a Mac runner, a Darwin target, the dev folder of its row of the helper table, that row, the host\'s own answer and the sshd prefix', () => {
+    expect(macLegs().map((e) => e.leg)).toEqual(['macos-arm64', 'macos-x64'])
+    expect(macLegs()[0]).toEqual({ leg: 'macos-arm64', runner: 'macos-latest', target: 'aarch64-apple-darwin', helper_dir: 'helper-darwin-arm64', row: 'darwin-arm64', arch: 'arm64', sshd_prefix: '' })
+    // Plan step L5.10: GitHub's Intel runner, so the entry runs natively, with no sshd prefix (fact F4; the Rosetta route of fact F13 is not taken).
+    expect(macLegs()[1]).toEqual(OTHER)
+    expect(OTHER.runner).toBe('macos-15-intel')
+    expect(macLegs().map((e) => e.sshd_prefix)).toEqual(['', ''])
+    expect(new Set(macLegs().map((e) => e.row)).size).toBe(macLegs().length)
+    for (const e of macLegs()) {
+      expect(Object.keys(e).sort(), JSON.stringify(e)).toEqual(['arch', 'helper_dir', 'leg', 'row', 'runner', 'sshd_prefix', 'target'])
+      const row = hostHelperRowById(e.row)
+      expect(row, `${e.leg}: ${e.row} is not a row of the helper table`).not.toBeNull()
+      expect(row?.os, e.leg).toBe('Darwin')
+      expect(row?.arches, e.leg).toContain(e.arch)
+      expect(e.runner, e.leg).toMatch(/^macos-/)
+      expect(e.target, e.leg).toMatch(/^[a-z0-9_]+-apple-darwin$/)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(row?.dev)
+    }
+    expect(mac.env).toEqual({ REMOTE_HELPER_ROW: '${{ matrix.row }}', REMOTE_HELPER_ARCH: '${{ matrix.arch }}', REMOTE_HELPER_TARGET: '${{ matrix.target }}', REMOTE_HELPER_RC_FILE: '~/.zshrc' })
+  })
+
+  it('only reads: read permissions, no secret, a checkout that leaves no token, actions pinned by commit, no expression in a shell line', () => {
+    expect(mac.permissions).toEqual({ contents: 'read' })
+    expect(JSON.stringify(mac)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+    const checkout = mac.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+    expect(checkout?.with).toEqual({ 'persist-credentials': false })
+    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    for (const s of mac.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+    expect(JSON.stringify(mac.env ?? {})).not.toContain('runner.')
+  })
+
+  it('gives the account zsh as its login shell, then tries the sshd with UsePAM yes, then no, then the system\'s Remote Login, on the loopback with key sign-in only, and records the kind that answered (fact F5)', () => {
+    expect(macAt('Give the account zsh as its login shell')).toBeGreaterThan(macAt('Install dependencies'))
+    expect(macAt('Provision an ephemeral key-auth sshd')).toBeGreaterThan(macAt('Give the account zsh as its login shell'))
+    expect(macNames()[macAt('Provision an ephemeral key-auth sshd') + 1]).toBe('Write the hosts file (no secret)')
+    const zsh = String(macStep('Give the account zsh as its login shell').run)
+    expect(zsh).toContain('sudo dscl . -create "/Users/$me" UserShell /bin/zsh')
+    expect(zsh).toContain('>> "$HOME/.zprofile"')
+    expect(zsh).toContain('>> "$HOME/.zshrc"')
+    const sshd = macStep('Provision an ephemeral key-auth sshd')
+    expect((sshd as { id?: string }).id).toBe('sshd')
+    expect(sshd.env?.SSHD_PREFIX).toBe('${{ matrix.sshd_prefix }}')
+    const run = String(sshd.run)
+    const lines = run.split('\n').map((l) => l.trim())
+    // The cascade, in its order, each kind named.
+    expect(lines.indexOf("if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222")).toBeGreaterThan(0)
+    expect(lines.indexOf("elif try_sshd no; then kind='sshd, UsePAM no'; port=2222")).toBe(lines.indexOf("if try_sshd yes; then kind='sshd, UsePAM yes'; port=2222") + 1)
+    expect(lines.indexOf("elif remote_login; then kind='Remote Login (the system sshd)'; port=22")).toBe(lines.indexOf("elif try_sshd no; then kind='sshd, UsePAM no'; port=2222") + 1)
+    // Started with the entry's prefix in front, on the loopback, with key sign-in only.
+    expect(run).toContain('sudo $SSHD_PREFIX /usr/sbin/sshd -f "$D/sshd_config"')
+    expect(run).toContain('"ListenAddress 127.0.0.1"')
+    expect(run.match(/"PasswordAuthentication no"/g)).toHaveLength(2)
+    expect(run.match(/"KbdInteractiveAuthentication no"/g)).toHaveLength(2)
+    // The kind, the session's manager and what an exec and an interactive login shell see, kept.
+    expect(run).toContain('echo "kind=$kind" >> "$GITHUB_OUTPUT"')
+    expect(run).toContain('echo "port=$port" >> "$GITHUB_OUTPUT"')
+    expect(run).toContain("manager=$(s 'launchctl managername' 2>&1 | tail -n 1)")
+    expect(run).toContain('tee "$OUT/sshd-session.txt"')
+    expect(run).toContain('[ "$il_sees" = "from-rc node" ]')
+    const hosts = macStep('Write the hosts file (no secret)')
+    expect(hosts.env?.PORT).toBe('${{ steps.sshd.outputs.port }}')
+  })
+
+  it('on the macos-arm64 entry only, installs the two CLIs into their own prefixes as the Linux job does', () => {
+    for (const name of ['Resolve this runner\'s Claude Code package', 'Install Claude Code 2.1.332 into its own prefix', 'Locate the installed Claude Code', 'Install Codex 0.157.1 into its own prefix']) {
+      const s = macStep(name)
+      expect(s.if, name).toBe(ARM64)
+      for (const e of macLegs()) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${name}`).toBe(e.leg === 'macos-arm64')
+      expect(evalIf(s.if, { matrix: OTHER }), name).toBe(false)
+      expect(s.run, name).toBe(step(name).run)
+      expect(s.env, name).toEqual(step(name).env)
+      expect(macAt(name), name).toBeGreaterThan(macAt('Write the hosts file (no secret)'))
+    }
+  })
+
+  it('makes the throwaway keychain on the macos-arm64 entry only, its password made in the step, masked, and given to security on standard input only', () => {
+    const make = macStep('Make the keychain readings\' throwaway keychain and made-up values')
+    expect(make.if).toBe(ARM64)
+    expect(evalIf(make.if, { matrix: OTHER })).toBe(false)
+    expect(make.env).toEqual({ K: '${{ runner.temp }}/aicc-keychain' })
+    expect(macAt('Make the keychain readings')).toBeGreaterThan(macAt('Install Codex 0.157.1 into its own prefix'))
+    const run = String(make.run)
+    const lines = run.split('\n').map((l) => l.trim())
+    expect(lines).toContain('umask 077')
+    // Each value made here and masked before anything prints; random hex, none shaped like a key.
+    for (const v of ['pw', 'env_key', 'file_token', 'keychain_token', 'refresh']) expect(lines).toContain(`${v}=$(openssl rand -hex 24); echo "::add-mask::$${v}"`)
+    // The password reaches security on standard input only: `security -i`, never a command line.
+    expect(lines).toContain('printf \'create-keychain -p "%s" "%s"\\n\' "$pw" "$K/readings.keychain-db" | security -i >/dev/null 2>&1')
+    expect(run).not.toMatch(/(^|[;&|(]\s*)security\s+(create|unlock)-keychain\s+-p/m)
+    for (const l of lines.filter((x) => x.includes('$pw'))) expect(l, l).toMatch(/^(pw=\$\(openssl rand -hex 24\); echo "::add-mask::\$pw"|printf .*\| security -i >\/dev\/null 2>&1|printf '\{ "password".*> "\$K\/values\.json")$/)
+    // The search list kept for the clean-up, the keychain added to it, and left locked.
+    expect(lines).toContain('security list-keychains -d user > "$K/search-list.before"')
+    expect(lines).toContain('security list-keychains -d user -s "$K/readings.keychain-db" ${list[@]+"${list[@]}"}')
+    expect(lines).toContain('security lock-keychain "$K/readings.keychain-db"')
+  })
+
+  it('takes the keychain readings on the macos-arm64 entry only: its own live file, retries off, the installed CLI, its own report that must show a pass', () => {
+    const run = macStep('Take the keychain readings K0 to K5')
+    expect(run.if).toBe(ARM64)
+    expect(evalIf(run.if, { matrix: OTHER })).toBe(false)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${KEYCHAIN} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-keychain.json"')
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_KEYCHAIN_CLI: '${{ steps.claudebin.outputs.bin }}',
+      REMOTE_KEYCHAIN_SERVICE: 'Claude Code-credentials',
+      REMOTE_KEYCHAIN_DIR: '${{ runner.temp }}/aicc-keychain',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    expect(macAt('Take the keychain readings')).toBe(macAt('Make the keychain readings') + 1)
+    const verdict = macStep('Fail the keychain readings when no test ran, or one did not pass')
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-keychain.json')
+    expect(macAt('Fail the keychain readings')).toBe(macAt('Take the keychain readings') + 1)
+  })
+
+  it('reads K6 on the macos-arm64 entry only, from a home of the run\'s own, its made-up key masked and on standard input, every other address sent to a dead port', () => {
+    const k6 = macStep('Read K6')
+    expect(k6.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(k6.if, { matrix: OTHER })).toBe(false)
+    const lines = String(k6.run).split('\n').map((l) => l.trim())
+    expect(lines).toContain('key=$(openssl rand -hex 24); echo "::add-mask::$key"')
+    expect(lines).toContain('login=0; login_said=$(printf \'%s\\n\' "$key" | s "$run login --with-api-key" 2>&1) || login=$?')
+    expect(lines.filter((l) => l.includes('$key') && !l.includes('sed "s/$key/<made-up key>/g')).length).toBe(2)
+    expect(lines).toContain("guard='HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost'")
+    expect(lines).toContain('trap \'rm -rf -- "${H:?}"\' EXIT')
+    // What the CLI said is kept only through scrub, which takes out the whole key and the part of it the CLI prints (its first 8 and last 5 characters with stars between): GitHub masks the whole key only.
+    expect(lines).toContain('scrub() { sed "s/$key/<made-up key>/g; s/[0-9a-f]\\{8\\}\\*\\*\\*[0-9a-f]\\{5\\}/<made-up key>/g; s/^/  /"; }')
+    expect(lines).toContain('printf \'%s\\n\' "$login_said" | scrub')
+    expect(lines).toContain('printf \'%s\\n\' "$said" | scrub')
+    expect(lines.filter((l) => /\$(login_said|said)\b/.test(l) && !/\| scrub$/.test(l) && !/^(login|status)=0; (login_said|said)=/.test(l))).toEqual([])
+    expect(String(k6.run)).toContain('tee "$OUT/keychain-k6.txt"')
+  })
+
+  it('deletes the throwaway keychain and puts the search list back whatever happened, on the macos-arm64 entry, and the upload comes last', () => {
+    const clean = macStep('Delete the throwaway keychain and put the search list back')
+    expect(clean.if).toBe(ARM64_ALWAYS)
+    expect(evalIf(clean.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(clean.if, { matrix: OTHER })).toBe(false)
+    expect(clean.env).toEqual({ K: '${{ runner.temp }}/aicc-keychain' })
+    const run = String(clean.run)
+    expect(run).toContain('security list-keychains -d user -s ${list[@]+"${list[@]}"}')
+    expect(run).toContain('security delete-keychain "$K/readings.keychain-db"')
+    expect(run).toContain('rm -rf -- "${K:?}"')
+    // The runner starts bash with -e on: this step turns it off first, so a line that fails cannot stop it before the keychain is deleted.
+    expect(run.split('\n')[0]).toBe('set +e -uo pipefail')
+    // After every step that reads the keychain, before the upload.
+    for (const n of ['Take the keychain readings', 'Fail the keychain readings', 'Read K6']) expect(macAt('Delete the throwaway keychain'), n).toBeGreaterThan(macAt(n))
+    const upload = macStep('Upload the two programs, the manifest and the readings')
+    expect(macAt('Upload the two programs')).toBe(macNames().length - 1)
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macNames().length - 2)
+    expect(macAt('Upload the two programs')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
+    expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+    expect(upload.if).toBe('always()')
+    expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
+    // As the Linux job uploads them (plan step L5.8): the two programs, the manifest and the readings, never the keychain's folder and its values.
+    expect(upload.with).toEqual(step('Upload the two programs, the manifest and the readings').with)
+    expect(String(upload.with?.path)).not.toContain('aicc-keychain')
+  })
+
+  it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
+    const all = JSON.stringify(mac.steps)
+    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+  })
+
+  it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
+    const live = read(KEYCHAIN)
+    for (const k of ['REMOTE_HELPER_HOSTS', 'REMOTE_KEYCHAIN_CLI', 'REMOTE_KEYCHAIN_SERVICE', 'REMOTE_KEYCHAIN_DIR']) expect(live, k).toContain(`need('${k}')`)
+    expect(live).toContain("const F9_LINES = ['FILE', 'KEYCHAIN AFTER UNLOCK', 'FILE and KEYCHAIN AFTER UNLOCK', 'NEITHER', 'NOT RUN'] as const")
+    expect(live).toContain("if (!carried('K0', 'env-key')) return 'NOT RUN'")
+    expect(live).toContain("const afterUnlock = asNamed && carried('K2', 'keychain-token') && !carried('K3', 'keychain-token')")
+    expect(live).toContain("if (!asNamed || (!asked('K1') && !asked('K2') && !asked('K3'))) return 'NOT RUN'")
+    // K2 and K3 count only as named: the session read the keychain unlocked in K2 (exit 0) and locked in K3 (not 0), and each test asserts it.
+    expect(live).toContain("const asNamed = r.K2?.lines['KEYCHAIN-INFO-EXIT'] === '0' && /^[1-9][0-9]*$/.test(r.K3?.lines['KEYCHAIN-INFO-EXIT'] ?? '')")
+    expect(live).toContain("expect(r.lines['KEYCHAIN-INFO-EXIT'], 'K2: the keychain read unlocked in its session').toBe('0')")
+    expect(live).toContain("expect(r.lines['KEYCHAIN-INFO-EXIT'], 'K3: the keychain read locked in its session').toMatch(/^[1-9][0-9]*$/)")
+    expect(live).toContain("const DEAD = 'http://127.0.0.1:9'")
+    expect(live).toContain('`export HTTPS_PROXY=${DEAD} HTTP_PROXY=${DEAD} ALL_PROXY=${DEAD} https_proxy=${DEAD} http_proxy=${DEAD} all_proxy=${DEAD} NO_PROXY=${NO_PROXY} no_proxy=${NO_PROXY}`')
+    expect(live).toContain('fs.writeFileSync(path.join(OUT, \'keychain-readings.json\'), `${scrub(JSON.stringify(')
+    // The keychain's password and the item's text reach security on standard input only.
+    expect(live).not.toMatch(/security (create|unlock)-keychain -p/)
+    expect(live).not.toMatch(/add-generic-password[^\n]*-w/)
+    expect(live).toContain("if (target.host !== '127.0.0.1')")
+    expect(live).not.toMatch(/claude code/i)
+    expect(live).not.toMatch(/codex/i)
+  })
+})
+
+// 2.1.3-beta.29 (plan section 5.7, step L5.8; aicc_planning#490, #519): the
+// macOS job's second part, on every entry: the helper and the fake CLI built
+// for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
+// as `claude` on the login PATH, the device check and the folder check.
+const SECOND_PART = [
+  'Install the pinned Rust toolchain and the entry\'s target',
+  'Build the helper and the fake CLI for the entry\'s target, signed ad hoc',
+  'Write the helper\'s manifest as for the installer',
+  'Install tmux from Homebrew',
+  'Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex',
+  'Run the remote helper device check',
+  'Fail a run in which no test ran, or one did not pass',
+  'Run the folder check on the machine (an extended attribute on ~/.aicc, and an access list it hides)',
+  'Fail the folder check when no test ran, or one did not pass',
+]
+
+describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section 5.7, step L5.8)', () => {
+  it('runs on every entry whenever the job was not cancelled, in its order, after the keychain\'s clean-up and before the restart check and the upload', () => {
+    const at = SECOND_PART.map((n) => macNames().indexOf(n))
+    expect(at.every((i) => i >= 0), JSON.stringify(macNames())).toBe(true)
+    expect(at).toEqual(SECOND_PART.map((_, k) => macAt('Delete the throwaway keychain') + 1 + k))
+    expect(macAt('Run the restart check on the machine')).toBe(at[at.length - 1] + 1)
+    for (const n of SECOND_PART) {
+      const s = macStep(n)
+      expect(s.if, n).toBe('${{ !cancelled() }}')
+      for (const e of [...macLegs(), OTHER]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${n}`).toBe(true)
+    }
+  })
+
+  it('builds the helper and the fake CLI for the entry\'s target with the lock file, each signed ad hoc as the Helper job\'s macOS build signs its helper, and keeps the signature\'s reading', () => {
+    const toolchain = macStep('Install the pinned Rust toolchain and the entry\'s target')
+    expect(toolchain['working-directory']).toBe('helper')
+    expect(toolchain.env).toEqual({ TARGET: '${{ matrix.target }}' })
+    const build = macStep('Build the helper and the fake CLI for the entry\'s target, signed ad hoc')
+    expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ TARGET: '${{ matrix.target }}', HELPER_DIR: '${{ matrix.helper_dir }}', OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    const lines = String(build.run).trim().split('\n').map((l) => l.trim())
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('cargo build --locked --release --target "$TARGET" --bin aicc-helper --bin aicc-fake-cli')
+    for (const file of ['"target/$HELPER_DIR/aicc-helper"', 'target/remote-helper-e2e/aicc-fake-cli']) {
+      expect(lines, file).toContain(`codesign --force --sign - ${file}`)
+      expect(lines, file).toContain(`codesign --verify --strict ${file}`)
+    }
+    expect(lines).toContain('codesign -dv "target/$HELPER_DIR/aicc-helper" 2>&1 | tee "$OUT/helper-codesign.txt"')
+    // For each entry (and the Intel one to come), the build and the signing are the Helper job's macOS build of that target, into the same dev folder.
+    const darwin = ci.jobs['helper-darwin'].steps.map((s) => String(s.run ?? ''))
+    for (const e of [...macLegs(), OTHER]) {
+      const own = [`cargo build --locked --release --target ${e.target} --bin aicc-helper`, `cp target/${e.target}/release/aicc-helper target/${e.helper_dir}/`, `codesign --force --sign - target/${e.helper_dir}/aicc-helper`]
+      expect(forLeg(String(build.run), e), e.leg).toContain(`${own[0]} --bin aicc-fake-cli`)
+      for (const l of own.slice(1)) expect(forLeg(String(build.run), e), e.leg).toContain(l)
+      expect(forLeg(String(toolchain.run), e), e.leg).toContain(`rustup target add ${e.target}`)
+      expect(darwin.some((r) => own.every((l) => r.includes(l))), `the Helper job's macOS build does not build ${e.target} into target/${e.helper_dir}`).toBe(true)
+      expect(BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), e.leg).toBe(hostHelperRowById(e.row)?.dev)
+    }
+  })
+
+  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
+    expect(macStep('Write the helper\'s manifest as for the installer').run).toBe(step('Write the helper\'s manifest as for the installer').run)
+    const tmux = macStep('Install tmux from Homebrew')
+    expect(tmux.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
+    expect(String(tmux.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
+    const claude = macStep('Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex')
+    expect(claude.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const lines = String(claude.run).trim().split('\n').map((l) => l.trim())
+    expect(lines).toContain('cp helper/target/remote-helper-e2e/aicc-fake-cli "$HOME/aicc-e2e-bin/claude"')
+    expect(lines).toContain('[ "$exec_sees" = "unset none" ] || { echo "::error::the exec sees what only a login shell should"; exit 1; }')
+    expect(lines).toContain('[ "$il_sees" = "from-rc $HOME/aicc-e2e-bin/claude" ] || { echo "::error::zsh -il does not see the rc file\'s marker and claude"; exit 1; }')
+    // The folder is the one the first part's ~/.zprofile puts on a login shell's PATH.
+    expect(String(macStep('Give the account zsh as its login shell').run)).toContain('export PATH="$HOME/aicc-e2e-bin:%s:$PATH"')
+    // Every program the Linux rc step puts in that folder, put there the same way (plan step L5.9), and the other answer it checks, from zsh -il.
+    const linuxRc = String(step('Give the account rc files').run).split('\n').map((l) => l.trim())
+    const puts = linuxRc.filter((l) => /^(cp|chmod) .*"\$HOME\/aicc-e2e-bin\/[a-z]+"$/.test(l))
+    expect(puts).toHaveLength(3)
+    for (const l of puts) expect(lines, l).toContain(l)
+    const others = linuxRc.filter((l) => /^\[ "\$[a-z]+_sees" = /.test(l) && !/^\[ "\$(exec|il)_sees" = /.test(l))
+    expect(others).toHaveLength(1)
+    for (const l of others) expect(lines, l).toContain(l.replace('::error::bash -il ', '::error::zsh -il '))
+    // ~/.zshrc (an interactive zsh's only) reads the env file the restart check writes.
+    const envFile = /const ENV_FILE = '([^']+)'/.exec(read(RESTART))?.[1]
+    expect(envFile).toBe('.aicc-e2e-paste-env')
+    expect(lines).toContain(`echo '[ -f "$HOME/${envFile}" ] && . "$HOME/${envFile}"' >> "$HOME/.zshrc"`)
+  })
+
+  it('runs the restart check on the macos-arm64 entry only, as the Linux job runs it: the Claude Code the entry installed, after the folder check, its own report that must show a pass, then the upload (plan step L5.9)', () => {
+    const restart = macStep('Run the restart check on the machine')
+    expect(restart.name).toBe(step('Run the restart check on the machine').name)
+    expect(restart.run).toBe(step('Run the restart check on the machine').run)
+    expect(restart.env).toEqual(step('Run the restart check on the machine').env)
+    expect(String(restart.run)).toContain(`tests/live/remote-restart.live.ts`)
+    expect(restart.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(restart.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(restart.if, { matrix: OTHER })).toBe(false)
+    const verdict = mac.steps[macAt('Run the restart check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the restart check when no test ran, or one did not pass')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
+    expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
+    // Then the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the restart check when no test ran') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 2)
+    // The CLI it runs is the one that entry installed, before it, on the same entry.
+    expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
+    expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
+    // The live file says where it runs, and no longer that a Mac is out of its reach.
+    const live = read(RESTART)
+    expect(live).toContain(" * `remote-helper-e2e-macos` job's macos-arm64 entry, a Mac host, after its")
+    // A Claude Code tab on a Mac host reads no holder screen (session.ts gives one with the Linux clipboard stand-in only): its own output, drawn, is read there instead.
+    expect(live).toContain('  if (!read) return readClaudeScreen(await drawnScreen(pty)).screen')
+    expect(live).toContain('  pty.onData((x) => { shown[at] += x; term.write(x) })')
+    expect(live).not.toContain("if (!read) return 'no-screen'")
+    expect(live).not.toMatch(/a macOS or Windows machine/)
+    expect(String(read('.github/workflows/ci.yml'))).not.toContain('      # a macOS or Windows machine.\n')
+  })
+
+  it('runs the device check as the Linux job runs it, with the entry\'s helper and fake CLI and the account\'s rc files expected, then its own verdict', () => {
+    const device = macStep('Run the remote helper device check')
+    expect(device.run).toBe(step('Run the remote helper device check').run)
+    expect(device.env).toEqual(step('Run the remote helper device check').env)
+    expect(device.env?.REMOTE_HELPER_EXPECT_RC).toBe('1')
+    const verdict = mac.steps[macAt('Run the remote helper device check') + 1]
+    expect(verdict.name).toBe('Fail a run in which no test ran, or one did not pass')
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest.json' })
+    // The rc file the entry names is the one whose line the first part's zsh step writes.
+    expect(String(macStep('Give the account zsh as its login shell').run)).toContain(`echo 'echo "rc file: hello from ${String(mac.env?.REMOTE_HELPER_RC_FILE)}"'`)
+    // The device check on a Mac: its other build signed ad hoc, and tmux found as an interactive login shell there finds it.
+    const live = read(LIVE)
+    expect(live).toContain("if (LEG.os === 'Darwin') {")
+    expect(live).toContain("const signed = spawnSync('codesign', ['--force', '--sign', '-', file], { encoding: 'utf8', timeout: 120_000 })")
+    expect(live).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
+    expect(live).not.toMatch(/sshRun\(['`]tmux /)
+    // The fake CLI's folder by its physical path (a Mac's TMPDIR is reached through a link), and the clipboard stand-in a Linux host's only (session.ts clipStandInFolder).
+    expect(live).toContain(`&& chmod 700 "$d/aicc-fake-cli" && cd "$d" && pwd -P', fs.readFileSync(fakeCli))`)
+    expect(live).toContain("const standIn = LEG.os === 'Linux'")
+    // The killed-tree test requires its exec's answer and no running process of the tree, not the kill's own status (run 47363670354).
+    expect(live).toContain("      expect(said[0], `the kill's exec did not answer: ${killed.err.slice(-300)}`).toMatch(/^kill [0-9]+$/)")
+    expect(live).toContain("      expect(said.slice(1).filter((l) => l !== 'ps ran'), 'a process of the killed tree still runs').toEqual([])")
+    // And ps is proved to have run: the exec's own shell ($$) is in its list and must be answered once, so an empty answer is not a ps that never ran.
+    expect(live).toContain("ps -o pid=,stat= -p ${tree.join(',')},$$ | awk -v me=$$ '$1 == me {print \"ps ran\"; next} $2 !~ /^Z/ {print \"running \" $1}'; true`)")
+    expect(live).toContain("      expect(said.filter((l) => l === 'ps ran'), `ps did not list the exec's own shell: ${killed.err.slice(-300)}`).toHaveLength(1)")
+    expect(live).not.toContain('&& echo killed`).out.trim()).toBe(\'killed\')')
+    // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
+    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(2)
+    expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
+    expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
+    expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
+    expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)
+  })
+
+  it('runs the folder check after the device check: its own live file, retries off, the entry\'s helper and its manifest, its own report that must show a pass; never on the Linux job', () => {
+    const folder = macStep('Run the folder check on the machine')
+    const cmd = String(folder.run).trim()
+    expect(cmd.startsWith(`npx vitest run --config vitest.live.config.ts ${MAC_FOLDER} `), cmd).toBe(true)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-folder.json"')
+    expect(folder.env).toEqual({ REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json', REMOTE_HELPER_BIN: BIN, REMOTE_HELPER_MANIFEST: DEV_MANIFEST, REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    const verdict = mac.steps[macAt('Run the folder check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the folder check when no test ran, or one did not pass')
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-folder.json' })
+    expect(macAt('Run the folder check')).toBeGreaterThan(macAt('Fail a run in which no test ran, or one did not pass'))
+    expect(JSON.stringify(job.steps)).not.toContain(MAC_FOLDER)
+  })
+
+  it('the folder check\'s live file: a Mac row only, the attribute and the access list put on ~/.aicc and taken off whatever happened, the refusal the script\'s own word, F11 from what `ls -lde` printed, and the assistants never named in it', () => {
+    const live = read(MAC_FOLDER)
+    expect(live).toContain(HOST_READ)
+    expect(live).toContain('let helper: BundledHostHelper')
+    expect(live).toContain("if (LEG.os !== 'Darwin') throw new Error(")
+    expect(live).toContain('const never = checkTarget(target.host, {')
+    expect(live).toContain("const ENTRY = 'everyone deny delete'")
+    expect(live).toContain("const NOT_PRIVATE = refusalText('aicc-folder-not-private')")
+    expect(live).toContain('sshRun(`xattr -w ${MARK} e2e "$HOME/.aicc" && xattr "$HOME/.aicc"`)')
+    expect(live).toContain('sshRun(`chmod +a "${ENTRY}" "$HOME/.aicc"`)')
+    expect(live).toContain('ls -lde "$HOME/.aicc"')
+    // `ls -l` shows `@` with the attribute, with the access list beside it too (hidden), and after it is off; the Check refused as not private.
+    expect(live.match(/expect\(seen\.mode\)\.toBe\('drwx------@'\)/g)).toHaveLength(3)
+    // The script a Check runs first there refuses with the private-folder word, read on its own before the Check.
+    expect(live).toContain("const said = await runScript(runner, target, 'version', [nonce, machine!.did, machines.installId(), machine!.helper.folder, machine!.helper.sha256])")
+    expect(live).toContain("expect(res?.refused, said.stdout.slice(0, 600)).toBe('aicc-folder-not-private')")
+    expect(live.indexOf("toBe('aicc-folder-not-private')")).toBeLessThan(live.indexOf('const c = await machines.check(machine!.did)\n    note(\'check-with-access-list\''))
+    expect(live).toContain('expect(c.message).toContain(NOT_PRIVATE)')
+    expect(live).toContain("expect(rec?.check.detail ?? '').toContain(NOT_PRIVATE)")
+    // Both taken off whatever happened.
+    expect(live).toContain('chmod -N "$HOME/.aicc"; xattr -d ${MARK} "$HOME/.aicc" 2>/dev/null')
+    expect(live).toContain("`F11: ${f11.without === 1 && f11.with > 1 ? 'true' : 'false'} (ls -lde printed")
+    expect(live).not.toMatch(/claude/i)
+    expect(live).not.toMatch(/codex/i)
+  })
+})
+
+// 2.1.3-beta.29 (plan section 7.5): every vitest step of both Remote helper
+// e2e jobs runs with retries off and no way to pass on zero tests, and the step
+// right after it reads its own report and fails the job unless a test ran and
+// every test passed. The checks above pin each step by its name; this sweep
+// reads the steps themselves, so a vitest step added to either job later (the
+// macOS job's second part, the next leg) that drops --retry=0 or its verdict
+// turns a test red whatever it is called.
+const VERDICT = 'node scripts/ci/vitest-ran.mjs "$REPORT"'
+
+/** What is wrong with the vitest steps among `steps`, one sentence each (an empty list when none). */
+function vitestProblems(steps: Step[]): string[] {
+  const problems: string[] = []
+  steps.forEach((s, i) => {
+    const run = String(s.run ?? '').trim()
+    // A step that runs vitest: one naming it as a command (npx vitest, npm exec vitest, node_modules/vitest/...), not the verdict script (vitest-ran.mjs) or a report (vitest-keychain.json) that only carries its name.
+    if (!/\bvitest(?![-\w.])/.test(run)) return
+    const name = String(s.name)
+    if (!run.startsWith('npx vitest run ')) problems.push(`${name}: does not start with \`npx vitest run \``)
+    if (run.split(/\s+/).filter((t) => t === '--retry=0').length !== 1) problems.push(`${name}: --retry=0 must be there exactly once`)
+    if ((run.match(/--retry\b/g) ?? []).length !== 1) problems.push(`${name}: --retry must be there exactly once`)
+    if (/--passWithNoTests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
+    if (!run.includes('--reporter=json')) problems.push(`${name}: does not write a json report`)
+    const out = /--outputFile\.json="?([^"\s]+)"?/.exec(run)?.[1]
+    // The report is a file under the step's own REMOTE_HELPER_OUT (the folder the job uploads), not a path written out elsewhere.
+    const inOwnOut = out !== undefined && out.startsWith('$REMOTE_HELPER_OUT/') && typeof s.env?.REMOTE_HELPER_OUT === 'string'
+    const report = inOwnOut ? out.replace('$REMOTE_HELPER_OUT', String(s.env?.REMOTE_HELPER_OUT)) : undefined
+    if (report === undefined) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
+    const next = steps[i + 1]
+    if (!next || String(next.run ?? '').trim() !== VERDICT) problems.push(`${name}: the step after it is not \`${VERDICT}\``)
+    else {
+      if (!String(next.if ?? '').includes('!cancelled()')) problems.push(`${name}: its verdict step does not run after a red check (needs !cancelled())`)
+      if (report !== undefined && next.env?.REPORT !== report) problems.push(`${name}: its verdict step reads ${String(next.env?.REPORT)}, not its own report ${report}`)
+      if (next['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: its verdict step may fail without failing the job`)
+    }
+  })
+  return problems
+}
+
+describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries off and its own verdict step after it', () => {
+  it('holds for each step of the Linux job and the macOS job, found by what it runs, not by its name', () => {
+    const count = (steps: Step[]) => steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).length
+    // The eight Linux checks; on a Mac the keychain readings, the device check, the folder check and the restart check: the sweep must not match nothing.
+    expect(count(job.steps)).toBeGreaterThanOrEqual(8)
+    expect(count(mac.steps)).toBeGreaterThanOrEqual(4)
+    expect(vitestProblems(job.steps)).toEqual([])
+    expect(vitestProblems(mac.steps)).toEqual([])
+  })
+
+  it('goes red for each way a vitest step or its verdict can be weakened (the sweep proved reachable)', () => {
+    const base = structuredClone(job.steps)
+    expect(vitestProblems(base)).toEqual([])
+    const at = base.findIndex((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? '')))
+    const mutate = (f: (steps: Step[], i: number) => void): string[] => {
+      const steps = structuredClone(base)
+      f(steps, at)
+      return vitestProblems(steps)
+    }
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', '') }), 'retries not set off').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', ' --retry=2') }), 'retries on').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retry=0', ' --retry=0 --retry=0') }), 'twice').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} || true` }), 'a failure swallowed').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} --passWithNoTests` }), 'zero tests pass').not.toEqual([])
+    expect(mutate((s, i) => { s[i]['continue-on-error' as keyof Step] = true as never }), 'the step may fail').not.toEqual([])
+    expect(mutate((s, i) => { s.splice(i + 1, 1) }), 'no verdict step').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = 'success()' }), 'a verdict that skips after a red check').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = undefined }), 'a verdict with no condition').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].env = { REPORT: '${{ runner.temp }}/remote-helper-e2e/another.json' } }), 'a verdict on another report').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = 'node scripts/ci/vitest-ran.mjs "$REPORT" || true' }), 'a verdict that cannot fail').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('--reporter=json', '') }), 'no json report').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `cd x && ${String(s[i].run).trim()}` }), 'a step that does not start with the command').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(/ --outputFile\.json="?[^"\s]+"?/, '') }), 'no report file').not.toEqual([])
+    // A report written to a path of its own, its verdict step reading that same path: the upload takes only the readings folder, so it is flagged.
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(/--outputFile\.json="?[^"\s]+"?/, '--outputFile.json=/tmp/elsewhere/report.json'); s[i + 1].env = { REPORT: '/tmp/elsewhere/report.json' } }), 'a report outside the readings folder').not.toEqual([])
+    // A step that only names a report (it reads one, it does not run vitest) is not a vitest step: no false red. The other ways to run it still are.
+    expect(mutate((s, i) => { s.splice(i + 2, 0, { name: 'Show the readings', run: 'cat "$REMOTE_HELPER_OUT/vitest-keychain.json"' }) }), 'a step that only names a report').toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('npx vitest', 'npm exec vitest') }), 'run through npm exec').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('npx vitest', 'node node_modules/vitest/vitest.mjs') }), 'run by its file').not.toEqual([])
   })
 })

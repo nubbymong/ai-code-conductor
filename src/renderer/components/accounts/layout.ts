@@ -17,8 +17,8 @@ export type LedgerLayout = 'wide' | 'narrow'
 export const WIDE_FROM_PX = 1150
 
 /** The ledger's columns. The Usage column never goes under the 402 px its
- *  meters need (label 44, bar 132 at least, 68, reset 128, three 10 px gaps),
- *  so a reset time is never cut; the Account column gives way first (its
+ *  meters need (label 44, bar 161 at least, 68, Resets 99, three 10 px gaps),
+ *  so a reset is never cut; the Account column gives way first (its
  *  name and email truncate). At 1150 px of page body Sign-in and Web session
  *  are about 190 each, which with the menu give the open part's sign-in
  *  block the 440 px its widest layer needs on one line. */
@@ -34,20 +34,47 @@ export const LEDGER_INSET = '-mx-3 px-3'
 /** The gutter the chevron and the colour chip sit in, left of the text. */
 export const ACCOUNT_GUTTER = 'pl-[34px]'
 
-/** The rule between lines and above each group (nubbymong/aicc_planning#517):
- *  --border-strong, about 1.6:1 on --surface-stage, where --border-subtle was
- *  about 1.1:1 and the lines ran together. The open part's own hairline stays
- *  subtle, so the rule between accounts is the stronger one. */
-export const ROW_RULE = 'var(--border-strong)'
+// The rule between lines (ROW_RULE) is the Machines page's too, and lives
+// in components/rows/layout.ts (planning #518).
 
-/** The meters' columns: label 44 px; the bar, the column's subject, takes
- *  the room left with a 132 px floor; "N% used" right-aligned in 68 px (room
- *  for an estimate's "~36% used"); when it resets in 128 px, the longest
- *  reset ("resets 30 Dec 12:00 pm", 11 px) whole (less only when the page is
- *  too narrow for it). The figure's 8 px came from the bar's floor, so the
- *  Usage floor (402 px) and WIDE_FROM_PX stay. One template for every line,
- *  so bars and figures align down the page. */
-export const METER_COLS = 'grid-cols-[44px_minmax(132px,1fr)_68px_minmax(0,128px)]'
+/** The meters' columns: label 44 px; the bar takes the room left with a
+ *  161 px floor; "N% used" right-aligned in 68 px (room for an estimate's
+ *  "~36% used"); then the Resets column (planning #518), RESETS_PX, under
+ *  its own heading in the header row (RESETS_HEADING).
+ *
+ *  The Resets column says the time from now at 12 px, as the figure beside
+ *  it is (the owner, 4 Dec 2026: "in 2h 14m", "back in 2h 14m", "reset 12m
+ *  ago"; the exact day and time is its tooltip). Its longest value, a
+ *  used-up window's "back in 23h 59m", is 95.9 px in the page's Inter (its
+ *  advance widths, the figures tabular) and 96.7 px at the medium weight
+ *  a reset takes under the Resets soonest sort; with 2 px for kerning that
+ *  is 99. accounts-widths.test.ts measures every value it can show against
+ *  this track. The 65 px it gave up from the 164 px day-and-time track went
+ *  to the bar's floor (96 to 161), where a hot per-model window's caption
+ *  is drawn, so the Usage floor (402 px) and WIDE_FROM_PX stay. One
+ *  template for every line, so bars, figures and resets align down the
+ *  page. */
+export const RESETS_PX = 99
+export const METER_COLS = 'grid-cols-[44px_minmax(161px,1fr)_68px_minmax(0,99px)]'
+/** The header row's Usage cell lays its words on the same tracks: "Usage"
+ *  (and the background check's wait) over the label, bar and figure, then
+ *  "Resets" over the reset times. */
+export const RESETS_HEADING = 'Resets'
+
+/** The header row (Account, Usage and Resets, Sign-in, Web session): one
+ *  24 px line with its rule, as it always was, and never shorter than its
+ *  words. While the background check's wait shows, its words wrap to a
+ *  second line wherever the tracks before Resets are narrower than "Usage"
+ *  and the wait (293 px at the Usage floor: a wait under ten minutes, about
+ *  285, fits; one of an hour or more, about 302, wraps; ten minutes to an
+ *  hour, about 292, is within a pixel of the room and kerning decides, so
+ *  only "no more than two lines" is held there;
+ *  accounts-widths.test.ts), and the row grows to 43 px with them (two 20
+ *  px lines, 1 px above and below, the rule), its sticky background under
+ *  both. A fixed height let the second line run over the rule and over the
+ *  lines scrolling under the header. */
+export const COLUMNS_ROW_PX = 24
+export const COLUMNS_ROW_HEIGHT = 'min-h-6 py-px'
 
 /** The open part's label track: one fixed width for every row. */
 export const FORM_LABEL_TRACK = 'grid-cols-[96px_minmax(0,1fr)]'

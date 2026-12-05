@@ -9,24 +9,24 @@
  * read, or does not hold this install's records, is left as it is and every
  * use of it throws, so no added machine or install id is lost.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { RemoteMachines, MACHINE_TEXT, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import type { BundledLinuxHelper } from '../../../src/main/remote-helper/manifest'
+import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
-const HELPER: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
 const BYTES = Buffer.alloc(4096, 7)
 
 const CONFIGS = [
@@ -65,7 +65,7 @@ function memoryStore(): MachineStore & { value: unknown } {
 
 let inUse = 0
 let logs: string[] = []
-function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: () => BundledLinuxHelper = () => HELPER) {
+function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: () => BundledHostHelper = () => HELPER) {
   return new RemoteMachines({
     runner: ssh,
     store,
@@ -79,7 +79,7 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: ()
 beforeEach(() => { inUse = 0; logs = [] })
 
 /** The build after an update (aicc_planning#442's cases): another helper file. */
-const UPDATED: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
+const UPDATED: BundledHostHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
 
 /** A kept session's own files as a launch on machine `rec` writes them
  *  (aicc_planning#442): settings.json and mcp.json from the Claude package's
@@ -223,6 +223,23 @@ describe('remote machines: the Add list', () => {
     expect(c[1].why).toMatch(/password/)
     expect(c[2].why).toMatch(/Windows/)
     expect(c[3].why).toMatch(/host name/)
+  })
+
+  // 2.1.3-beta.29 (lead's call, L7.2 review): the preview takes Linux and Mac
+  // machines, so a Windows host's refusal says so, in the words route.ts uses
+  // for its own Windows refusal. The same config with a Unix remote is
+  // addable, so its remote OS is what stops the Windows one; Add asks the list
+  // first, so the refusal comes before anything reaches the machine.
+  it('a key sign-in config whose remote OS is Windows is refused, in words that name Linux and Mac machines; the same config on a Unix remote is addable', async () => {
+    const config = (remoteOs: string) => [{ id: 'cfg-host', label: 'Host', sessionType: 'ssh', sshConfig: { host: 'host.lan', port: 22, username: 'dev', remoteOs } }]
+    const WHY = 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: false, why: WHY })
+    expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: WHY })
+    expect(ssh.calls).toEqual([])
+    expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
   })
 })
 
@@ -681,12 +698,13 @@ describe('remote machines: Add', () => {
     expect(route).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
   })
 
-  it('a machine that is not Linux on x86-64 or arm64 is not used, and nothing is uploaded to it', async () => {
+  // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now; a build that carries no file for it refuses it.
+  it('a machine whose row this build carries no file for is not used, and nothing is uploaded to it', async () => {
     const ssh = new FakeSsh(linuxHost({ probe: (c) => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/n', shell: '/bin/zsh', path: '/usr/bin' }) }) }))
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.notLinux('Darwin', 'arm64') })
+    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noArchHelper('Mac, Apple silicon') })
     expect(ssh.scripts()).toEqual(['probe'])
   })
 
@@ -907,7 +925,7 @@ describe('remote machines: Check', () => {
 
   it('Check on a machine holding another helper installs this build\'s first (probe, install, commit, version, self-test), and the record takes its version, hash and folder', async () => {
     const NEW_SHA = 'c'.repeat(64)
-    const NEW: BundledLinuxHelper = { arch: 'x86_64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.2.0', sha256: NEW_SHA, size: 4096, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
+    const NEW: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.2.0', sha256: NEW_SHA, size: 4096, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
     let bundled = HELPER
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh, memoryStore(), () => bundled)
@@ -942,7 +960,7 @@ describe('remote machines: Check', () => {
   // what it kept; the log has one line for each folder.
   it('after an update, the earlier folder a held session\'s files name stays and an older one that none names goes, both named in the answer and one log line each; the first goes, named, at a Check after its session ends; this build\'s folder, sessions/, store/ and the owner stay; Remove still takes everything', async () => {
     const NEW_SHA = 'c'.repeat(64)
-    const NEW: BundledLinuxHelper = { ...HELPER, version: '0.2.0', sha256: NEW_SHA, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
+    const NEW: BundledHostHelper = { ...HELPER, version: '0.2.0', sha256: NEW_SHA, folder: `0.2.0-${NEW_SHA.slice(0, 12)}` }
     const OLDER = `0.0.9-${'d'.repeat(12)}`
     let bundled = HELPER
     const ssh = new FakeSsh(linuxHost())
@@ -1021,6 +1039,65 @@ describe('remote machines: Check', () => {
     const r = await m.check(m.list()[0].did)
     expect(r.ok).toBe(false)
     expect(m.list()[0].check.ok).toBe(false)
+  })
+
+  // 2.1.3-beta.29 (plan step L4.10): the launcher's first checks (scripts.ts
+  // EXISTING, at the start of LAUNCH) refuse before it prints its hash line,
+  // in the script's own words. On the macOS legs' folder check, an access list
+  // on ~/.aicc was refused that way, and the Check said the helper file there
+  // had not passed its hash check (no answer). The same line refuses a Linux
+  // ~/.aicc that is not private, so both systems are checked here.
+  const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
+  /** A machine added from `host` with `helper` for its row, its Add checked, and the calls cleared. */
+  async function addedAndChecked(ssh: FakeSsh, helper: BundledHostHelper = HELPER) {
+    const m = machines(ssh, memoryStore(), () => helper)
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    expect(m.list()[0].check.ok).toBe(true)
+    ssh.calls.length = 0
+    return { m, did: m.list()[0].did }
+  }
+
+  for (const [system, probe, helper] of [['Linux', undefined, HELPER], ['Mac', macProbe, MAC]] as const) {
+    it(`a ${system} machine whose launcher refuses ~/.aicc as not private: the Check names that reason, not a hash check`, async () => {
+      const host = (over: Parameters<typeof linuxHost>[0] = {}) => linuxHost({ ...(probe ? { probe } : {}), ...over })
+      const ssh = new FakeSsh(host())
+      const { m, did } = await addedAndChecked(ssh, helper)
+      ssh.host = host({ version: (c) => ({ stdout: `Welcome!\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }) })
+      const r = await m.check(did)
+      expect(r).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: ~/.aicc there is not a private folder of yours' })
+      expect(ssh.scripts()).toEqual(['probe', 'version'])
+      expect(m.list()[0].check).toEqual({ at: expect.any(Number), ok: false, detail: '~/.aicc there is not a private folder of yours' })
+    })
+  }
+
+  it('a launcher that refuses at the self-test is named the same way', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const { m, did } = await addedAndChecked(ssh)
+    ssh.host = linuxHost({ selftest: (c) => ({ stdout: result(c.values[0], {}, 'refused device-folder-not-private') }) })
+    const r = await m.check(did)
+    expect(r).toEqual({ ok: false, message: 'Rocky (dev@rocky.lan:22) did not pass its check: the helper\'s folder there is not a private folder of yours' })
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest'])
+  })
+
+  it('a hash line that is not ok still reads as a hash failure at either step, naming its state, even beside a refusal; an answer with neither reads as no answer', async () => {
+    const HASH_FAILED = 'the helper file there did not pass its hash check'
+    const cases: Array<[ExecCall['script'], (c: ExecCall) => FakeAnswer, string]> = [
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n` }), `${HASH_FAILED} (mismatch)`],
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} no-tool\n` }), `${HASH_FAILED} (no-tool)`],
+      ['version', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} mismatch ${'b'.repeat(64)}\n${result(c.values[0], {}, 'refused aicc-folder-not-private')}` }), `${HASH_FAILED} (mismatch)`],
+      ['version', () => ({ stdout: 'Welcome!\n' }), `${HASH_FAILED} (no answer)`],
+      ['selftest', (c) => ({ code: 97, stdout: `AICC-HASH ${c.values[0]} missing\n` }), `${HASH_FAILED} (missing)`],
+      ['selftest', () => ({ stdout: 'Welcome!\n' }), `${HASH_FAILED} (no answer)`],
+    ]
+    for (const [script, answer, detail] of cases) {
+      const ssh = new FakeSsh(linuxHost())
+      const { m, did } = await addedAndChecked(ssh)
+      ssh.host = linuxHost({ [script]: answer })
+      expect(await m.check(did), `${script}: ${detail}`).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${detail}` })
+    }
   })
 })
 
@@ -1171,7 +1248,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
   })
 
   // Remote parity: the clean-up is the Linux helper's, as the helper is
-  // (this build adds Linux machines only). A machine whose probe now answers
+  // (the build here carries the Linux x86-64 helper only). A machine whose probe now answers
   // as macOS, or as a Windows host (Git Bash as its SSH shell, or no /bin/sh
   // at all), gets no install and no sweep: nothing there is removed and the
   // answer claims nothing of it.
@@ -1352,5 +1429,146 @@ describe('remote machines: no ssh on this computer', () => {
     expect(logged()).toHaveLength(2)
     expect(ssh.calls).toHaveLength(0)
     expect(m.list()).toHaveLength(1)
+  })
+})
+
+// 2.1.3-beta.29 (plan decision D7, step L4.4): a machine where neither CLI is
+// found fails its Check, except on a host table row with no vendor CLI build:
+// such a machine passes on the helper's self-test, its plain terminals run
+// through the helper, and its card says so. A CLI found there anyway takes the
+// usual rules. No row of the shipped table is such a row while the 32-bit ARM
+// Linux row is on HOLD (plan step L5.11), so these tests give the rule a row of
+// their own (NO_CLI_ROW, never shipped): they load a fresh machines.ts against
+// the table with that row added, and only here.
+describe('a machine where neither CLI is found', () => {
+  const NO_CLI_ROW: HostHelperRow = Object.freeze({
+    id: 'test-no-cli' as string as HostRowId, os: 'Linux', arches: Object.freeze(['riscv64']), name: 'Linux test row',
+    path: 'test-no-cli/aicc-helper', dev: 'helper/target/test-no-cli/aicc-helper', check: Object.freeze({ kind: 'elf64', machine: 243 } as const), vendorCli: false,
+  })
+  const NO_CLI: BundledHostHelper = { ...HELPER, id: NO_CLI_ROW.id, path: NO_CLI_ROW.path, file: `/x/${NO_CLI_ROW.path}` }
+  const ARCH = NO_CLI_ROW.arches[0]
+  const MANIFEST = '../../../src/main/remote-helper/manifest'
+  let Machines: typeof RemoteMachines
+  beforeAll(async () => {
+    vi.resetModules()
+    vi.doMock(MANIFEST, async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../../src/main/remote-helper/manifest')>()
+      const rows: readonly HostHelperRow[] = Object.freeze([...real.HOST_HELPER_ROWS, NO_CLI_ROW])
+      return {
+        ...real,
+        HOST_HELPER_ROWS: rows,
+        hostHelperRow: (os: unknown, arch: unknown) => rows.find((r) => r.os === os && r.arches.some((a) => a === arch)) ?? null,
+        hostHelperRowById: (id: unknown) => rows.find((r) => r.id === id) ?? null,
+      }
+    })
+    Machines = (await import('../../../src/main/remote-helper/machines')).RemoteMachines
+  })
+  afterAll(() => {
+    vi.doUnmock(MANIFEST)
+    vi.resetModules()
+  })
+  const probe = (arch: string, found: Record<string, string> = {}) => (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Linux', arch, home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', ...found }) })
+  async function addedOn(arch: string, helper: BundledHostHelper, found: Record<string, string> = {}) {
+    const ssh = new FakeSsh(linuxHost({ probe: probe(arch, found) }))
+    const m = new Machines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), readFile: async () => BYTES, inUse: () => inUse, log: (line) => { logs.push(line) } })
+    const q = await m.prepare(CONFIGS, 'cfg-key')
+    if (!q.ok) throw new Error(q.message)
+    const r = await m.add(q.token)
+    return { m, r, ssh }
+  }
+  const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
+
+  it('the tests\' row is not a row of the shipped table, and no shipped row is one with no vendor CLI build', () => {
+    expect(hostHelperRowById(NO_CLI_ROW.id)).toBeNull()
+    expect(hostHelperRow('Linux', ARCH)).toBeNull()
+    for (const arch of ['armv7l', 'armv8l']) expect(hostHelperRow('Linux', arch), arch).toBeNull()
+  })
+
+  it('a machine on a row with no vendor CLI build is checked on the helper\'s self-test; its card says what runs there, and a Terminal only tab goes through the helper', async () => {
+    const { m, r } = await addedOn(ARCH, NO_CLI)
+    expect(r.ok, r.message).toBe(true)
+    const rec = m.list()[0]
+    expect(rec.check.ok).toBe(true)
+    expect(rec.check.detail).toBeUndefined()
+    expect(rec.claudePath).toBeNull()
+    expect(rec.codex).toBeUndefined()
+    expect((await m.check(rec.did)).ok).toBe(true)
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true, noCliNote: REMOTE_NO_CLI_NOTE })
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper', kind: 'away' })
+  })
+
+  it('an x86-64 machine (a row with a vendor CLI build) is not checked, with the exported sentence, and its card has no such line', async () => {
+    const { m } = await addedOn('x86_64', HELPER)
+    const rec = m.list()[0]
+    expect(rec.check).toEqual({ at: rec.check.at, ok: false, detail: NO_CLI_FOUND })
+    expect(await m.check(rec.did)).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  it('a machine on that row where a CLI is found has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
+    expect(m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+  })
+
+  // Review of L4 (MINOR 1): the line says Terminal only tabs run through the
+  // session helper here, which is so only while the last Check passed (route.ts
+  // sends them the usual way for a machine not checked or holding another file).
+  it('a machine on that row whose last Check did not pass has no such line (its ssh could not be started)', async () => {
+    const { m, ssh } = await addedOn(ARCH, NO_CLI)
+    ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check.ok).toBe(false)
+    const v = m.views(() => SHA)[0]
+    expect(v.checked).toBe(false)
+    expect(v.noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  // The same line, for a machine this computer started ssh for and could not reach:
+  // the record is marked unreachable (a different record from the case above, where no
+  // run started), the card reads Not reachable, and route.ts sends its tabs the usual way.
+  it('a machine on that row that could not be reached has no such line, and its card reads Not reachable', async () => {
+    const { m, ssh } = await addedOn(ARCH, NO_CLI)
+    ssh.host = linuxHost({ probe: () => ({ stdout: '', stderr: 'ssh: connect to host rocky.lan port 22: Connection timed out', code: 255 }) })
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+    const v = m.views(() => SHA)[0]
+    expect(v).toMatchObject({ checked: false, reachable: false })
+    expect(v.noCliNote).toBeUndefined()
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+  })
+
+  // Review of L4 (round 2, NIT): an app build with no file for the machine's row (a record
+  // an app build that had the row's file added) keeps the record's own passing Check,
+  // yet route.ts sends its tabs the usual way ('noHelper'), so the line must not show.
+  it('a checked machine on that row where this build carries no file for its row has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI)
+    expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
+    expect(m.views(() => null)[0].noCliNote).toBeUndefined()
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'today' })
+  })
+
+  it('a machine on that row holding another helper file than the app carries has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI)
+    expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
+    const v = m.views(() => 'b'.repeat(64))[0]
+    expect(v).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
+    expect(v.noCliNote).toBeUndefined()
+  })
+
+  it('a machine on that row where only Codex is found has no such line', async () => {
+    const { m } = await addedOn(ARCH, NO_CLI, { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' })
+    expect(m.list()[0].claudePath).toBeNull()
+    expect(m.list()[0].codex?.path).toBe('/home/dev/.npm-global/bin/codex')
+    expect(m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
+  })
+
+  it('the card line names what runs there and that none of it is kept', () => {
+    expect(REMOTE_NO_CLI_NOTE).toMatch(/^Claude Code and \S+ have no build for this system\. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes\.$/)
+    expect(REMOTE_NO_CLI_NOTE).not.toContain(String.fromCharCode(0x2014))
   })
 })

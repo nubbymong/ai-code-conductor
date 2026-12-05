@@ -2,8 +2,7 @@
 // BEFORE the Windows package is made. The Windows installer carries the
 // static Linux helpers the app uploads to a Linux machine, and this manifest
 // beside them; the app checks the file it uploaded against the manifest's hash.
-// From 2.1.3-beta.19 (section 1.3) there are two, one per machine architecture
-// (verify-bundled-helper.mjs LINUX_HELPERS):
+// From 2.1.3-beta.19 (section 1.3) there are two, one per machine architecture:
 //
 //   helper/target/helper-linux-musl/aicc-helper         (the Helper job's helper-linux-musl artifact, x86-64)
 //   helper/target/helper-linux-musl-arm64/aicc-helper   (the arm64 job's helper-linux-musl-arm64 artifact)
@@ -18,42 +17,54 @@
 // that is not a static ELF program for its own machine (x86-64 or AArch64),
 // before anything is packaged.
 //
-// A package needs both, so by default both must be there. A dev run of the
-// app and the remote helper device check (remote-helper-e2e, x86-64 only)
-// list what they have: with --only-present the manifest lists each helper
-// that is there, and at least one must be.
+// From 2.1.3-beta.29 (plan section 5.1) it lists the four host helpers
+// (verify-bundled-helper.mjs HOST_HELPERS), each checked for its own row's
+// kind of file before it is listed:
+//
+//   helper/target/helper-darwin-arm64/aicc-helper      (the macOS job's helper-darwin-arm64 artifact)
+//   helper/target/helper-darwin-x64/aicc-helper        (the macOS job's helper-darwin-x64 artifact)
+//
+// beside the two above, copied to resources/helper/<row id>/aicc-helper. The
+// 32-bit ARM Linux row is on HOLD (plan step L5.11), so its helper is not
+// listed.
+//
+// A package needs all four, so by default all must be there. A dev run of the
+// app, each leg of the remote helper device check (remote-helper-e2e builds
+// its own row's helper only) and each build job (on its own files) list what
+// they have: with --only-present the manifest lists each helper that is
+// there, and at least one must be.
 //
 //   node scripts/write-helper-manifest.mjs [--only-present]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isEntryPoint } from './check-pe-imports.mjs'
-import { cargoVersion, elfStaticProblems, LINUX_HELPERS, MANIFEST_SOURCE, makeManifest, manifestText, sha256Hex } from './verify-bundled-helper.mjs'
+import { cargoVersion, HOST_HELPERS, hostFileProblems, MANIFEST_SOURCE, makeManifest, manifestText, sha256Hex } from './verify-bundled-helper.mjs'
 
 /**
- * The manifest's text for the Linux helpers' bytes (`files`, by each one's
- * source path in LINUX_HELPERS; null or empty: not there) and
+ * The manifest's text for the host helpers' bytes (`files`, by each one's
+ * source path in HOST_HELPERS; null or empty: not there) and
  * helper/Cargo.toml's text, or the problems that stop it. Every helper must be
- * there unless `onlyPresent`, and then at least one. Pure, so the unit test
- * drives it.
+ * there unless `onlyPresent`, and then at least one; each one there must be
+ * its row's kind of file. Pure, so the unit test drives it.
  */
-export function helperManifest(files, cargoToml, { onlyPresent = false } = {}) {
+export function hostHelperManifest(files, cargoToml, { onlyPresent = false } = {}) {
   const version = cargoVersion(cargoToml)
   if (!version) return { problems: ['helper/Cargo.toml names no package version'] }
   const problems = []
   const sha256 = {}
-  for (const h of LINUX_HELPERS) {
+  for (const h of HOST_HELPERS) {
     const bytes = files?.[h.source]
     if (!bytes || bytes.length === 0) {
       if (!onlyPresent) problems.push(`${h.source} is missing or empty`)
       continue
     }
-    const wrong = elfStaticProblems(bytes, h.machine)
+    const wrong = hostFileProblems(bytes, h.check)
     if (wrong.length > 0) problems.push(...wrong.map((p) => `${h.source} ${p}`))
     else sha256[h.path] = sha256Hex(bytes)
   }
   if (problems.length > 0) return { problems }
-  if (Object.keys(sha256).length === 0) return { problems: [`no Linux helper is there: ${LINUX_HELPERS.map((h) => h.source).join(', ')}`] }
+  if (Object.keys(sha256).length === 0) return { problems: [`no host helper is there: ${HOST_HELPERS.map((h) => h.source).join(', ')}`] }
   return { problems: [], text: manifestText(makeManifest({ version, sha256 })) }
 }
 
@@ -67,17 +78,17 @@ function main(argv = process.argv) {
   const onlyPresent = flags.includes('--only-present')
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const files = {}
-  for (const h of LINUX_HELPERS) {
+  for (const h of HOST_HELPERS) {
     try {
       files[h.source] = readFileSync(join(root, h.source))
     } catch {
       files[h.source] = null
     }
   }
-  const { problems, text } = helperManifest(files, readFileSync(join(root, 'helper', 'Cargo.toml'), 'utf8'), { onlyPresent })
+  const { problems, text } = hostHelperManifest(files, readFileSync(join(root, 'helper', 'Cargo.toml'), 'utf8'), { onlyPresent })
   if (problems.length > 0) {
     for (const p of problems) console.error(`[write-helper-manifest] ${p}`)
-    console.error(`[write-helper-manifest] FAIL: the Windows package carries both static Linux helpers. Put the helper-linux-musl artifact of a Helper run on this commit (ci.yml, or release.yml's Linux helper job) at ${LINUX_HELPERS[0].source} and the helper-linux-musl-arm64 artifact of the arm64 job's run at ${LINUX_HELPERS[1].source}, then run this again (a dev run that has only one of them: --only-present).`)
+    console.error(`[write-helper-manifest] FAIL: the Windows package carries all four host helpers. Put the helper-linux-musl artifact of a Helper run on this commit (ci.yml, or release.yml's Linux helper job) at ${HOST_HELPERS[0].source}, the helper-linux-musl-arm64 artifact of the arm64 job's run at ${HOST_HELPERS[1].source}, and the helper-darwin-arm64 and helper-darwin-x64 artifacts of the macOS job's run at ${HOST_HELPERS[2].source} and ${HOST_HELPERS[3].source}, then run this again (a dev run or a build job that has only some of them: --only-present).`)
     return 1
   }
   const out = join(root, MANIFEST_SOURCE)

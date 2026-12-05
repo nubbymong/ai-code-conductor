@@ -22,6 +22,13 @@
  *    the seed has no claude.ai session, whose "Signed in as" line would make
  *    that layer two lines by design);
  *  - the Usage column keeps its USAGE_FLOOR_PX;
+ *  - the header row is its one 24 px line (COLUMNS_ROW_PX: no wait shows,
+ *    the seed has no reading), and no heading in it runs past its bottom
+ *    edge (planning #518: the row grows with a wrapped wait rather than let
+ *    it run over its rule; accounts-widths.test.ts measures the wait);
+ *  - no reset time is cut (none shows with this seed: the accounts have no
+ *    reading, and one cannot be seeded without signing an account in, so
+ *    accounts-widths.test.ts measures every value in the page's font);
  *  - nothing in the body runs past its right edge.
  * One fault case first shows the edge measure sees a name off the gutter, so
  * a pass cannot come from a measure that never sees a difference.
@@ -40,7 +47,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
-import { FORM_ROW_PX, LINE_HEIGHTS_PX, USAGE_FLOOR_PX, WIDE_FROM_PX } from '../../src/renderer/components/accounts/layout'
+import { COLUMNS_ROW_PX, FORM_ROW_PX, LINE_HEIGHTS_PX, USAGE_FLOOR_PX, WIDE_FROM_PX } from '../../src/renderer/components/accounts/layout'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -87,6 +94,12 @@ interface Reading {
   /** Each sign-in layer's height, px. */
   layerHeights: number[]
   usageWidth: number
+  /** The header row's height, px, and how far its lowest heading runs past
+   *  its bottom edge (0 or less: none). */
+  headerHeight: number
+  headerSpill: number
+  /** How far the most cut reset time is cut, px (0: none, or none shows). */
+  resetCut: number
   /** How far the body's content runs past its right edge (0 or less: none). */
   sideways: number
 }
@@ -110,6 +123,8 @@ async function measure(width: number, namePad?: string): Promise<Reading> {
       return range.getBoundingClientRect().left
     }
     const heading = q('accounts-column-account')[0]
+    const header = q('accounts-columns')[0]
+    const headerBox = header.getBoundingClientRect()
     const reading = {
       layout: body.dataset.layout,
       headingX: textLeft(heading),
@@ -119,6 +134,9 @@ async function measure(width: number, namePad?: string): Promise<Reading> {
       lineHeights: q('accounts-row').filter((r) => r.dataset.open !== 'true').map((r) => (r.querySelector('[data-testid="accounts-line"]') as HTMLElement).getBoundingClientRect().height),
       layerHeights: [...q('accounts-layer-cli'), ...q('accounts-layer-web')].map((l) => l.getBoundingClientRect().height),
       usageWidth: q('accounts-column-usage')[0].getBoundingClientRect().width,
+      headerHeight: headerBox.height,
+      headerSpill: Math.max(0, ...[...header.querySelectorAll('span')].map((s) => s.getBoundingClientRect().bottom - headerBox.bottom)),
+      resetCut: Math.max(0, ...q('accounts-reset').map((r) => r.scrollWidth - r.clientWidth)),
       sideways: body.scrollWidth - body.clientWidth,
     }
     firstCell.style.paddingLeft = before
@@ -152,7 +170,7 @@ test.describe('the Accounts page\'s layout (aicc_planning#499)', () => {
     await expect(toggle).not.toHaveAttribute('title', /./)
   })
 
-  test(`at every width from 860 to 1600 px: one left edge, 64 px lines, 28 px layers, the Usage floor, nothing sideways`, async () => {
+  test(`at every width from 860 to 1600 px: one left edge, 64 px lines, 28 px layers, the Usage floor, a 24 px header nothing crosses, nothing sideways`, async () => {
     for (const width of WIDTHS) {
       const r = await measure(width)
       const at = `at ${width} px`
@@ -166,6 +184,9 @@ test.describe('the Accounts page\'s layout (aicc_planning#499)', () => {
       expect(r.layerHeights.length, at).toBe(2)
       for (const h of r.layerHeights) expect(Math.abs(h - FORM_ROW_PX), `${at}: a ${h} px layer`).toBeLessThanOrEqual(0.5)
       expect(r.usageWidth, at).toBeGreaterThanOrEqual(USAGE_FLOOR_PX - 0.5)
+      expect(Math.abs(r.headerHeight - COLUMNS_ROW_PX), `${at}: a ${r.headerHeight} px header`).toBeLessThanOrEqual(0.5)
+      expect(r.headerSpill, at).toBeLessThanOrEqual(0.5)
+      expect(r.resetCut, at).toBeLessThanOrEqual(0)
       expect(r.sideways, at).toBeLessThanOrEqual(0)
     }
   })

@@ -37,7 +37,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [tail, notYet]) {
       // planning #488 review: containers are not on the list as a whole any more (a Terminal only tab's goes through).
-      expect(text.startsWith('Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and macOS and Windows machines (')).toBe(true)
+      // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
+      expect(text.startsWith('Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and Windows machines (')).toBe(true)
       expect(text).toContain("A config that keeps a password signs in with it through the helper too: the app answers ssh's own password prompt for that machine, once for each connection, and only on a host key this computer already knows")
       expect(text).toContain("the app's folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer's ssh is older than OpenSSH 8.4")
       expect(text).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run')
@@ -57,7 +58,9 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     const remote = section('machines')
     expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
     // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
-    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not), and macOS and Windows hosts.')
+    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not), and Windows hosts.')
+    // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
+    expect(remote).not.toContain('and macOS and Windows hosts.')
     expect(remote).not.toContain('not through the helper yet are password sign-in')
     // The live check of planning #487: a refused password holds the machine to key sign-in, asking nothing, until the user acts.
     expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')

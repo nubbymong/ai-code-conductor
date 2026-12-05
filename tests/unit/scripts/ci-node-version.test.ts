@@ -31,8 +31,9 @@ import yaml from 'js-yaml'
  * no test of the app; whether a job passes on that Node (CI shows it); and the
  * jobs of these two files that run no npm ci and have no setup-node step
  * (ci.yml desktop-gate, test-windows, probe-p21, helper, helper-linux-arm64,
- * pr-numbers, release-helper-linux, release-helper-linux-arm64; release.yml
- * helper-linux, helper-linux-arm64), which run only the
+ * helper-darwin, pr-numbers, release-helper-linux, release-helper-linux-arm64,
+ * release-helper-darwin; release.yml helper-linux, helper-linux-arm64,
+ * helper-darwin), which run only the
  * repository's scripts, or no Node at all, on the runner's own Node.
  */
 

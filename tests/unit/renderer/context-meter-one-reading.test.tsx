@@ -11,9 +11,24 @@
  * and the helper path map the same): contextUsedPercent is Claude Code's
  * context_window.used_percentage, contextWindowSize its context_window_size,
  * inputTokens the current_usage input + cache creation + cache read (sent as
- * nothing when that count is 0). Claude Code computes used_percentage from
- * that count against that window (rounded, clamped to 0-100), so one update
- * is one reading.
+ * nothing when that count is 0).
+ *
+ * planning #524: the share is of the FULL window, the same reading as
+ * "N / window": the tokens over the window whenever the update carries both.
+ * Up to Claude Code 2.1.335, used_percentage was that count against that
+ * window, rounded and clamped to 0-100. From 2.1.336 it is the count against
+ * the auto-compact window, which can be smaller (Fable 5.2: 400k of 1.0m
+ * under an experiment), so it came as 64 beside "258k / 1.0m". It is read
+ * only when an update carries no tokens.
+ *
+ * planning #525 (the owner's approved design, 4 Dec 2026): where the session
+ * has an auto-compact level below its window, the share is of that level, so
+ * 100% is where Claude Code compacts. The strip reads "258k / 400k (1.0m)"
+ * (tokens / level (window)) and 64%, and the card 64%, its meter and the
+ * colour on that share. The level is worked out from the shares and tokens
+ * the updates send (autoCompactLevel.ts, its own tests in
+ * auto-compact-level.test.ts). With no level (Claude Code 2.1.335 and older,
+ * auto-compact off, Codex) the meter reads "tokens / window" as #524 left it.
  *
  * Real hook, real router, real session store; the strip's and the card's
  * other stores are mocked as their own tests mock them.
@@ -68,6 +83,9 @@ const { default: SessionRow } = await import('../../../src/renderer/components/s
 // rollout tail and the status a session helper posts from another machine.
 const { mapTokenCountToStatusline } = await import('../../../src/main/providers/codex/telemetry')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
+// Claude Code's status line as the session helper maps it, for the shape
+// Claude Code 2.1.336 really sends (planning #524).
+const { claudeRemoteStatusLine } = await import('../../../src/main/providers/claude/remote-launch')
 
 /** The owner's moment: Claude Code's status line for 194k of a 1.0m window
  *  (used_percentage 19), through the bridge. */
@@ -77,9 +95,56 @@ const mainTick = {
   inputTokens: 194_000, outputTokens: 2_100, costUsd: 4.12,
 }
 
+/** planning #524, the owner's moment on Claude Code 2.1.336: 257,958 tokens
+ *  of Fable 5.2's 1.0m window. used_percentage is 64, the share of its 400k
+ *  auto-compact window (Math.round(257958 / 400000 * 100)); the full window's
+ *  share is 25.8. */
+const fableTick = {
+  sessionId: 's1', model: 'Fable 5.2', modelId: 'claude-fable-5-2',
+  contextUsedPercent: 64, contextRemainingPercent: 36, contextWindowSize: 1_000_000,
+  inputTokens: 257_958, outputTokens: 1_200, costUsd: 3.4,
+}
+
 describe('statusContextReading: one update, one reading', () => {
   it('the share, the tokens and the window come from the one update', () => {
-    expect(statusContextReading(mainTick)).toEqual({ contextPercent: 19, inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    const r = statusContextReading(mainTick)
+    expect(r).toMatchObject({ inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(19.4, 9)
+  })
+
+  // planning #525: the share is of the window only where no auto-compact
+  // level is known; the level comes in from the session's updates so far.
+  it('with no auto-compact level the share is of the FULL window, as "N / window" is: 257,958 of 1.0m is 25.8, not the 64 sent', () => {
+    const r = statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 })
+    expect(r).toMatchObject({ inputTokens: 257_958, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(25.7958, 9)
+    expect(r!.autoCompactLevel).toBeUndefined()
+  })
+
+  it('planning #525: with an auto-compact level the share is of the level, and the level is part of the reading: 257,958 of 400k is 64.5', () => {
+    const r = statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 }, 400_000)
+    expect(r).toMatchObject({ inputTokens: 257_958, contextWindowSize: 1_000_000, autoCompactLevel: 400_000 })
+    expect(r!.contextPercent).toBeCloseTo(64.4895, 9)
+    // Tokens past the level (Claude Code has not compacted yet) cap at 100.
+    expect(statusContextReading({ contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 420_000 }, 400_000)!.contextPercent).toBe(100)
+    // A level that is not below the window is no level.
+    for (const level of [1_000_000, 1_200_000, 0, Number.NaN]) {
+      const w = statusContextReading({ contextUsedPercent: 26, contextWindowSize: 1_000_000, inputTokens: 257_958 }, level)
+      expect(w!.autoCompactLevel, String(level)).toBeUndefined()
+      expect(w!.contextPercent, String(level)).toBeCloseTo(25.7958, 9)
+    }
+  })
+
+  it('an update with no tokens still reads the share it sent', () => {
+    expect(statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000 }))
+      .toEqual({ contextPercent: 64, inputTokens: undefined, contextWindowSize: 1_000_000 })
+  })
+
+  it('tokens past the window cap at 100, whatever share was sent', () => {
+    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000, inputTokens: 280_000 }))
+      .toEqual({ contextPercent: 100, inputTokens: 280_000, contextWindowSize: 200_000 })
+    expect(statusContextReading({ contextUsedPercent: 70, contextWindowSize: 200_000, inputTokens: 280_000 }))
+      .toEqual({ contextPercent: 100, inputTokens: 280_000, contextWindowSize: 200_000 })
   })
 
   it('a share whose window is missing is no reading: the last good one stays', () => {
@@ -107,12 +172,22 @@ describe('statusContextReading: one update, one reading', () => {
     expect(r && 'contextWindowSize' in r).toBe(false)
   })
 
-  it('a share outside 0-100 is no reading', () => {
-    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000, inputTokens: 280_000 })).toBeNull()
+  it('with no tokens, a share outside 0-100 is no reading', () => {
+    expect(statusContextReading({ contextUsedPercent: 140, contextWindowSize: 200_000 })).toBeNull()
+    expect(statusContextReading({ contextUsedPercent: -1, contextWindowSize: 200_000 })).toBeNull()
   })
 
-  it('no share is no reading, whatever else the update carries', () => {
-    expect(statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 5_000 })).toBeNull()
+  it('no share and no tokens is no reading (Claude Code before its first message)', () => {
+    expect(statusContextReading({ contextWindowSize: 1_000_000 })).toBeNull()
+    expect(statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 0 })).toBeNull()
+  })
+
+  // The tokens and the window are the reading; the share sent is not read
+  // beside them, so its absence changes nothing.
+  it('tokens and a window with no share sent: the tokens over the window', () => {
+    const r = statusContextReading({ contextWindowSize: 1_000_000, inputTokens: 5_000 })
+    expect(r).toMatchObject({ inputTokens: 5_000, contextWindowSize: 1_000_000 })
+    expect(r!.contextPercent).toBeCloseTo(0.5, 9)
   })
 })
 
@@ -146,14 +221,43 @@ function shown(): { stripTokens: string | null; stripPercent: string | null; car
       }),
     ))
   })
-  const tokenSpan = [...container.querySelectorAll('span.tabular-nums')].find((el) => / \/ /.test(el.textContent ?? ''))
-  const strip = container.querySelector('[data-testid="strip-context"]')
+  // The figure, and the window in brackets where the strip draws it as its
+  // own element in the meter's give box (planning #525 fix round 2): the two
+  // read as one figure, "258k / 400k (1.0m)".
+  const figure = container.querySelector('[data-testid="strip-context-figure"]')
+  const windowInBrackets = container.querySelector('[data-testid="strip-context-window"]')
+  const pct = container.querySelector('[data-testid="strip-context"] [data-testid="strip-context-pct"]')
   const line2 = container.querySelector('[data-testid="card-line2"]')
   return {
-    stripTokens: tokenSpan?.textContent ?? null,
-    stripPercent: strip?.textContent ?? null,
+    stripTokens: figure ? `${figure.textContent ?? ''}${windowInBrackets?.textContent ?? ''}` : null,
+    stripPercent: pct?.textContent ?? null,
     cardPercent: line2?.lastElementChild?.textContent ?? null,
   }
+}
+
+/** The colours of what shown() rendered: the strip bar's and the card meter's. */
+function shownColours(): { stripBar: string | null; cardMeter: string | null } {
+  const bar = container.querySelector('[data-testid="strip-context-track"] > span') as HTMLElement | null
+  const fill = container.querySelector('[data-testid="context-meter-fill"]')
+  return {
+    stripBar: bar?.style.background ?? null,
+    cardMeter: (fill?.className.match(/\bmeter-(?:neutral|warn|danger)\b/) ?? [null])[0],
+  }
+}
+
+/** The fill widths of what shown() rendered, in percent: the strip bar's and the card meter's. */
+function shownWidths(): { stripBar: number; cardMeter: number } {
+  const bar = container.querySelector('[data-testid="strip-context-track"] > span') as HTMLElement
+  const fill = container.querySelector('[data-testid="context-meter-fill"]') as HTMLElement
+  return { stripBar: parseFloat(bar.style.width), cardMeter: parseFloat(fill.style.width) }
+}
+
+/** A Claude Code status line through the bridge, its share as Claude Code
+ *  2.1.336 sends it: Math.round(tokens / level * 100), held to 0-100, against
+ *  its auto-compact level (`level`, the window when it has none). */
+function claudeTick(model: string, modelId: string, window: number, tokens: number, level: number = window) {
+  const used = Math.min(100, Math.max(0, Math.round((tokens / level) * 100)))
+  return { sessionId: 's1', model, modelId, contextUsedPercent: used, contextRemainingPercent: 100 - used, contextWindowSize: window, inputTokens: tokens, outputTokens: 1_000 }
 }
 
 beforeEach(() => {
@@ -191,11 +295,189 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shown()).toEqual({ stripTokens: '194k / 1.0m', stripPercent: '19%', cardPercent: '19%' })
   })
 
+  // planning #524 showed this moment as "258k / 1.0m" and 26%; the owner's
+  // approved design (planning #525) shows the share of the auto-compact level.
+  it('planning #525, the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64.5%', () => {
+    mountHook()
+    tick(fableTick)
+    expect(session().autoCompactLevel).toBe(400_000)
+    expect(session().contextPercent).toBeCloseTo(64.4895, 9)
+    expect(shown()).toEqual({ stripTokens: '258k / 400k (1.0m)', stripPercent: '64%', cardPercent: '64%' })
+    const widths = shownWidths()
+    expect(widths.stripBar).toBeCloseTo(64.5, 1)
+    expect(widths.cardMeter).toBeCloseTo(64.5, 1)
+    expect(shownColours()).toEqual({ stripBar: 'var(--text-muted)', cardMeter: 'meter-neutral' })
+  })
+
+  // planning #525 fix round 2 (the lead's call under the owner's rule of 11
+  // Nov 2026): at 1280x768 on a helper tab the whole figure cut the row's
+  // right end. The window in brackets is now its own element, the last item
+  // of the meter's give box, after the track in that box's order: the track
+  // gives way first, down to its 24 px floor, then the window drops whole
+  // (session-strip-layout.ts says how; tests/e2e/session-strip-1280.spec.ts
+  // measures it). jsdom lays nothing out, so this pins the elements and the
+  // classes, and the figure's title, which names the window when it drops.
+  it('planning #525: the window in brackets is its own element in the meter\'s give box, after the track in its order; the figure\'s title keeps "258k / 400k (1.0m)"', () => {
+    mountHook()
+    tick(fableTick)
+    expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
+    const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+    expect(figure.textContent).toBe('258k / 400k')
+    expect(figure.getAttribute('title')).toBe('258k / 400k (1.0m)')
+    expect(figure.classList.contains('shrink-0')).toBe(true)
+    const give = container.querySelector('[data-testid="strip-context"] > [data-testid="strip-context-give"]') as HTMLElement
+    expect(give).not.toBeNull()
+    // The figure is the item right before the meter, so the window, drawn
+    // where the give box starts, follows it.
+    expect(figure.nextElementSibling?.getAttribute('data-testid')).toBe('strip-context')
+    const [win, track] = [...give.children] as HTMLElement[]
+    expect(give.children).toHaveLength(2)
+    expect(win.getAttribute('data-testid')).toBe('strip-context-window')
+    expect(win.textContent).toBe(' (1.0m)')
+    expect(track.getAttribute('data-testid')).toBe('strip-context-track')
+    for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-8']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
+    // planning #526: in the row the box counts its 32 px floor and grows with
+    // the room left, up to its whole content, so it gives way before the
+    // row's last figures do.
+    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
+    expect(give.classList.contains('shrink-0'), 'the give box is not held at its width').toBe(false)
+    for (const c of ['whitespace-pre', 'shrink-0']) expect(win.classList.contains(c), `window: ${c}`).toBe(true)
+    // The track first in the box's order, its line holding the 24 px floor.
+    for (const c of ['order-first', 'basis-6', 'grow', 'w-16', 'max-w-16', 'min-w-6', 'ml-2', 'my-1.25']) expect(track.classList.contains(c), `track: ${c}`).toBe(true)
+    expect(track.classList.contains('min-w-12'), 'the 48 px floor is gone').toBe(false)
+  })
+
+  it('planning #525: with no level nothing can drop: "150k / 1.0m" whole, no title, the give box holds the track alone', () => {
+    mountHook()
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
+    expect(shown().stripTokens).toBe('150k / 1.0m')
+    const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+    expect(figure.textContent).toBe('150k / 1.0m')
+    expect(figure.hasAttribute('title')).toBe(false)
+    expect(container.querySelector('[data-testid="strip-context-window"]')).toBeNull()
+    const give = container.querySelector('[data-testid="strip-context-give"]') as HTMLElement
+    expect([...give.children].map((el) => el.getAttribute('data-testid'))).toEqual(['strip-context-track'])
+  })
+
+  it('planning #525: with the context bar turned off the figure keeps its window in its own text: "258k / 400k (1.0m)", no title', () => {
+    mountHook()
+    tick(fableTick)
+    const statusLine = settingsState.settings.statusLine
+    settingsState.settings.statusLine = { ...statusLine, showContextBar: false }
+    try {
+      expect(shown()).toEqual({ stripTokens: '258k / 400k (1.0m)', stripPercent: null, cardPercent: '64%' })
+      const figure = container.querySelector('[data-testid="strip-context-figure"]') as HTMLElement
+      expect(figure.textContent).toBe('258k / 400k (1.0m)')
+      expect(figure.hasAttribute('title')).toBe(false)
+      expect(container.querySelector('[data-testid="strip-context-window"]')).toBeNull()
+    } finally {
+      settingsState.settings.statusLine = statusLine
+    }
+  })
+
+  it('planning #525: a session with no level of its own shows "150k / 1.0m" and 15%, the card 15% with its meter at 15%', () => {
+    mountHook()
+    // Opus 5.5's 1.0m window, with its share of the full window (Claude Code
+    // 2.1.335 and older, or auto-compact off): its range holds the window.
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
+    expect(session().autoCompactLevel).toBeUndefined()
+    expect(shown()).toEqual({ stripTokens: '150k / 1.0m', stripPercent: '15%', cardPercent: '15%' })
+    expect(shownWidths()).toEqual({ stripBar: 15, cardMeter: 15 })
+  })
+
+  // 150,000 tokens at 15 put the level from 967,742 to 1,034,483, which does
+  // not meet Fable's 399,935 to 406,233: the empty overlap alone starts the
+  // level again, whatever the model.
+  it('planning #525: an update outside the level\'s range starts it again: from "258k / 400k (1.0m)" to "150k / 1.0m"', () => {
+    mountHook()
+    tick(fableTick)
+    expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
+    expect(session().autoCompactLevel).toBeUndefined()
+    expect(shown()).toEqual({ stripTokens: '150k / 1.0m', stripPercent: '15%', cardPercent: '15%' })
+  })
+
+  // Another model whose level is 500k: its first update, 8,000 tokens at 2,
+  // puts the level from 320,000 to 533,333, which meets Fable's 399,935 to
+  // 406,233. Kept, that overlap would name Fable's 400k (8k at 2%). The model
+  // rule starts the level again from the update's own range, which is too
+  // wide to name one (400k and 500k both fit), so the meter reads against the
+  // window until a later update narrows it to 500k.
+  it('planning #525: another model starts the level again even where its range meets the old one: "8k / 1.0m" and 1%, then "300k / 500k (1.0m)" and 60%', () => {
+    mountHook()
+    tick(fableTick)
+    expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 8_000, 500_000))
+    expect(session().autoCompactLevel).toBeUndefined()
+    expect(shown()).toEqual({ stripTokens: '8k / 1.0m', stripPercent: '1%', cardPercent: '1%' })
+    tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 300_000, 500_000))
+    expect(session().autoCompactLevel).toBe(500_000)
+    expect(shown()).toEqual({ stripTokens: '300k / 500k (1.0m)', stripPercent: '60%', cardPercent: '60%' })
+  })
+
+  it('planning #525: the colour steps on the share of the level: 290k of 400k is 73% in the 70% colour, 345k is 86% in the 85% colour', () => {
+    mountHook()
+    tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 290_000, 400_000))
+    expect(session().autoCompactLevel).toBe(400_000)
+    expect(shown()).toEqual({ stripTokens: '290k / 400k (1.0m)', stripPercent: '73%', cardPercent: '73%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
+    expect(shownWidths().cardMeter).toBeCloseTo(72.5, 9)
+    tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 345_000, 400_000))
+    expect(shown()).toEqual({ stripTokens: '345k / 400k (1.0m)', stripPercent: '86%', cardPercent: '86%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-danger)', cardMeter: 'meter-danger' })
+    expect(shownWidths().cardMeter).toBeCloseTo(86.25, 9)
+  })
+
+  it('planning #525: tokens past the level, before Claude Code compacts, read as a full meter: "420k / 400k (1.0m)" and 100%', () => {
+    mountHook()
+    tick(fableTick)
+    tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 420_000, 400_000))
+    expect(session().autoCompactLevel).toBe(400_000)
+    expect(shown()).toEqual({ stripTokens: '420k / 400k (1.0m)', stripPercent: '100%', cardPercent: '100%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-danger)', cardMeter: 'meter-danger' })
+  })
+
+  it('Claude Code 2.1.336\'s own status line, through the session helper: the same 64% of 400k', () => {
+    mountHook()
+    // The context_window Claude Code 2.1.336 sends: context_window_size is the
+    // full window; used_percentage is the share of its 400k auto-compact
+    // window; current_usage is what occupies the window.
+    const line = claudeRemoteStatusLine({
+      model: { id: 'claude-fable-5-2', display_name: 'Fable 5.2' },
+      context_window: {
+        total_input_tokens: 257_958, total_output_tokens: 1_200, context_window_size: 1_000_000,
+        current_usage: { input_tokens: 12, cache_creation_input_tokens: 1_946, cache_read_input_tokens: 256_000, output_tokens: 1_200 },
+        used_percentage: 64, remaining_percentage: 36,
+      },
+    })
+    expect(line).toMatchObject({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 })
+    tick({ sessionId: 's1', ...line })
+    expect(shown()).toEqual({ stripTokens: '258k / 400k (1.0m)', stripPercent: '64%', cardPercent: '64%' })
+  })
+
+  // The share is unrounded now (the tokens over the window); the views show
+  // it as a whole percent, and the colour is the shown figure's, as it was
+  // when Claude Code sent whole percents. (A share of 100 alone names no
+  // auto-compact level, so these read against the window.)
+  it('the colour is the shown figure\'s: 69.6 shows as 70% in the 70% colour, 85.3 as 85% in the 85% colour', () => {
+    mountHook()
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 696_000 })
+    expect(shown()).toEqual({ stripTokens: '696k / 1.0m', stripPercent: '70%', cardPercent: '70%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 853_000 })
+    expect(shown()).toEqual({ stripTokens: '853k / 1.0m', stripPercent: '85%', cardPercent: '85%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
+    tick({ sessionId: 's1', model: 'Fable 5.2', contextUsedPercent: 100, contextWindowSize: 1_000_000, inputTokens: 856_000 })
+    expect(shown()).toEqual({ stripTokens: '856k / 1.0m', stripPercent: '86%', cardPercent: '86%' })
+    expect(shownColours()).toEqual({ stripBar: 'var(--status-danger)', cardMeter: 'meter-danger' })
+  })
+
   it('a window missing for one update keeps the last good reading: no 100% beside "194k / 1.0m"', () => {
     mountHook()
     tick(mainTick)
     tick({ sessionId: 's1', contextUsedPercent: 100, inputTokens: 199_500 })
-    expect(session()).toMatchObject({ contextPercent: 19, inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(session()).toMatchObject({ inputTokens: 194_000, contextWindowSize: 1_000_000 })
+    expect(session().contextPercent).toBeCloseTo(19.4, 9)
     expect(shown()).toEqual({ stripTokens: '194k / 1.0m', stripPercent: '19%', cardPercent: '19%' })
   })
 
@@ -246,5 +528,63 @@ describe('the session record, the strip and the card (planning #508)', () => {
       }),
     })
     expect(shown()).toEqual({ stripTokens: '59k / 258k', stripPercent: '23%', cardPercent: '23%' })
+  })
+
+  // planning #524 reads the share as the tokens over the window. Codex's two
+  // producers already send exactly that, so its share is the one it sent, to
+  // the last digit (24.187..., not a rounded or re-measured figure).
+  it("a Codex session's share is the one its producer sent, to the last digit, local and remote alike", () => {
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+    mountHook()
+    const local = mapTokenCountToStatusline(
+      { ...codexUsage, last_token_usage: { input_tokens: 61_000, cached_input_tokens: 50_000, output_tokens: 1_500 } },
+      { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.157.1', timestamp: '' }, 's1', 258_400,
+    )
+    expect(local.contextUsedPercent).not.toBe(Math.round(local.contextUsedPercent!))
+    tick(local)
+    expect(session().contextPercent).toBe(local.contextUsedPercent)
+    expect(shown()).toEqual({ stripTokens: '63k / 258k', stripPercent: '24%', cardPercent: '24%' })
+    const remote = codexRemoteStatusLine({
+      model: 'gpt-5.5', window: 258_400,
+      tokens: { input: 600_000, cached: 540_000, output: 30_000, reasoning: 0, total: 630_000 },
+      last: { input: 61_000, output: 1_500 },
+    })!
+    // Its release update first, so the remote reading is seen to land.
+    tick({ sessionId: 's1', inputTokens: 0, contextUsedPercent: 0 })
+    expect(session().contextPercent).toBe(0)
+    tick({ sessionId: 's1', ...remote })
+    expect(session().contextPercent).toBe(remote.contextUsedPercent)
+    expect(remote.contextUsedPercent).toBe(local.contextUsedPercent)
+  })
+
+  // planning #525: a Codex share is the tokens over the window, so it never
+  // names an auto-compact level: a share that is not a whole number says
+  // nothing of one, and one that is (5, 23, 25, 50, or 100 past the window)
+  // puts it in a range that holds the window, local and remote alike. At 5
+  // that range also holds 250k, a round value well under the window.
+  it("planning #525: a Codex session never shows an auto-compact level, even when its share is a whole number", () => {
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+    mountHook()
+    const meta = { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.157.1', timestamp: '' }
+    const at = (input: number, output: number) => ({ ...codexUsage, last_token_usage: { input_tokens: input, cached_input_tokens: 50_000, output_tokens: output } })
+    const ticks = [
+      mapTokenCountToStatusline(at(11_320, 1_600), meta, 's1', 258_400),
+      mapTokenCountToStatusline(at(61_000, 1_500), meta, 's1', 258_400),
+      mapTokenCountToStatusline(codexUsage, meta, 's1', 258_400),
+      mapTokenCountToStatusline(at(63_000, 1_600), meta, 's1', 258_400),
+      { sessionId: 's1', ...codexRemoteStatusLine({ model: 'gpt-5.5', window: 258_400, tokens: { input: 600_000, cached: 540_000, output: 30_000, reasoning: 0, total: 630_000 }, last: { input: 127_600, output: 1_600 } })! },
+      mapTokenCountToStatusline(at(268_000, 2_000), meta, 's1', 258_400),
+    ]
+    const shares = ticks.map((t) => t.contextUsedPercent!)
+    expect(shares[0]).toBe(5)
+    expect(Number.isInteger(shares[1])).toBe(false)
+    expect(shares.slice(2)).toEqual([23, 25, 50, 100])
+    const figures: string[] = []
+    for (const t of ticks) {
+      tick(t)
+      expect(session().autoCompactLevel, String(t.contextUsedPercent)).toBeUndefined()
+      figures.push(shown().stripTokens!)
+    }
+    expect(figures).toEqual(['13k / 258k', '63k / 258k', '59k / 258k', '65k / 258k', '129k / 258k', '270k / 258k'])
   })
 })

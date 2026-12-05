@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react'
  * clock at render time (an age such as "Updated 2 min ago") moves on while
  * nothing else changes. The caller keeps reading Date.now() at render time,
  * so a render for any other reason (useRenderAtNextReset's included) is never
- * behind the clock.
+ * behind the clock. `null`: no timer at all (a page that cannot be seen now
+ * draws nothing on a clock, and draws afresh when it is shown again).
  */
-export function useRenderEvery(ms: number): void {
+export function useRenderEvery(ms: number | null): void {
   const [, setTick] = useState(0)
   useEffect(() => {
+    if (ms === null) return
     const timer = setInterval(() => setTick((n) => n + 1), ms)
     return () => clearInterval(timer)
   }, [ms])
