@@ -144,3 +144,28 @@ fn wait_with_an_argument_that_is_not_unicode_is_a_usage_error() {
     let (_, err) = printed(&mut child);
     assert_eq!(status.code(), Some(2), "{err:?}");
 }
+
+/// The same on Windows, where an argument is UTF-16 that may not be Unicode:
+/// a high surrogate with no low one after it (as `tests/bridge.rs` makes one).
+#[cfg(windows)]
+#[test]
+fn wait_with_an_argument_that_is_not_unicode_is_a_usage_error_on_windows() {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    let not_text = OsString::from_wide(&[0x78, 0xd800]);
+    let mut child = Command::new(HELPER)
+        .arg("wait")
+        .arg(&not_text)
+        .env_remove("AICC_ASKPASS_TOKEN")
+        .env_remove("AICC_SUDO_TOKEN")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the helper starts");
+    let status = ended_within(&mut child, ENDS_WITHIN).expect("a usage error ends it");
+    let (out, err) = printed(&mut child);
+    assert_eq!(status.code(), Some(2), "{err:?}");
+    assert_eq!(out, "");
+    assert!(err.starts_with("aicc-helper: wait takes no argument"), "{err:?}");
+}
