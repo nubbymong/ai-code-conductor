@@ -67,11 +67,17 @@ describe('the two Windows reasons have their words, their helper-only words and 
   })
 })
 
-describe('lane L1 changes no route: no input gives either Windows reason yet', () => {
+describe('lane L1 changes no route: no input gives either Windows reason, but the one plan step L6.5 adds', () => {
+  // 2.1.3-beta.30 (plan step L6.5): `windowsSudo` is given from here, to a
+  // Windows record with a saved sudo password and a post-connect command
+  // (windows-post-connect.test.ts has its table); no other input gives it.
+  it('a Windows record, a saved sudo password and a post-connect command: windowsSudo, from plan step L6.5', () => {
+    const r = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' }, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA })
+    expect(r).toEqual({ via: 'today', why: ROUTE_WHY.windowsSudo })
+  })
   const inputs: Array<[string, Partial<RouteInput>]> = [
     ['a Linux machine', {}],
     ['a Windows record', { machine: WINDOWS }],
-    ['a Windows record, a saved sudo password and a post-connect command', { machine: WINDOWS, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' } }],
     ['a Windows record and a post-connect command', { machine: WINDOWS, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }],
     ['a Windows record, SSH Persistent', { machine: WINDOWS, ssh: { ...PLAIN, detachable: undefined } }],
     ['a Windows record in a plain terminal', { machine: WINDOWS, shellOnly: true }],

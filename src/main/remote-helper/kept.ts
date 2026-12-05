@@ -27,10 +27,17 @@
  */
 import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
-import { launchFailure, type RemoteMachineRecord } from './machines'
+import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
 import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
+
+/** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
+ *  `m`'s execs name (host-scripts.ts ScriptHost), as its Check's execs name
+ *  it, so a Windows machine runs the Windows table's script, never the sh
+ *  one. Lane L6's second fix round (review NIT F12): machines.ts's own
+ *  function, the one definition, re-exported for this file's importers. */
+export { scriptHostOf }
 
 /** Whether a holder runs until it is ended (its record's `lifetime`), not by an away clock. */
 export const untilEnded = (r: HolderRecord): boolean => r.lifetime === 'until-ended'
@@ -56,7 +63,9 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   const nonce = newNonce()
   let r
   try {
-    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, m.helper.sha256])
+    // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash
+    // its launchers check (machines.ts launchHash).
+    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, launchHash(m)], { host: scriptHostOf(m) })
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }

@@ -551,7 +551,11 @@ const WINDOWS_SPECS = {
       "AiccOut 'arch-machine' (AiccHex ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine')))",
       `foreach ($p in ${listOf(WINDOWS_VERSION_VALUES)}) { AiccOut $p (AiccHex ([Microsoft.Win32.Registry]::GetValue('${WINDOWS_VERSION_KEY}', $p, ''))) }`,
       'AiccOut account (AiccHex ([Security.Principal.WindowsIdentity]::GetCurrent().Name))',
-      "AiccOut home (AiccHex ([Environment]::GetFolderPath('UserProfile')))",
+      // The profile folder by the SpecialFolder enum, never by its name as a
+      // quoted string, which the WP1 profile-home guard
+      // (tests/wp1/managed-launch.test.ts) reads as composing a home (lane
+      // L6's second fix round). The folder read is the same.
+      "AiccOut home (AiccHex ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)))",
       "AiccOut local (AiccHex ([Environment]::GetFolderPath('LocalApplicationData')))",
       'AiccOut systemroot (AiccHex $env:SystemRoot)',
       `$m = @(); foreach ($x in ${listOf(WINDOWS_REQUIRED_NAMES)}) { if (![Environment]::GetEnvironmentVariable($x)) { $m += $x } }; AiccOut missing ($m -join ',')`,

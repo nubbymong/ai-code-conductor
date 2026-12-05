@@ -82,7 +82,7 @@ import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConse
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
-import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, type WindowsLanguageMode } from './windows-probe'
+import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 
 /** What the app keeps of one added machine. */
 export interface RemoteMachineRecord {
@@ -171,6 +171,28 @@ export interface RemoteMachineRecord {
    *  ComSpec. The one host value a Windows record keeps for its launches.
    *  Always there on a Windows record. */
   systemRoot?: string
+  /** 2.1.3-beta.30, Windows only (lane L6's second fix round): the
+   *  account's local application data folder, as its last Check's probe
+   *  read it (GetFolderPath, windows-probe.ts `local`), a Windows path: the
+   *  folder the Windows scripts make `aicc\<did>\` in, which a machine's
+   *  User Shell Folders may move off `<home>\AppData\Local`. A launch names
+   *  the helper, its store and the session's folder from it
+   *  (session.ts remoteHelperCommands). Absent on a record no Check of this
+   *  build wrote: its next Check fills it, and until then a launch that
+   *  names those paths there is refused before it starts
+   *  (session.ts windowsStartGap). */
+  local?: string
+  /** 2.1.3-beta.30, Windows only (lane L6's second fix round, review MAJOR
+   *  F5(b)): the program of its ssh shell when that is PowerShell 7 or Git
+   *  Bash, the two not under SystemRoot: its OpenSSH DefaultShell, as its
+   *  last Check's probe read it (windows-probe.ts shellPath), a Windows path
+   *  that names that shell (windowsShellOf). A terminal there starts it, and
+   *  a post-connect command runs in it (session.ts windowsOuterShellProgram,
+   *  route.ts postConnectShell). Absent for cmd.exe and Windows PowerShell,
+   *  and on a record no Check of this build wrote: its next Check fills it,
+   *  and until then such a terminal, and a post-connect command, keep the
+   *  usual path. */
+  outerShellPath?: string
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -497,8 +519,12 @@ function bundledLaunchHash(h: BundledHostHelper): string {
 }
 
 /** The script host a machine's execs name (host-scripts.ts): its flavour
- *  and, on a Windows machine, its outer shell. */
-function scriptHost(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
+ *  and, on a Windows machine, its outer shell, so a Windows machine runs
+ *  the Windows table's script, never the sh one. Lane L6's second fix round
+ *  (review NIT F12): the one definition; kept.ts re-exports it for the
+ *  execs of a tab, the kept list, the host reads and the accounts (it
+ *  imports this file already, so this file does not import it back). */
+export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
   return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
 }
 
@@ -544,12 +570,33 @@ export function selfTestJob(text: string, nonce: string): WindowsJobReading | un
 /** 2.1.3-beta.30 (plan lane L1): a Windows record's own fields, read
  *  strictly: its outer shell and its Windows folder must read, or the
  *  record does not (null); a job reading that does not read is left out,
- *  as one not read. A POSIX record's are never read. */
-function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot'> | null {
+ *  as one not read. A POSIX record's are never read. Lane L6's second fix
+ *  round: its local application data folder (`local`), when it reads as a
+ *  Windows path, else left out, as one not read (a record of an earlier
+ *  build has none: no migration); and (review MAJOR F5(b)) its ssh shell's
+ *  program (`outerShellPath`), only for PowerShell 7 or Git Bash and only
+ *  when it is a Windows path that names that very shell, else left out the
+ *  same way. */
+function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot' | 'local' | 'outerShellPath'> | null {
   if (!isWindowsOuterShell(r.outerShell)) return null
   const systemRoot = hostPath(r.systemRoot, 260, 'windows')
   if (!systemRoot) return null
-  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot }
+  const local = hostPath(r.local, 1024, 'windows')
+  const outerShellPath = keptShellPath(r.outerShell, r.outerShellPath, systemRoot)
+  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot, ...(local ? { local } : {}), ...(outerShellPath ? { outerShellPath } : {}) }
+}
+
+/** Lane L6's second fix round (review MAJOR F5(b)): the ssh shell's program
+ *  a Windows record keeps (`outerShellPath`), for PowerShell 7 or Git Bash:
+ *  `path` when it is a Windows path the probe's own reader names as that
+ *  shell (windows-probe.ts windowsShellOf), else null. None for cmd.exe or
+ *  Windows PowerShell, whose programs a launch takes from SystemRoot. */
+export function keptShellPath(shell: WindowsOuterShell, path: unknown, systemRoot: string): string | null {
+  if (shell !== 'pwsh' && shell !== 'git-bash') return null
+  const p = hostPath(path, 1024, 'windows')
+  if (!p) return null
+  const read = windowsShellOf(p, systemRoot)
+  return read.kind === 'shell' && read.shell === shell ? p : null
 }
 
 /** A time a record keeps: a whole number of ms after the epoch. */
@@ -1000,6 +1047,26 @@ export class RemoteMachines {
 
   get(did: string): RemoteMachineRecord | undefined { return this.list().find((m) => m.did === did) }
 
+  /**
+   * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
+   * F5(a)): a Windows hold's own job reading that disagrees with machine
+   * `did`'s record (session.ts jobReadingChange: that start was ended and
+   * its tab said Press Check), written into the record, so the machine's
+   * next start routes by it (route.ts, logoutCleanUp) and its card says it
+   * (persistentNote) without waiting for a Check. One log line names the
+   * change. Nothing is written for a POSIX record, a record not there, a
+   * reading that is not one, or the one it has. Throws only as load does.
+   */
+  noteJobReading(did: string, reading: WindowsJobReading): void {
+    if (!isWindowsJobReading(reading)) return
+    const f = this.load()
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || m.flavour !== 'windows' || m.jobReading === reading) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, jobReading: reading } : x))
+    this.save(f)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a session started there read its job reading as ${reading}, not the record's (${m.jobReading ?? 'none'}); the record now keeps ${reading}`)
+  }
+
   /** The machine added for this host, port and user. */
   findByTarget(t: { host: string; port: number; username: string }): RemoteMachineRecord | undefined {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
@@ -1232,7 +1299,7 @@ export class RemoteMachines {
     const install = this.installId()
     // The holders first: a session still held there keeps the folder.
     const nonce = newNonce()
-    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, launchHash(m)], { host: scriptHost(m) })
+    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, launchHash(m)], { host: scriptHostOf(m) })
     const failed = this.sshFailed(m.host, listed)
     // 2.1.3-beta.20 section 5: marked, so the card asks again in the
     // not-answering words, with Remove anyway (`forget`).
@@ -1255,7 +1322,7 @@ export class RemoteMachines {
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
     }
-    const removed = await this.runRemove(target, m.did, install, scriptHost(m))
+    const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
     this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
@@ -1397,6 +1464,7 @@ export class RemoteMachines {
       const hashes = files.map((f) => f.sha256)
       const launch = windowsLaunchHash(hashes)
       host = { flavour: 'windows', outerShell: p.shell.shell }
+      const outerShellPath = keptShellPath(p.shell.shell, p.shellPath, p.systemRoot)
       // 3. install the three files, unless they are there already
       const known = a.known
       const inPlace = !!known && known.helper.sha256 === helper.sha256 && known.helper.hashes?.join(',') === hashes.join(',') && known.check.ok
@@ -1457,6 +1525,10 @@ export class RemoteMachines {
         check: { at: this.now(), ok: checked.ok, ...(checked.ok ? {} : { detail: checked.why }) },
         ...(codexPath ? { codex: { path: codexPath, version: null } } : {}),
         flavour: 'windows', outerShell: p.shell.shell, systemRoot: p.systemRoot,
+        // Lane L6's second fix round: the folder the scripts make aicc\<did>\ in, as the probe read it.
+        local: p.local,
+        // And (review MAJOR F5(b)) the program of a PowerShell 7 or Git Bash ssh shell, as the probe read it.
+        ...(outerShellPath ? { outerShellPath } : {}),
         // The job reading of a Check that did not pass is not this build's: an earlier one's stays.
         ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
       }
@@ -1559,7 +1631,7 @@ export class RemoteMachines {
     if (codexPath) {
       // The model list is read only from a Codex this app can use, with the helper checked there.
       const usable = reviewer !== undefined && codexVersion !== null && !reviewer.tooOld(codexVersion)
-      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, did, install, codexVersion, reviewer) : null
+      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, record, install, codexVersion, reviewer) : null
       record.codex = { path: codexPath, version: codexVersion, ...(models ? { models } : {}) }
     }
     // 2.1.3-beta.25 phase 2 (fix round 1): either assistant passes it. A
@@ -1578,9 +1650,12 @@ export class RemoteMachines {
    * fresh, empty config folder there), read by the package's own reader
    * (ProviderRemoteReview.parseModelList), for `version`. Null, with one log
    * line, when it gives no list: a review there then takes no model by name.
-   * Never throws.
+   * Never throws. Lane L6's second fix round (review MINOR F6): run from
+   * machine `m`'s own table (scriptHostOf), so a Windows machine is refused
+   * before any exec while that table has no `cliread` (L8.2), never sent the
+   * sh text. It starts the CLI, not the helper, so it names no launch hash.
    */
-  private async readCodexModels(target: SshTarget, did: string, install: string, version: string, reviewer: ProviderRemoteReview): Promise<HostCodexModels | null> {
+  private async readCodexModels(target: SshTarget, m: Pick<RemoteMachineRecord, 'did' | 'flavour' | 'outerShell'>, install: string, version: string, reviewer: ProviderRemoteReview): Promise<HostCodexModels | null> {
     const nonce = newNonce()
     const no = (why: string): null => {
       this.deps.log(`[remote-helper] ${target.host}: the Codex model list there was not read (${why}); a review there takes no model by name until a Check reads it`)
@@ -1591,7 +1666,7 @@ export class RemoteMachines {
     if (!read || !parseList) return no('this CLI lists no models to read')
     let r: ExecResult
     try {
-      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
+      r = await runScript(this.deps.runner, target, 'cliread', [nonce, m.did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024, host: scriptHostOf(m) })
     } catch (err) {
       return no((err as Error).message)
     }

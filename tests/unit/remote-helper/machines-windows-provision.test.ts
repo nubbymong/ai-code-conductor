@@ -34,7 +34,8 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ChildProcess } from 'child_process'
-import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, scriptHostOf, keptShellPath, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { scriptHostOf as keptScriptHostOf } from '../../../src/main/remote-helper/kept'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
@@ -148,6 +149,8 @@ interface WinMachine {
   missing: string[]
   clis: Record<string, string>
   job: 'outside' | 'inside' | ''
+  /** Its local application data folder; absent: the profile's AppData\Local. */
+  local?: string
 }
 const WIN: WinMachine = {
   arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
@@ -168,7 +171,7 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
       case 'probe': return {
         stdout: result(n, {
           os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
-          account: hex(w.account), home: hex(w.home), local: hex(`${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
+          account: hex(w.account), home: hex(w.home), local: hex(w.local ?? `${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
           ...Object.fromEntries(c.values[3].split(',').map((name) => [`cli-${name}`, hex(w.clis[name] ?? '')])),
         }),
       }
@@ -247,7 +250,7 @@ describe('C4 and C8: which system, and which row', () => {
     const rec = m.list()[0]
     expect(rec).toMatchObject({
       flavour: 'windows', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
-      outerShell: 'pwsh', systemRoot: 'C:\\Windows', path: '', lang: null, jobReading: 'left', claudePath: WIN.clis[CLAUDE], [SECOND]: { path: WIN.clis[SECOND], version: null },
+      outerShell: 'pwsh', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local', path: '', lang: null, jobReading: 'left', claudePath: WIN.clis[CLAUDE], [SECOND]: { path: WIN.clis[SECOND], version: null },
       helper: { path: WIN_X64.path, version: '0.1.0', sha256: WIN_X64.sha256, folder: WIN_X64.folder, hashes: filesOf(WIN_X64).map((f) => f.sha256) },
       check: { ok: true }, release: { id: 'windows', name: 'Windows 11', version: '24H2' },
     })
@@ -305,6 +308,61 @@ describe('C4 and C8: which system, and which row', () => {
       const again = machines(new Ssh(windowsHost()), store).list()[0]
       expect(again.home, account).toBe(home)
       expect(again.claudePath, account).toBe(`${home}\\.local\\bin\\${CLAUDE}.exe`)
+    }
+  })
+
+  // Lane L6's second fix round (review MINOR F10): the record keeps the local
+  // application data folder the probe read, which a machine's User Shell
+  // Folders may move off the profile; a launch names the helper's paths from
+  // it (session.ts remoteHelperCommands). An optional field: a record of an
+  // earlier build has none, and one that does not read as a Windows path is
+  // left out, the rest of the record read as before.
+  // Lane L6's second fix round (review MAJOR F5(b)): the program of a
+  // PowerShell 7 or Git Bash ssh shell, as the probe read it, read back
+  // strictly (keptShellPath): only that very shell's, as a Windows path.
+  it('the program of a PowerShell 7 or Git Bash ssh shell: kept in the record, read back only as that shell\'s; none for cmd.exe', async () => {
+    const store = memoryStore()
+    const m = machines(new Ssh(windowsHost()), store)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0]).toMatchObject({ outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' })
+    const saved = store.value as { machines: Array<Record<string, unknown>> }
+    const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+    const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
+    const cases: Array<[string, unknown, string | undefined]> = [
+      ['pwsh', PWSH, PWSH], ['pwsh', undefined, undefined], ['pwsh', 'pwsh.exe', undefined], ['pwsh', BASH, undefined], ['pwsh', 42, undefined],
+      ['git-bash', BASH, BASH], ['git-bash', 'C:\\Windows\\System32\\bash.exe', undefined], ['git-bash', 'C:\\msys64\\usr\\bin\\bash.exe', undefined], ['git-bash', PWSH, undefined],
+      ['cmd', 'C:\\Windows\\System32\\cmd.exe', undefined], ['powershell', PWSH, undefined],
+    ]
+    for (const [outerShell, kept, read] of cases) {
+      const { outerShellPath: _drop, ...rest } = saved.machines[0]
+      store.value = { ...saved, machines: [{ ...rest, outerShell, ...(kept !== undefined ? { outerShellPath: kept } : {}) }] }
+      const again = machines(new Ssh(windowsHost()), store).list()
+      expect(again, `${outerShell} ${String(kept)}`).toHaveLength(1)
+      expect(again[0].outerShellPath, `${outerShell} ${String(kept)}`).toBe(read)
+    }
+    for (const [shell, path, read] of [['pwsh', PWSH, PWSH], ['git-bash', BASH, BASH], ['cmd', PWSH, null], ['powershell', PWSH, null], ['git-bash', 'C:\\Windows\\Sysnative\\bash.exe', null]] as const) expect(keptShellPath(shell, path, 'C:\\Windows'), `${shell} ${path}`).toBe(read)
+    const cmd = machines(new Ssh(windowsHost({ ...WIN, shell: '' })), memoryStore())
+    expect((await addFrom(cmd, 'windows')).done.ok).toBe(true)
+    expect(cmd.list()[0].outerShell).toBe('cmd')
+    expect(cmd.list()[0].outerShellPath).toBeUndefined()
+    const gitBash = machines(new Ssh(windowsHost({ ...WIN, shell: BASH })), memoryStore())
+    expect((await addFrom(gitBash, 'windows')).done.ok).toBe(true)
+    expect(gitBash.list()[0]).toMatchObject({ outerShell: 'git-bash', outerShellPath: BASH })
+  })
+
+  it('a moved local application data folder: kept in the record as the probe read it, and read back from the store', async () => {
+    const store = memoryStore()
+    const m = machines(new Ssh(windowsHost({ ...WIN, local: 'D:\\Profiles\\dev\\Local' })), store)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0].local).toBe('D:\\Profiles\\dev\\Local')
+    expect(machines(new Ssh(windowsHost()), store).list()[0].local).toBe('D:\\Profiles\\dev\\Local')
+    const saved = store.value as { machines: Array<Record<string, unknown>> }
+    for (const [local, read] of [[undefined, undefined], ['relative\\Local', undefined], [42, undefined], ['C:\\Users\\dev\\AppData\\Local', 'C:\\Users\\dev\\AppData\\Local']] as const) {
+      const { local: _drop, ...rest } = saved.machines[0]
+      store.value = { ...saved, machines: [{ ...rest, ...(local !== undefined ? { local } : {}) }] }
+      const again = machines(new Ssh(windowsHost()), store).list()
+      expect(again, String(local)).toHaveLength(1)
+      expect(again[0].local, String(local)).toBe(read)
     }
   })
 
@@ -536,5 +594,36 @@ describe('the small readers', () => {
   it('every Windows script the provision runs is in the table (no sh script reaches a Windows machine)', () => {
     const used: WindowsScriptName[] = ['probe', 'install', 'commit', 'discard', 'version', 'selftest', 'list', 'sweep', 'remove']
     for (const s of used) expect(WINDOWS_SCRIPT_NAMES).toContain(s)
+  })
+
+  // Lane L6's second fix round: one script host for every exec (review NIT
+  // F12: kept.ts's is machines.ts's own), and the second CLI's model read
+  // from the machine's own table (review MINOR F6): a Windows record is
+  // refused before any exec while that table has no `cliread` (L8.2), never
+  // sent the sh text; a POSIX record runs the sh one, as before. The read is
+  // found by its shape (the one `read...Models` method), since this file is
+  // outside the WP1 legacy ledger and names no legacy provider.
+  it('one script host: kept.ts\'s is machines.ts\'s; the second CLI\'s model read runs from the record\'s own table', async () => {
+    const record = (): RemoteMachineRecord => ({
+      did: 'd'.repeat(32), host: 'render.lan', port: 22, user: 'dev', label: 'render-box', addedAt: 1, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev',
+      shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
+      helper: { path: WIN_X64.path, version: '0.1.0', sha256: WIN_X64.sha256, folder: WIN_X64.folder }, check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'pwsh', systemRoot: 'C:\\Windows',
+    })
+    expect(keptScriptHostOf).toBe(scriptHostOf)
+    expect(scriptHostOf(record())).toEqual({ flavour: 'windows', outerShell: 'pwsh' })
+    expect(scriptHostOf({})).toEqual({ flavour: 'posix' })
+    const reviewer = { program: 'second-cli', modelListRead: { words: ['debug', 'models', '--bundled'], configVariable: 'SECOND_CLI_HOME' }, parseModelList: () => [{ id: 'model-x', label: 'Model X' }] }
+    const target = { host: 'render.lan', port: 22, user: 'dev' }
+    type Read = (t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer) => Promise<unknown>
+    const names = Object.getOwnPropertyNames(RemoteMachines.prototype).filter((n) => /^read[A-Za-z]*Models$/.test(n))
+    expect(names).toHaveLength(1)
+    const ssh = new Ssh(() => ({ code: 1 }))
+    const m = machines(ssh)
+    const read = ((m as unknown as Record<string, Read>)[names[0]]).bind(m)
+    expect(await read(target, record(), 'f'.repeat(32), '0.1.0', reviewer)).toBeNull()
+    expect(ssh.calls).toEqual([])
+    expect(logs.join('\n')).toContain(' model list there was not read (remote-helper script cliread has no Windows script in this build (L8.2))')
+    await read(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer)
+    expect(ssh.scripts()).toEqual(['cliread'])
   })
 })

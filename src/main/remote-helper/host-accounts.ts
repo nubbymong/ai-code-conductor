@@ -48,7 +48,8 @@ import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { ACCOUNT_PROFILE_RE, HOST_READ_MAX } from './scripts'
 import { afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
-import { refusalText, type RemoteMachineRecord } from './machines'
+import { launchHash, refusalText, type RemoteMachineRecord } from './machines'
+import { scriptHostOf } from './kept'
 
 /** Where an exec runs, and where its log lines go. */
 export interface HostAccountsContext {
@@ -298,10 +299,13 @@ export function hostAccountsState(dids: readonly string[], profiles: readonly Ho
   return { machines: dids.map((did) => machineAccounts(did, profiles, provider)) }
 }
 
-/** The values the `accounts` script takes after its nonce, device id and install id. */
-export function accountsValues(m: Pick<RemoteMachineRecord, 'helper'>, via: RemoteAccounts): string[] {
+/** The values the `accounts` script takes after its nonce, device id and
+ *  install id. 2.1.3-beta.30 (lane L6's fix round): the hash its launcher
+ *  checks is the machine's launch hash (machines.ts launchHash: on a POSIX
+ *  machine its helper's SHA-256, as before). */
+export function accountsValues(m: Pick<RemoteMachineRecord, 'helper' | 'flavour'>, via: RemoteAccounts): string[] {
   return [
-    m.helper.folder, m.helper.sha256,
+    m.helper.folder, launchHash(m),
     via.files.own.identity, via.files.own.credentials, via.files.folder.identity, via.files.folder.credentials,
     via.keys.identity, [via.keys.plan, via.keys.tier, via.keys.expiresAt].filter((k): k is string => typeof k === 'string').join(','),
   ]
@@ -339,7 +343,10 @@ export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMac
 async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string }> {
   try {
     const nonce = newNonce()
-    const r = await runScript(ctx.runner, targetOf(m), 'accounts', [nonce, m.did, ctx.installId, ...accountsValues(m, via)])
+    // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
+    // scriptHostOf), so a Windows machine is refused before any exec until
+    // its table has the script (plan step L8.1), never sent the sh text.
+    const r = await runScript(ctx.runner, targetOf(m), 'accounts', [nonce, m.did, ctx.installId, ...accountsValues(m, via)], { host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
@@ -483,7 +490,7 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const name = via.settingsCopy ? via.settingsCopy([]).name : KEPT_SETTINGS_NAME
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
-    const r = await runScript(ctx.runner, targetOf(m), 'account', values, stdin ? { stdin } : {})
+    const r = await runScript(ctx.runner, targetOf(m), 'account', values, { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
@@ -566,7 +573,7 @@ async function runSignOut(ctx: HostAccountsContext, m: RemoteMachineRecord, via:
   try {
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, kind, profileIds, via.configVar, via.signOut.program, via.signOut.args.join(',')]
-    const r = await runScript(ctx.runner, targetOf(m), 'signout', values, { timeoutMs: kind === 'list' ? REMOVE_SIGN_OUT_EXEC_MS : SIGN_OUT_EXEC_MS })
+    const r = await runScript(ctx.runner, targetOf(m), 'signout', values, { timeoutMs: kind === 'list' ? REMOVE_SIGN_OUT_EXEC_MS : SIGN_OUT_EXEC_MS, host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, folders: [] }

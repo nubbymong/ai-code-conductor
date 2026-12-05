@@ -172,12 +172,19 @@ const DOCKER_RUN: Options ={ short: 'eupvwlhmcaw', long: ['--name', '--user', '-
 const KUBECTL: Options = { short: 'nsc', long: ['--namespace', '--context', '--kubeconfig', '--server', '--cluster', '--user', '--container'] }
 
 /** Whether one simple command (its words) opens a shell or a session of its own. */
-export function opensShell(input: readonly string[]): boolean {
+export function opensShell(input: readonly string[], windows = false): boolean {
   const words = [...input]
   while (words.length > 0 && (RESERVED.has(words[0]) || ASSIGNMENT.test(words[0]))) words.shift()
   if (words.length === 0) return false
-  const program = nameOf(words[0])
+  // 2.1.3-beta.30 (lane L6's second fix round, review MAJOR F5(b)): on a
+  // Windows machine whose ssh shell is Git Bash (`windows`), a program by
+  // its Windows name (`bash.exe` is bash, `SUDO` is sudo), and cmd.exe,
+  // PowerShell and WSL as windowsOpensShell reads them, with their words as
+  // Git Bash passes them on (gitBashWord). Every program this reads past
+  // (`command`, `env`, sudo and the rest) is read the same way.
+  const program = windows ? windowsNameOf(words[0]) : nameOf(words[0])
   const args = words.slice(1)
+  if (windows && GIT_BASH_WINDOWS_WAYS_IN.has(program)) return windowsOpensShell([program, ...args.map(gitBashWord)])
   const read = (o?: Options) => readOptions(args, o)
   switch (program) {
     case 'exec': {
@@ -196,23 +203,23 @@ export function opensShell(input: readonly string[]): boolean {
       return false
     }
     case 'command':
-      return args[0] === '-v' || args[0] === '-V' ? false : opensShell(args[0] === '-p' ? args.slice(1) : args)
+      return args[0] === '-v' || args[0] === '-V' ? false : opensShell(args[0] === '-p' ? args.slice(1) : args, windows)
     case 'builtin':
     case 'nohup':
-      return opensShell(args)
+      return opensShell(args, windows)
     case 'time':
-      return opensShell(args[0] === '-p' ? args.slice(1) : args)
+      return opensShell(args[0] === '-p' ? args.slice(1) : args, windows)
     case 'nice':
-      return opensShell(runsNext(args, NICE))
+      return opensShell(runsNext(args, NICE), windows)
     case 'env':
-      return opensShell(runsNext(args.filter((a) => a !== '-'), ENV))
+      return opensShell(runsNext(args.filter((a) => a !== '-'), ENV), windows)
     case 'ssh-agent':
-      return opensShell(runsNext(args, SSH_AGENT))
+      return opensShell(runsNext(args, SSH_AGENT), windows)
     case 'sudo':
     case 'doas': {
       const o = program === 'sudo' ? SUDO : DOAS
       const next = runsNext(args, o)
-      if (next.length > 0) return opensShell(next)
+      if (next.length > 0) return opensShell(next, windows)
       // No program: a login or plain shell with -i or -s (sudo -v, sudo -k: none).
       const { letters, long } = readOptions(args, o)
       return letters.has('i') || letters.has('s') || long.has('--login') || long.has('--shell')
@@ -348,7 +355,8 @@ export function opensShell(input: readonly string[]): boolean {
 
 /** Whether the post-connect command, any of its simple commands, opens a shell or a session of its own. */
 export function postCommandOpensShell(command: string): boolean {
-  return simpleCommands(command).some(opensShell)
+  // Never `.some(opensShell)`: its index would be read as `windows`.
+  return simpleCommands(command).some((c) => opensShell(c))
 }
 
 /**
@@ -369,4 +377,323 @@ export function callsSudoByName(command: string): boolean {
     while (i < input.length && (RESERVED.has(input[i]) || ASSIGNMENT.test(input[i]))) i++
     return input[i] === 'sudo'
   })
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): the shells of a Windows
+ * machine that run a post-connect command through the session helper, its
+ * ssh shell (remote-helper/route.ts postConnectShell). Lane L6's second fix
+ * round (review MAJOR F5(b)): PowerShell 7 and Git Bash too, on a machine
+ * whose record keeps that shell's program.
+ */
+export type WindowsPostConnectShell = 'cmd' | 'powershell' | 'pwsh' | 'git-bash'
+
+/** Lane L6's second fix round (review MAJOR F5(b)): the Windows programs Git
+ *  Bash runs that the sh reader does not know and windowsOpensShell does. */
+const GIT_BASH_WINDOWS_WAYS_IN = new Set(['cmd', 'powershell', 'pwsh', 'wsl'])
+
+/** Lane L6's second fix round (review MAJOR F5(b)): a word as Git Bash
+ *  passes it to a Windows program (MSYS's conversion of a word that looks
+ *  like a folder; Git for Windows' own `cmd //c`): `//x` reaches it as `/x`,
+ *  and any other word that starts with one `/` as a folder (`C:/...`), never
+ *  as an option, so `cmd /c dir` there opens cmd.exe. */
+const gitBashWord = (word: string): string => (word.startsWith('//') ? word.slice(1) : word.startsWith('/') ? `C:${word}` : word)
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): a post-connect command's simple
+ * commands as cmd.exe or Windows PowerShell reads its text, each as its
+ * words. It splits at unquoted `&`, `|`, `;`, line ends and brackets (and
+ * braces, for PowerShell); groups words by double quotes, and by single
+ * quotes for PowerShell; takes `^` (cmd.exe, outside quotes) or a backtick
+ * (PowerShell, outside single quotes) as the escape, and never a backslash,
+ * so a path such as `C:\tools\x.exe` stays whole. A word cmd.exe starts with
+ * `@` (an echo-off mark) is read without it. A reading of the text, not a
+ * shell, as simpleCommands is.
+ */
+export function windowsSimpleCommands(text: string, shell: Exclude<WindowsPostConnectShell, 'git-bash'>): string[][] {
+  // Lane L6's second fix round (review MAJOR F5(b)): PowerShell 7 reads it as Windows PowerShell does.
+  const ps = shell !== 'cmd'
+  const out: string[][] = []
+  let words: string[] = []
+  let word = ''
+  let inWord = false
+  const endWord = (): void => {
+    if (inWord) words.push(word)
+    word = ''
+    inWord = false
+  }
+  const endCommand = (): void => {
+    endWord()
+    if (words.length > 0) out.push(words)
+    words = []
+  }
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if ((c === '^' && !ps) || (c === '`' && ps)) {
+      if (i + 1 < text.length && text[i + 1] !== '\n' && text[i + 1] !== '\r') {
+        word += text[i + 1]
+        inWord = true
+      }
+      i++
+    } else if (c === '"') {
+      let j = i + 1
+      while (j < text.length && text[j] !== '"') {
+        if (ps && text[j] === '`' && j + 1 < text.length) {
+          word += text[j + 1]
+          j += 2
+        } else {
+          word += text[j]
+          j++
+        }
+      }
+      inWord = true
+      i = j
+    } else if (c === '\'' && ps) {
+      const end = text.indexOf('\'', i + 1)
+      const stop = end < 0 ? text.length : end
+      word += text.slice(i + 1, stop)
+      inWord = true
+      i = stop
+    } else if (c === ' ' || c === '\t' || (c === ',' && !ps)) {
+      endWord()
+    } else if (c === '&' || c === '|' || c === ';' || c === '\n' || c === '\r' || c === '(' || c === ')' || (ps && (c === '{' || c === '}'))) {
+      endCommand()
+    } else if (c === '@' && !ps && !inWord && words.length === 0) {
+      // cmd.exe's echo-off mark before a command.
+    } else {
+      word += c
+      inWord = true
+    }
+  }
+  endCommand()
+  return out
+}
+
+/** A Windows program's name as cmd.exe and PowerShell find it: its base
+ *  name (after the last `\` or `/`), lower case, `.exe` dropped. */
+const windowsNameOf = (word: string): string => word.slice(Math.max(word.lastIndexOf('\\'), word.lastIndexOf('/')) + 1).toLowerCase().replace(/\.exe$/, '')
+
+/** PowerShell's parameters (Windows PowerShell 5.1 and PowerShell 7) that
+ *  take the next word, each with the fewest letters either accepts for it
+ *  (the fewer where the two differ: `-in` is 5.1's -InputFormat), and their
+ *  short names. Lane L6's fix round (review MINOR): every shortened form, not
+ *  only the ones listed before (`-inp` was read as a script). */
+const POWERSHELL_VALUED: ReadonlyArray<readonly [string, number]> = [
+  ['executionpolicy', 2], ['ep', 2], ['windowstyle', 1], ['inputformat', 2], ['if', 2], ['outputformat', 1], ['of', 2],
+  ['psconsolefile', 3], ['version', 1], ['configurationname', 6], ['configurationfile', 17], ['workingdirectory', 2], ['wd', 2],
+  ['settingsfile', 8], ['custompipename', 3], ['encodedarguments', 8], ['ea', 2],
+]
+/** Whether `name` (a parameter without its `-`, `--` or `/`) is `full` or a
+ *  prefix of it at least `min` letters long, as PowerShell accepts one. */
+const powershellParam = (name: string, full: string, min: number): boolean => name.length >= min && full.startsWith(name)
+/** `-NoExit` in any form PowerShell takes. */
+const powershellNoExit = (word: string): boolean => {
+  const m = /^(?:--?|\/)([A-Za-z]+)(?::.*)?$/.exec(word)
+  return !!m && powershellParam(m[1].toLowerCase(), 'noexit', 3)
+}
+
+/** Whether a `powershell` or `pwsh` command opens a shell: one with
+ *  `-NoExit` before what it runs, or with no `-Command`, `-File` or
+ *  `-EncodedCommand` and no script or command as a word of its own. A word
+ *  read as a parameter's value that is itself `-NoExit` (5.1 and 7 read some
+ *  short forms apart) reads as `-NoExit`. */
+function powershellOpens(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    const m = /^(?:--?|\/)([A-Za-z]+)(?::.*)?$/.exec(a)
+    // Its first word that is not a parameter: a script or a command it runs
+    // and ends with (what follows is that script's or command's own).
+    if (!m) return false
+    const name = m[1].toLowerCase()
+    if (powershellParam(name, 'noexit', 3)) return true
+    if (powershellParam(name, 'command', 1) || powershellParam(name, 'file', 1) || name === 'ec' || powershellParam(name, 'encodedcommand', 1)) return false
+    if (POWERSHELL_VALUED.some(([full, min]) => powershellParam(name, full, min)) && !a.includes(':')) {
+      if (i + 1 < args.length && powershellNoExit(args[i + 1])) return true
+      i++
+    }
+  }
+  return true
+}
+
+/** wsl's options that run nothing in a distribution (a list, an install,
+ *  a shutdown and the like): a step. */
+const WSL_STEPS = /^(?:-l|-s|-t|-v|--list|--install|--shutdown|--status|--update|--version|--help|--set-default|--set-default-version|--set-version|--terminate|--export|--import|--import-in-place|--unregister|--mount|--unmount|--manage|--debug-shell|--uninstall)$/i
+/** wsl's options that take the next word. */
+const WSL_VALUED = /^(?:-d|-u|--distribution|--distribution-id|--user|--cd|--shell-type)$/i
+
+/** Whether a `wsl` command opens a shell: its distribution's shell, unless
+ *  it runs a command there (`-e`, `--exec`, `--`, or words after its
+ *  options), read as the sh reader reads one, or does no more than manage
+ *  WSL (WSL_STEPS). */
+function wslOpens(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (WSL_STEPS.test(a)) return false
+    if (a === '-e' || a.toLowerCase() === '--exec') return args.length > i + 1 && opensShell(args.slice(i + 1))
+    if (a === '--') return args.length === i + 1 || postCommandOpensShell(args.slice(i + 1).join(' '))
+    if (WSL_VALUED.test(a)) {
+      i++
+      continue
+    }
+    // `~`: its shell in the home folder there.
+    if (a.startsWith('-') || (a === '~' && i === 0)) continue
+    return postCommandOpensShell(args.slice(i).join(' '))
+  }
+  return true
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): whether one simple command, as cmd.exe
+ * or PowerShell reads it (windowsSimpleCommands), opens a shell or a session
+ * of its own: `cmd` without `/c` (so `cmd /k` too; with `/c`, what it runs),
+ * `powershell` or `pwsh` without `-Command`, `-File` or `-EncodedCommand`
+ * (or with `-NoExit`), `wsl` with no command, and, by its name, every way in
+ * the sh reader knows (opensShell): `bash` or `sh` with no command, `ssh`
+ * with no command, the container and tmux ways in. A program is known by
+ * its base name, case ignored, `.exe` dropped, so a full path with
+ * backslashes, quoted or not, is read as its program. Lane L6's fix round
+ * (review MINOR): cmd.exe's `/c` glued to its command (`cmd /cpwsh`), and a
+ * command after it in double quotes (`cmd /c "pwsh -NoExit"`, one word
+ * here), which cmd.exe reads again as a line; and PowerShell's interactive
+ * remote session (`Enter-PSSession`, `etsn`).
+ */
+export function windowsOpensShell(input: readonly string[]): boolean {
+  if (input.length === 0) return false
+  const program = windowsNameOf(input[0])
+  const args = input.slice(1)
+  switch (program) {
+    case 'cmd': {
+      const run = args.findIndex((a) => /^\/[cCkKrR]/.test(a))
+      if (run < 0) return true
+      if (/^\/[kK]/.test(args[run])) return true
+      const glued = args[run].slice(2)
+      const rest = [...(glued !== '' ? [glued] : []), ...args.slice(run + 1)]
+      if (rest.length === 0) return false
+      return windowsOpensShell(rest) || (/\s/.test(rest[0]) && windowsCommandOpensShell(rest[0], 'cmd'))
+    }
+    case 'enter-pssession':
+    case 'etsn':
+      return true
+    case 'powershell':
+    case 'pwsh':
+      return powershellOpens(args)
+    case 'wsl':
+      return wslOpens(args)
+    default:
+      // A Windows name in the sh reader's terms: `bash.exe` is bash.
+      return opensShell([program, ...args])
+  }
+}
+
+/** 2.1.3-beta.30 (plan C7, step L6.5): whether a post-connect command that
+ *  `shell` runs on a Windows machine, any of its simple commands, opens a
+ *  shell or a session of its own (windowsOpensShell). Lane L6's second fix
+ *  round (review MAJOR F5(b)): PowerShell 7's read as Windows PowerShell's;
+ *  Git Bash's by the sh reader (simpleCommands, opensShell) with the Windows
+ *  programs' names. */
+export function windowsCommandOpensShell(command: string, shell: WindowsPostConnectShell): boolean {
+  if (shell === 'git-bash') return simpleCommands(command).some((c) => opensShell(c, true))
+  return windowsSimpleCommands(command, shell).some(windowsOpensShell)
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): whether a post-connect command, as
+ * cmd.exe reads its line, would take with it what the session helper puts
+ * after it on that line (remote-helper/session.ts windowsCmdCliLine): the
+ * CLI's start. cmd.exe reads `rem` and a `:` label to the line's end, `if`
+ * and `for` take what follows into their own command, a double quote left
+ * open quotes the rest, an unclosed bracket groups it, a `)` closing nothing
+ * ends the line, a line end ends it, and a line ending in `&`, `|` or `^`
+ * joins the next part to it. Lane L6's fix round (review MINOR): so does a
+ * line cmd.exe refuses whole ("& was unexpected at this time.", run on a
+ * Windows PC's cmd.exe), which starts nothing after it: an empty command
+ * before an `&` or `|` (`cd x & & y`, a leading `&`), and a `<` or `>` with
+ * no file after it (`echo hi >`); `>&1` names a stream, not a file. A
+ * reading of the text, as the readers above are.
+ */
+export function cmdCommandTakesTheLine(command: string): boolean {
+  let depth = 0
+  let quoted = false
+  let start = true
+  let word = ''
+  // Whether the command since the last `&` or `|` holds anything, and
+  // whether an `&` or `|` waits for a command after it.
+  let content = false
+  let pending = false
+  const first = (w: string): boolean => /^(?:rem|if|for)$/i.test(w) || w.startsWith(':')
+  const hold = (): void => {
+    content = true
+    pending = false
+  }
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]
+    if (quoted) {
+      if (c === '"') quoted = false
+      continue
+    }
+    if (c === '^') {
+      if (i + 1 >= command.length) return true
+      i++
+      if (start) word += command[i]
+      hold()
+      continue
+    }
+    if (c === '"') {
+      quoted = true
+      if (start && first(word)) return true
+      start = false
+      hold()
+      continue
+    }
+    if (c === '\n' || c === '\r') return true
+    if (c === '<' || c === '>') {
+      if (start && word !== '') {
+        if (first(word)) return true
+        start = false
+      }
+      let j = i + 1
+      if (c === '>' && command[j] === '>') j++
+      // `>&1`, `<&0`: a stream by its number.
+      if (command[j] === '&' && /[0-9]/.test(command[j + 1] ?? '')) {
+        i = j + 1
+        hold()
+        continue
+      }
+      while (command[j] === ' ' || command[j] === '\t') j++
+      if (j >= command.length || '&|<>)'.includes(command[j])) return true
+      i = j - 1
+      hold()
+      continue
+    }
+    if (c === '&' || c === '|') {
+      if (start && first(word)) return true
+      if (!content) return true
+      if (command[i + 1] === c) i++
+      start = true
+      word = ''
+      content = false
+      pending = true
+      continue
+    }
+    if (c === '(' || c === ')') {
+      if (start && first(word)) return true
+      if (c === '(') depth++
+      if (c === ')' && --depth < 0) return true
+      start = true
+      word = ''
+      continue
+    }
+    if (c === ' ' || c === '\t' || c === ',' || c === ';' || c === '=' || (c === '@' && start && word === '')) {
+      if (start && word !== '') {
+        if (first(word)) return true
+        start = false
+      }
+      continue
+    }
+    if (start) word += c
+    hold()
+  }
+  if (quoted || depth !== 0) return true
+  if (start && first(word)) return true
+  return pending
 }

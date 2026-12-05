@@ -25,7 +25,8 @@ import type { RemoteAccountNotShown } from '../../shared/types'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
 import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { hostReadsInput, hostReadsOf } from './session-files'
-import { launchFailure, refusalText, type RemoteMachineRecord } from './machines'
+import { launchFailure, launchHash, refusalText, type RemoteMachineRecord } from './machines'
+import { scriptHostOf } from './kept'
 import type { RemoteLaunchPlan } from './session'
 
 /** The account field as one start read it: the host's one string, or why
@@ -89,7 +90,8 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
     throw new Error(`the session's settings files on ${host} cannot be read: ${(err as Error).message}`)
   }
   const nonce = newNonce()
-  const r = await runScript(ctx.runner, target, 'reads', [nonce, ctx.machine.did, ctx.installId], { stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length) })
+  // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table (scriptHostOf).
+  const r = await runScript(ctx.runner, target, 'reads', [nonce, ctx.machine.did, ctx.installId], { stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
   if (failed) throw new Error(`${host} could not be reached: ${failed}`)
@@ -112,7 +114,8 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
   if (problem) return notRead(`its provider's account field cannot be asked for: ${problem}`)
   try {
     const nonce = newNonce()
-    const r = await runScript(ctx.runner, target, 'field', [nonce, m.did, ctx.installId, m.helper.folder, m.helper.sha256, field.file, field.key])
+    // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash its launchers check.
+    const r = await runScript(ctx.runner, target, 'field', [nonce, m.did, ctx.installId, m.helper.folder, launchHash(m), field.file, field.key], { host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return notRead(`${m.host} could not be reached: ${failed}`)

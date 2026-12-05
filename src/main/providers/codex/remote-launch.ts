@@ -82,6 +82,7 @@ import { isOpaqueId } from '../../../shared/providers/ids'
 import type { AccountUsage } from '../../../shared/usage-types'
 import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
+import { remoteCliNotFoundWhere } from '../types'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
@@ -104,11 +105,14 @@ const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 /** The Codex the launch starts on machine `m`: the path its last Check
  *  found, of a version this app runs. Throws, saying why and what mends it,
  *  for a machine whose Check found none, whose Codex's version did not read,
- *  or whose Codex is older than the oldest this app runs. */
+ *  or whose Codex is older than the oldest this app runs. 2.1.3-beta.30
+ *  (L5's hand-off 3): on a Windows machine the path is a drive path, and
+ *  the sentence names where its Check looked there (remoteCliNotFoundWhere). */
 export function codexRemoteProgram(m: RemoteLaunchMachine): string {
   const found = m.codex
-  if (!found || typeof found.path !== 'string' || !found.path.startsWith('/') || CONTROL_RE.test(found.path)) {
-    throw new Error('Codex was not found on its machine at its last Check (not on the PATH of its login shell there); install Codex there')
+  const absolute = (p: string): boolean => (m.flavour === 'windows' ? /^[A-Za-z]:\\/.test(p) : p.startsWith('/'))
+  if (!found || typeof found.path !== 'string' || !absolute(found.path) || CONTROL_RE.test(found.path)) {
+    throw new Error(`Codex was not found on its machine at its last Check (${remoteCliNotFoundWhere(m)}); install Codex there`)
   }
   if (found.version === null) throw new Error('the version of Codex on its machine did not read at its last Check')
   const compat = classifyCodexVersion(found.version)

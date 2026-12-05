@@ -22,7 +22,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { FakeSsh } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const DIR = resolve(__dirname, '..', '..', '..', 'src', 'main', 'remote-helper')
 const read = (name: string) => readFileSync(join(DIR, name), 'utf8')
@@ -101,7 +101,7 @@ describe('kept.ts listKept, one of the six, run', () => {
   })
   const SOCKET = holder(`/tmp/aicc-1000/${SID}-0123456789abcdef.sock`)
   const PIPE = holder(`\\\\.\\pipe\\aicc-helper-${SID}-0123456789abcdef0123456789abcdef`)
-  const lister = (sessions: unknown[]) => new FakeSsh({
+  const lister = (sessions: unknown[]) => new FakeWindowsSsh({
     answer: (c) => (c.script === 'list' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` } : { code: 1 }),
   })
   const list = (m: RemoteMachineRecord, sessions: unknown[]) => listKept({ runner: lister(sessions), installId: 'f'.repeat(32), log: () => {} }, m)

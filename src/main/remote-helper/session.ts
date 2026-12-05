@@ -117,18 +117,22 @@ import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
-import { ANCHOR_HELD, holderLabel, type HolderKind } from './scripts'
-import { untilEnded } from './kept'
+import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
+import { scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
-import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
-import { hostHelperOs } from './host-flavour'
+import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import type { ScriptHost } from './host-scripts'
+import { hasWindowsScript } from './scripts-windows'
+import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
+import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -150,11 +154,28 @@ export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]
 export const BRIDGE_OPEN_MS = 30_000
 export const BRIDGE_HELLO_MS = 20_000
 
+/** A Windows home folder, as a Windows record keeps it (host-flavour.ts: a
+ *  drive path); a POSIX one starts with `/`. */
+const WINDOWS_HOME_RE = /^[A-Za-z]:\\/
+
 /** The folder a session starts in: the config's remote path made absolute
- *  against the host's home (`~`, `~/x`, a relative path), else the home. */
+ *  against the host's home (`~`, `~/x`, a relative path), else the home.
+ *  2.1.3-beta.30 (plan step L6.1): on a Windows machine, its home a drive
+ *  path (the record's strict form, host-flavour.ts), the same by Windows'
+ *  rules: `/` is read as `\`, `~\x` and `~/x` are under the home, a drive
+ *  path or a share is kept, a path from the drive's root (`\x`) is on the
+ *  home's drive, and any other is under the home. */
 export function remoteCwd(remotePath: string | undefined, home: string): string {
   const p = (remotePath ?? '').trim()
   if (!p || p === '~') return home
+  if (WINDOWS_HOME_RE.test(home)) {
+    const base = home.replace(/\\+$/, '')
+    const w = p.replace(/\//g, '\\')
+    if (w.startsWith('~\\')) return `${base}\\${w.slice(2)}`
+    if (/^[A-Za-z]:\\/.test(w) || w.startsWith('\\\\')) return w
+    if (w.startsWith('\\')) return `${home.slice(0, 2)}${w}`
+    return `${base}\\${w}`
+  }
   if (p.startsWith('~/')) return `${home.replace(/\/+$/, '')}/${p.slice(2)}`
   if (p.startsWith('/')) return p
   return `${home.replace(/\/+$/, '')}/${p}`
@@ -163,10 +184,20 @@ export function remoteCwd(remotePath: string | undefined, home: string): string 
 /** The host account's own variables for a remote launch: what the probe read
  *  on the host (its home folder, user, login shell and PATH). Never a profile
  *  folder of this computer, so not the managed-launch choke point's; the
- *  profile-home guard in tests/wp1/managed-launch.test.ts names this one line. */
+ *  profile-home guard in tests/wp1/managed-launch.test.ts names this one line.
+ *  A POSIX machine's only (launchAccountEnv). */
 const hostAccountEnv = (m: RemoteMachineRecord): Record<string, string> => ({
   HOME: m.home, USER: m.user, LOGNAME: m.user, SHELL: m.shell, PATH: m.path,
 })
+
+/** 2.1.3-beta.30 (plan C11, step L6.1): the account's variables a launch on
+ *  machine `m` sends. A POSIX machine's are hostAccountEnv's. A Windows
+ *  machine's are none: the launch asks for the holder's own environment
+ *  (`envBase: 'own'`, the ssh logon's, built on the host), so it carries no
+ *  POSIX name (HOME, USER, LOGNAME, SHELL, LANG), and no Path at all. */
+function launchAccountEnv(m: RemoteMachineRecord): Record<string, string> {
+  return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
+}
 
 /** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
  *  (its `term.launched` `wayland` answer), in the paste hint's words. */
@@ -233,6 +264,21 @@ export function hostRunEnv(m: RemoteMachineRecord): Record<string, string> {
  *  `~/.aicc/<did>/store` and, for the session's own files,
  *  `~/.aicc/<did>/sessions/<sid>`), from the home folder the machine's check read. */
 export function remoteHelperCommands(m: RemoteMachineRecord, sid: string): RemoteHelperCommands {
+  if (hostFlavour(m) === 'windows') {
+    // 2.1.3-beta.30 (plan step L6.1): the Windows table's layout
+    // (scripts-windows.ts), `<local>\aicc\<did>\`, the helper's three files
+    // in `helper\<folder>\`. The scripts find that folder as Windows names
+    // it (GetFolderPath, its LocalApplicationData value), which a machine's
+    // User Shell Folders may move off the profile's `AppData\Local`. Lane
+    // L6's second fix round: named from the folder the record keeps
+    // (`local`, the same reading by its last Check's probe). A record no
+    // Check of this build wrote has none: its paths are the profile's
+    // `AppData\Local`, as before, and a launch that names them there is
+    // refused before it starts until a Check fills it (windowsStartGap).
+    const local = m.local ?? `${m.home.replace(/\\+$/, '')}\\AppData\\Local`
+    const device = `${local.replace(/\\+$/, '')}\\aicc\\${m.did}`
+    return { helperPath: `${device}\\helper\\${m.helper.folder}\\aicc-helper.exe`, store: `${device}\\store`, sid, folder: `${device}\\sessions\\${sid}` }
+  }
   const device = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}`
   return { helperPath: `${device}/helper/${m.helper.folder}/aicc-helper`, store: `${device}/store`, sid, folder: `${device}/sessions/${sid}` }
 }
@@ -256,6 +302,50 @@ export interface RemoteLaunchPlan {
    *  the same. */
   readonly first: RemoteLaunch
   readonly spec: LaunchSpec
+}
+
+/**
+ * 2.1.3-beta.30 (lane L6's fix round, review MAJOR): why a tab's launch on a
+ * Windows machine cannot go through the session helper in this build, or
+ * null. Before the holder starts, a launch reads the host files its provider
+ * names (the `reads` script) and writes the session's own files (`files`);
+ * the Windows table has neither yet (scripts-windows.ts WINDOWS_LATER), so
+ * such a start would fail at its first exec with no CLI started. Read from
+ * that table (`has`: hasWindowsScript), so that sentence goes when its
+ * scripts come.
+ *
+ * Lane L6's second fix round (the recheck's MINOR): the scripts alone never
+ * lift it. Such a launch names the helper, its store and the session's
+ * folder (remoteHelperCommands), which only the record's `local` folder
+ * names right on a machine whose local application data folder was moved,
+ * so a record with none (no Check of this build) is refused too, naming the
+ * Check that fills it; the scripts' gap is said first. Any other launch,
+ * and every launch on a POSIX machine: null.
+ */
+export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
+  if (!plan || hostFlavour(m) !== 'windows') return null
+  const reads = plan.reads.length > 0
+  const files = plan.first.files.length > 0
+  const needs: string[] = []
+  if (reads && !has('reads')) needs.push('read its settings files on the machine')
+  if (files && !has('files')) needs.push('write the session\'s own files there')
+  const name = plan.name ?? 'Claude Code'
+  if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
+  if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
+  return null
+}
+
+/** Lane L6's second fix round (review item 6a): above, the gate's refusal
+ *  (windowsStartGap) as RemoteHelperPty's constructor throws it, so a
+ *  marked or helper-only tab's note names a step that mends it (index.ts
+ *  remoteHelperPty), not Press Check for a launch no Check mends. */
+export class WindowsStartRefused extends Error {
+  /** `later`: a launch this build does not do on a Windows machine (its
+   *  script table's gap), which no Check mends; else the record's gap (its
+   *  local folder), which a Check mends. */
+  constructor(message: string, readonly later: boolean) {
+    super(message)
+  }
 }
 
 /**
@@ -287,32 +377,184 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
   // only spaces. The route sends one only to a login shell of the sh family.
   const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
-  if (command !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
+  // (route.ts postConnectShell): a login shell of the sh family, or on a
+  // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
+  const runsIn = command !== undefined ? postConnectShell(m) : undefined
+  if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
   const folder = remoteCwd(remotePath, m.home)
-  const argv = command !== undefined
-    ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', preLaunch?.name || 'the CLI', cli.program, ...cli.args]
-    : !m.shellIsSh
-      ? [cli.program, ...cli.args]
-      : bin
-        ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-        : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
-  const own: Record<string, string> = {
-    ...hostAccountEnv(m),
-    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
-  }
+  const name = preLaunch?.name || 'the CLI'
+  // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
+  // itself, an .exe by its argument list and a command file by cmd.exe's
+  // exact line (windowsProgramStart); after a post-connect command, from
+  // the ssh shell's wrapper (step L6.5: windowsCmdCliLine,
+  // powershellCliScript).
+  const windows: { argv: string[]; line?: string } | undefined = hostFlavour(m) !== 'windows'
+    ? undefined
+    : runsIn === 'cmd'
+      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
+      : runsIn === 'powershell' || runsIn === 'pwsh'
+        ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
+        : windowsProgramStart(m, cli.program, cli.args)
+  const argv = windows
+    ? windows.argv
+    : command !== undefined
+      ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
+      : !m.shellIsSh
+        ? [cli.program, ...cli.args]
+        : bin
+          ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
+          : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
-  // post-connect command (the wrapper takes them; SUDO_STEP).
-  const sudoEnv = command !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
+  // post-connect command (the wrapper takes them; SUDO_STEP). None for the
+  // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
+  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
 }
+
+/** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
+ *  the SystemRoot its record keeps (never ComSpec), when that is a plain
+ *  drive path with no character cmd.exe acts on; else a sentence. */
+function windowsCmdExe(m: RemoteMachineRecord): string {
+  const cmd = typeof m.systemRoot === 'string' ? `${m.systemRoot.replace(/\\+$/, '')}\\System32\\cmd.exe` : ''
+  if (!hostPathIsAbsolute(cmd, 'windows') || WINDOWS_CMD_ACTS_ON.test(cmd)) {
+    throw new Error(`the record of ${m.host} keeps no plain Windows folder to start cmd.exe from (SystemRoot); press Check on its card`)
+  }
+  return cmd
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.4): the program a plain or partner
+ * terminal starts on a Windows machine: its own ssh shell (its OpenSSH
+ * DefaultShell, else cmd.exe, as its last Check read it: the record's
+ * `outerShell`), by itself and with no argument, which is what `ssh host`
+ * gives there. cmd.exe is System32's under the record's SystemRoot
+ * (windowsCmdExe), Windows PowerShell the record's own shell, the one every
+ * script there runs in. Lane L6's second fix round (review MAJOR F5(b)):
+ * PowerShell 7 and Git Bash by the program the record keeps for them
+ * (machines.ts outerShellPath). A record that keeps none (one of an earlier
+ * build), or no ssh shell read, is refused with a sentence that says to
+ * press Check (the tab keeps the usual path).
+ */
+export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
+  if (m.outerShell === 'cmd') return windowsCmdExe(m)
+  if (m.outerShell === 'powershell' && hostPathIsAbsolute(m.shell, 'windows') && /\\powershell\.exe$/i.test(m.shell)) return m.shell
+  const kept = m.outerShellPath
+  if (kept !== undefined && hostPathIsAbsolute(kept, 'windows') && ((m.outerShell === 'pwsh' && /\\pwsh\.exe$/i.test(kept)) || (m.outerShell === 'git-bash' && /\\bash\.exe$/i.test(kept)))) return kept
+  const shell = m.outerShell ? windowsShellName(m.outerShell) : 'not read'
+  throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper; press Check on its card`)
+}
+
+/** Lane L6's second fix round (review MAJOR F5(b)): why a CLI tab's
+ *  post-connect command does not run in Git Bash on machine `m` (route.ts
+ *  `windowsGitBashCli` keeps such a tab on the usual path). */
+function gitBashCliRefused(m: RemoteMachineRecord): string {
+  return `its post-connect command would run in Git Bash, the ssh shell of ${m.host}, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there`
+}
+
+/** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
+ *  run through the session helper on machine `m`, whose shell runs none
+ *  (route.ts postConnectShell; the route keeps such a tab on the usual path). */
+function postConnectShellRefused(m: RemoteMachineRecord): string {
+  return hostFlavour(m) === 'windows'
+    ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
+    : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
+}
+
+/** A character cmd.exe, or a command file re-reading its own line, acts on
+ *  when it reads a path (windows-programs.ts windowsBatchFileCommand's
+ *  rule): `" % & ^` or a control character. */
+// eslint-disable-next-line no-control-regex
+const WINDOWS_CMD_ACTS_ON = /["%&^\x00-\x1f\x7f]/
+/** A character a value on a command file's line may not hold: `%` (cmd.exe
+ *  expands it even inside quotes), `"` (it ends the quotes the value is in)
+ *  or a control character (ADR-031's allow-listed values refuse the same). */
+// eslint-disable-next-line no-control-regex
+const WINDOWS_LINE_VALUE_REFUSED = /["%\x00-\x1f\x7f]/
+
+/**
+ * 2.1.3-beta.30 (plan step L6.2; C6, C11): how `program` (a Windows host's
+ * full path, as its record or provider names it) starts with `args` there.
+ *
+ * - An `.exe` (or `.com`): by itself, from its argument list. No shell reads
+ *   it, so no character of a path or an argument is acted on.
+ * - A command file (`.cmd`, `.bat`: an npm shim): Windows starts one only
+ *   through cmd.exe, which reads its line as commands. So it starts as
+ *   cmd.exe from the record's SystemRoot with the exact line
+ *   `"<cmd.exe>" /d /v:off /s /c ""<file>" "<arg>" ..."` (the local rule,
+ *   windows-programs.ts windowsBatchFileCommand): no AutoRun, no `!`
+ *   expansion, each argument in double quotes with any backslashes at its
+ *   end doubled, so the program the file starts reads it back whole. A file
+ *   whose path holds `" % & ^` or a control character, or an argument that
+ *   holds `%`, `"` or a control character, is refused with a sentence:
+ *   inside quotes `^ & ! ( )` are plain, but cmd.exe expands `%` there, and
+ *   a `"` would end them.
+ *
+ * Anything else, or a path that is not a full Windows path, is refused with
+ * a sentence (the tab keeps the usual path).
+ */
+export function windowsProgramStart(m: RemoteMachineRecord, program: string, args: readonly string[]): { argv: string[]; line?: string } {
+  const shim = windowsProgramIsShim(m, program)
+  if (!shim) return { argv: [program, ...args] }
+  checkWindowsLineValues(m, program, args)
+  const cmd = windowsCmdExe(m)
+  return { argv: [cmd], line: `"${cmd}" ${windowsShimArguments(program, args)}` }
+}
+
+/** cmd.exe's arguments on a shim's exact line, after `"<cmd.exe>" `: no
+ *  AutoRun, no `!` expansion, the shim and each value in double quotes. */
+const windowsShimArguments = (program: string, args: readonly string[]): string => `/d /v:off /s /c ""${program}"${windowsLineArgs(args)}"`
+
+/** 2.1.3-beta.30 (plan step L6.2): whether a program on a Windows machine is
+ *  a command file (.cmd, .bat: a shim cmd.exe runs) rather than a program
+ *  (.exe, .com); throws, with a sentence, for one that is neither, a shim
+ *  path with a character cmd.exe acts on, and a path that is not a full
+ *  Windows one. */
+function windowsProgramIsShim(m: RemoteMachineRecord, program: string): boolean {
+  // A name with a dot or a space at its end is no full Windows path
+  // (hostPathIsAbsolute), so the extension read here is the one Windows opens.
+  const shim = /\.(cmd|bat)$/i.test(program)
+  if (!shim && !/\.(exe|com)$/i.test(program)) throw new Error(`${program} on ${m.host} is neither a program (.exe) nor a command file (.cmd, .bat), so the session helper cannot start it`)
+  if (shim && WINDOWS_CMD_ACTS_ON.test(program)) throw new Error(`the path ${program} on ${m.host} holds a character cmd.exe would act on (" % & ^ or a control character), so it is not started through the session helper`)
+  if (!hostPathIsAbsolute(program, 'windows')) throw new Error(`${program} is not a full Windows path on ${m.host}`)
+  return shim
+}
+
+/** 2.1.3-beta.30 (plan step L6.2): throws, with a sentence, for a value on a
+ *  cmd.exe line that holds `%`, `"` or a control character. */
+function checkWindowsLineValues(m: RemoteMachineRecord, program: string, values: readonly string[]): void {
+  for (const a of values) {
+    if (WINDOWS_LINE_VALUE_REFUSED.test(a)) throw new Error(`a value for ${program} on ${m.host} holds a character cmd.exe would act on (% " or a control character), so it is not started through the session helper`)
+  }
+}
+
+/** Values on a cmd.exe line, each in double quotes after a space, a run of
+ *  backslashes at a value's end doubled (the program reads `\"` as a quote). */
+const windowsLineArgs = (args: readonly string[]): string => args.map((a) => ` "${a.replace(/(\\+)$/, '$1$1')}"`).join('')
+
+/** 2.1.3-beta.30 (plan C11, step L6.1): the names a launch on a Windows
+ *  machine never sends, neither itself nor from its provider or its
+ *  terminal: the POSIX account's (hostAccountEnv's names, which hold PATH,
+ *  and LANG), so any Path too, as Windows compares names without case. None
+ *  on a POSIX machine. Named through hostAccountEnv, so the profile-home
+ *  guard (tests/wp1/managed-launch.test.ts) still finds them in one line. */
+const windowsUnsent = (m: RemoteMachineRecord): readonly string[] => (hostFlavour(m) === 'windows' ? [...Object.keys(hostAccountEnv(m)), 'LANG'] : [])
+
+/** 2.1.3-beta.30 (plan C11, step L6.1; C6, step L6.2): a launch on a Windows
+ *  machine is on its holder's own environment (`envBase`) and the bundled
+ *  ConPTY beside the helper there (`conpty`; RemoteDriver falls back to the
+ *  system one once when the holder cannot use it); none on a POSIX one. */
+const windowsLaunchFields = (m: RemoteMachineRecord): Pick<LaunchSpec, 'envBase' | 'conpty'> => (hostFlavour(m) === 'windows' ? { envBase: 'own', conpty: 'bundled' } : {})
 
 /** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
  *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
@@ -487,6 +729,27 @@ export const POST_CONNECT_WRAPPER = [
   'exec "$0" -i',
 ].join('; ')
 
+/** Lane L6's second fix round (review MAJOR F5(b)): the variable that
+ *  carries GIT_BASH_PLAIN_WRAPPER to Git Bash. */
+export const GIT_BASH_WRAPPER_ENV = 'AICC_POST_CONNECT_WRAPPER'
+
+/**
+ * Lane L6's second fix round (review MAJOR F5(b)): POST_CONNECT_WRAPPER for
+ * a Terminal only tab on a Windows machine whose ssh shell is Git Bash,
+ * which is bash: the same text, with the shell after the command started as
+ * `$BASH` (the running bash's own program), not `$0`, and its own variable
+ * unset first. It reaches Git Bash in GIT_BASH_WRAPPER_ENV, never on the
+ * command line: Git Bash reads its command line by its own rules (a single
+ * quote quotes, and a doubled backslash inside double quotes is one), which
+ * would change this text. Its `-c` text is GIT_BASH_TAKE_WRAPPER, its `$0`
+ * the word `bash`. No sudo answer goes with it (route.ts `windowsSudo`).
+ */
+export const GIT_BASH_PLAIN_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${POST_CONNECT_WRAPPER.split('exec "$0" -i').join('exec "$BASH" -i')}`
+
+/** Lane L6's second fix round (review MAJOR F5(b)): Git Bash's `-c` text
+ *  for GIT_BASH_PLAIN_WRAPPER: one word in double quotes, no backslash. */
+export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
+
 /**
  * 2.1.3-beta.26 (planning #486, its review fix round): the `-c` text that
  * keeps the CLI's program and arguments (the wrapper's `"$@"` once its own
@@ -584,6 +847,165 @@ export const POST_CONNECT_CLI_WRAPPER = [
   'exec "$@"',
 ].join('; ')
 
+/** 2.1.3-beta.30 (plan C7, step L6.5): the cmd.exe text that takes a
+ *  post-connect command from POST_CONNECT_ENV and clears that variable,
+ *  then runs the command as its line (`%AICC_POST_CONNECT%`, read once:
+ *  cmd.exe reads its `&`, `|`, quotes, brackets and carets as it reads a
+ *  typed line, and expands no `%NAME%` inside it again, so a command that
+ *  holds `%` keeps the usual path: route.ts `windowsCmdPercent`). */
+const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a Terminal
+ * only tab's post-connect command on a Windows machine whose ssh shell is
+ * cmd.exe (`cmd`, windowsCmdExe's): `/s /k` with CMD_TAKE_COMMAND, the
+ * command carried in POST_CONNECT_ENV, never on the line itself. `/k` keeps
+ * cmd.exe after the command as the tab's shell, with its folder and the
+ * variables it set, as the usual path's typed line leaves its prompt;
+ * Ctrl-C in the command comes back to that prompt, and `exit` in it ends
+ * the tab. Without `/d`, so cmd.exe's AutoRun runs first, as for
+ * `ssh host`.
+ */
+export function windowsCmdPlainLine(cmd: string): string {
+  return `"${cmd}" /s /k "${CMD_TAKE_COMMAND}"`
+}
+
+/** Text for a cmd.exe `echo` inside a bracketed block of its line: the
+ *  characters it acts on there escaped with a caret. */
+const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) => `^${c}`)
+
+/** The line the Windows wrappers show where the CLI is not started. */
+const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a CLI tab
+ * with a post-connect command on a Windows machine whose ssh shell is
+ * cmd.exe, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command
+ * (CMD_TAKE_COMMAND, the status reset first) in the home folder; when it
+ * succeeded (status 0), the session's folder, the CLI's start, and `exit`
+ * after it, so the tab ends with the CLI; when it failed or the folder is
+ * not there, one line that says why, and cmd.exe as a plain shell (`/k`).
+ * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values,
+ * the folder and the CLI's name are on the line in double quotes, so each
+ * of them with `%`, `"` or a control character (and a shim with `&` or `^`)
+ * is refused with a sentence (windowsProgramIsShim, checkWindowsLineValues).
+ * A command that takes the rest of the line with it
+ * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
+ * route keeps it on the usual path (route.ts `windowsCmdLine`).
+ */
+export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string } {
+  const shim = windowsProgramIsShim(m, program)
+  checkWindowsLineValues(m, program, shim ? [...args, folder, name] : [program, ...args, folder, name])
+  const cmd = windowsCmdExe(m)
+  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
+  const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
+  const start = `cd /d "${folder}" & "${program}"${windowsLineArgs(args)} & exit`
+  const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "${folder.replace(/\\+$/, '')}\\" (${start}) else (${noFolder})`
+  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"` }
+}
+
+/** 2.1.3-beta.30 (plan C7, step L6.5): a script as Windows PowerShell's
+ *  `-EncodedCommand` takes it: UTF-16LE in base64, so no quote of its own
+ *  meets the command line. */
+export const powershellEncoded = (script: string): string => Buffer.from(script, 'utf16le').toString('base64')
+
+/** A value as a PowerShell single-quoted string: each character PowerShell
+ *  reads as a single quote (`'` and the curly ones) doubled; nothing else in
+ *  it is read. */
+export const powershellLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`
+
+/** The PowerShell text that takes a post-connect command from
+ *  POST_CONNECT_ENV into `$aicc_post_connect` and clears that variable. */
+const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV}`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a
+ * Terminal only tab's post-connect command on a Windows machine whose ssh
+ * shell is Windows PowerShell, started `-NoExit -EncodedCommand`: the
+ * command from POST_CONNECT_ENV (that variable cleared), run by
+ * Invoke-Expression in the global scope, as the usual path's typed line
+ * runs at its prompt, so its folder, variables and functions stay; the
+ * script's own variable goes after it, after Ctrl-C too. `-NoExit` keeps
+ * PowerShell as the tab's shell after the command, and `exit` in it ends
+ * the tab.
+ */
+export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a CLI
+ * tab with a post-connect command on a Windows machine whose ssh shell is
+ * Windows PowerShell, as POST_CONNECT_CLI_WRAPPER is for the sh family,
+ * started `-NoExit -EncodedCommand`: the command (as
+ * POWERSHELL_PLAIN_SCRIPT runs it) in the home folder; when it succeeded
+ * (nothing stopped it with an error, and its last step succeeded: its `$?`,
+ * as sh reads a command's last status), the session's folder, the
+ * CLI's start and `exit` with its status; when it failed or the folder is
+ * not there, one line that says why, and PowerShell as a plain shell. The
+ * folder, the CLI's name, program and values are single-quoted strings
+ * (powershellLiteral). A value with `%`, `"` or a control character is
+ * refused with a sentence, as is a shim cmd.exe would act on.
+ *
+ * An `.exe` starts by `&`, from its values. Windows PowerShell, and
+ * PowerShell 7 before 7.3, drop an empty value and pass a backslash at a
+ * value's end on wrongly; the record does not say which 7 it keeps, so such a
+ * value is refused for either, naming the shell the record keeps. A shim
+ * (`.cmd`, `.bat`) never starts by `&`: Windows PowerShell puts a value in
+ * double quotes only when it holds white space, and Windows runs a shim
+ * through cmd.exe with no /d or /v:off, so cmd.exe would act on a
+ * `& | < > ^` or `!` in a value (lane L6's fix round,
+ * review MAJOR). It starts as cmd.exe with windowsProgramStart's exact line,
+ * through .NET (powershellShimStart), so every value is in double quotes on
+ * that line, as for a shim started by the holder (step L6.2).
+ */
+export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
+  const shim = windowsProgramIsShim(m, program)
+  checkWindowsLineValues(m, program, args)
+  // The shell the record keeps runs this script (Windows PowerShell or PowerShell 7); the refusal names it, since PowerShell 7.3 and later pass both right.
+  const shell = m.outerShell ? windowsShellName(m.outerShell) : 'PowerShell'
+  for (const a of shim ? [] : args) {
+    if (a === '' || a.endsWith('\\')) throw new Error(`a value for ${program} on ${m.host} is empty or ends in a backslash, which ${shell} can pass on wrongly, so it is not started through the session helper`)
+  }
+  const start = shim ? powershellShimStart(m, folder, program, args) : `& ${[program, ...args].map(powershellLiteral).join(' ')}; exit $LASTEXITCODE`
+  const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
+  const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
+  return [
+    PS_TAKE_COMMAND,
+    '$aicc_failed = $true',
+    // The command's last step's own success ($?), read on a line after it,
+    // as sh reads the status of a command's last step; an error that stops
+    // it leaves $aicc_failed set.
+    'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+    'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+    `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
+    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container)) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
+    `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
+    mine,
+  ].join('\n')
+}
+
+/**
+ * 2.1.3-beta.30 (lane L6's fix round, review MAJOR): Windows PowerShell's
+ * start of a shim in `folder`: cmd.exe (windowsCmdExe) with
+ * windowsShimArguments, the rest of windowsProgramStart's exact line,
+ * through .NET's ProcessStartInfo (UseShellExecute off), which makes the
+ * command line `"<cmd.exe>" <arguments>`, so cmd.exe gets the holder's line
+ * for that shim, character for character. The child shares the tab's
+ * console and the shell's environment; the shell waits for it and exits
+ * with its status.
+ */
+function powershellShimStart(m: RemoteMachineRecord, folder: string, program: string, args: readonly string[]): string {
+  return [
+    '$aicc_start = New-Object System.Diagnostics.ProcessStartInfo',
+    `$aicc_start.FileName = ${powershellLiteral(windowsCmdExe(m))}`,
+    `$aicc_start.Arguments = ${powershellLiteral(windowsShimArguments(program, args))}`,
+    '$aicc_start.UseShellExecute = $false',
+    `$aicc_start.WorkingDirectory = ${powershellLiteral(folder)}`,
+    '$aicc_start = [System.Diagnostics.Process]::Start($aicc_start)',
+    '$aicc_start.WaitForExit()',
+    'exit $aicc_start.ExitCode',
+  ].join('; ')
+}
+
 /** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect
  *  command, the step before its CLI (POST_CONNECT_CLI_WRAPPER), and the CLI's
  *  name for the line the tab is shown when the CLI is not started. */
@@ -619,17 +1041,29 @@ export interface PlainTerminal {
  */
 export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
-  if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
-  const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
-  const own: Record<string, string> = {
-    ...hostAccountEnv(m),
-    LANG: hostLang(m), TERM: 'xterm-256color', COLORTERM: 'truecolor',
-  }
+  // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
+  // (route.ts postConnectShell), as remoteLaunchSpec's.
+  const runsIn = postCommand !== undefined ? postConnectShell(m) : undefined
+  if (postCommand !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  // 2.1.3-beta.30 (plan C7, step L6.4): on a Windows machine, its own ssh
+  // shell (windowsOuterShellProgram), as `ssh host` gives it; with a
+  // post-connect command, that shell's wrapper (step L6.5).
+  const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
+  const argv = windowsShell !== undefined
+    ? runsIn === 'powershell' || runsIn === 'pwsh'
+      ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)]
+      : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
+    : postCommand !== undefined
+      ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
+      : [m.shell, m.shellIsSh ? '-il' : '-l']
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdPlainLine(windowsShell) : undefined
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
-  // post-connect command (the wrapper takes them; SUDO_STEP).
-  const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
-  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows }
+  // post-connect command (the wrapper takes them; SUDO_STEP). None for the
+  // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
+  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {
@@ -817,6 +1251,52 @@ export interface RemoteSessionOptions {
    *  CLI is launched again, never shown as it ran. Absent: a session kept
    *  for the tab is attached to, as before. */
   replaceKept?: boolean
+  /** 2.1.3-beta.30 (plan step L6.6): told the job reading of a Windows hold
+   *  that disagrees with the machine's record (jobReadingChange), so the
+   *  record can be corrected. Absent: the tab's note and the log say it. */
+  onJobReading?: (reading: WindowsJobReading) => void
+}
+
+/** 2.1.3-beta.30 (plan step L6.6): the job reading a Windows hold's exec
+ *  wrote on its standard error, from its last `AICC-JOB inside|outside`
+ *  line (helper detach.rs job_line), as a record keeps it: `left` (the
+ *  holder left the ssh logon's job: `outside`) or `stayed` (`inside`).
+ *  Undefined when none came: a hold that failed writes none, and an
+ *  anchored one's may come after its record (its exec stays open). */
+export function holdJobReading(stderr: string): WindowsJobReading | undefined {
+  let reading: WindowsJobReading | undefined
+  for (const line of stderr.split(/\r?\n/)) {
+    if (line === 'AICC-JOB outside') reading = 'left'
+    else if (line === 'AICC-JOB inside') reading = 'stayed'
+  }
+  return reading
+}
+
+/** 2.1.3-beta.30 (plan step L5.7; L5's hand-off 4): an exec's end that
+ *  no remote command gives, in a tab's words, from all ssh-exec.ts
+ *  localSshEnd reads (its signal and, on a Windows machine, its status
+ *  reading): ssh's on this computer; or, for a Windows exec that ended
+ *  with no status line, either side's, as its words say (an exit outside 0
+ *  to 255 may be the machine's own shell's there). Null for a remote
+ *  command's exit. */
+export function localEndWords(r: Pick<ExecResult, 'code' | 'signal' | 'windowsStatus'>): string | null {
+  const local = localSshEnd(r)
+  if (local === null) return null
+  return !r.signal && r.windowsStatus !== undefined && r.windowsStatus.line === null ? local : `the ssh link on this computer ended: ${local}`
+}
+
+/** 2.1.3-beta.30 (plan step L6.6): a Windows hold whose own job reading
+ *  disagrees with the one its machine's record keeps (from its last Check),
+ *  by which the tab's route was chosen (machines.ts logoutCleanUp: a record
+ *  with no reading reads as `stayed`): the reading, and why the start ends.
+ *  Null on a POSIX machine (no job), with no reading, or the same one. */
+export function jobReadingChange(m: Pick<RemoteMachineRecord, 'flavour' | 'host' | 'jobReading'>, stderr: string): { reading: WindowsJobReading; why: string } | null {
+  if (hostFlavour(m) !== 'windows') return null
+  const reading = holdJobReading(stderr)
+  if (reading === undefined || reading === (m.jobReading === 'left' ? 'left' : 'stayed')) return null
+  const now = reading === 'left' ? 'outlives the connection that started it' : 'ends with the connection that started it'
+  const then = m.jobReading === undefined ? 'did not read that' : reading === 'left' ? 'read that it does not' : 'read that it outlives it'
+  return { reading, why: `the session helper on ${m.host} reads that a session there now ${now}, where its last Check ${then}, so the session started for this tab was ended` }
 }
 
 /** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
@@ -838,6 +1318,18 @@ export const HOLDER_LAUNCH_FAILED = 'could not start the program'
  */
 export function heldLaunchFailed(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
   return err instanceof HolderError && err.code === 'io' && !conn.isClosed && err.message.startsWith(HOLDER_LAUNCH_FAILED)
+}
+
+/** The holder's own words when the bundled ConPTY beside it cannot be used
+ *  for a launch (helper/src/pty/windows.rs `unusable`, inside its launch's
+ *  `io` answer). */
+export const BUNDLED_CONSOLE_UNUSABLE = 'the bundled ConPTY cannot be used'
+
+/** 2.1.3-beta.30 (plan C6, step L6.2): whether a launch failed because the
+ *  holder answered that the bundled ConPTY cannot be used there: its own
+ *  failed-launch answer (heldLaunchFailed), naming that, right after it. */
+export function bundledConsoleUnusable(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
+  return heldLaunchFailed(err, conn) && err.message.startsWith(`${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}`)
 }
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
@@ -1003,9 +1495,18 @@ export class RemoteDriver implements HelperPtyDriver {
     return this.untilEnded && !this.endAsked && (this.keptLost || (this.adopted && !this.everAttached))
   }
 
+  /** 2.1.3-beta.30 (L5's hand-off 1): the values of a launcher's exec: the
+   *  hash its launchers check (machines.ts launchHash: a Windows machine's
+   *  launch hash of its three files, never its helper's SHA-256 alone). */
   private values(nonce: string, ...rest: string[]): string[] {
     const m = this.o.machine
-    return [nonce, m.did, this.o.installId, m.helper.folder, m.helper.sha256, ...rest]
+    return [nonce, m.did, this.o.installId, m.helper.folder, launchHash(m), ...rest]
+  }
+
+  /** 2.1.3-beta.30 (L5's hand-off 1): the table every exec of this tab's
+   *  runs from (kept.ts scriptHostOf): a Windows machine's own. */
+  private get scriptHost(): ScriptHost {
+    return scriptHostOf(this.o.machine)
   }
 
   private failWith(why: string, ownSteps = false): never {
@@ -1024,8 +1525,8 @@ export class RemoteDriver implements HelperPtyDriver {
    * open, kept at once (keepAnchor), so every failure from here closes it.
    */
   private async holdExec(nonce: string, sid: string, label: string): Promise<ExecResult> {
-    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'))
-    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD) })
+    if (!this.o.anchored) return runScript(this.o.runner, this.target, 'hold', this.values(nonce, sid, holderLabel(label), this.o.kind ?? 'away'), { host: this.scriptHost })
+    const r = await runScript(this.o.runner, this.target, 'anchor', this.values(nonce, sid, holderLabel(label)), { openWhen: (out) => markedLines(out, 'AICC-RESULT', nonce).includes(ANCHOR_HELD), host: this.scriptHost })
     if (r.open) this.keepAnchor(r.open, sid)
     return r
   }
@@ -1040,8 +1541,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (this.anchor !== open) return
       this.anchor = undefined
       if (this.closed) return
-      const local = localSshEnd(end)
-      const why = sshFailure(end) ?? (local !== null ? `the ssh link on this computer ended: ${local}` : `it ended on the machine (exit ${end.code ?? 'unknown'})`)
+      const why = sshFailure(end) ?? localEndWords(end) ?? `it ended on the machine (exit ${end.code ?? 'unknown'})`
       this.o.log(`[remote-helper] ${sid}: the connection that holds its session on ${this.o.machine.host} ended (${why}); a session there lasts only as long as it, so the session is ended`)
       try { this.onAnchorLost?.(why) } catch { /* the app's own */ }
     })
@@ -1269,7 +1769,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let said: string | undefined
     try {
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
       const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       said = result?.ok ? result.values.get('wl') : undefined
@@ -1420,7 +1920,7 @@ export class RemoteDriver implements HelperPtyDriver {
       const { layout, stdin } = sessionFilesInput(launch.files)
       const nonce = newNonce()
       this.filesSent = true
-      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin })
+      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
@@ -1464,7 +1964,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let said: string | undefined
     try {
       const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS })
+      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
       const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       said = result?.ok ? result.values.get('clip') : undefined
@@ -1502,7 +2002,7 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       for (let tries = 0; ; tries++) {
         const nonce = newNonce()
-        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid])
+        const r = await runScript(this.o.runner, this.target, 'unsession', [nonce, this.o.machine.did, this.o.installId, sid], { host: this.scriptHost })
         const failed = sshFailure(r)
         const result = failed ? null : readScriptResult(r.stdout, nonce)
         if (result?.ok) return
@@ -1573,6 +2073,19 @@ export class RemoteDriver implements HelperPtyDriver {
         await this.endHolder(held)
         this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`)
       }
+      // 2.1.3-beta.30 (plan step L6.6): a Windows hold's own job reading
+      // against the record's, by which this tab's route was chosen. One that
+      // disagrees chose the wrong shape (a session kept that ends with its
+      // exec, or one anchored that needs no anchor): the holder is ended, the
+      // start ends with Press Check (the note's step), and the app is told
+      // the reading, to correct the record.
+      const changed = jobReadingChange(this.o.machine, r.stderr)
+      if (changed) {
+        await this.endHolder(held)
+        this.o.log(`[remote-helper] ${sid}: the job reading of its hold on ${host} is ${changed.reading}, not the record's (${this.o.machine.jobReading ?? 'none'})`)
+        try { this.o.onJobReading?.(changed.reading) } catch { /* the app's own */ }
+        this.failWith(changed.why)
+      }
       return { record: held, attach: false }
     }
     this.failWith(`a holder for this tab could not be started on ${host}`)
@@ -1581,7 +2094,7 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The holder that runs for `sid`, by list mode; null when list mode does not show it. */
   private async leftover(sid: string): Promise<HolderRecord | null> {
     const nonce = newNonce()
-    const r = await runScript(this.o.runner, this.target, 'list', this.values(nonce))
+    const r = await runScript(this.o.runner, this.target, 'list', this.values(nonce), { host: this.scriptHost })
     const line = readHashLine(r.stdout, nonce)?.state === 'ok' ? afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{')) : undefined
     const listing = line ? readListing(line, hostHelperOs(this.o.machine)) : null
     return listing?.sessions.find((s) => s.session === sid) ?? null
@@ -1671,13 +2184,33 @@ export class RemoteDriver implements HelperPtyDriver {
    */
   private wrapRequests(conn: HolderConnection, record: HolderRecord): void {
     const request = conn.request.bind(conn)
-    conn.request = async (msg, onReply) => {
+    conn.request = async (asked, onReply) => {
+      let msg = asked
       // A session kept until it is ended is ended only by End (2.1.3-beta.19):
       // not by a link given up on, nor by a take-over whose attach failed.
       if (msg.t === 'term.end' && this.keepsRunning()) throw new Error('a session kept until it is ended is ended only by End')
       try {
         return await request(msg, onReply)
-      } catch (err) {
+      } catch (first) {
+        let err = first
+        // 2.1.3-beta.30 (plan C6, step L6.2): a launch on the bundled ConPTY
+        // there that the holder answers it cannot use starts once more on
+        // the system's own, as a local session does; the tab is told that
+        // console keeps less scrollback. Only the holder's own answer
+        // (bundledConsoleUnusable), on a connection still open.
+        if (msg.t === 'term.launch' && msg.conpty === 'bundled' && bundledConsoleUnusable(err, conn)) {
+          const { conpty: _bundled, ...system } = msg
+          const why = stripSpoofableText(err.message.slice(`${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}`.length).replace(/^:\s*/, ''), 200)
+          this.o.log(`[remote-helper] ${record.session}: the bundled ConPTY there cannot be used (${why}); it is launched again on the system ConPTY`)
+          msg = system
+          try {
+            const launched = await request(msg, onReply)
+            try { this.onNote?.(`[The bundled console could not be used on ${this.o.machine.host} (${why}), so this terminal runs on the system console there, which keeps less scrollback.]\r\n`) } catch { /* the app's own */ }
+            return launched
+          } catch (again) {
+            err = again
+          }
+        }
         if (msg.t === 'term.launch') {
           // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
           // folder to fall back on (a partner terminal's) is made once more
@@ -1722,7 +2255,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const nonce = newNonce()
     let opened: Awaited<ReturnType<typeof openScriptStream>>
     try {
-      opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS)
+      opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS, this.scriptHost)
     } catch (err) {
       const e = err as Error & { final?: boolean; startError?: string; refused?: string }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
@@ -1779,9 +2312,12 @@ export class RemoteDriver implements HelperPtyDriver {
       // (outside 0 to 255: ssh ended by force on this computer) is named as
       // the ssh link's, signed (2.1.3-beta.18 fix round, item 3).
       if (typeof r?.code === 'number') {
-        const local = localSshEnd({ code: r.code })
+        // 2.1.3-beta.30 (L5's hand-off 4): read with its signal and its
+        // Windows status, so a Windows bridge's end with no status line is
+        // named as either side's.
+        const local = localEndWords(r)
         const why = local !== null
-          ? `${(err as Error).message} (the ssh link on this computer ended: ${local})`
+          ? `${(err as Error).message} (${local})`
           : `${(err as Error).message} (the session helper's bridge on ${this.o.machine.host} exited ${r.code})`
         throw r.code === 2 ? new FinalError(why) : new Error(why)
       }
@@ -1901,6 +2437,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   private exited = false
 
   constructor(private readonly o: RemoteSessionOptions) {
+    // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
+    // needs a script its table does not have yet is refused before anything
+    // is made (the tab keeps the usual path). A tab on an account's other
+    // launch is the same provider's on the same machine, with the same needs.
+    const gap = windowsStartGap(o.machine, o.plan)
+    // Lane L6's second fix round (review item 6a): a gap the table's scripts
+    // would close is this build's (no Check mends it); one they would not is
+    // the record's (its local folder: a Check mends it).
+    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true))
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.driver = new RemoteDriver(o)

@@ -142,6 +142,11 @@ export interface WindowsProbe {
   /** The required variable names the logon lacks (C11), in the list's order. */
   readonly missing: readonly string[]
   readonly shell: WindowsShellReading
+  /** Lane L6's second fix round (review MAJOR F5(b)): the DefaultShell
+   *  value `shell` was read from, as given ('' for none set), so a record
+   *  keeps the program of an ssh shell that is not under SystemRoot
+   *  (PowerShell 7, Git Bash: machines.ts outerShellPath). */
+  readonly shellPath: string
   /** The inner PowerShell's version, '' when not read. */
   readonly powershell: string
   /** Each CLI asked for and found, by name: its absolute path. */
@@ -240,6 +245,7 @@ export function readWindowsProbe(values: ReadonlyMap<string, string>, clis: stri
       arch, archMachine, account, home, local, systemRoot,
       missing: WINDOWS_REQUIRED_NAMES.filter((n) => missing.includes(n)),
       shell: windowsShellOf(shellText, systemRoot),
+      shellPath: shellText,
       powershell,
       clis: found,
     },

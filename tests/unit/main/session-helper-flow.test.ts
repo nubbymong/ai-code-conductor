@@ -653,6 +653,18 @@ describe('starting and ending', () => {
     expect(Object.keys(plain.h.launch ?? {}).sort()).toEqual(['argv', 'cols', 'cwd', 'env', 'id', 'rows', 't'])
   })
 
+  it('2.1.3-beta.30 (plan C11, step L6.1): the launch frame carries `envBase` and `pathFirst` when the spec gives them', async () => {
+    const cmd = 'C:\\Windows\\System32\\cmd.exe'
+    const pathFirst = ['C:\\Users\\someone\\bin', 'C:\\tools (x86)\\b\u00e9']
+    const own = rig({ spec: { argv: [cmd], env: { TERM: 'xterm-256color' }, envBase: 'own', pathFirst } })
+    await attached(own)
+    expect(own.h.launch).toEqual({ t: 'term.launch', id: expect.any(Number), argv: [cmd], cwd: 'C:\\Users\\someone', env: { TERM: 'xterm-256color' }, cols: 80, rows: 24, envBase: 'own', pathFirst })
+    const base = rig({ spec: { argv: [cmd], envBase: 'own' } })
+    await attached(base)
+    expect(base.h.launch).toMatchObject({ envBase: 'own' })
+    expect(Object.keys(base.h.launch ?? {})).not.toContain('pathFirst')
+  })
+
   it('aicc_planning#473: the launch names the app\'s process (`appPid`) only when the driver gives one for that connection', async () => {
     const asked: HolderConnection[] = []
     const named = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })
