@@ -872,6 +872,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The arm64 app's native modules (2.1.3-beta.30, plan step L10.2): node-pty
+      # and better-sqlite3 ship every architecture's files in their own package,
+      # but node-screenshots ships its arm64 module as an optional package npm
+      # skips on this x64 runner. This puts each such package in node_modules
+      # exactly as package-lock.json pins it (the public registry's tarball for
+      # its version, its SHA-512 the lock's; a mismatch fails the job), after
+      # the tests ran on the installed tree.
+      - name: Fetch the arm64 app's native packages pinned in the lock
+        run: node scripts/fetch-locked-arch-packages.mjs --os win32 --cpu arm64
+
       - name: Package Windows installer
         shell: pwsh
         env:

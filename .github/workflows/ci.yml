@@ -1113,6 +1113,11 @@ jobs:
       - name: Write the session helper manifest
         run: node scripts/write-helper-manifest.mjs --package win
 
+      # As release.yml's build-windows: the arm64 app's node-screenshots module,
+      # pinned by package-lock.json (2.1.3-beta.30, plan step L10.2).
+      - name: Fetch the arm64 app's native packages pinned in the lock
+        run: node scripts/fetch-locked-arch-packages.mjs --os win32 --cpu arm64
+
       - name: Package Windows installer (release/* branches only)
         # --config.npmRebuild=false: Windows uses the prebuilds as-is (see above
         # test-windows-part), so electron-builder must not rebuild them either.
