@@ -107,13 +107,27 @@ were out of date and now agree with the rule: the Console hosts row of the
 modes table in `helper/README.md`, and the reason text of the
 `console-host-leftovers.ts` execFile(helper entry in
 `tests/unit/main/spawn-site-inventory.json` (the reviewed list the #320 pass
-reads). Three were loose: the shorthand "still has a program" in comments in
-`helper/src/consoles.rs`, `helper/tests/console_hosts.rs` and
+reads). Five were loose, in three files: the shorthand "still has a program"
+in comments in `helper/src/consoles.rs` (three places),
+`helper/tests/console_hosts.rs` and
 `tests/unit/main/console-host-end.test.ts` now says "of its terminal", as the
 module comment does. The threat model, protocol section 15, the module
-comments, `console-host-end.ts`, the Feature Guide line and the changelog
-entry already agreed or speak only of a terminal's own program, and older
-fragments and the ADR record what was true then, so they stand.
+comments, the Feature Guide line and the changelog entry already agreed or
+speak only of a terminal's own program, and older fragments and the ADR
+record what was true then, so they stand. (The comment in
+`src/main/console-host-end.ts` is not in that list: it still said "no program
+left", and round 5 below fixed it.)
+
+*Last wording points (round 5: one test renamed, otherwise comments and test
+data only).* The round 4 recheck returned five more. The library test
+`a_program_attached_to_a_host_keeps_it_and_nothing_else_does` is now
+`a_process_naming_the_host_keeps_it_only_when_made_no_earlier_than_it`
+(identifier only, body unchanged). The comment in
+`src/main/console-host-end.ts` now says "no program of its terminal left", and
+the one in `helper/tests/console_hosts.rs` says "its terminal's program still
+runs". The count above is corrected. The app-side test stubs and expects the
+helper's note with "(process N)", as the helper has worded it since round 1;
+the app passes the note through unchanged, so the test's logic is the same.
 
 **Proof, round 1.** The regression unit test
 `a_makers_pid_from_a_process_made_before_the_host_does_not_keep_it` was
@@ -143,8 +157,8 @@ and dispatched: run 47518938164 (attempt 1) went red on all six Helper legs,
 on exactly three library tests, `a_stale_attached_answer_from_a_process_made_before_the_host_does_not_keep_it`,
 `a_process_made_before_the_host_never_keeps_it` and
 `a_program_attached_to_a_host_keeps_it_and_nothing_else_does` (whose older
-assertion was flipped), with every other test passing (so the tests that
-keep a host, `a_process_made_with_or_after_the_host_keeps_it_whatever_its_flag_bits`
+assertion was flipped; since renamed, see round 5 above), with every other
+test passing (so the tests that keep a host, `a_process_made_with_or_after_the_host_keeps_it_whatever_its_flag_bits`
 among them, held under the old rule too). The rule change is ba0220f4f.
 Run 47519230966 (head 379d81b8f, attempt 1) was green: every Helper job
 passed (ubuntu-latest, ubuntu-24.04-arm, macos-latest, macOS builds,
