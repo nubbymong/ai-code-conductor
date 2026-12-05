@@ -203,6 +203,6 @@ and the lane's old scripts fail its six new cases: the sweep with only the store
 and the sweep with a record being written (F4), Remove with a file in use and the Remove after
 it (F5), and install through a junction at the aicc folder and at the device folder, where
 nothing may be made or written in the junction's target (F9). Each new or changed test was
-seen red without its fix: 42 mutants (13 in `machines.ts` and `manifest.ts`, 28 in the cards,
+seen red without its fix: 41 mutants (12 in `machines.ts` and `manifest.ts`, 28 in the cards,
 1 for the order) and two whole-fix reverts (the scripts' tests, 5 fail; the route's two new
 tests).
