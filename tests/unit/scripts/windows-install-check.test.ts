@@ -202,4 +202,36 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(step).toContain('if (-not $microsoftConsole -and $es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT)')
     expect(step).toContain("$microsoftConsole = $item.Name -eq 'OpenConsole.exe' -and $file -like '*\\node_modules\\node-pty\\*'")
   })
+
+  it('each app is packed with a 7z filter the installer\'s own extractor reads (BCJ), never 7-Zip\'s ARM64 filter', () => {
+    // Run 47524548245: packed with 7-Zip's own choice, every arm64 .exe and .dll
+    // was left out of the install (the arm64 app without its exe, the x64 app
+    // without its arm64 helper) and the installer still exited 0. 7-Zip 24.09
+    // gives arm64 programs its ARM64 filter; Nsis7z, which extracts each app at
+    // install time, has no ARM64 decoder.
+    type Step = { name?: string; run?: string; env?: Record<string, string> }
+    const jobsOf = (f: string) => (yaml.load(readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, { steps: Step[] }> }).jobs
+    for (const [file, job, name] of [
+      ['.github/workflows/release.yml', 'build-windows', 'Package Windows installer'],
+      ['.github/workflows/ci.yml', 'release-windows-installer', 'Package Windows installer (release/* branches only)'],
+    ]) {
+      const step = jobsOf(file)[job].steps.find((s) => s.name === name)
+      expect(step?.run, `${file} ${job}`).toMatch(/npx electron-builder --win /)
+      expect(step?.env?.ELECTRON_BUILDER_7Z_FILTER, `${file} ${job}`).toBe('BCJ')
+    }
+    // electron-builder hands it to 7-Zip as -mf=BCJ (its own code), and without it names no filter.
+    const { compute7zCompressArgs } = require(join(ROOT, 'node_modules/app-builder-lib/out/targets/archive.js')) as { compute7zCompressArgs: (format: string, options: Record<string, unknown>) => string[] }
+    const was = process.env.ELECTRON_BUILDER_7Z_FILTER
+    try {
+      delete process.env.ELECTRON_BUILDER_7Z_FILTER
+      expect(compute7zCompressArgs('7z', { isRegularFile: true, method: 'DEFAULT', compression: 'normal' }).filter((a) => a.startsWith('-mf'))).toEqual([])
+      process.env.ELECTRON_BUILDER_7Z_FILTER = 'BCJ'
+      expect(compute7zCompressArgs('7z', { isRegularFile: true, method: 'DEFAULT', compression: 'normal' }).filter((a) => a.startsWith('-mf'))).toEqual(['-mf=BCJ'])
+    } finally {
+      if (was === undefined) delete process.env.ELECTRON_BUILDER_7Z_FILTER
+      else process.env.ELECTRON_BUILDER_7Z_FILTER = was
+    }
+    // The installer extracts each app with Nsis7z.
+    expect(readFileSync(join(ROOT, 'node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh'), 'utf8')).toContain('Nsis7z::Extract')
+  })
 })
