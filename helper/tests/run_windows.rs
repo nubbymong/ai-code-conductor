@@ -646,3 +646,75 @@ fn the_program_inherits_its_three_pipes_and_no_other_handle() {
     assert!(out.contains("PROBE ran signalled="), "the probe did not run: {out:?}");
     assert_eq!(state, WAIT_TIMEOUT, "the program signalled the event, so it inherited a handle that was not one of its three pipes: {out:?}");
 }
+
+/// A request line for `argv` with an exact command line `line` (plan step
+/// L4.10), in `cwd`, with no variables of its own, and its line end.
+fn request_with_line(argv: &[&str], line: Value, cwd: &str) -> Vec<u8> {
+    let mut l = Value::obj(vec![("argv", Value::strs(argv)), ("cwd", Value::str(cwd)), ("env", Value::Obj(Vec::new())), ("line", line)]).to_json().into_bytes();
+    l.push(b'\n');
+    l
+}
+
+/// Plan step L4.10: a command file (an npm shim) starts as cmd.exe from the
+/// system folder, by its full path, with the exact line the app built (the
+/// launch's shim rule: no AutoRun, no `!` expansion, the file and each value
+/// in double quotes). cmd.exe reads that line, not one built from argv, so
+/// the command file gets its values whole, `&`, a space and brackets
+/// included, and the run's code is the command file's. The path is taken in
+/// any case of its ASCII letters, as Windows opens it.
+#[test]
+fn a_command_file_starts_through_cmd_exe_from_the_system_folder_on_its_exact_line() {
+    let dir = scratch("line");
+    let shim = dir.join("echo-args.cmd");
+    std::fs::write(&shim, "@echo off\r\necho [%*]\r\nexit /b 7\r\n").expect("a command file");
+    let shim = shim.to_string_lossy().into_owned();
+    for program in [cmd(), cmd().to_uppercase()] {
+        let line = format!("\"{program}\" /d /v:off /s /c \"\"{shim}\" \"a b\" \"c&d\" \"x(y)\"\"");
+        let r = run("60", request_with_line(&[&program], Value::str(&line), &folder()));
+        assert_eq!(r.code, Some(0), "{program}: {}", r.err);
+        let (out, v) = r.result();
+        assert_eq!(String::from_utf8_lossy(&out), "[\"a b\" \"c&d\" \"x(y)\"]\r\n", "{program}: {}", r.err);
+        assert_eq!((code_of(&v), signal_of(&v), flag(&v, "timeout"), flag(&v, "cut")), (Some(7), None, false, false), "{program}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plan step L4.10: a line is taken only with argv holding cmd.exe from the
+/// system folder alone (`<SystemRoot>\System32\cmd.exe`, by that full path),
+/// as a non-empty string with no NUL, given once. Any other program, another
+/// cmd.exe, arguments beside it or a line that is not one is refused, with
+/// its own words, and nothing starts.
+#[test]
+fn a_line_for_any_other_program_or_that_is_not_one_is_refused_and_starts_nothing() {
+    let dir = scratch("line-refused");
+    let mark = dir.join("started");
+    let make = format!("\"{}\" /d /s /c \"type nul > {}\"", cmd(), mark.display());
+    let root = std::env::var("SystemRoot").expect("SystemRoot is set");
+    let other_cmd = format!("{root}\SysWOW64\cmd.exe");
+    let slashed = cmd().replace('\', "/");
+    let here = folder();
+    let twice = {
+        let line = Value::str(&make);
+        let mut l = Value::obj(vec![("argv", Value::strs(&[&cmd()])), ("cwd", Value::str(&here)), ("env", Value::Obj(Vec::new())), ("line", line.clone()), ("line", line)]).to_json().into_bytes();
+        l.push(b'\n');
+        l
+    };
+    for (what, input, says) in [
+        ("the helper's fake CLI", request_with_line(&[FAKE], Value::str(&make), &here), "cmd.exe"),
+        ("another cmd.exe", request_with_line(&[&other_cmd], Value::str(&make), &here), "cmd.exe"),
+        ("the system cmd.exe written with slashes", request_with_line(&[&slashed], Value::str(&make), &here), "cmd.exe"),
+        ("cmd.exe with an argument beside the line", request_with_line(&[&cmd(), "/d"], Value::str(&make), &here), "argv holds the program alone"),
+        ("an empty line", request_with_line(&[&cmd()], Value::str(""), &here), "line is empty"),
+        ("a line with a NUL", request_with_line(&[&cmd()], Value::str(&format!("{make}\u{0}")), &here), "NUL"),
+        ("a line that is not a string", request_with_line(&[&cmd()], Value::strs(&[&make]), &here), "line must be a string"),
+        ("a line given twice", twice, "exactly argv, cwd and env"),
+    ] {
+        let r = run("60", input);
+        assert_eq!(r.code, Some(1), "{what}: {}", r.err);
+        assert!(r.out.is_empty(), "{what}: {:?}", String::from_utf8_lossy(&r.out));
+        assert!(r.err.starts_with("aicc-helper: run: "), "{what}: {}", r.err);
+        assert!(r.err.contains(says), "{what}: {}", r.err);
+    }
+    assert!(!mark.exists(), "a refused line started the program");
+    let _ = std::fs::remove_dir_all(&dir);
+}
