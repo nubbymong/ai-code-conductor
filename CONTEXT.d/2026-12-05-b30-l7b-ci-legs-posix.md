@@ -91,7 +91,10 @@ the pre-stable round:
   Linux through Electron's storage with a secret service (credential-store.ts). Plan section 9
   item 5 also names saved passwords read on macOS: that read (credential-store.ts through
   Electron's safeStorage and the Keychain) is NOT exercised by any CI check, so the pass has
-  nothing to lean on there and must read it by hand (see the next section).
+  nothing to lean on there and must read it by hand (see the next section). SUPERSEDED by lane
+  L7 part 2c (CONTEXT.d/2026-12-05-b30-l7c-mac-keychain-proof.md): the macOS app machine check
+  now saves the password, and the app's next start reads it back, through a keychain of the
+  run's; only the packaged, signed app's own Keychain item stays for the pass on a real Mac.
 
 Not proved in CI by this lane, for the aggregate PR's not-proved list (plan section 5):
 
@@ -102,7 +105,9 @@ Not proved in CI by this lane, for the aggregate PR's not-proved list (plan sect
   --use-mock-keychain (playwright-core lib/server/electron/loader.js), and the spec's saved
   password case runs on Linux only. It stays with the pre-stable pass on a real Mac. The spec's
   header, the live file's header, ci.yml's macOS comment and the macOS entry's summary all say
-  so.
+  so. SUPERSEDED by lane L7 part 2c (CONTEXT.d/2026-12-05-b30-l7c-mac-keychain-proof.md): the
+  read is now proved on the macos-arm64 entry, and those four places say so; what stays for the
+  pre-stable pass is the packaged, signed app's own Keychain item in a user's login keychain.
 
 Fix round of the independent review of this lane (one MINOR, four NITs, all fixed):
 

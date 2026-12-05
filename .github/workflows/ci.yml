@@ -3599,12 +3599,14 @@ jobs:
   # planning #498): a real Claude Code tab there, restarted on its machine
   # keeping its conversation, against P11's model stand-in with a made-up
   # key (no keychain), with its own verdict step. Then, on that entry too
-  # (plan 2.1.3-beta.30, steps L7.6 and L7.9): the real app through #519's
-  # E1 to E7 (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
-  # linux-x64 entry runs it), and the password check
-  # (tests/live/remote-password.live.ts, the direct proof of the app's
-  # askpass on macOS, step L4.1) on a password-only sshd of its own, each
-  # with its own verdict step.
+  # (plan 2.1.3-beta.30, steps L7.6 and L7.9): a password-only sshd and a
+  # throwaway account it signs in; the real app through #519's E1 to E7 and a
+  # saved password (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
+  # linux-x64 entry runs it), the password kept through the Keychain, in a
+  # keychain of the run's that a step made the account's default and a step
+  # that always runs takes away again (lane L7 part 2c); and the password
+  # check (tests/live/remote-password.live.ts, the direct proof of the app's
+  # askpass on macOS, step L4.1), each with its own verdict step.
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -4070,81 +4072,49 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519), on the
-      # macos-arm64 entry only, after every module check: the real app on
+      # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519), on
+      # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
       # Electron, the runner its own other machine over the job's key sshd
       # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E7 through the
-      # Machines page and the app's own tabs), as the Linux job's linux-x64
-      # entry runs it; its saved password case is Linux only, and a Mac's
-      # askpass is proved by the password check after it. What neither proves
-      # is the app's read of a saved password from the Keychain: the password
-      # check gives the askpass its password itself, and Playwright's Electron
-      # runs with a mock keychain (the summary says so). The unpackaged app
-      # reads the entry's helper, its manifest and its own helper beside
-      # out/main, where the build step puts them, each keeping its ad hoc
-      # signature. Then step L7.9: the password check
+      # Machines page and the app's own tabs), then a saved password, as the
+      # Linux job's linux-x64 entry runs them. The password is saved through
+      # the app's own door into Electron's storage, whose key the app keeps in
+      # the Keychain: a keychain of the run's, unlocked, the account's default
+      # as a signed-in user's login keychain is, and the only one it searches
+      # (lane L7 part 2c; the step before the check makes it). The app is quit
+      # and started again, and that next start adds, checks and opens the
+      # password sshd's machine, each ssh signed in by the app's askpass with
+      # the password it read back through the Keychain. The readings name the
+      # Keychain item the app used (its service and account, never its
+      # secret). The unpackaged app reads the entry's helper, its manifest and
+      # its own helper beside out/main, where the build step puts them, each
+      # keeping its ad hoc signature. Then the password check
       # (tests/live/remote-password.live.ts) as the Linux job runs it, the
-      # direct proof of the app's askpass on macOS (step L4.1). A second sshd
-      # on 127.0.0.1:2223 takes a password and no key (UsePAM yes, as a Mac
-      # runs its own), its host key known here (ssh-keyscan). It signs in a
-      # throwaway account of the run's (REMOTE_PASSWORD_USER), made here with
-      # dscl: the runner's own account holds a secure token, so its password
-      # is not set without the old one (dscl: eDSAuthFailed). Its login PATH
-      # gets the fake CLI as claude, as the runner's does, so its Check finds
-      # one (second dispatch: "Neither ... was found"). That account's
-      # password is a new random one of the run's, masked, kept in a 0600
-      # file whose path, never the password, the check is given, and set with
-      # dscl reading its commands from standard input (never an argument),
-      # or, if that is not taken, by passwd answered by expect from the file;
-      # the step signs in with it once (an askpass that reads the file)
-      # before the check, or fails, and says which way set it. A key with a
-      # passphrase, allowed by the key sshd and reached through an
+      # direct proof of the app's askpass on macOS (step L4.1). Both sign in to
+      # a second sshd on 127.0.0.1:2223 that takes a password and no key
+      # (UsePAM yes, as a Mac runs its own), its host key known here
+      # (ssh-keyscan), made by the step below. It signs in a throwaway account
+      # of the run's (REMOTE_APP_PASSWORD_USER, REMOTE_PASSWORD_USER), made
+      # here with dscl: the runner's own account holds a secure token, so its
+      # password is not set without the old one (dscl: eDSAuthFailed). Its
+      # login PATH gets the fake CLI as claude, as the runner's does, so its
+      # Check finds one (second dispatch: "Neither ... was found"). That
+      # account's password is a new random one of the run's, masked, kept in a
+      # 0600 file whose path, never the password, the two checks are given,
+      # and set with dscl reading its commands from standard input (never an
+      # argument), or, if that is not taken, by passwd answered by expect from
+      # the file; the step signs in with it once (an askpass that reads the
+      # file) before the checks, or fails, and says which way set it. A key
+      # with a passphrase, allowed by the key sshd and reached through an
       # ~/.ssh/config alias that offers that key only, is made as on Linux.
-      # After the app check, and last, since it adds an account and a key
-      # the earlier checks do not expect. What it cannot
-      # reach, as on Linux: the app's dialog itself (the check answers in its
-      # place), and a host that offers keyboard-interactive sign-in only.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
-        with:
-          python-version: '3.12'
-
-      - name: Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)
-        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
-        shell: bash
-        env:
-          HELPER_DIR: ${{ matrix.helper_dir }}
-        run: |
-          set -euo pipefail
-          pip install setuptools
-          node node_modules/electron/install.js
-          node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
-          npm run build
-          A=out/main/helper/target
-          mkdir -p "$A/$HELPER_DIR" "$A/helper-manifest" "$A/release"
-          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/$HELPER_DIR/aicc-helper"
-          cp helper/target/helper-manifest/manifest.json "$A/helper-manifest/manifest.json"
-          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/release/aicc-helper"
-          codesign --verify --strict "$A/$HELPER_DIR/aicc-helper"
-          codesign --verify --strict "$A/release/aicc-helper"
-
-      - name: Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)
-        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
-        shell: bash
-        env:
-          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
-        run: npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json
-
-      - name: Fail the app machine check when Playwright retried it, or a test did not pass
-        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
+      # The account and the key come after every module check, which do not
+      # expect them; the app check, as on Linux, runs after them. What these
+      # cannot reach, as on Linux: the app's dialog itself (the checks answer
+      # in its place), a host that offers keyboard-interactive sign-in only,
+      # and a packaged app (the release dry run): the Keychain item here is
+      # made and read by the npm Electron under Playwright, never by the
+      # signed app in a user's own login keychain.
       - name: Provision a password sshd beside it on the Mac (macos-arm64 entry)
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
@@ -4214,6 +4184,121 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$PORT" "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        with:
+          python-version: '3.12'
+
+      - name: Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          HELPER_DIR: ${{ matrix.helper_dir }}
+        run: |
+          set -euo pipefail
+          pip install setuptools
+          node node_modules/electron/install.js
+          node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
+          npm run build
+          A=out/main/helper/target
+          mkdir -p "$A/$HELPER_DIR" "$A/helper-manifest" "$A/release"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/$HELPER_DIR/aicc-helper"
+          cp helper/target/helper-manifest/manifest.json "$A/helper-manifest/manifest.json"
+          cp "helper/target/$HELPER_DIR/aicc-helper" "$A/release/aicc-helper"
+          codesign --verify --strict "$A/$HELPER_DIR/aicc-helper"
+          codesign --verify --strict "$A/release/aicc-helper"
+
+      # The Keychain the app machine check's saved password uses (lane L7
+      # part 2c). A keychain of the run's, its password made here, masked
+      # before anything prints, and given to `security` on standard input
+      # only (`security -i`), never on a command line and never kept: once
+      # made and unlocked it is not needed again. It locks itself only after
+      # two hours idle (the job's timeout is 40 minutes), and it is made the
+      # account's default keychain, as a signed-in user's login keychain is,
+      # so Electron's storage keeps its key there with nothing asked. It is
+      # also the only keychain in the account's search list for the check, so
+      # no search of the app's reaches the runner's login keychain, whose lock
+      # the run does not control (a locked keychain searched could ask for its
+      # password, with no one to answer). The account's default and search
+      # list are kept here; the step after the check's verdict, which always
+      # runs, puts them back and deletes the keychain. The spec gives the
+      # app's own home (a folder of the run's) the same default and list.
+      - name: Make a keychain of the run's, as the account's default, for the app machine check (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-app-keychain
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$K"
+          security default-keychain -d user > "$K/default.before" 2>/dev/null || : > "$K/default.before"
+          security list-keychains -d user > "$K/search-list.before"
+          kp=$(openssl rand -hex 24); echo "::add-mask::$kp"
+          printf 'create-keychain -p "%s" "%s"\n' "$kp" "$K/app.keychain-db" | security -i >/dev/null 2>&1
+          printf 'unlock-keychain -p "%s" "%s"\n' "$kp" "$K/app.keychain-db" | security -i >/dev/null 2>&1
+          unset kp
+          [ -f "$K/app.keychain-db" ] || { echo "::error::the run's keychain was not made"; exit 1; }
+          security set-keychain-settings -u -t 7200 "$K/app.keychain-db"
+          security list-keychains -d user -s "$K/app.keychain-db"
+          security default-keychain -d user -s "$K/app.keychain-db"
+          security show-keychain-info "$K/app.keychain-db" || { echo "::error::the run's keychain is locked"; exit 1; }
+          now=$(security default-keychain -d user | tr -d ' "')
+          [ "$now" = "$K/app.keychain-db" ] || { echo "::error::the account's default keychain is $now, not the run's"; exit 1; }
+          searched=$(security list-keychains -d user | tr -d ' "')
+          [ "$searched" = "$K/app.keychain-db" ] || { echo "::error::the account's search list is not the run's keychain alone: $searched"; exit 1; }
+          echo "the account's default keychain for the run: $now (it was: $(tr -d ' "' < "$K/default.before"))"
+          echo "its search list for the run:"
+          security list-keychains -d user
+
+      - name: Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7 and a saved password)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_APP_PASSWORD_PORT: '2223'
+          REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
+          REMOTE_APP_PASSWORD_USER: aiccpw
+          REMOTE_APP_KEYCHAIN: ${{ runner.temp }}/aicc-app-keychain/app.keychain-db
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail the app machine check when Playwright retried it, or a test did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # The runner starts bash with -e on, which `set -u` leaves on: `set +e`
+      # comes first, so one line that fails cannot stop this clean-up before
+      # the account's default keychain is put back and the run's is deleted.
+      - name: Put the account's default keychain and search list back, and delete the run's (macos-arm64 entry, always)
+        if: ${{ always() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          K: ${{ runner.temp }}/aicc-app-keychain
+        run: |
+          set +e -uo pipefail
+          if [ -f "$K/search-list.before" ]; then
+            list=()
+            while IFS= read -r l; do l=${l#*\"}; l=${l%\"*}; [ -n "$l" ] && list+=("$l"); done < "$K/search-list.before"
+            security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"
+          fi
+          if [ -s "$K/default.before" ]; then
+            was=$(head -n 1 "$K/default.before"); was=${was#*\"}; was=${was%\"*}
+            security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"
+          fi
+          if [ -f "$K/app.keychain-db" ]; then
+            security delete-keychain "$K/app.keychain-db" || echo "::warning::the run's keychain was not deleted"
+          fi
+          rm -rf -- "${K:?}"
+          echo "the account's default keychain now:"
+          security default-keychain -d user
+          echo "its search list now:"
+          security list-keychains -d user
+
       # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty and better-sqlite3 for Electron's ABI,
       # so it must load neither: a later import of either would fail it with an
       # ABI error that reads as a product bug. The pin test walks the live
@@ -4267,10 +4352,11 @@ jobs:
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
-            if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
+            if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
+            if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
             if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
             echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
-            echo '- not proved on a Mac entry: the read of a saved password from the Keychain by the app (the password check gives the askpass its password itself, and the real app under Playwright runs with a mock keychain)'
+            if [ "$LEG" = macos-arm64 ]; then echo "- not on a Mac entry: the packaged, signed app's own Keychain item in a user's login keychain (the app check's item is made and read by the npm Electron under Playwright, in a keychain of the run's; the packaged app's stays with the pre-stable pass on a real Mac)"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings
