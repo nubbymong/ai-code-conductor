@@ -271,8 +271,12 @@ mod win {
     /// the copy starts, and std's `Command` takes a lock of its own for that
     /// moment that this code cannot take. A child another thread started then
     /// would inherit that end and keep the pipe open, and the starter would
-    /// lose the copy's words if it failed before it was ready. The only
-    /// caller, `hold --detach`, starts nothing else.
+    /// lose the copy's words if it failed before it was ready. Its two
+    /// callers keep to this. `hold --detach` starts nothing else (its reader
+    /// thread starts after the call). The self-test's job reading
+    /// (`selftest::job_reading`, from `cmd_selftest`) calls it first, before
+    /// `end_children_with_selftest` and before the self-test starts a child
+    /// or a thread of its own, and has the copy ended before it goes on.
     pub fn spawn_detached(program: &Path, args: &[String], dir: &Path) -> io::Result<Detached> {
         let mut words = vec![program.to_string_lossy().into_owned()];
         words.extend(args.iter().cloned());
