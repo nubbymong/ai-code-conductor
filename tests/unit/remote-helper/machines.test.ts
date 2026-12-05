@@ -1572,3 +1572,35 @@ describe('a machine where neither CLI is found', () => {
     expect(REMOTE_NO_CLI_NOTE).not.toContain(String.fromCharCode(0x2014))
   })
 })
+
+// 2.1.3-beta.30 (plan lane L1; planning #492): a Windows record's Codex path is
+// a Windows path, as its other host paths are (host-flavour.ts); the rest of
+// what a Windows record holds is machines-windows-record.test.ts's.
+describe('a Windows record\'s Codex is read with the Windows path rules', () => {
+  const WIN_REC = {
+    did: 'b'.repeat(32), host: 'win.lan', port: 22, user: 'dev', label: 'Win box', addedAt: 1, os: 'Windows', arch: 'AMD64',
+    home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows',
+  }
+  const listOf = (rec: Record<string, unknown>): RemoteMachineRecord[] => {
+    const store = { value: { v: 1, installId: 'f'.repeat(32), machines: [rec] } as unknown, read: () => store.value, write: (v: unknown) => { store.value = v } }
+    return new RemoteMachines({ runner: new FakeSsh({ answer: () => ({ code: 1 }) }), store, bundled: async () => ({ ok: false, why: 'none' }), inUse: () => 0, log: () => {} }).list()
+  }
+
+  it('a Windows path reads; a POSIX one, or one written with /, is dropped and the record still reads', () => {
+    const codex = { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' }
+    expect(listOf({ ...WIN_REC, codex })[0].codex).toEqual(codex)
+    for (const path of ['/usr/bin/codex', 'C:/Users/dev/codex.cmd', 'C:\\Users\\dev\\codex.cmd.']) {
+      const [rec] = listOf({ ...WIN_REC, codex: { ...codex, path } })
+      expect(rec, path).toBeDefined()
+      expect(rec.codex, path).toBeUndefined()
+    }
+  })
+
+  it('a POSIX record\'s Codex path is read as before: a Windows path there is dropped', () => {
+    const posix = { ...WIN_REC, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', path: '/usr/bin', helper: { ...WIN_REC.helper, path: 'linux-x64/aicc-helper' }, flavour: undefined }
+    expect(listOf({ ...posix, codex: { path: '/usr/bin/codex', version: null } })[0].codex).toEqual({ path: '/usr/bin/codex', version: null })
+    expect(listOf({ ...posix, codex: { path: 'C:\\Users\\dev\\codex.cmd', version: null } })[0].codex).toBeUndefined()
+  })
+})

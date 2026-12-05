@@ -128,6 +128,7 @@ import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
+import { hostHelperOs } from './host-flavour'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -1563,7 +1564,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (r.code !== 0 && !r.open) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
-      try { held = line ? readRecord(JSON.parse(line), 'unix') : null } catch { held = null }
+      try { held = line ? readRecord(JSON.parse(line), hostHelperOs(this.o.machine)) : null } catch { held = null }
       if (!held || held.session !== sid) this.failWith(`the session helper on ${host} started a holder whose record does not read`)
       // The kind it was asked for, by its record: a holder of the other kind
       // (one that would end by a clock the tab was told it has not, or one
@@ -1582,7 +1583,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const nonce = newNonce()
     const r = await runScript(this.o.runner, this.target, 'list', this.values(nonce))
     const line = readHashLine(r.stdout, nonce)?.state === 'ok' ? afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{')) : undefined
-    const listing = line ? readListing(line, 'unix') : null
+    const listing = line ? readListing(line, hostHelperOs(this.o.machine)) : null
     return listing?.sessions.find((s) => s.session === sid) ?? null
   }
 
@@ -1736,7 +1737,7 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       const conn = await HolderConnection.open({
         record,
-        os: 'unix',
+        os: hostHelperOs(this.o.machine),
         // The endpoint is on the host: the bridge, as this user there, connects to it.
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
@@ -1908,7 +1909,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.onAnchorLost = (why) => this.anchorLost(why)
     // Both launches a tab on an account may run are checked before anything starts.
     for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
-      const problem = checkLaunch(spec, 'unix')
+      const problem = checkLaunch(spec, hostHelperOs(o.machine))
       if (problem) throw new Error(`the launch cannot go through the session helper: ${problem.why}`)
     }
     this.profileId = o.account?.profileId

@@ -73,7 +73,8 @@ import {
   afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, targetProblem,
   type ExecResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
-import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId } from './manifest'
+import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
+import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
@@ -136,6 +137,30 @@ export interface RemoteMachineRecord {
   codex?: { path: string; version: string | null; models?: HostCodexModels }
   /** The exec's git there, its version (`2.43.0`); absent when it did not read. */
   git?: string
+  /** 2.1.3-beta.30 (plan lane L1; planning #492, ADR-030 D10): `windows`
+   *  for a Windows machine; absent: a POSIX one (Linux or a Mac), as every
+   *  record before. A Windows record's system (`os`) is `Windows`, and no
+   *  other record's is, so neither kind can reach the other's row of the
+   *  host table. Its host paths (home, shell, the CLIs, systemRoot) are
+   *  Windows paths (host-flavour.ts), and it keeps no Path: its `path` is
+   *  '' (plan C11: the program a session starts there gets the host
+   *  account's own environment, built on the machine). host-flavour.ts reads
+   *  it (hostFlavour, hostHelperOs). */
+  flavour?: HostFlavour
+  /** 2.1.3-beta.30, Windows only (plan C1): the ssh shell an exec there runs
+   *  in, its OpenSSH DefaultShell (none set: cmd.exe), as its last Check
+   *  read it. Always there on a Windows record. */
+  outerShell?: WindowsOuterShell
+  /** 2.1.3-beta.30, Windows only (plan step L4.4): whether a holder started
+   *  from an exec there left the ssh logon's job, as its last Check read it;
+   *  absent: not read. */
+  jobReading?: WindowsJobReading
+  /** 2.1.3-beta.30, Windows only (plan C11): its Windows folder (its
+   *  SystemRoot), as its last Check read it, a Windows path: cmd.exe for a
+   *  CLI's .cmd file there is `<systemRoot>\System32\cmd.exe`, never its
+   *  ComSpec. The one host value a Windows record keeps for its launches.
+   *  Always there on a Windows record. */
+  systemRoot?: string
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -163,11 +188,12 @@ function readHostCodexModels(v: unknown): HostCodexModels | null {
   return { version: o.version, models }
 }
 
-/** The record's Codex, read strictly; null when it names none or is off. */
-function readHostCodex(v: unknown): RemoteMachineRecord['codex'] | null {
+/** The record's Codex, read strictly; null when it names none or is off.
+ *  Its path is a host path of the record's flavour (2.1.3-beta.30). */
+function readHostCodex(v: unknown, flavour: HostFlavour): RemoteMachineRecord['codex'] | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
-  const p = hostPath(o.path, 4096)
+  const p = hostPath(o.path, 4096, flavour)
   if (!p) return null
   const version = typeof o.version === 'string' && RECORD_VERSION_RE.test(o.version) ? o.version : null
   const models = o.models === undefined ? null : readHostCodexModels(o.models)
@@ -309,10 +335,13 @@ const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 function hostText(v: unknown, max: number): string | null {
   return typeof v === 'string' && v.length > 0 && v.length <= max && !CONTROL.test(v) ? v : null
 }
-/** A host path: absolute, at most `max` bytes, no control or format character. */
-function hostPath(v: unknown, max = 1024): string | null {
+/** A host path: absolute, at most `max` bytes, no control or format character.
+ *  2.1.3-beta.30 (plan lane L1): absolute as its machine's flavour reads it
+ *  (host-flavour.ts hostPathIsAbsolute): a POSIX one starts with `/`, as
+ *  before; a Windows one is a drive path in its one strict form. */
+function hostPath(v: unknown, max = 1024, flavour: HostFlavour = 'posix'): string | null {
   const s = hostText(v, max)
-  return s && s.startsWith('/') && Buffer.byteLength(s, 'utf8') <= max ? s : null
+  return s && hostPathIsAbsolute(s, flavour) && Buffer.byteLength(s, 'utf8') <= max ? s : null
 }
 const LANG_RE = /^[A-Za-z0-9_.@-]{1,64}$/
 
@@ -327,32 +356,63 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
   if (!helper || typeof helper.version !== 'string' || typeof helper.sha256 !== 'string' || typeof helper.folder !== 'string') return null
   if (!/^[0-9a-f]{64}$/.test(helper.sha256) || !/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}$/.test(helper.folder)) return null
   if (!check || typeof check.at !== 'number' || typeof check.ok !== 'boolean') return null
-  const home = hostPath(r.home)
-  const shell = hostPath(r.shell, 4096)
-  const p = hostText(r.path, 32767)
-  if (!home || !shell || !p) return null
+  // 2.1.3-beta.30 (plan lane L1): a record with no flavour is a POSIX
+  // machine's, as every record before; a flavour this build does not know
+  // does not read.
+  const flavour: HostFlavour | null = r.flavour === undefined ? 'posix' : isHostFlavour(r.flavour) ? r.flavour : null
+  if (!flavour) return null
+  const windows = flavour === 'windows'
+  const home = hostPath(r.home, 1024, flavour)
+  const shell = hostPath(r.shell, 4096, flavour)
+  // A Windows record keeps no Path (plan C11): whatever its file holds there reads as ''.
+  const p = windows ? '' : hostText(r.path, 32767)
+  if (!home || !shell || p === null) return null
   // A record from before 2.1.3-beta.19 has no architecture's file named: its
   // system and architecture (Linux and x86_64 when it has none) give the row
   // (2.1.3-beta.29, plan section 5.2: both answers, never the architecture
   // alone).
   const os = hostText(r.os, 64) ?? 'Linux'
   const arch = hostText(r.arch, 64) ?? 'x86_64'
-  const file = HOST_HELPER_ROWS.find((row) => row.path === helper.path)?.path ?? hostHelperRow(os, arch)?.path ?? HOST_HELPER_ROWS[0].path
+  // 2.1.3-beta.30: a Windows record is a Windows machine's and only it, so
+  // neither kind of record can select the other's row of the host table.
+  if (windows !== (os === WINDOWS_SYSTEM)) return null
+  const own = windows ? readWindowsFields(r) : {}
+  if (!own) return null
+  // A Windows record names a Windows row's file, or none ('') where this
+  // build has no row for it (lane L3 adds them): never a POSIX row's.
+  const file = windows
+    ? ((HOST_HELPER_ROWS.find((row) => row.os === WINDOWS_SYSTEM && row.path === helper.path) ?? hostHelperRow(os, arch))?.path ?? '')
+    : HOST_HELPER_ROWS.find((row) => row.path === helper.path)?.path ?? hostHelperRow(os, arch)?.path ?? HOST_HELPER_ROWS[0].path
   return {
     did: r.did, host: r.host as string, port: r.port as number, user: r.user as string,
     label: hostText(r.label, 200) ?? `${r.user}@${r.host}`,
     addedAt: typeof r.addedAt === 'number' ? r.addedAt : 0,
     os, arch,
     home, shell, shellIsSh: r.shellIsSh === true,
-    claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096),
+    claudePath: r.claudePath === null ? null : hostPath(r.claudePath, 4096, flavour),
     ...(r.claudePath !== null && typeof r.claudeVersion === 'string' && RECORD_VERSION_RE.test(r.claudeVersion) ? { claudeVersion: r.claudeVersion } : {}),
     path: p, lang: typeof r.lang === 'string' && LANG_RE.test(r.lang) ? r.lang : null,
     helper: { path: file, version: helper.version, sha256: helper.sha256, folder: helper.folder },
     check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
-    ...readReviewFields(r),
+    ...readReviewFields(r, flavour),
+    ...own,
   }
+}
+
+/** The system a Windows record names (manifest.ts HostSystem). */
+const WINDOWS_SYSTEM: HostSystem = 'Windows'
+
+/** 2.1.3-beta.30 (plan lane L1): a Windows record's own fields, read
+ *  strictly: its outer shell and its Windows folder must read, or the
+ *  record does not (null); a job reading that does not read is left out,
+ *  as one not read. A POSIX record's are never read. */
+function readWindowsFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'jobReading' | 'systemRoot'> | null {
+  if (!isWindowsOuterShell(r.outerShell)) return null
+  const systemRoot = hostPath(r.systemRoot, 260, 'windows')
+  if (!systemRoot) return null
+  return { flavour: 'windows', outerShell: r.outerShell, ...(isWindowsJobReading(r.jobReading) ? { jobReading: r.jobReading } : {}), systemRoot }
 }
 
 /** A time a record keeps: a whole number of ms after the epoch. */
@@ -373,8 +433,8 @@ function readSystemFields(r: Record<string, unknown>, checkAt: number, checkOk: 
 
 /** 2.1.3-beta.21: a record's Codex and git fields, read strictly; each one
  *  off is left out. */
-function readReviewFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'codex' | 'git'> {
-  const codex = readHostCodex(r.codex)
+function readReviewFields(r: Record<string, unknown>, flavour: HostFlavour): Pick<RemoteMachineRecord, 'codex' | 'git'> {
+  const codex = readHostCodex(r.codex, flavour)
   const git = typeof r.git === 'string' && /^\d{1,6}\.\d{1,6}(?:\.\d{1,6}){0,2}$/.test(r.git) ? r.git : null
   return { ...(codex ? { codex } : {}), ...(git ? { git } : {}) }
 }
@@ -950,7 +1010,7 @@ export class RemoteMachines {
     const hash = readHashLine(listed.stdout, nonce)
     if (hash?.state === 'ok') {
       const line = afterHashLine(listed.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
-      const listing = line ? readListing(line, 'unix') : null
+      const listing = line ? readListing(line, hostHelperOs(m)) : null
       if (!listing) return { ok: false, message: `The session helper on ${m.host} did not list its sessions, so nothing was removed.` }
       if (listing.sessions.length > 0) return { ok: false, message: MACHINE_TEXT.holds(listing.sessions.length) }
     }

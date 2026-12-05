@@ -127,6 +127,15 @@
  * Terminal only tab's container entry alone is the app's composed entry,
  * which calls sudo by name or none, so the usual path would type nothing.
  *
+ * 2.1.3-beta.30 (plan lane L1; planning #492): two reasons a tab on a
+ * Windows machine keeps the usual path are named here, ahead of the rules
+ * that give them, so the lanes that add those rules share one set of words.
+ * No rule gives either yet: `windowsSudo` (plan step L6.5), a config that
+ * saves a sudo password and has a post-connect command of its own on a
+ * Windows machine, whose sudo answer is an sh function the Windows wrappers
+ * do not have; `windowsShell` (plan C1, section 12 and question Q8), a
+ * Windows machine whose ssh shell is one held by name in this build.
+ *
  * This file imports nothing of Electron.
  */
 import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
@@ -263,6 +272,20 @@ export const ROUTE_WHY = {
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
   windowsHost: 'its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview',
+  /** 2.1.3-beta.30 (plan step L6.5; named by lane L1, given by no rule
+   *  yet): on a Windows machine, a config that saves a sudo password and
+   *  has a post-connect command of its own, whether or not the command
+   *  names sudo: the session helper's answer to sudo is an sh function
+   *  (session.ts SUDO_STEP), which the cmd.exe and PowerShell wrappers do
+   *  not have, and the usual path types the saved password at the prompt.
+   *  Never given to a helper-only tab or a kept one, which go through the
+   *  helper all the same (as sudoNotByName). */
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path types the saved password at the prompt)',
+  /** 2.1.3-beta.30 (plan C1, section 12 and question Q8; named by lane L1,
+   *  given by no rule yet): a Windows machine whose ssh shell (its OpenSSH
+   *  DefaultShell, as its last Check read it: machines.ts outerShell) is one
+   *  the session helper does not run through in this build, held by name. */
+  windowsShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
   noHelper: 'this build of the app carries no session helper for its machine\'s system and architecture',
@@ -282,6 +305,9 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
   /** planning #488's review: never given to a helper-only tab (it goes
    *  through the helper all the same), worded for one all the same. */
   sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
+  /** 2.1.3-beta.30: never given to a helper-only tab (it goes through the
+   *  helper all the same), worded for one all the same. */
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview',
 }
 
 /** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
@@ -309,6 +335,8 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsHost: 'point its config at a Linux or Mac machine, then Restart',
+  windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
+  windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
   noHelper: 'use a machine whose system and architecture this build carries a session helper for',

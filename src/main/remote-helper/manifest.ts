@@ -84,13 +84,27 @@ async function readManifest(file: string): Promise<{ ok: true; json: unknown } |
  *
  * The Linux-only names of before this table, by architecture alone, are gone
  * (plan step L7.2): every caller reads these.
+ *
+ * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6; planning
+ * #492 and #530): the types name a Windows system and its two rows,
+ * `windows-x64` and `windows-arm64`, each found by the Windows probe's
+ * system and architecture answers (`AMD64`, `ARM64`), by equality, as
+ * above. A row names its own helper file (`aicc-helper` for every row
+ * before, so each keeps its path; a Windows row's ends in `.exe`) and may
+ * carry more files beside it (a Windows row's two console files), each
+ * checked as the helper is: a console library has the same header as a
+ * program. A Windows file is checked by its PE header (`pe64`). The two
+ * rows themselves, with their files, are lane L3's (step L3.1): until then
+ * the table holds the four rows above, and no Windows machine has a row.
  * ------------------------------------------------------------------------- */
 
-/** A row's id: its folder under resources/helper (`<id>/aicc-helper`). */
-export type HostRowId = 'linux-x64' | 'linux-arm64' | 'darwin-arm64' | 'darwin-x64'
+/** A row's id: its folder under resources/helper (`<id>/<its helper file>`). */
+export type HostRowId = 'linux-x64' | 'linux-arm64' | 'darwin-arm64' | 'darwin-x64' | 'windows-x64' | 'windows-arm64'
 
-/** A system a row is for, as `uname -s` names it. */
-export type HostSystem = 'Linux' | 'Darwin'
+/** A system a row is for, as the host names it: `uname -s` on a POSIX
+ *  machine; `Windows` for a Windows one, the Windows probe's fixed answer
+ *  (2.1.3-beta.30, plan C4). */
+export type HostSystem = 'Linux' | 'Darwin' | 'Windows'
 
 /** A host's two answers as it gave them: its system (`uname -s`) and its
  *  architecture (`uname -m`). A machine's record satisfies it: the record
@@ -106,28 +120,48 @@ export interface HostPair {
  *  - `elf32-arm-hard-float`: a 32-bit little-endian ELF file for `machine`
  *    (ARM, 40) whose flags word says EABI version 5 and the hard-float ABI;
  *  - `mach-o`: a thin 64-bit Mach-O executable for `cpu` that carries a code
- *    signature. */
+ *    signature;
+ *  - `pe64` (2.1.3-beta.30, plan lane L1): a 64-bit Windows program or
+ *    library (PE32+) whose header names `machine`: 0x8664 for x64, 0xAA64
+ *    for arm64. A program and a library have the same header, so a row's
+ *    console library is checked by it too. */
 export type HostFileCheck =
   | { readonly kind: 'elf64'; readonly machine: number }
   | { readonly kind: 'elf32-arm-hard-float'; readonly machine: number }
   | { readonly kind: 'mach-o'; readonly cpu: number }
+  | { readonly kind: 'pe64'; readonly machine: number }
 
 /** One row of the host table: a system, the architecture answers it takes,
- *  and the one helper file for them. */
+ *  the helper file for them, and (from 2.1.3-beta.30) any files that go
+ *  beside it. */
 export interface HostHelperRow {
   readonly id: HostRowId
-  /** The system, as `uname -s` names it. */
+  /** The system, as the host names it (HostSystem). */
   readonly os: HostSystem
-  /** Every `uname -m` answer the row takes, each compared by equality. */
+  /** Every architecture answer the row takes (`uname -m`; on Windows the
+   *  probe's), each compared by equality. */
   readonly arches: readonly string[]
   /** How the app names it to the user. */
   readonly name: string
-  /** Its path in the manifest, and under resources/helper: `<id>/aicc-helper`. */
+  /** Its helper's path in the manifest, and under resources/helper:
+   *  `<id>/<its file>`, `<id>/aicc-helper` for every row before
+   *  2.1.3-beta.30 (hostRow). */
   readonly path: string
   /** Where a dev run finds it. */
   readonly dev: string
-  /** What its file must be. */
+  /** What its file must be, and (2.1.3-beta.30) each of its extra files. */
   readonly check: HostFileCheck
+  /** 2.1.3-beta.30 (plan lane L1, C6): the files the row carries beside its
+   *  helper, each with its path in the manifest and under resources/helper
+   *  (`<id>/<its path in the row's folder>`) and where a dev run finds it:
+   *  a Windows row's two console files, `conpty/conpty.dll` and
+   *  `conpty/OpenConsole.exe`, which go beside the helper on the machine.
+   *  Each must be of the row's kind (`check`). Absent: the helper alone, as
+   *  for every row before. Lane L1 only types them: readBundledHostHelper
+   *  reads a row's helper alone, and reading these three files with their
+   *  hashes is for lane L3 (step L3.1) or L5 (step L5.3), whichever the
+   *  orchestrator assigns. */
+  readonly extraFiles?: ReadonlyArray<{ readonly path: string; readonly dev: string }>
   /** A vendor ships its assistant CLI for this system. False for a system no
    *  vendor builds for: a machine there runs plain terminals through the
    *  helper (plan D7). No row of the table is false while the 32-bit ARM
@@ -135,8 +169,24 @@ export interface HostHelperRow {
   readonly vendorCli: boolean
 }
 
-function hostRow(row: Omit<HostHelperRow, 'path'>): HostHelperRow {
-  return Object.freeze({ ...row, path: `${row.id}/aicc-helper`, arches: Object.freeze([...row.arches]), check: Object.freeze({ ...row.check }) })
+/** A row as the table writes it: its helper's file name in its folder
+ *  (`file`; absent: `aicc-helper`, which every row before 2.1.3-beta.30
+ *  takes, so each keeps its path) and the files beside it, each by its path
+ *  in that folder (`extraFiles`). hostRow makes their manifest paths. */
+type HostRowSpec = Omit<HostHelperRow, 'path' | 'extraFiles'> & {
+  readonly file?: string
+  readonly extraFiles?: ReadonlyArray<{ readonly file: string; readonly dev: string }>
+}
+
+function hostRow(row: HostRowSpec): HostHelperRow {
+  const { file = 'aicc-helper', extraFiles, ...rest } = row
+  return Object.freeze({
+    ...rest,
+    path: `${row.id}/${file}`,
+    arches: Object.freeze([...row.arches]),
+    check: Object.freeze({ ...row.check }),
+    ...(extraFiles ? { extraFiles: Object.freeze(extraFiles.map((f) => Object.freeze({ path: `${row.id}/${f.file}`, dev: f.dev }))) } : {}),
+  })
 }
 
 /** The host table, in its fixed order. The two Linux rows keep the paths and
@@ -151,8 +201,9 @@ export const HOST_HELPER_ROWS: readonly HostHelperRow[] = Object.freeze([
 
 /** The row of a host's system and architecture, as the host gave them, or
  *  null when the table has none (`armv6l`, `armv7l`, a BSD, an empty
- *  answer). Both are compared by equality only: the host's text selects a row
- *  and never forms a path. */
+ *  answer; and, until lane L3 adds their rows, any Windows machine). Both
+ *  are compared by equality only: the host's text selects a row and never
+ *  forms a path. */
 export function hostHelperRow(os: unknown, arch: unknown): HostHelperRow | null {
   for (const row of HOST_HELPER_ROWS) if (row.os === os && row.arches.some((a) => a === arch)) return row
   return null
@@ -180,6 +231,30 @@ function elf32ArmHardFloat(bytes: Buffer, machine: number): boolean {
   if (bytes.readUInt16LE(18) !== machine) return false
   const flags = bytes.readUInt32LE(36)
   return flags >>> 24 === 5 && (flags & 0x400) !== 0
+}
+
+/** The PE signature (`PE\0\0`) and PE32+'s optional header magic. */
+const PE_SIGNATURE = 0x00004550
+const PE32_PLUS = 0x20b
+/** PE32+'s optional header up to its data directories, in bytes. */
+const PE32_PLUS_OPTIONAL_MIN = 112
+
+/** A 64-bit Windows program or library (PE32+) whose header names
+ *  `machine`, read from fixed offsets only: at least the 64-byte DOS header,
+ *  with `MZ` at 0 and at 0x3c the PE header's offset, which is past the DOS
+ *  header; there the signature `PE\0\0`, the machine type (+4), the
+ *  optional header's size (+20, at least PE32+'s 112 bytes before its data
+ *  directories, all of them inside the file), and its magic (+24, 0x20b).
+ *  A PE32 file (0x10b), a DOS program, an ELF or a Mach-O file, and a file
+ *  cut short anywhere before the end of that header are refused. */
+function peFor(bytes: Buffer, machine: number): boolean {
+  if (bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) return false
+  const pe = bytes.readUInt32LE(0x3c)
+  if (pe < 64 || pe + 24 + PE32_PLUS_OPTIONAL_MIN > bytes.length) return false
+  if (bytes.readUInt32LE(pe) !== PE_SIGNATURE || bytes.readUInt16LE(pe + 4) !== machine) return false
+  const optional = bytes.readUInt16LE(pe + 20)
+  if (optional < PE32_PLUS_OPTIONAL_MIN || pe + 24 + optional > bytes.length) return false
+  return bytes.readUInt16LE(pe + 24) === PE32_PLUS
 }
 
 const MH_MAGIC_64 = 0xfeedfacf
@@ -222,13 +297,16 @@ function machoFor(bytes: Buffer, cpu: number): boolean {
 }
 
 /** Whether `bytes` is the file `row` may hand out (row.check), read from fixed
- *  offsets only. The static rule (no program interpreter, no shared library)
- *  is the packaging check's (scripts/verify-bundled-helper.mjs). */
+ *  offsets only: its helper, or (2.1.3-beta.30) one of its extra files. The
+ *  static rule (no program interpreter, no shared library) is the packaging
+ *  check's (scripts/verify-bundled-helper.mjs); a Windows file's imports are
+ *  scripts/check-pe-imports.mjs's. */
 export function hostHelperFileFits(bytes: Uint8Array, row: HostHelperRow): boolean {
   const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const check = row.check
   if (check.kind === 'elf64') return elfFor(b, check.machine)
   if (check.kind === 'elf32-arm-hard-float') return elf32ArmHardFloat(b, check.machine)
+  if (check.kind === 'pe64') return peFor(b, check.machine)
   return machoFor(b, check.cpu)
 }
 
