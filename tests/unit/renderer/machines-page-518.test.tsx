@@ -372,7 +372,7 @@ describe('another machine\'s sessions', () => {
 })
 
 describe('other machines\' cards (section 9 items 6 to 8)', () => {
-  it('stack full width, each a card with its mark, its facts on one line with the helper\'s version, Check and Remove as line buttons', async () => {
+  it('stack full width, each a card with its mark, its helper\'s version on its line of what runs there, Check and Remove as line buttons', async () => {
     await openSection(remoteState({ machines: [machine, { ...machine, did: 'e'.repeat(32), label: 'Rocky', kind: 'linux' as const, inUse: 0 }] }), { machines: [] })
     const list = q('[data-testid="remote-machine-list"]')!
     expect(list.className).toContain('flex-col')
@@ -389,7 +389,9 @@ describe('other machines\' cards (section 9 items 6 to 8)', () => {
     }
     const facts = q('[data-testid="remote-machine-helper"]', cards[0])!
     expect(facts.textContent).toBe('Helper 0.4.1')
-    expect(facts.closest('.machine-facts')).toBe(q('[data-testid="remote-machine-address"]', cards[0])!.closest('.machine-facts'))
+    // 2.1.3-beta.30 (screens S3/S4): the address beside the name, not on a facts line; the helper on the line after the system's.
+    expect(q('[data-testid="remote-machine-address"]', cards[0])!.closest('.machine-facts')).toBeNull()
+    expect(facts.closest('.machine-facts')!.previousElementSibling).toBe(q('[data-testid="remote-machine-system"]', cards[0])!.closest('.machine-facts'))
     // No raised section around them.
     expect(q('[data-testid="remote-machines"]')!.style.background).toBe('')
   })
