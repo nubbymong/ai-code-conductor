@@ -27,19 +27,17 @@
  */
 import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
-import { launchFailure, launchHash, type RemoteMachineRecord } from './machines'
+import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostHelperOs } from './host-flavour'
-import type { ScriptHost } from './host-scripts'
 import { LABEL_RE } from './scripts'
 import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
 
 /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
  *  `m`'s execs name (host-scripts.ts ScriptHost), as its Check's execs name
- *  it (machines.ts): its flavour and, on a Windows machine, its outer shell,
- *  so a Windows machine runs the Windows table's script, never the sh one. */
-export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
-  return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
-}
+ *  it, so a Windows machine runs the Windows table's script, never the sh
+ *  one. Lane L6's second fix round (review NIT F12): machines.ts's own
+ *  function, the one definition, re-exported for this file's importers. */
+export { scriptHostOf }
 
 /** Whether a holder runs until it is ended (its record's `lifetime`), not by an away clock. */
 export const untilEnded = (r: HolderRecord): boolean => r.lifetime === 'until-ended'

@@ -34,7 +34,8 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ChildProcess } from 'child_process'
-import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { scriptHostOf as keptScriptHostOf } from '../../../src/main/remote-helper/kept'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
@@ -560,5 +561,31 @@ describe('the small readers', () => {
   it('every Windows script the provision runs is in the table (no sh script reaches a Windows machine)', () => {
     const used: WindowsScriptName[] = ['probe', 'install', 'commit', 'discard', 'version', 'selftest', 'list', 'sweep', 'remove']
     for (const s of used) expect(WINDOWS_SCRIPT_NAMES).toContain(s)
+  })
+
+  // Lane L6's second fix round: one script host for every exec (review NIT
+  // F12: kept.ts's is machines.ts's own), and the Codex model read from the
+  // machine's own table (review MINOR F6): a Windows record is refused
+  // before any exec while that table has no `cliread` (L8.2), never sent
+  // the sh text; a POSIX record runs the sh one, as before.
+  it('one script host: kept.ts\'s is machines.ts\'s; the Codex model read runs from the record\'s own table', async () => {
+    const record = (): RemoteMachineRecord => ({
+      did: 'd'.repeat(32), host: 'render.lan', port: 22, user: 'dev', label: 'render-box', addedAt: 1, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev',
+      shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
+      helper: { path: WIN_X64.path, version: '0.1.0', sha256: WIN_X64.sha256, folder: WIN_X64.folder }, check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'pwsh', systemRoot: 'C:\\Windows',
+    })
+    expect(keptScriptHostOf).toBe(scriptHostOf)
+    expect(scriptHostOf(record())).toEqual({ flavour: 'windows', outerShell: 'pwsh' })
+    expect(scriptHostOf({})).toEqual({ flavour: 'posix' })
+    const reviewer = { program: 'codex', modelListRead: { words: ['debug', 'models', '--bundled'], configVariable: 'CODEX_HOME' }, parseModelList: () => [{ id: 'gpt-x', label: 'GPT X' }] }
+    const target = { host: 'render.lan', port: 22, user: 'dev' }
+    type Reads = { readCodexModels(t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer): Promise<unknown> }
+    const ssh = new Ssh(() => ({ code: 1 }))
+    const m = machines(ssh) as unknown as Reads
+    expect(await m.readCodexModels(target, record(), 'f'.repeat(32), '0.1.0', reviewer)).toBeNull()
+    expect(ssh.calls).toEqual([])
+    expect(logs.join('\n')).toContain('the Codex model list there was not read (remote-helper script cliread has no Windows script in this build (L8.2))')
+    await m.readCodexModels(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer)
+    expect(ssh.scripts()).toEqual(['cliread'])
   })
 })

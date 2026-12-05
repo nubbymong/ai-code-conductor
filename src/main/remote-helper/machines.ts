@@ -508,8 +508,12 @@ function bundledLaunchHash(h: BundledHostHelper): string {
 }
 
 /** The script host a machine's execs name (host-scripts.ts): its flavour
- *  and, on a Windows machine, its outer shell. */
-function scriptHost(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
+ *  and, on a Windows machine, its outer shell, so a Windows machine runs
+ *  the Windows table's script, never the sh one. Lane L6's second fix round
+ *  (review NIT F12): the one definition; kept.ts re-exports it for the
+ *  execs of a tab, the kept list, the host reads and the accounts (it
+ *  imports this file already, so this file does not import it back). */
+export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
   return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
 }
 
@@ -1247,7 +1251,7 @@ export class RemoteMachines {
     const install = this.installId()
     // The holders first: a session still held there keeps the folder.
     const nonce = newNonce()
-    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, launchHash(m)], { host: scriptHost(m) })
+    const listed = await runScript(this.deps.runner, target, 'list', [nonce, m.did, install, m.helper.folder, launchHash(m)], { host: scriptHostOf(m) })
     const failed = this.sshFailed(m.host, listed)
     // 2.1.3-beta.20 section 5: marked, so the card asks again in the
     // not-answering words, with Remove anyway (`forget`).
@@ -1270,7 +1274,7 @@ export class RemoteMachines {
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
     }
-    const removed = await this.runRemove(target, m.did, install, scriptHost(m))
+    const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
     this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
@@ -1576,7 +1580,7 @@ export class RemoteMachines {
     if (codexPath) {
       // The model list is read only from a Codex this app can use, with the helper checked there.
       const usable = reviewer !== undefined && codexVersion !== null && !reviewer.tooOld(codexVersion)
-      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, did, install, codexVersion, reviewer) : null
+      const models = checked.ok && usable && reviewer ? await this.readCodexModels(target, record, install, codexVersion, reviewer) : null
       record.codex = { path: codexPath, version: codexVersion, ...(models ? { models } : {}) }
     }
     // 2.1.3-beta.25 phase 2 (fix round 1): either assistant passes it. A
@@ -1595,9 +1599,12 @@ export class RemoteMachines {
    * fresh, empty config folder there), read by the package's own reader
    * (ProviderRemoteReview.parseModelList), for `version`. Null, with one log
    * line, when it gives no list: a review there then takes no model by name.
-   * Never throws.
+   * Never throws. Lane L6's second fix round (review MINOR F6): run from
+   * machine `m`'s own table (scriptHostOf), so a Windows machine is refused
+   * before any exec while that table has no `cliread` (L8.2), never sent the
+   * sh text. It starts the CLI, not the helper, so it names no launch hash.
    */
-  private async readCodexModels(target: SshTarget, did: string, install: string, version: string, reviewer: ProviderRemoteReview): Promise<HostCodexModels | null> {
+  private async readCodexModels(target: SshTarget, m: Pick<RemoteMachineRecord, 'did' | 'flavour' | 'outerShell'>, install: string, version: string, reviewer: ProviderRemoteReview): Promise<HostCodexModels | null> {
     const nonce = newNonce()
     const no = (why: string): null => {
       this.deps.log(`[remote-helper] ${target.host}: the Codex model list there was not read (${why}); a review there takes no model by name until a Check reads it`)
@@ -1608,7 +1615,7 @@ export class RemoteMachines {
     if (!read || !parseList) return no('this CLI lists no models to read')
     let r: ExecResult
     try {
-      r = await runScript(this.deps.runner, target, 'cliread', [nonce, did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024 })
+      r = await runScript(this.deps.runner, target, 'cliread', [nonce, m.did, install, reviewer.program, read.words.join(','), read.configVariable], { stdoutMax: 2 * CLI_READ_MAX + 64 * 1024, host: scriptHostOf(m) })
     } catch (err) {
       return no((err as Error).message)
     }
