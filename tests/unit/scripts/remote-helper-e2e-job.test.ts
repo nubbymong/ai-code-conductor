@@ -2351,36 +2351,49 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // Its readings say what the app's command line holds, and what a bare Electron reads in the same session (the control).
     expect(spec).toContain("passwordStore: app.commandLine.getSwitchValue('password-store')")
     expect(spec).toContain('asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false)')
-    // The helper itself, with a stand-in for Electron's command line.
+  })
+
+  it('the helper takes away the loader\'s --password-store on every system, and on macOS its --use-mock-keychain too (or drops each when appended later), and no other switch, in Electron\'s main process only', () => {
+    // The two switches it takes away are the loader's own: Playwright appends both to every app it launches.
+    const loader = read('node_modules/playwright-core/lib/server/electron/loader.js')
+    for (const s of ['"--password-store=basic"', '"--use-mock-keychain"']) expect(loader, s).toContain(s)
+    // The helper itself, with a stand-in for Electron's command line, on the system `platform`.
     const helper = resolve(ROOT, 'tests/e2e/helpers/keep-store-choice.cjs')
     const req = createRequire(helper)
     const electronPath = req.resolve('electron')
-    const was = { type: (process as { type?: string }).type, electron: req.cache[electronPath] }
-    /** Load the helper in a process of `type` over a command line that holds `before`, then append the loader's switch and another; what it holds then. */
-    const run = (type: string | undefined, before: Record<string, string>) => {
+    const was = { type: (process as { type?: string }).type, platform: Object.getOwnPropertyDescriptor(process, 'platform'), electron: req.cache[electronPath] }
+    /** Load the helper on `platform`, in a process of `type`, over a command line that holds `before`, then append the loader's two switches and another; what it holds then. */
+    const run = (platform: string, type: string | undefined, before: Record<string, string>) => {
       const switches = new Map(Object.entries(before))
       const commandLine = {
         hasSwitch: (name: string) => switches.has(name),
         removeSwitch: (name: string) => { switches.delete(name) },
         appendSwitch: (name: string, value?: string) => { switches.set(name, value ?? '') },
       }
+      Object.defineProperty(process, 'platform', { ...was.platform, value: platform })
       ;(process as { type?: string }).type = type
       req.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { app: { commandLine } } } as never
       delete req.cache[helper]
       req(helper)
       const after = Object.fromEntries(switches)
       commandLine.appendSwitch('password-store', 'basic')
+      commandLine.appendSwitch('use-mock-keychain', '')
       commandLine.appendSwitch('disable-sync', '')
       return { after, then: Object.fromEntries(switches) }
     }
+    const LOADER = { 'password-store': 'basic', 'use-mock-keychain': '', 'no-first-run': '' }
     try {
-      // After the loader (the spec's order): the switch it appended is taken away; the others stay.
-      expect(run('browser', { 'password-store': 'basic', 'no-first-run': '' })).toEqual({ after: { 'no-first-run': '' }, then: { 'no-first-run': '', 'disable-sync': '' } })
-      // Before it: the switch is dropped when it is appended.
-      expect(run('browser', {})).toEqual({ after: {}, then: { 'disable-sync': '' } })
-      // Not Electron's main process: nothing changed.
-      expect(run(undefined, { 'password-store': 'basic' })).toEqual({ after: { 'password-store': 'basic' }, then: { 'password-store': 'basic', 'disable-sync': '' } })
+      // Linux, after the loader (the spec's order): its storage switch is taken away; the others stay (the mock keychain is a Mac switch).
+      expect(run('linux', 'browser', LOADER)).toEqual({ after: { 'use-mock-keychain': '', 'no-first-run': '' }, then: { 'use-mock-keychain': '', 'no-first-run': '', 'disable-sync': '' } })
+      // macOS, after the loader: the mock keychain is taken away too, so the app uses the Keychain as a user's start does.
+      expect(run('darwin', 'browser', LOADER)).toEqual({ after: { 'no-first-run': '' }, then: { 'no-first-run': '', 'disable-sync': '' } })
+      // Before the loader: each is dropped when it is appended.
+      expect(run('linux', 'browser', {})).toEqual({ after: {}, then: { 'use-mock-keychain': '', 'disable-sync': '' } })
+      expect(run('darwin', 'browser', {})).toEqual({ after: {}, then: { 'disable-sync': '' } })
+      // Not Electron's main process: nothing changed, on either system.
+      for (const p of ['linux', 'darwin']) expect(run(p, undefined, LOADER), p).toEqual({ after: LOADER, then: { ...LOADER, 'disable-sync': '' } })
     } finally {
+      if (was.platform) Object.defineProperty(process, 'platform', was.platform)
       ;(process as { type?: string }).type = was.type
       if (was.electron) req.cache[electronPath] = was.electron
       else delete req.cache[electronPath]
