@@ -78,18 +78,19 @@ export default defineConfig({
     // investigation every time it fires. 30s is still far below the point where
     // a genuinely hung test would go unnoticed.
     //
-    // Ten times that on Windows on Arm (the windows-11-arm CI runner, from
-    // 2.1.3-beta.30, plan step L10.7): there a Windows PowerShell start that
-    // runs a cmdlet from a module it loads on first use (Get-Acl, New-Object)
-    // costs about 20s, a fixed wait (run 47526288791 timed one start and
-    // Get-Acl at 22.5-23s, three times in a row, before and after compiling
-    // its assemblies ahead; a start running only .NET calls took under 1s in
-    // run 47528301969), and the real-rights tests start many. Run
-    // 47523237743: one SDDL read 0.35s on windows-2025 and 18.9s there;
-    // owner-only-folders-real.test.ts 88s on x64, with nine cases past 30s
-    // on Arm, each under 10s on x64. The tests' own reads load no module
-    // now; the product's do. The budget measured the runner, not the code.
-    testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 300_000 : 30_000,
+    // Four times that on Windows on Arm (the windows-11-arm CI runner, from
+    // 2.1.3-beta.30, plan step L10.7). There a Windows PowerShell start whose
+    // line runs a cmdlet by its bare name (Get-Acl, New-Object) or starts
+    // with a word that is no command (secret-ref-shell-parse.test.ts's unsafe
+    // lines) took about 20s, three times in a row, before and after compiling
+    // its assemblies ahead (run 47526288791); one running .NET calls, or
+    // naming the module (the app's Microsoft.PowerShell.Utility\New-Object),
+    // under 2s. The real-rights tests' own reads no longer do that (run
+    // 47530801883: owner-only-folders-real.test.ts 85s there, was 1173s),
+    // but secret-ref-shell-parse.test.ts must: 106s there against 22s on
+    // windows-2025, single cases up to 33s. With 120s every other case passed
+    // there in run 47524548245. The budget measures the runner, not the code.
+    testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,
     alias: {
       // Allow renderer store tests to import from src/renderer
       '@renderer': resolve(__dirname, 'src/renderer'),

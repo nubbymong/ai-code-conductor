@@ -65,15 +65,15 @@ What the CI runs on the lane branch found, and what changed for it:
   does not set it; an installer built that way must not ship.
 - The release/* test installer, run on a dispatch, tried to publish and failed for want of a
   token: it now packages with `--publish never`.
-- On windows-11-arm a Windows PowerShell start that runs a cmdlet from a module it loads on first
-  use (Get-Acl, New-Object) costs about 20 s; one running only .NET calls, under 1 s. Compiling
-  its assemblies ahead with ngen changed nothing, so that step was dropped. The real-rights tests
-  are run, not skipped: their own reads now load no module (`[IO.File]::GetAccessControl`, the
-  descriptor's own constructor), owner-only-folders-real's round 5 reads its 22 folders in one
-  start, and the test budget there is 300 s (vitest.config.ts); x64 and every other system keep
-  30 s. The product's own script loads one module (`Microsoft.PowerShell.Utility\New-Object`), so
-  on that runner the owner-only rule costs about 20 s a call; whether a real Windows on Arm PC
-  pays the same is not measured yet.
+- On windows-11-arm a Windows PowerShell start whose line runs a cmdlet by its bare name (Get-Acl,
+  New-Object) or starts with a word that is no command took about 20 s; one running .NET calls,
+  or naming the module as the app's owner-only script does (`Microsoft.PowerShell.Utility\New-Object`),
+  under 2 s. Compiling its assemblies ahead with ngen changed nothing, so that step was dropped.
+  The real-rights tests are run, not skipped: their own reads now name no bare cmdlet
+  (`[IO.File]::GetAccessControl`, the descriptor's own constructor) and owner-only-folders-real's
+  round 5 reads its 22 folders in one start (the file: 1173 s there before, 85 s after).
+  secret-ref-shell-parse.test.ts must run lines that start with no command, so the test budget
+  there is 120 s (vitest.config.ts); x64 and every other system keep 30 s.
 
 Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
 
