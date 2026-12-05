@@ -269,7 +269,7 @@ describe('importProblems: an x64 program that names its DLLs and no C runtime DL
   it('fails a window-manager DLL in the import table, and passes the same DLLs delay-loaded (2.1.3-beta.14 C6)', () => {
     // As CI built the capture mode at first: every mode loaded the three at start.
     expect(importProblems(readImports(buildPe({ imports: CAPTURE_HELPER_LOAD_TIME }).bytes))).toEqual([
-      `loads ${WINDOW_MANAGER_DLLS.join(', ')} before main, in every mode: only the capture mode calls the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when that mode runs. All its imports: ${CAPTURE_HELPER_LOAD_TIME.join(', ')}.`,
+      `loads ${WINDOW_MANAGER_DLLS.join(', ')} before main, in every mode: only the capture and clipboard modes call the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when one of those modes runs. All its imports: ${CAPTURE_HELPER_LOAD_TIME.join(', ')}.`,
     ])
     // Delay-loaded, as helper/.cargo/config.toml now links them: the fix.
     expect(importProblems(readImports(buildPe({ imports: STATIC_HELPER, delay: WINDOW_MANAGER_DLLS }).bytes))).toEqual([])
@@ -317,7 +317,7 @@ describe('main: the exit code CI acts on', () => {
     const loaded = run({ 'aicc-helper.exe': buildPe({ imports: CAPTURE_HELPER_LOAD_TIME }).bytes })
     expect(loaded.code).toBe(1)
     expect(loaded.out).toBe('')
-    expect(loaded.err).toBe(`[check-pe-imports] FAIL: aicc-helper.exe (PE32+, x64) loads ${WINDOW_MANAGER_DLLS.join(', ')} before main, in every mode: only the capture mode calls the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when that mode runs. All its imports: ${CAPTURE_HELPER_LOAD_TIME.join(', ')}.`)
+    expect(loaded.err).toBe(`[check-pe-imports] FAIL: aicc-helper.exe (PE32+, x64) loads ${WINDOW_MANAGER_DLLS.join(', ')} before main, in every mode: only the capture and clipboard modes call the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when one of those modes runs. All its imports: ${CAPTURE_HELPER_LOAD_TIME.join(', ')}.`)
     const delayed = run({ 'aicc-helper.exe': buildPe({ imports: STATIC_HELPER, delay: WINDOW_MANAGER_DLLS }).bytes })
     expect(delayed.code).toBe(0)
     expect(delayed.err).toBe('')

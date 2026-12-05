@@ -25,9 +25,11 @@
 // x64 runner can check the arm64 file.
 //
 // It also fails a program whose import table (not its delay-load table) names
-// a window-manager DLL (user32, gdi32, shcore; WINDOW_MANAGER_DLL): only the
-// helper's capture mode calls them, and helper/.cargo/config.toml delay-loads
-// them so that no other mode loads them at its start (2.1.3-beta.14 C6).
+// a window-manager DLL (user32, gdi32, shcore; WINDOW_MANAGER_DLL): only two of
+// the helper's modes call them (the capture mode, and from 2.1.3-beta.30 the
+// clipboard mode, which calls user32 alone, in its own short-lived process),
+// and helper/.cargo/config.toml delay-loads them so that no other mode loads
+// them at its start (2.1.3-beta.14 C6).
 //
 // scripts/verify-bundled-helper.mjs applies the same rules (importProblems) to
 // the packaged, signed copy of the helper.
@@ -50,7 +52,8 @@ import { fileURLToPath } from 'node:url'
 /**
  * A window-manager DLL: user32, gdi32 or shcore, by its own name or an API set
  * name that leads to it (api-ms-win-shcore-*, and the ntuser and gdi sets that
- * lead to user32 and gdi32). Only the helper's capture mode calls them, so
+ * lead to user32 and gdi32). Only the helper's capture mode (all three) and its
+ * clipboard mode (user32, since 2.1.3-beta.30) call them, so
  * helper/.cargo/config.toml delay-loads them: imported at load time, they would
  * load before main in every mode and make each helper process a
  * window-manager client at its start (2.1.3-beta.14 section C6).
@@ -225,7 +228,7 @@ export function importProblems(found, machine = X64) {
   // The import table only: a delay-loaded window-manager DLL is the fix.
   const windowManager = found.imports.filter(isWindowManagerDll)
   if (windowManager.length > 0) {
-    problems.push(`loads ${windowManager.join(', ')} before main, in every mode: only the capture mode calls the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when that mode runs. All its imports: ${all.join(', ')}.`)
+    problems.push(`loads ${windowManager.join(', ')} before main, in every mode: only the capture and clipboard modes call the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when one of those modes runs. All its imports: ${all.join(', ')}.`)
   }
   if (names.length === 0) problems.push('names no imported DLL, so this check would prove nothing about it.')
   if (found.machine !== machine) problems.push(`is built for ${machineName(found.machine)}, not ${machineName(machine)}, the machine type it is checked for.`)
