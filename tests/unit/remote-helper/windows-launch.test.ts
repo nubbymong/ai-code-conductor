@@ -252,3 +252,46 @@ describe('L6.2: a launch the holder cannot start on the bundled ConPTY starts on
     expect(field.launches()).toHaveLength(1)
   })
 })
+
+describe('L6.4: a plain or partner terminal on a Windows machine starts its own ssh shell (plan C7)', () => {
+  const CMD = 'C:\\Windows\\System32\\cmd.exe'
+
+  it('cmd.exe (its DefaultShell, or none set) from System32 under the record\'s SystemRoot, by itself, on the holder\'s own environment and the bundled ConPTY', () => {
+    const spec = remotePlainLaunchSpec(WINDOWS, { partner: false }, TERMINAL, '~\\work', 80, 24)
+    expect(spec.argv).toEqual([CMD])
+    expect(spec.line).toBeUndefined()
+    expect(spec.cwd).toBe('C:\\Users\\ops')
+    expect(spec.envBase).toBe('own')
+    expect(spec.conpty).toBe('bundled')
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+    // A SystemRoot with a space: still one program, no line.
+    expect(remotePlainLaunchSpec({ ...WINDOWS, systemRoot: 'D:\\Win Dows' }, { partner: false }, {}, undefined, 80, 24).argv).toEqual(['D:\\Win Dows\\System32\\cmd.exe'])
+  })
+
+  it('a partner opens in the session\'s folder there, by Windows\' rules', () => {
+    const spec = remotePlainLaunchSpec(WINDOWS, { partner: true }, TERMINAL, '~/my work/b\u00e9b\u00e9', 80, 24)
+    expect(spec.argv).toEqual([CMD])
+    expect(spec.cwd).toBe('C:\\Users\\ops\\my work\\b\u00e9b\u00e9')
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+  })
+
+  it('Windows PowerShell as the ssh shell: the record\'s own powershell.exe', () => {
+    const spec = remotePlainLaunchSpec({ ...WINDOWS, outerShell: 'powershell' }, { partner: false }, TERMINAL, undefined, 80, 24)
+    expect(spec.argv).toEqual([WINDOWS.shell])
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+  })
+
+  it('PowerShell 7 or Git Bash, whose path the record does not keep, or no ssh shell read, is refused with a sentence that names it', () => {
+    for (const [outerShell, name] of [['pwsh', 'PowerShell 7'], ['git-bash', 'Git Bash'], [undefined, 'not read']] as const) {
+      expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false }, TERMINAL, undefined, 80, 24), String(outerShell)).toThrow(`the record of win.lan does not keep where its ssh shell (${name}) is, so a terminal there does not start through the session helper in this preview`)
+    }
+    // A record whose shell is not Windows PowerShell's full path is not trusted as it.
+    expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell: 'powershell', shell: 'powershell.exe' }, { partner: false }, TERMINAL, undefined, 80, 24)).toThrow(/does not keep where its ssh shell \(Windows PowerShell\) is/)
+    expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell: 'cmd', systemRoot: undefined }, { partner: false }, TERMINAL, undefined, 80, 24)).toThrow(/SystemRoot/)
+  })
+
+  it('a POSIX machine\'s plain terminal is its login shell as before', () => {
+    expect(remotePlainLaunchSpec(POSIX, { partner: false }, TERMINAL, undefined, 80, 24).argv).toEqual(['/bin/bash', '-il'])
+    expect(remotePlainLaunchSpec({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }, { partner: false }, TERMINAL, undefined, 80, 24).argv).toEqual(['/usr/bin/fish', '-l'])
+  })
+})

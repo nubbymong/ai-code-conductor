@@ -117,6 +117,7 @@ import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
@@ -363,6 +364,24 @@ function windowsCmdExe(m: RemoteMachineRecord): string {
     throw new Error(`the record of ${m.host} keeps no plain Windows folder to start cmd.exe from (SystemRoot); press Check on its card`)
   }
   return cmd
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.4): the program a plain or partner
+ * terminal starts on a Windows machine: its own ssh shell (its OpenSSH
+ * DefaultShell, else cmd.exe, as its last Check read it: the record's
+ * `outerShell`), by itself and with no argument, which is what `ssh host`
+ * gives there. cmd.exe is System32's under the record's SystemRoot
+ * (windowsCmdExe), Windows PowerShell the record's own shell, the one every
+ * script there runs in. A record keeps no path for PowerShell 7 or Git
+ * Bash, so a terminal on such a machine is refused with a sentence (the
+ * tab keeps the usual path), as is a record with no ssh shell read.
+ */
+export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
+  if (m.outerShell === 'cmd') return windowsCmdExe(m)
+  if (m.outerShell === 'powershell' && hostPathIsAbsolute(m.shell, 'windows') && /\\powershell\.exe$/i.test(m.shell)) return m.shell
+  const shell = m.outerShell ? windowsShellName(m.outerShell) : 'not read'
+  throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper in this preview`)
 }
 
 /** A character cmd.exe, or a command file re-reading its own line, acts on
@@ -733,7 +752,11 @@ export interface PlainTerminal {
 export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
   if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
-  const argv = postCommand !== undefined ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell] : [m.shell, m.shellIsSh ? '-il' : '-l']
+  // 2.1.3-beta.30 (plan C7, step L6.4): on a Windows machine, its own ssh
+  // shell (windowsOuterShellProgram), as `ssh host` gives it.
+  const argv = postCommand !== undefined
+    ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
+    : hostFlavour(m) === 'windows' ? [windowsOuterShellProgram(m)] : [m.shell, m.shellIsSh ? '-il' : '-l']
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP).
