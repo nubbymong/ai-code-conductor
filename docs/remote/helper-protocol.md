@@ -364,7 +364,11 @@ already), and once the record is out it prints `AICC-RESULT <nonce> anchored
 yes` and reads its standard input to its end, which the app keeps open for the
 tab's life (a section 5 host that cleans up at logout). A refusal of the folder
 checks or the launcher prints its `end refused` line and exits 0 with no
-`anchored` line; the app reads that as the hold refused. `list` (section 1.2): through the launcher, list mode's one line
+`anchored` line; the app reads that as the hold refused. On a Windows host
+that read is a second start of the helper; from 2.1.3-beta.30 the helper has a
+named mode for it, `wait` (below, after the run mode), which the Windows
+anchor is to run in place of the self-test's line echo, `__echo` (plan step
+L4.9). `list` (section 1.2): through the launcher, list mode's one line
 printed as it is, and nothing else; the list Remove and a tab's start take,
 and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
@@ -526,6 +530,20 @@ version, the exec's git and the models Codex's own picker lists there (the
 `cliread` fixed script, in a fresh, empty config folder of its own, removed
 after it). Codex's argv, its output reader and its version and model list
 rules come from the Codex package (core's `ProviderRemoteReview`).
+
+**The wait mode** (from 2.1.3-beta.30, plan step L4.9; `helper/src/wait.rs`,
+`helper/tests/wait_mode.rs`; every system). `aicc-helper wait` takes no
+argument: any, one that is not Unicode included, is a usage error (2), at
+once. It reads its standard input to the end with the helper's own reader, the
+one `bridge` reads an exec's standard input with, keeps none of it, prints
+nothing and exits 0; when standard input cannot be read it writes one line on
+standard error and exits 1. On Windows a pipe whose writer has gone reads as
+its end. It writes no file, opens no connection and starts nothing. It is the
+named wait for a script that must hold its exec open for a tab's life and has
+no reader of its own: the Windows `anchor`, whose second start ran the
+self-test's line echo (`__echo`, not a public command) for it. A helper before
+2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
+a script runs it only with a helper of this version or later.
 
 **The probes' gate.** A review runs on a machine only once probes PV1 and PV2
 (`tests/live/remote-review.live.ts`, helper/probes/README.md) have passed on

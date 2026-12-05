@@ -78,6 +78,7 @@ aicc-helper end --pid <n> --created <t>                            (Windows only
 aicc-helper console-hosts [--pid <n> --created <t>]                (Windows only)
 aicc-helper end-console-host --made-from <t> --made-to <t>         (Windows only)
 aicc-helper capture --out <folder>                                 (Windows only)
+aicc-helper wait                                                   (from 2.1.3-beta.30)
 ```
 
 `hold --detach` prints the holder's record as one JSON line once the holder
@@ -151,7 +152,11 @@ them, with `ended` how many console hosts they ended ("Console hosts a run
 left" and "A terminal's console host after its program has ended").
 `capture` writes `display-<n>.bmp` into the folder and prints
 `{"displays":[...]}`; it exits 3 when there is no desktop to capture and 4 off
-Windows ("Capturing the displays").
+Windows ("Capturing the displays"). `wait` (from 2.1.3-beta.30, plan step
+L4.9) reads its standard input to the end, keeps none of it, prints nothing and
+exits 0 (1 when standard input cannot be read, 2 given any argument): a script
+that holds its exec open for a tab's life runs it last, such as the Windows
+anchor (protocol section 4).
 
 ## Building and testing
 

@@ -74,6 +74,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "end-console-host",
     "capture",
     "clip",
+    "wait",
     "__console-parent",
     "__echo",
     "__close-check",

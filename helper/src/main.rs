@@ -22,6 +22,7 @@
 //! aicc-helper end-console-host --made-from <t> --made-to <t>         (Windows only)
 //! aicc-helper capture --out <folder>                                 (Windows only)
 //! aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
+//! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -57,7 +58,11 @@
 //! mode, protocol section 4) starts the one program its request on standard
 //! input names, with no shell, copies its output, ends its session (on
 //! Windows its job), prints the result line last and exits 0; it exits 1
-//! when it starts nothing and 2 on a usage error (`run.rs`).
+//! when it starts nothing and 2 on a usage error (`run.rs`). `wait` (from
+//! 2.1.3-beta.30, plan step L4.9) reads its standard input to the end, keeps
+//! none of it, prints nothing and exits 0; 1 when standard input cannot be
+//! read, 2 given any argument (`wait.rs`). It is for a script that holds its
+//! exec open for a tab's life, such as the Windows anchor (protocol section 4).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -72,7 +77,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -196,6 +201,11 @@ fn main() -> ExitCode {
     // argument that is not Unicode is a usage error (2), never a panic.
     if raw.first().map_or(false, |c| c.as_os_str() == "run") {
         return cmd_run(&raw[1..]);
+    }
+    // The wait mode too (wait.rs): it takes no argument, and one that is not
+    // Unicode is a usage error (2) like any other, never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == "wait") {
+        return cmd_wait(&raw[1..]);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
@@ -581,6 +591,19 @@ fn cmd_run(raw: &[OsString]) -> ExitCode {
     match a.get("--timeout").and_then(aicc_helper::run::parse_timeout) {
         Some(secs) => ExitCode::from(aicc_helper::run::run(nonce, Duration::from_secs(secs))),
         None => usage("run needs --timeout, 30 to 900 whole seconds"),
+    }
+}
+
+/// The wait mode (`wait.rs`, from 2.1.3-beta.30): standard input read to its
+/// end and dropped, nothing printed, exit 0; exit 1 when it cannot be read,
+/// and 2 given any argument.
+fn cmd_wait(raw: &[OsString]) -> ExitCode {
+    if !raw.is_empty() {
+        return usage("wait takes no argument");
+    }
+    match aicc_helper::wait::drain(std::io::stdin().lock()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("wait: standard input cannot be read: {e}")),
     }
 }
 

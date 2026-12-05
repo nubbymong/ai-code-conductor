@@ -43,6 +43,7 @@ mod test_folder;
 pub mod transport;
 #[cfg(unix)]
 mod umask;
+pub mod wait;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(windows)]
