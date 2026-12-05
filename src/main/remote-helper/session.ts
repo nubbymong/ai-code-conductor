@@ -130,6 +130,7 @@ import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute } from './host-flavour'
+import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -325,16 +326,29 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
   // only spaces. The route sends one only to a login shell of the sh family.
   const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
-  if (command !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
+  // (route.ts postConnectShell): a login shell of the sh family, or on a
+  // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
+  const runsIn = command !== undefined ? postConnectShell(m) : undefined
+  if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
   const folder = remoteCwd(remotePath, m.home)
+  const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
   // itself, an .exe by its argument list and a command file by cmd.exe's
-  // exact line (windowsProgramStart).
-  const windows = hostFlavour(m) === 'windows' && command === undefined ? windowsProgramStart(m, cli.program, cli.args) : undefined
-  const argv = command !== undefined
-    ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', preLaunch?.name || 'the CLI', cli.program, ...cli.args]
-    : windows
-      ? windows.argv
+  // exact line (windowsProgramStart); after a post-connect command, from
+  // the ssh shell's wrapper (step L6.5: windowsCmdCliLine,
+  // powershellCliScript).
+  const windows: { argv: string[]; line?: string } | undefined = hostFlavour(m) !== 'windows'
+    ? undefined
+    : runsIn === 'cmd'
+      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
+      : runsIn === 'powershell'
+        ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
+        : windowsProgramStart(m, cli.program, cli.args)
+  const argv = windows
+    ? windows.argv
+    : command !== undefined
+      ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
       : !m.shellIsSh
         ? [cli.program, ...cli.args]
         : bin
@@ -343,8 +357,9 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
-  // post-connect command (the wrapper takes them; SUDO_STEP).
-  const sudoEnv = command !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  // post-connect command (the wrapper takes them; SUDO_STEP). None for the
+  // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
+  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
@@ -384,6 +399,15 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
   throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper in this preview`)
 }
 
+/** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
+ *  run through the session helper on machine `m`, whose shell runs none
+ *  (route.ts postConnectShell; the route keeps such a tab on the usual path). */
+function postConnectShellRefused(m: RemoteMachineRecord): string {
+  return hostFlavour(m) === 'windows'
+    ? 'its Windows machine\'s ssh shell is not cmd.exe or Windows PowerShell, so its post-connect command cannot run through the session helper'
+    : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
+}
+
 /** A character cmd.exe, or a command file re-reading its own line, acts on
  *  when it reads a path (windows-programs.ts windowsBatchFileCommand's
  *  rule): `" % & ^` or a control character. */
@@ -417,20 +441,39 @@ const WINDOWS_LINE_VALUE_REFUSED = /["%\x00-\x1f\x7f]/
  * a sentence (the tab keeps the usual path).
  */
 export function windowsProgramStart(m: RemoteMachineRecord, program: string, args: readonly string[]): { argv: string[]; line?: string } {
+  const shim = windowsProgramIsShim(m, program)
+  if (!shim) return { argv: [program, ...args] }
+  checkWindowsLineValues(m, program, args)
+  const cmd = windowsCmdExe(m)
+  return { argv: [cmd], line: `"${cmd}" /d /v:off /s /c ""${program}"${windowsLineArgs(args)}"` }
+}
+
+/** 2.1.3-beta.30 (plan step L6.2): whether a program on a Windows machine is
+ *  a command file (.cmd, .bat: a shim cmd.exe runs) rather than a program
+ *  (.exe, .com); throws, with a sentence, for one that is neither, a shim
+ *  path with a character cmd.exe acts on, and a path that is not a full
+ *  Windows one. */
+function windowsProgramIsShim(m: RemoteMachineRecord, program: string): boolean {
   // A name with a dot or a space at its end is no full Windows path
   // (hostPathIsAbsolute), so the extension read here is the one Windows opens.
   const shim = /\.(cmd|bat)$/i.test(program)
   if (!shim && !/\.(exe|com)$/i.test(program)) throw new Error(`${program} on ${m.host} is neither a program (.exe) nor a command file (.cmd, .bat), so the session helper cannot start it`)
   if (shim && WINDOWS_CMD_ACTS_ON.test(program)) throw new Error(`the path ${program} on ${m.host} holds a character cmd.exe would act on (" % & ^ or a control character), so it is not started through the session helper`)
   if (!hostPathIsAbsolute(program, 'windows')) throw new Error(`${program} is not a full Windows path on ${m.host}`)
-  if (!shim) return { argv: [program, ...args] }
-  for (const a of args) {
+  return shim
+}
+
+/** 2.1.3-beta.30 (plan step L6.2): throws, with a sentence, for a value on a
+ *  cmd.exe line that holds `%`, `"` or a control character. */
+function checkWindowsLineValues(m: RemoteMachineRecord, program: string, values: readonly string[]): void {
+  for (const a of values) {
     if (WINDOWS_LINE_VALUE_REFUSED.test(a)) throw new Error(`a value for ${program} on ${m.host} holds a character cmd.exe would act on (% " or a control character), so it is not started through the session helper`)
   }
-  const cmd = windowsCmdExe(m)
-  const quoted = args.map((a) => ` "${a.replace(/(\\+)$/, '$1$1')}"`).join('')
-  return { argv: [cmd], line: `"${cmd}" /d /v:off /s /c ""${program}"${quoted}"` }
 }
+
+/** Values on a cmd.exe line, each in double quotes after a space, a run of
+ *  backslashes at a value's end doubled (the program reads `\"` as a quote). */
+const windowsLineArgs = (args: readonly string[]): string => args.map((a) => ` "${a.replace(/(\\+)$/, '$1$1')}"`).join('')
 
 /** 2.1.3-beta.30 (plan C11, step L6.1): the names a launch on a Windows
  *  machine never sends, neither itself nor from its provider or its
@@ -716,6 +759,128 @@ export const POST_CONNECT_CLI_WRAPPER = [
   'exec "$@"',
 ].join('; ')
 
+/** 2.1.3-beta.30 (plan C7, step L6.5): the cmd.exe text that takes a
+ *  post-connect command from POST_CONNECT_ENV and clears that variable,
+ *  then runs the command as its line (`%AICC_POST_CONNECT%`, read once:
+ *  cmd.exe reads its `&`, `|`, quotes, brackets and carets as it reads a
+ *  typed line, and expands no `%NAME%` inside it again). */
+const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a Terminal
+ * only tab's post-connect command on a Windows machine whose ssh shell is
+ * cmd.exe (`cmd`, windowsCmdExe's): `/s /k` with CMD_TAKE_COMMAND, the
+ * command carried in POST_CONNECT_ENV, never on the line itself. `/k` keeps
+ * cmd.exe after the command as the tab's shell, with its folder and the
+ * variables it set, as the usual path's typed line leaves its prompt;
+ * Ctrl-C in the command comes back to that prompt, and `exit` in it ends
+ * the tab. Without `/d`, so cmd.exe's AutoRun runs first, as for
+ * `ssh host`.
+ */
+export function windowsCmdPlainLine(cmd: string): string {
+  return `"${cmd}" /s /k "${CMD_TAKE_COMMAND}"`
+}
+
+/** Text for a cmd.exe `echo` inside a bracketed block of its line: the
+ *  characters it acts on there escaped with a caret. */
+const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) => `^${c}`)
+
+/** The line the Windows wrappers show where the CLI is not started. */
+const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a CLI tab
+ * with a post-connect command on a Windows machine whose ssh shell is
+ * cmd.exe, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command
+ * (CMD_TAKE_COMMAND, the status reset first) in the home folder; when it
+ * succeeded (status 0), the session's folder, the CLI's start, and `exit`
+ * after it, so the tab ends with the CLI; when it failed or the folder is
+ * not there, one line that says why, and cmd.exe as a plain shell (`/k`).
+ * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values,
+ * the folder and the CLI's name are on the line in double quotes, so each
+ * of them with `%`, `"` or a control character (and a shim with `&` or `^`)
+ * is refused with a sentence (windowsProgramIsShim, checkWindowsLineValues).
+ * A command that takes the rest of the line with it
+ * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
+ * route keeps it on the usual path (route.ts `windowsCmdLine`).
+ */
+export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string } {
+  const shim = windowsProgramIsShim(m, program)
+  checkWindowsLineValues(m, program, shim ? [...args, folder, name] : [program, ...args, folder, name])
+  const cmd = windowsCmdExe(m)
+  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
+  const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
+  const start = `cd /d "${folder}" & "${program}"${windowsLineArgs(args)} & exit`
+  const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "${folder.replace(/\\+$/, '')}\\" (${start}) else (${noFolder})`
+  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"` }
+}
+
+/** 2.1.3-beta.30 (plan C7, step L6.5): a script as Windows PowerShell's
+ *  `-EncodedCommand` takes it: UTF-16LE in base64, so no quote of its own
+ *  meets the command line. */
+export const powershellEncoded = (script: string): string => Buffer.from(script, 'utf16le').toString('base64')
+
+/** A value as a PowerShell single-quoted string: each character PowerShell
+ *  reads as a single quote (`'` and the curly ones) doubled; nothing else in
+ *  it is read. */
+export const powershellLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`
+
+/** The PowerShell text that takes a post-connect command from
+ *  POST_CONNECT_ENV into `$aicc_post_connect` and clears that variable. */
+const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV}`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a
+ * Terminal only tab's post-connect command on a Windows machine whose ssh
+ * shell is Windows PowerShell, started `-NoExit -EncodedCommand`: the
+ * command from POST_CONNECT_ENV (that variable cleared), run by
+ * Invoke-Expression in the global scope, as the usual path's typed line
+ * runs at its prompt, so its folder, variables and functions stay; the
+ * script's own variable goes after it, after Ctrl-C too. `-NoExit` keeps
+ * PowerShell as the tab's shell after the command, and `exit` in it ends
+ * the tab.
+ */
+export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a CLI
+ * tab with a post-connect command on a Windows machine whose ssh shell is
+ * Windows PowerShell, as POST_CONNECT_CLI_WRAPPER is for the sh family,
+ * started `-NoExit -EncodedCommand`: the command (as
+ * POWERSHELL_PLAIN_SCRIPT runs it) in the home folder; when it succeeded
+ * (nothing stopped it with an error, and its last step succeeded: its `$?`,
+ * as sh reads a command's last status), the session's folder, the
+ * CLI's start and `exit` with its status; when it failed or the folder is
+ * not there, one line that says why, and PowerShell as a plain shell. The
+ * folder, the CLI's name, program and values are single-quoted strings
+ * (powershellLiteral). Windows PowerShell drops an empty value and passes a
+ * `"` or a backslash at a value's end on wrongly, and runs a shim through
+ * cmd.exe, so such a value, one with `%` or a control character, and a shim
+ * cmd.exe would act on are refused with a sentence.
+ */
+export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
+  windowsProgramIsShim(m, program)
+  checkWindowsLineValues(m, program, args)
+  for (const a of args) {
+    if (a === '' || a.endsWith('\\')) throw new Error(`a value for ${program} on ${m.host} is empty or ends in a backslash, which Windows PowerShell passes on wrongly, so it is not started through the session helper`)
+  }
+  const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
+  const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
+  return [
+    PS_TAKE_COMMAND,
+    '$aicc_failed = $true',
+    // The command's last step's own success ($?), read on a line after it,
+    // as sh reads the status of a command's last step; an error that stops
+    // it leaves $aicc_failed set.
+    'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+    'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+    `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
+    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container)) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
+    `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; & ${[program, ...args].map(powershellLiteral).join(' ')}; exit $LASTEXITCODE }`,
+    mine,
+  ].join('\n')
+}
+
 /** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect
  *  command, the step before its CLI (POST_CONNECT_CLI_WRAPPER), and the CLI's
  *  name for the line the tab is shown when the CLI is not started. */
@@ -751,18 +916,27 @@ export interface PlainTerminal {
  */
 export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
-  if (postCommand !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
+  // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
+  // (route.ts postConnectShell), as remoteLaunchSpec's.
+  const runsIn = postCommand !== undefined ? postConnectShell(m) : undefined
+  if (postCommand !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
   // 2.1.3-beta.30 (plan C7, step L6.4): on a Windows machine, its own ssh
-  // shell (windowsOuterShellProgram), as `ssh host` gives it.
-  const argv = postCommand !== undefined
-    ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
-    : hostFlavour(m) === 'windows' ? [windowsOuterShellProgram(m)] : [m.shell, m.shellIsSh ? '-il' : '-l']
+  // shell (windowsOuterShellProgram), as `ssh host` gives it; with a
+  // post-connect command, that shell's wrapper (step L6.5).
+  const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
+  const argv = windowsShell !== undefined
+    ? runsIn === 'powershell' ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)] : [windowsShell]
+    : postCommand !== undefined
+      ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
+      : [m.shell, m.shellIsSh ? '-il' : '-l']
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdPlainLine(windowsShell) : undefined
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
-  // post-connect command (the wrapper takes them; SUDO_STEP).
-  const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  // post-connect command (the wrapper takes them; SUDO_STEP). None for the
+  // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
+  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
-  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...windowsLaunchFields(m) }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {
