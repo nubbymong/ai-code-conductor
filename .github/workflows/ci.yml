@@ -1499,7 +1499,8 @@ jobs:
 
       # The same import check as the Helper job's (scripts/check-pe-imports.mjs):
       # the program measured here carries its own C runtime and delay-loads the
-      # window-manager DLLs the capture mode uses, as the shipped one does.
+      # window-manager DLLs the capture and clipboard modes use, as the shipped
+      # one does.
       - name: Check the helper carries its own C runtime
         run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
