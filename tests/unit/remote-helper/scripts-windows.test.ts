@@ -273,7 +273,7 @@ describe('the table and the sh table', () => {
     const later = Object.keys(WINDOWS_LATER)
     expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^(part 2 \(L5\.[35]\)|L5\.2|L8\.[123])$/)
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^(part 2 \(L5\.[35]\)|L8\.[123])$/)
     for (const n of SCRIPT_NAMES) expect(hasWindowsScript(n), n).toBe(WINDOWS_SCRIPT_NAMES.includes(n as never))
   })
 })
