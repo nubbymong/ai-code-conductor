@@ -7,10 +7,10 @@
 //! it does to a holder on This computer.
 //!
 //! It reads the session's record with the store's strict reader (the
-//! endpoint must have the shape this session's holder gives its own, and the
-//! holder's process must be alive) and connects to that endpoint. On macOS
-//! and Linux the transport also checks a real folder of this user's, a
-//! socket of this user's, and a peer of the same user id. On Windows it
+//! endpoint must have the shape this session's holder gives its own), checks
+//! itself that the holder's process is alive, and connects to that endpoint.
+//! On macOS and Linux the transport also checks a real folder of this user's,
+//! a socket of this user's, and a peer of the same user id. On Windows it
 //! checks that the endpoint is the name of a local pipe; the holder makes
 //! its pipe so that only its own user may open it (`transport/windows.rs`).
 //! Then it copies bytes, each exactly as it came: standard input to the
