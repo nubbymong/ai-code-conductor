@@ -1,0 +1,83 @@
+## 2026-12-05 -- beta.30 lane L10: the Windows on Arm installer (steps L10.1 to L10.7)
+
+Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Canvas, every section 13 default standing (Q7: L10 ships in this beta; Q9: an installer of about
+twice the size is accepted). Lane L10 is the installer half of #530 (plan choice C13): one Windows
+installer that carries an x64 app and an arm64 app and installs the one that matches the PC. Out
+of scope, as #530 says: a native arm64 Store package, Windows 10 on Arm, 32-bit Arm.
+
+What changed, and why:
+
+- L10.1 package.json's nsis target takes `x64` and `arm64`. electron-builder then makes ONE
+  installer, `AI-Code-Conductor-<version>.exe` (the name holds no `${arch}`), with `app-64.7z`
+  and `app-arm64.7z` inside; NSIS picks the arm64 one on an arm64 PC. Each app takes its own
+  architecture's helper (`helper/target/app-win-${arch}`): build-windows and the release/* test
+  installer lay out the x64 helper there and download the arm64 one from L3's
+  `helper-windows-arm64` job. The bundled console already follows `process.arch`.
+- L10.2 The x64 job also needs the arm64 app's native packages that npm installs only on an
+  arm64 machine (today `node-screenshots-win32-arm64-msvc`). `scripts/fetch-locked-arch-packages.mjs`
+  fetches each one at the version and from the URL package-lock.json pins, checks its SHA-512
+  against the lock's integrity before unpacking, refuses links, `..`, absolute paths and names
+  Windows cannot hold, checks every unpacked Windows program or module is arm64, and moves it
+  into place only when whole. A package already in node_modules at that version is left alone.
+- L10.3 The three checks work by package architecture. `verify-native-unpack.mjs` reads each
+  unpacked app folder's architecture from its name and checks EVERY Windows program, library and
+  native module in it by machine type: the package's own architecture, or the one its path
+  names (node-pty and better-sqlite3 ship every architecture's prebuild; the arm64 app loads only
+  the arm64 ones), with the NSIS uninstaller and electron-builder's `elevate.exe` x86 by name.
+  `verify-bundled-helper.mjs` (L3's file, changed where L10.3 names it) checks the app helper
+  for the package's machine type and runs its version only on a runner of that architecture;
+  the install job runs the arm64 one. `check-pe-imports.mjs` changed in a comment only.
+- L10.4 build/installer.nsh: an arm64 app installs under the 64-bit Program Files
+  (`$PROGRAMFILES64` on a native arm64 PC); `multiUser.nsh` sets that only under `APP_64`. The
+  macro refuses to build an arm64 app without the x64 one rather than fall back to the 32-bit
+  folder.
+- L10.5 release.yml: `install-windows`, on windows-2025 and windows-11-arm, installs the built
+  installer silently before anything is published (the release job needs it), with
+  `scripts/ci/windows-install-check.mjs`: the install record's version; every file of the
+  install by machine type; the helper's checks, version and self-test; the installed program run
+  as Node is the expected architecture, starts a terminal under the bundled console (the
+  OpenConsole.exe it starts is the package's own), opens a SQLite database and loads the
+  screenshot module; and the app itself starts, writes its boot line and opens its log database.
+  The app now logs `[boot] AI Code Conductor <version> running as <platform>-<arch>`
+  (src/main/index.ts). The signature check requires both app folders and checks every .exe in
+  each. ci.yml runs the same install check on the release/* test installer and prints the
+  installer's size beside 2.1.3-beta.29's (197,430,704 bytes).
+- L10.6 ci.yml `release-windows-update`: x64 to new on an x64 PC stays x64; x64 to new on an
+  arm64 PC becomes arm64; arm64 to a later build stays arm64 (the new build over itself stands in
+  for a later one, which does not exist yet; the job says so). The x64 build is 2.1.3-beta.29's
+  published installer, refused unless its SHA-256 is the pinned one. Each path keeps a planted
+  settings file byte for byte and starts the app. A session kept across the update is not held
+  by these jobs, and each says "kept session: NOT SHOWN". The update picker is unchanged; a unit
+  test (windows-installer-pick.test.ts) shows, with the shipped picker's own code and this one's,
+  that a release carries exactly one file it can take.
+- L10.7 test-windows-part and test-windows-build run on windows-11-arm as a second entry, so the
+  Windows suite and the native tests run on both architectures on every ci-run pull request.
+  The shard count is now `matrix.of` (strategy.job-total counts the runners too).
+
+Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
+
+- The updater's pick is unchanged and sees one installer. Any second installer file in a
+  release (a name with `${arch}`, or `buildUniversalInstaller: false`) would be in the updater's
+  radius and needs the pass; the picker test fails on either.
+- New signed programs: the arm64 app's exe, its elevate.exe and node-pty's arm64 console hosts.
+  The release signature check now covers every .exe in both app folders (our certificate by
+  thumbprint, valid, timestamped; node-pty's OpenConsole.exe may keep Microsoft's signature).
+  electron-builder signs these one by one and only warns when one fails, so the check is what
+  stops an unsigned one. Libraries and native modules are not signed by electron-builder and are
+  not checked for a signature.
+- One more npm package in the Windows package, fetched outside npm by the x64 job: the version,
+  URL and SHA-512 are package-lock.json's, nothing unpinned is fetched, and the archive's paths
+  and machine types are checked before it is moved into node_modules.
+- Machine-type checks, because emulation hides a wrong file: an x64 program runs on Windows on
+  Arm, so a test that only starts the app would pass with the wrong one. The package check reads
+  every file's machine type, and the install job reads the installed files and the running
+  program's architecture.
+- The install and update jobs hold no secret (contents: read, no token in the environment of
+  the programs they start); the 2.1.3-beta.29 download is pinned by SHA-256.
+- installer.nsh's folder rule (L10.4) changes where a per-machine arm64 install goes.
+
+Open points: the other architecture's prebuilds ride in each app (node-pty, better-sqlite3 and
+node-screenshots packages for both), named for their architecture; trimming them is a size
+change for later. The release dry run (the integration owner's) is the first full signing of
+both apps.
