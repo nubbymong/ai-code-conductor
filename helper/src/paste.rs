@@ -527,6 +527,8 @@ impl Drop for Upload {
         drop(self.file.take());
         if !self.stored {
             let _ = fs::remove_file(&self.part);
+            // MUTANT M4 (lane L8 part 1): a wider gap before the slot is free.
+            std::thread::sleep(std::time::Duration::from_millis(400));
         }
     }
 }
