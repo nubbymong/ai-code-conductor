@@ -65,10 +65,15 @@ What the CI runs on the lane branch found, and what changed for it:
   does not set it; an installer built that way must not ship.
 - The release/* test installer, run on a dispatch, tried to publish and failed for want of a
   token: it now packages with `--publish never`.
-- On windows-11-arm every Windows PowerShell start costs about 22.5 s (timed three times, before
-  and after compiling its assemblies ahead with ngen, which changed nothing, so that step was
-  dropped). The test budget there is 300 s (vitest.config.ts); x64 and every other system keep
-  30 s. The real-rights tests are run, not skipped.
+- On windows-11-arm a Windows PowerShell start that runs a cmdlet from a module it loads on first
+  use (Get-Acl, New-Object) costs about 20 s; one running only .NET calls, under 1 s. Compiling
+  its assemblies ahead with ngen changed nothing, so that step was dropped. The real-rights tests
+  are run, not skipped: their own reads now load no module (`[IO.File]::GetAccessControl`, the
+  descriptor's own constructor), owner-only-folders-real's round 5 reads its 22 folders in one
+  start, and the test budget there is 300 s (vitest.config.ts); x64 and every other system keep
+  30 s. The product's own script loads one module (`Microsoft.PowerShell.Utility\New-Object`), so
+  on that runner the owner-only rule costs about 20 s a call; whether a real Windows on Arm PC
+  pays the same is not measured yet.
 
 Notes for the pre-stable adversarial round (#320, plan section 9 item 13):
 

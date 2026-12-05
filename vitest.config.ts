@@ -79,14 +79,16 @@ export default defineConfig({
     // a genuinely hung test would go unnoticed.
     //
     // Ten times that on Windows on Arm (the windows-11-arm CI runner, from
-    // 2.1.3-beta.30, plan step L10.7): every Windows PowerShell start there
-    // costs about 22.5s, a fixed wait (run 47526288791 timed one start and
+    // 2.1.3-beta.30, plan step L10.7): there a Windows PowerShell start that
+    // runs a cmdlet from a module it loads on first use (Get-Acl, New-Object)
+    // costs about 20s, a fixed wait (run 47526288791 timed one start and
     // Get-Acl at 22.5-23s, three times in a row, before and after compiling
-    // its assemblies ahead), so a test that starts it several times runs for
-    // minutes. Run 47523237743: one SDDL read 0.35s on windows-2025 and 18.9s
-    // there; owner-only-folders-real.test.ts 88s on x64, with nine cases past
-    // 30s on Arm, and three still past 120s in run 47526288791, each under 10s
-    // on x64. The budget measured the runner, not the code.
+    // its assemblies ahead; a start running only .NET calls took under 1s in
+    // run 47528301969), and the real-rights tests start many. Run
+    // 47523237743: one SDDL read 0.35s on windows-2025 and 18.9s there;
+    // owner-only-folders-real.test.ts 88s on x64, with nine cases past 30s
+    // on Arm, each under 10s on x64. The tests' own reads load no module
+    // now; the product's do. The budget measured the runner, not the code.
     testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 300_000 : 30_000,
     alias: {
       // Allow renderer store tests to import from src/renderer
