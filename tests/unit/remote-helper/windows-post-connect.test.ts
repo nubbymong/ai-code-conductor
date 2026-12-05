@@ -175,7 +175,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
 
   it('a value with % " or a control character, an empty one and one ending in a backslash are refused with a sentence', () => {
     for (const a of ['50%', 'say "hi"', 'a\nb']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/holds a character cmd\.exe would act on/)
-    for (const a of ['', 'C:\\x\\']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/is empty or ends in a backslash, which Windows PowerShell passes on wrongly/)
+    for (const a of ['', 'C:\\x\\']) expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: [a] }, TERMINAL, '~', 100, 30, undefined, pre), JSON.stringify(a)).toThrow(/is empty or ends in a backslash, which Windows PowerShell can pass on wrongly, so it is not started through the session helper/)
     expect(() => remoteLaunchSpec(WINDOWS_PS, { ...CLI, program: 'C:\\a^b\\claude.cmd' }, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/holds a character cmd\.exe would act on/)
   })
 
@@ -373,7 +373,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     expect(cli.argv.slice(1, 3)).toEqual(['-NoExit', '-EncodedCommand'])
     expect(cli.env[POST_CONNECT_ENV]).toBe('Set-Location C:\\work')
     expect(checkLaunch(cli, 'windows')).toBeNull()
-    expect(() => remoteLaunchSpec(PWSH, { ...CLI, args: [''] }, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/is empty or ends in a backslash/)
+    expect(() => remoteLaunchSpec(PWSH, { ...CLI, args: [''] }, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/is empty or ends in a backslash, which PowerShell 7 can pass on wrongly, so it is not started through the session helper/)
   })
 
   it('Git Bash: a Terminal only tab\'s command by the sh wrapper, carried in a variable, never on the command line; no sudo answer', () => {

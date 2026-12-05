@@ -945,12 +945,14 @@ export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Express
  * (powershellLiteral). A value with `%`, `"` or a control character is
  * refused with a sentence, as is a shim cmd.exe would act on.
  *
- * An `.exe` starts by `&`, from its values. Windows PowerShell drops an
- * empty value and passes a backslash at a value's end on wrongly, so such a
- * value is refused for one. A shim (`.cmd`, `.bat`) never starts by `&`:
- * Windows PowerShell puts a value in double quotes only when it holds white
- * space, and Windows runs a shim through cmd.exe with no /d or /v:off, so
- * cmd.exe would act on a `& | < > ^` or `!` in a value (lane L6's fix round,
+ * An `.exe` starts by `&`, from its values. Windows PowerShell, and
+ * PowerShell 7 before 7.3, drop an empty value and pass a backslash at a
+ * value's end on wrongly; the record does not say which 7 it keeps, so such a
+ * value is refused for either, naming the shell the record keeps. A shim
+ * (`.cmd`, `.bat`) never starts by `&`: Windows PowerShell puts a value in
+ * double quotes only when it holds white space, and Windows runs a shim
+ * through cmd.exe with no /d or /v:off, so cmd.exe would act on a
+ * `& | < > ^` or `!` in a value (lane L6's fix round,
  * review MAJOR). It starts as cmd.exe with windowsProgramStart's exact line,
  * through .NET (powershellShimStart), so every value is in double quotes on
  * that line, as for a shim started by the holder (step L6.2).
@@ -958,8 +960,10 @@ export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Express
 export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
   const shim = windowsProgramIsShim(m, program)
   checkWindowsLineValues(m, program, args)
+  // The shell the record keeps runs this script (Windows PowerShell or PowerShell 7); the refusal names it, since PowerShell 7.3 and later pass both right.
+  const shell = m.outerShell ? windowsShellName(m.outerShell) : 'PowerShell'
   for (const a of shim ? [] : args) {
-    if (a === '' || a.endsWith('\\')) throw new Error(`a value for ${program} on ${m.host} is empty or ends in a backslash, which Windows PowerShell passes on wrongly, so it is not started through the session helper`)
+    if (a === '' || a.endsWith('\\')) throw new Error(`a value for ${program} on ${m.host} is empty or ends in a backslash, which ${shell} can pass on wrongly, so it is not started through the session helper`)
   }
   const start = shim ? powershellShimStart(m, folder, program, args) : `& ${[program, ...args].map(powershellLiteral).join(' ')}; exit $LASTEXITCODE`
   const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`

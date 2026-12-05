@@ -302,6 +302,10 @@ New sentences for the S5 wording check:
 - the sign-in tab and the Accounts read: "signing in on a Windows machine is not available yet
   in this build"; a helper-only tab's step for a launch this build does not do there: "set its
   config to a Linux or macOS machine, then Restart"
+- the PowerShell CLI wrapper's refusal of an empty value or one ending in a backslash, now
+  naming the shell the record keeps: "a value for <program> on <host> is empty or ends in a
+  backslash, which <Windows PowerShell or PowerShell 7> can pass on wrongly, so it is not
+  started through the session helper"
 
 ADR-009 notes for #320, this round:
 
