@@ -104,9 +104,41 @@ For the aggregate and the lanes that follow, so none is dropped:
   in `tests/unit/main/remote-machines-password-handlers.test.ts`. It needs a real socket, runs
   on macOS and Linux hosts only, and had not run anywhere when this lane was built on Windows.
   If it is red there, the aggregate is red for an L2 reason.
-- The fix round's own tests run on every host (the new askpass cases use the rule's flag or the
-  fake server of `askpass-socket-folder.test.ts`); on this Windows host they ran green and red
-  as the commit messages say.
+- Fix round 1 said its own tests run on every host. That was not yet true:
+  `tests/unit/remote-helper/ssh-exec-password.test.ts` built two of its askpass brokers with
+  the host's platform and a program in a folder with a letter outside ASCII, and expected the
+  plain-ASCII note, which after round 1 only a Windows host gives, so the macos-latest and
+  ubuntu-latest unit jobs would have gone red on 2 tests. Fix round 2 switched the rule on in
+  those two brokers (`needsAsciiProgram: true`, as the askpass tests do) and added a
+  counterpart for each with the rule off. No test of the lane, that file included, now expects
+  a Windows host; the ones that read the host do so to pick its own endpoint kind and program
+  path, or to run a case only where it can run (the passphrase test named just above, and the
+  shell cases where /bin/sh is). Fix round 2 below lists them.
+
+Fix round 2, after the independent recheck of round 1 (one MAJOR, one NIT):
+
+- The MAJOR is the line just above. Proof on this Windows host: a temporary copy of
+  `ssh-exec-password.test.ts` that gave every broker built with the host's platform the
+  macOS and Linux rule (the flag off, keeping this host's named pipe) went red on 2 tests
+  before the fix and green after it; the copy was deleted.
+- Every unit test in the lane's diff, or that imports a file the lane changed, and that reads
+  `process.platform` or builds something with it, was checked. `askpass.test.ts`,
+  `askpass-user.test.ts` and `machines.test.ts` pick a plain ASCII program path and the
+  endpoint kind by host, and every case with a folder outside ASCII sets the rule's flag or
+  names a system; the same kind of temporary copy of each stayed green. The four brokers of
+  `ssh-exec-password.test.ts` now set the flag or use a plain ASCII path.
+  `remote-machines-password-handlers.test.ts` reads the host only to skip its macOS and Linux
+  passphrase test on Windows. `paste-handlers-helper-route.test.ts`,
+  `paste-keybindings-folder.test.ts` and the pty manager's route test for helper-only tabs set
+  `process.platform` for each case and put it back. `post-connect-sh.test.ts` runs its shell
+  cases only where /bin/sh is, and imports one constant of `route.ts`. The guard
+  `app-platform-rules.test.ts` holds platform lines as text and reads no host. Every
+  `registerRemoteMachinesHandlers` call in the tests names a system, and no changed product
+  file reads the host's platform any more apart from that function's default.
+- The paragraph of `docs/remote/helper-protocol.md` on the askpass program is re-wrapped to its
+  width; its words are unchanged.
+- No product file changed in this round, so there is nothing for the ADR-009 pass (#320)
+  beyond round 1's note above.
 
 Left to other lanes, named so none is dropped: the texts above are lane L9's surface sweep;
 packaging the host helpers and a manifest in the mac and linux packages is lane L3's (until then
