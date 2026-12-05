@@ -6,7 +6,7 @@ import { pathToFileURL } from 'url'
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
 // Plain ESM with main() behind an entry-point check: importing it runs nothing.
-import { CRT_DLL, WINDOW_MANAGER_DLL, isCrtDll, isVcRuntimeDll, isWindowManagerDll, readImports, importProblems, isEntryPoint, machineName, main } from '../../../scripts/check-pe-imports.mjs'
+import { CHECKED_MACHINES, CRT_DLL, WINDOW_MANAGER_DLL, isCrtDll, isVcRuntimeDll, isWindowManagerDll, readImports, importProblems, isEntryPoint, machineName, main, parseArgs } from '../../../scripts/check-pe-imports.mjs'
 import { buildPe, SECTION_RVA, TODAYS_HELPER, STATIC_HELPER, WINDOW_MANAGER_DLLS, CAPTURE_HELPER_LOAD_TIME } from './pe-image'
 
 /**
@@ -258,11 +258,11 @@ describe('importProblems: an x64 program that names its DLLs and no C runtime DL
     expect(importProblems(readImports(buildPe({ imports: STATIC_HELPER }).bytes))).toEqual([])
     expect(importProblems(readImports(buildPe().bytes))).toEqual(['names no imported DLL, so this check would prove nothing about it.'])
     expect(importProblems(readImports(buildPe({ plus: false, imports: ['kernel32.dll'] }).bytes))).toEqual([
-      'is built for x86, not x64: the Windows installer ships an x64 helper only (package.json build.win.target).',
+      'is built for x86, not x64, the machine type it is checked for.',
     ])
     expect(importProblems(readImports(buildPe({ imports: ['kernel32.dll', 'VCRUNTIME140.dll'], machine: 0xaa64 }).bytes))).toEqual([
       "does not carry its own C runtime: it imports VCRUNTIME140.dll. Windows cannot start it on a PC without Microsoft's Visual C++ runtime. All its imports: kernel32.dll, VCRUNTIME140.dll.",
-      'is built for arm64, not x64: the Windows installer ships an x64 helper only (package.json build.win.target).',
+      'is built for arm64, not x64, the machine type it is checked for.',
     ])
   })
 
@@ -343,7 +343,7 @@ describe('main: the exit code CI acts on', () => {
     const r = run({ 'x86.exe': buildPe({ plus: false, imports: STATIC_HELPER }).bytes })
     expect(r.code).toBe(1)
     expect(r.out).toBe('')
-    expect(r.err).toBe('[check-pe-imports] FAIL: x86.exe (PE32, x86) is built for x86, not x64: the Windows installer ships an x64 helper only (package.json build.win.target).')
+    expect(r.err).toBe('[check-pe-imports] FAIL: x86.exe (PE32, x86) is built for x86, not x64, the machine type it is checked for.')
   })
 
   it('a file that is missing or not a program fails, and does not stop the other files being checked', () => {
@@ -365,6 +365,71 @@ describe('main: the exit code CI acts on', () => {
     const r = run({}, [])
     expect(r.code).toBe(2)
     expect(r.err).toMatch(/^usage: node scripts\/check-pe-imports\.mjs/)
+  })
+})
+
+// 2.1.3-beta.30 (plan step L3.3, planning #530): the machine type is an argument.
+// x64 stays the default, for the app's own helper; the arm64 Windows host helper is
+// checked with --machine arm64, by the same import rules, on any runner.
+describe('the machine type checked for: x64 unless --machine names arm64 (2.1.3-beta.30)', () => {
+  const ARM64 = 0xaa64
+  const armHelper = () => buildPe({ imports: STATIC_HELPER, machine: ARM64 }).bytes
+
+  it('takes exactly x64 and arm64: there is no 32-bit Windows row', () => {
+    expect(CHECKED_MACHINES).toEqual({ x64: 0x8664, arm64: 0xaa64 })
+    expect(Object.isFrozen(CHECKED_MACHINES)).toBe(true)
+  })
+
+  it('importProblems takes the machine type: an arm64 program passes as arm64 and fails as x64, and an x64 one the other way round', () => {
+    const arm = readImports(armHelper())
+    const x64 = readImports(buildPe({ imports: STATIC_HELPER }).bytes)
+    expect(importProblems(arm, ARM64)).toEqual([])
+    expect(importProblems(arm)).toEqual(['is built for arm64, not x64, the machine type it is checked for.'])
+    expect(importProblems(x64, ARM64)).toEqual(['is built for x64, not arm64, the machine type it is checked for.'])
+    expect(importProblems(x64, 0x8664)).toEqual([])
+  })
+
+  it('the import rules are the same for arm64: a C runtime DLL, a window-manager DLL at load time, or no DLL at all fails it', () => {
+    expect(importProblems(readImports(buildPe({ imports: TODAYS_HELPER, machine: ARM64 }).bytes), ARM64)[0]).toMatch(/^does not carry its own C runtime: it imports VCRUNTIME140\.dll/)
+    expect(importProblems(readImports(buildPe({ imports: CAPTURE_HELPER_LOAD_TIME, machine: ARM64 }).bytes), ARM64)).toHaveLength(1)
+    expect(importProblems(readImports(buildPe({ imports: STATIC_HELPER, delay: WINDOW_MANAGER_DLLS, machine: ARM64 }).bytes), ARM64)).toEqual([])
+    expect(importProblems(readImports(buildPe({ machine: ARM64 }).bytes), ARM64)).toEqual(['names no imported DLL, so this check would prove nothing about it.'])
+  })
+
+  it('--machine arm64 (either spelling, before or after the files) passes the arm64 helper and fails an x64 one', () => {
+    for (const argv of [['--machine', 'arm64', 'arm.exe'], ['--machine=arm64', 'arm.exe'], ['arm.exe', '--machine', 'arm64']]) {
+      const r = run({ 'arm.exe': armHelper() }, argv)
+      expect(r.code, argv.join(' ')).toBe(0)
+      expect(r.out).toBe(`[check-pe-imports] arm.exe (PE32+, arm64): OK, no C runtime DLL and no window-manager DLL loaded at start. It imports: ${STATIC_HELPER.join(', ')}.`)
+    }
+    const wrong = run({ 'x64.exe': buildPe({ imports: STATIC_HELPER }).bytes }, ['--machine', 'arm64', 'x64.exe'])
+    expect(wrong.code).toBe(1)
+    expect(wrong.err).toBe('[check-pe-imports] FAIL: x64.exe (PE32+, x64) is built for x64, not arm64, the machine type it is checked for.')
+  })
+
+  it('with no --machine, or --machine x64, an arm64 program fails: the default is the app\'s own x64 helper', () => {
+    for (const argv of [['arm.exe'], ['--machine', 'x64', 'arm.exe']]) {
+      const r = run({ 'arm.exe': armHelper() }, argv)
+      expect(r.code, argv.join(' ')).toBe(1)
+      expect(r.err).toBe('[check-pe-imports] FAIL: arm.exe (PE32+, arm64) is built for arm64, not x64, the machine type it is checked for.')
+    }
+  })
+
+  it('any other machine type, a missing value, --machine twice, another option, or no file is a usage error (2), and nothing is read', () => {
+    for (const argv of [['--machine', 'x86', 'a.exe'], ['--machine', 'arm', 'a.exe'], ['--machine', 'ARM64', 'a.exe'], ['--machine=', 'a.exe'], ['a.exe', '--machine'], ['--machine', 'arm64', '--machine', 'x64', 'a.exe'], ['--machine', 'arm64'], ['--arch', 'arm64', 'a.exe'], ['-m', 'arm64', 'a.exe'], ['--machine', 'toString', 'a.exe']]) {
+      let reads = 0
+      const code = main(argv, { readFile: () => { reads++; return armHelper() }, log: () => {}, error: () => {} })
+      expect(code, argv.join(' ')).toBe(2)
+      expect(reads, argv.join(' ')).toBe(0)
+    }
+    expect(parseArgs(['--machine', 'x86', 'a.exe'])).toEqual({ problem: '--machine takes x64 or arm64, not "x86"' })
+    expect(parseArgs(['a.exe', '--machine'])).toEqual({ problem: '--machine takes x64 or arm64, not nothing' })
+    expect(parseArgs(['--machine', 'arm64'])).toEqual({ problem: 'no file was given' })
+    expect(parseArgs(['--arch', 'arm64', 'a.exe'])).toEqual({ problem: 'it takes no option "--arch"' })
+    expect(parseArgs(['a.exe', 'b.exe'])).toEqual({ machine: 0x8664, files: ['a.exe', 'b.exe'] })
+    expect(parseArgs(['--machine=arm64', 'a.exe'])).toEqual({ machine: 0xaa64, files: ['a.exe'] })
+    const r = run({}, ['--machine', 'x86', 'a.exe'])
+    expect(r.err).toBe('[check-pe-imports] --machine takes x64 or arm64, not "x86". usage: node scripts/check-pe-imports.mjs [--machine x64|arm64] <program.exe> [<program.exe> ...]')
   })
 })
 

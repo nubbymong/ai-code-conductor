@@ -191,7 +191,7 @@ describe('verify-bundled-helper: the installer carries the session helper', () =
     expect(none.problems).toEqual([`${exe('win32')} names no imported DLL, so this check would prove nothing about it.`])
     expect(none.version).not.toHaveBeenCalled()
     const x86 = check('win32', windowsPackage({ exe: Buffer.from(buildPe({ plus: false, imports: STATIC_HELPER }).bytes) }))
-    expect(x86.problems).toEqual([`${exe('win32')} is built for x86, not x64: the Windows installer ships an x64 helper only (package.json build.win.target).`])
+    expect(x86.problems).toEqual([`${exe('win32')} is built for x86, not x64, the machine type it is checked for.`])
     expect(x86.version).not.toHaveBeenCalled()
     // MZ and nothing behind it: the magic check passes, the import table cannot be read.
     const bare = check('win32', windowsPackage({ exe: Buffer.concat([MZ, Buffer.alloc(100)]) }))
