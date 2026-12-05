@@ -31,7 +31,8 @@ const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win3
 /** Every reason the helper cannot take a tab, as a plain SSH tab and an SSH Persistent one meet it. */
 const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   ['off', { switchOn: false }],
-  ['platform', { platform: 'darwin' }],
+  // 2.1.3-beta.30 (planning #491): the app's own system is no reason any more
+  // (route-app-systems.test.ts).
   // 2.1.3-beta.26 (planning #485): a plain terminal is no reason any more: it
   // goes through the helper too (route-plain-terminal.test.ts).
   ['container', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } }],

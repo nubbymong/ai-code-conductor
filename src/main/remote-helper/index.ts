@@ -609,12 +609,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     const savedCwd = options.resume?.cwd
     if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
   }
-  if (ssh && helperOnly && !d) {
-    // Its deps are plugged in on Windows only (ipc/remote-machines-handlers.ts), early in the start.
-    return process.platform === 'win32'
-      ? helperOnlyNotStarted(win, sessionId, 'the session helper is not ready on this computer yet', 'Restart in a moment', cols, rows)
-      : helperOnlyNotStarted(win, sessionId, ROUTE_WHY.platform, HELPER_ONLY_STEP.platform, cols, rows)
-  }
+  // Its deps are plugged in early in the start, on every system from
+  // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
+  if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
   if (!d || !ssh) return null
   const usual = (why: string): null => {
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
@@ -1177,6 +1174,12 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
   return typeof id === 'string' && SAVED_CONVERSATION_RE.test(id) ? id : undefined
 }
 
+/** Why a tab started before the helper's deps are in starts nothing: a
+ *  helper-only tab (helperOnlyNotStarted) or a sign-in tab (signInPty). The
+ *  same words on every system from 2.1.3-beta.30 (planning #491), where the
+ *  deps are plugged in on each. */
+const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
 /** A helper-only tab (Codex) that cannot start before the helper's deps are
  *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
  *  usual path. */
@@ -1230,7 +1233,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  */
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
-  if (!d) return signInNotStarted(win, sessionId, ROUTE_WHY.platform, cols, rows)
+  if (!d) return signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
   // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
   const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
   const profileId = named ? tabAccountId(named, options) : undefined
