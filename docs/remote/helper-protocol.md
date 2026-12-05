@@ -1415,7 +1415,8 @@ folder that is there; 2 on a command line it does not take; 3 when there is no d
 capture (it cannot see the screen, or Windows lists no display), with the
 reason on stderr; and 4 on macOS and Linux, where it is not supported yet. It
 makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
-(user32, gdi32, shcore) load only when the mode runs; no other mode loads them.
+(user32, gdi32, shcore) load only when this mode or the clipboard mode
+(`__clipboard`, which calls user32 alone) runs; no other mode loads them.
 
 **Endpoint: only this user can connect.** No network socket is opened.
 
