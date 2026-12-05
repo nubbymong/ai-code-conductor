@@ -477,15 +477,29 @@ export function windowsLaunchLines(form: 1 | 2, at = 0): string[] {
  * that is not open for overlapped reads (an overlapped stream refuses it:
  * "Handle does not support asynchronous operations") is read by a
  * synchronous FileStream on the same handle. Never the console stream: F4
- * measured it unreliable. A runtime without that member refuses
- * (`no-stdin-reader`) before anything is read. The binding flags are
- * NonPublic and Static (32 + 8); -10 is STD_INPUT_HANDLE; the stream is
- * FileStream(handle, access, ownsHandle, bufferSize, isAsync), the handle
- * not its to close. `$r` is the stream, then its text read to the end (the
- * upload's base64 lines).
+ * measured it unreliable. A runtime without that type, or without that
+ * member on it, refuses (`no-stdin-reader`) before anything is read. The
+ * binding flags are NonPublic and Static (32 + 8); -10 is STD_INPUT_HANDLE;
+ * the stream is FileStream(handle, access, ownsHandle, bufferSize, isAsync),
+ * the handle not its to close. `$r` is the stream, then its text read to the
+ * end (the upload's base64 lines).
+ *
+ * Why this reader and not F4's other measured route, a native program that
+ * reads standard input (the L7 fragment's F4 note): at install no native
+ * program of the app's is on the machine yet. The helper is what is being
+ * uploaded, and running anything else there would mean trusting a program
+ * the app did not put there and cannot hash first. The cost, written down
+ * for the plan's owner and the pre-stable round: the handle comes from a
+ * member of mscorlib that is not public, found by reflection. It holds only
+ * under Windows PowerShell 5.1 on .NET Framework 4.x (every C1 command's
+ * runtime), and a .NET Framework update could rename or remove it. That
+ * fails closed: the install refuses with `no-stdin-reader` and writes
+ * nothing, and the card says PowerShell there gave no way to read the
+ * upload. The anchor, which runs after the helper is in place and hashed,
+ * reads through the helper (the native route) instead.
  */
 const W_READER = [
-  "$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.GetMethod('GetStdHandle',40).Invoke($null,@(-10))",
+  "$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if($v){$v=$v.GetMethod('GetStdHandle',40)};if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.Invoke($null,@(-10))",
   "try{$r=[IO.FileStream]::new($m,'Read',0,4096,1)}catch{$r=[IO.FileStream]::new($m,'Read',0,4096,0)};$r=[IO.StreamReader]::new($r).ReadToEnd()",
 ]
 
@@ -551,11 +565,13 @@ const WINDOWS_SPECS = {
    * Plan step L5.3, the upload: one exec for each of the row's three files
    * (`E`, its name), each `Z` bytes as base64 lines on standard input
    * (W_READER), into the staging folder `helper\.new-<K>\` (`K`, the first
-   * file's exec's nonce). An existing device folder must be private and
-   * this install's first; what is missing of the folders is made (the owner
-   * file with the device folder), the staging folder only by the helper's
-   * exec (one there already is `busy`), and every one of them is then
-   * checked private. The text is decoded whole and its length checked
+   * file's exec's nonce). An existing device folder must be this install's
+   * first. Then the folders are made one level at a time, as the sh table's
+   * install makes them: each one, from the aicc folder down, is made only
+   * when missing, and checked private before anything is made or written in
+   * it; the owner file is written only once its device folder is checked.
+   * The staging folder is made only by the helper's exec (one there already
+   * is `busy`). The text is decoded whole and its length checked
    * (`short-upload`) before anything is written; the file written is read
    * back and its SHA-256 reported (`hash`), which the app compares with the
    * manifest's for that file.
@@ -568,8 +584,8 @@ const WINDOWS_SPECS = {
       `function AiccMk{try{[IO.File]::ReadAllText${W_OWNER} -ceq ${W_MARK}}catch{0}}`,
       String.raw`$G=$A+'\helper\.new-'+$K;$t=$G+'\conpty\'+$E;$x=[IO.Directory]::Exists($G);if('aicc-helper.exe' -ceq $E){$t=$G+'\'+$E;if($x){AiccNo busy}}elseif(!$x){AiccNo 'nothing-staged'}`,
       "if([IO.Directory]::Exists($A) -and !(AiccMk)){AiccNo 'not-this-install'}",
-      String.raw`try{[void][IO.Directory]::CreateDirectory($G+'\conpty');if(!(AiccMk)){[IO.File]::WriteAllText` + `(${W_OWNER},${W_MARK})}}catch{AiccNo 'cannot-make-folder'}`,
-      String.raw`foreach($v in $B,$A,($A+'\helper'),$G,($G+'\conpty')){if(!(AiccPv $v)){AiccNo 'folder-not-private'}};if(!(AiccMk)){AiccNo 'not-this-install'}`,
+      // One level at a time: made when missing (`$q` takes what CreateDirectory gives back), checked, and only then the owner file.
+      String.raw`foreach($v in $B,$A,($A+'\helper'),$G,($G+'\conpty')){try{$q=[IO.Directory]::CreateDirectory($v)}catch{AiccNo 'cannot-make-folder'};if(!(AiccPv $v)){AiccNo 'folder-not-private'};if($v -eq $A -and !(AiccMk)){try{[IO.File]::WriteAllText` + `(${W_OWNER},${W_MARK})}catch{AiccNo 'cannot-make-folder'}}};if(!(AiccMk)){AiccNo 'not-this-install'}`,
       ...W_READER,
       "try{$j=[Convert]::FromBase64String($r)}catch{$j=@()};if($j.Length -ne [long]$Z){AiccNo 'short-upload'}",
       `[IO.File]::WriteAllBytes($t,$j);$c=[Security.Cryptography.SHA256]::Create();AiccOut hash (${hexOf('[IO.File]::ReadAllBytes($t)')} -replace '-').ToLower();AiccOut end ok`,
@@ -595,7 +611,7 @@ const WINDOWS_SPECS = {
       W_EXISTING,
       String.raw`$G=$A+'\helper\.new-'+$K;$Q=$A+'\helper\'+$F;foreach($t in ${W_FILES}){if(!(AiccPv $G) -or ![IO.File]::Exists($G+'\'+$t)){AiccNo 'nothing-staged'}}`,
       String.raw`$c=[Security.Cryptography.SHA256]::Create();function AiccHs($p){$y=@();foreach($t in ${W_FILES}){try{$y+=${hexOf(String.raw`[IO.File]::ReadAllBytes($p+'\'+$t)`)}}catch{$y+='-'}};$y -join ','}`,
-      "if([IO.Directory]::Exists($Q)){if(!(AiccPv $Q)){AiccNo 'helper-folder-not-a-folder'};if((AiccHs $Q) -ceq (AiccHs $G)){try{[IO.Directory]::Delete($G,1)}catch{};AiccOut end ok;AiccEnd 0}}",
+      "if([IO.Directory]::Exists($Q)){if(!(AiccPv $Q)){AiccNo 'folder-not-private'};if((AiccHs $Q) -ceq (AiccHs $G)){try{[IO.Directory]::Delete($G,1)}catch{};AiccOut end ok;AiccEnd 0}}",
       "function AiccMv{try{if([IO.Directory]::Exists($Q)){[IO.Directory]::Delete($Q,1)};[IO.Directory]::Move($G,$Q);1}catch{0}}",
       `if(!(AiccMv)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccMv)){AiccNo 'file-in-use'}};AiccOut end ok`,
     ],
@@ -623,9 +639,19 @@ const WINDOWS_SPECS = {
     values: [W_FOLDER, W_HASHES],
     body: [...W_BASE, ...W_LAUNCH, "$g='selftest','--nonce',$N", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
   },
-  /** Step L5.5: Remove, the sh table's: the device folder alone, after its
-   *  marker is read as this install's, then the aicc folder when it is left
-   *  empty. */
+  /**
+   * Step L5.5: Remove, the sh table's: the device folder alone, after its
+   * marker is read as this install's, then the aicc folder when it is left
+   * empty. The owner file goes last: everything else in the device folder
+   * first (AiccDl: its folders, each with what it holds, then its other
+   * files). .NET Framework's recursive delete goes on past a file it cannot
+   * delete and throws only at the end, so a file in use (a scanner, or a
+   * console host still ending) would otherwise leave a folder with no owner
+   * file, which every later Remove and Check refuses as another install's.
+   * A file in use gets one bounded wait (WINDOWS_IN_USE_WAIT_MS) and one more
+   * try, then `file-in-use`, with the owner file still there, so Remove can
+   * be pressed again.
+   */
   remove: {
     values: [],
     body: [
@@ -633,7 +659,9 @@ const WINDOWS_SPECS = {
       ...W_BASE,
       "if(![IO.Directory]::Exists($A)){AiccOut gone yes;AiccOut end ok;AiccEnd 0}",
       W_EXISTING,
-      "try{[IO.Directory]::Delete($A,1)}catch{AiccNo 'cannot-remove'};try{[IO.Directory]::Delete($B)}catch{};if([IO.Directory]::Exists($A)){AiccNo 'still-there'};AiccOut end ok",
+      String.raw`function AiccDl{try{foreach($v in [IO.Directory]::GetDirectories($A)){[IO.Directory]::Delete($v,1)};foreach($v in [IO.Directory]::GetFiles($A)){if($v -cne $A+'\owner'){[IO.File]::Delete($v)}};1}catch{0}}`,
+      `if(!(AiccDl)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccDl)){AiccNo 'file-in-use'}}`,
+      String.raw`try{[IO.File]::Delete($A+'\owner');[IO.Directory]::Delete($A)}catch{AiccNo 'cannot-remove'};try{[IO.Directory]::Delete($B)}catch{};if([IO.Directory]::Exists($A)){AiccNo 'still-there'};AiccOut end ok`,
     ],
   },
   /** Step L5.5: `aicc-helper list --store <device>\store`, through the launcher. */
@@ -670,6 +698,17 @@ const WINDOWS_SPECS = {
    * hashed. The app writes the anchor nothing, so it prints nothing. The
    * script reader (W_READER) would hold it as well and does not fit the
    * budget with the start in form 2.
+   *
+   * Two exceptions, recorded for the plan's owner (plan section 13: hash the
+   * three files before every start). The second start is not hashed again:
+   * the launcher's three hashes take some 400 characters and the anchor in
+   * form 2 is within 20 of the budget. It starts the same file the first
+   * start ran moments before, in a folder checked private (only the account,
+   * SYSTEM or the administrators can change it), which is the window every
+   * launch has between its hash and its start. And `__echo` is the helper's
+   * self-test child, which the helper does not offer as a public command
+   * (helper/src/main.rs); a named wait mode of the helper's own would be
+   * plainer, and is the helper lane's to add (plan lane L4).
    */
   anchor: {
     values: [W_FOLDER, W_HASHES, W_SESSION, { name: 'label', variable: 'L', re: LABEL_RE }],
@@ -708,10 +747,13 @@ const WINDOWS_SPECS = {
    * launcher, which drops the records of holders that are gone; this one
    * starts no program. The earlier builds' helper folders go, each named
    * with its files' size (`helpers-removed <folder>:<bytes>`), never this
-   * build's (`F`) and none while the store holds any record or entry at all
-   * (each is then named kept: a session kept there may still use it; the sh
-   * table reads which folder each kept session names, which a Windows
-   * session's own files write in a form this budget does not read). Then
+   * build's (`F`) and none while the store holds a record (`<sid>.json`) or
+   * one being written (`<sid>.json.<pid>.tmp`), as the sh table counts them;
+   * the helper's own `.lock`, which stays once a holder has run, counts for
+   * nothing. A store that does not read keeps them all. Each one kept is
+   * named kept: a session kept there may still use it (the sh table reads
+   * which folder each kept session names, which a Windows session's own
+   * files write in a form this budget does not read). Then
    * every session folder whose holder has no record goes, at most
    * SWEEP_SESSIONS_MAX, each named with its size, and those with one are
    * named kept. A folder is read only when it and its parent are private
@@ -725,7 +767,7 @@ const WINDOWS_SPECS = {
       W_EXISTING,
       // AiccRm: a folder's files' size, then the folder; ` <name>:<bytes>` once it is gone, else nothing.
       String.raw`function AiccRm($p){$z=0;foreach($y in [IO.Directory]::GetFiles($p,'*',1)){$z+=[IO.FileInfo]::new($y).Length};try{[IO.Directory]::Delete($p,1);' '+[IO.Path]::GetFileName($p)+':'+$z}catch{}}`,
-      String.raw`$S=$A+'\store';$k=0;if([IO.Directory]::Exists($S)){$k=1;try{$k=[IO.Directory]::GetFileSystemEntries($S).Length}catch{}};$r='';$j='';$Q=$A+'\helper'`,
+      String.raw`$S=$A+'\store';$k=0;if([IO.Directory]::Exists($S)){$k=1;try{$k=[IO.Directory]::GetFiles($S,'*.json*').Length}catch{}};$r='';$j='';$Q=$A+'\helper'`,
       `if(AiccPv $Q){foreach($V in [IO.Directory]::GetDirectories($Q)){$t=[IO.Path]::GetFileName($V);if($t -cne $F -and $t -cmatch '${HELPER_FOLDER_RE.source}' -and (AiccPv $V)){if($k){$j+=' '+$t}else{$r+=AiccRm $V}}}};AiccOut 'helpers-removed' $r;AiccOut 'helpers-kept' $j`,
       String.raw`$e='';$w='';$c=0;$S=$A+'\sessions';if(AiccPv $S){foreach($V in [IO.Directory]::GetDirectories($S)){$t=[IO.Path]::GetFileName($V);if($c -lt ${SWEEP_SESSIONS_MAX} -and $t -cmatch '${SID_RE.source}' -and (AiccPv $V)){if([IO.File]::Exists($A+'\store\'+$t+'.json')){$w+=' '+$t}else{$e+=AiccRm $V;$c++}}}};AiccOut 'sessions-removed' $e;AiccOut 'sessions-kept' $w;AiccOut end ok`,
     ],

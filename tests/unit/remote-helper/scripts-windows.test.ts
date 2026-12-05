@@ -368,18 +368,18 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
 
   it('each new script\'s text, in both forms, is the one reviewed', () => {
     const pinned: Record<string, [string, string]> = {
-      install: ['5610afac0d8f760db097d83c7ce2280a26755f73083edd0ab281244736d5154a', '5610afac0d8f760db097d83c7ce2280a26755f73083edd0ab281244736d5154a'],
-      commit: ['2c65684e525762881c4463f048f932e61333614c79d0de5c6703218f74908a9d', '2c65684e525762881c4463f048f932e61333614c79d0de5c6703218f74908a9d'],
+      install: ['7291cc429ef8fa8574e944b4c2abf8b04d192d950e716c73407eff76997a574a', '7291cc429ef8fa8574e944b4c2abf8b04d192d950e716c73407eff76997a574a'],
+      commit: ['504d278b7746d0ce94941085d92f0cf2e13a798a10d40692d43efb85e7593054', '504d278b7746d0ce94941085d92f0cf2e13a798a10d40692d43efb85e7593054'],
       discard: ['08e5fa68cfa375d1a56476f207ea510890239b004ba88cc1a627ba35303fe43e', '08e5fa68cfa375d1a56476f207ea510890239b004ba88cc1a627ba35303fe43e'],
       version: ['60294c59ddbdad8eb6ad0b89cae38b2e152a1ccc3bf57fae589a680bad192851', '660b4f00056ab8a529bab27f29bb6d051ae7833cd7b1a2405e589fc0d87486f2'],
       selftest: ['d935c95c7278640309c44e8043e9adadd9872a30d56ce08df77cde60cb488a5d', '37761ab9b66772733612bcdb0b7b23b0ef2b665342ab43522f59e94003ab51fa'],
-      remove: ['161c6f98a1dc5a9a5150f74a0ef704422ec2d6d9a90234c64d04c0a9e1067e36', '161c6f98a1dc5a9a5150f74a0ef704422ec2d6d9a90234c64d04c0a9e1067e36'],
+      remove: ['386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34', '386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34'],
       list: ['4b224e9e1b5b0136ef08df606059ac57baf3ab876ae3409bdc81a44cbb5e6483', '42763fea99750d4bb7e880e06bc3279cb3e51d3ff8ab088ccc18dd15fd4c4e9a'],
       hold: ['9f1d987151332af6d7ef93332b25db14cdcb6655a10bed9473e13db5fe30c642', '043bda71e608957f07e4a3f02a60e520a34fd3f04229e2fef03c7f938c47dd4e'],
       anchor: ['521991e9f09a4b7ada74fa66c5dd6856f269ba93c649bbd79e4075b6277c6081', 'cd81426b7022983b30bc1d23e525619f1bfab2d16afaeb3d03b5d26bc8b6791d'],
       bridge: ['4db9aa009f669943b7ed74d3b40108300db34c6bbeee42c626db870a8d528db5', 'bcf467ae0f08b8364a43cfa3e6da06ce14df5d0b470bf5ae477c8775e179dd10'],
       unsession: ['ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9', 'ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9'],
-      sweep: ['71d5c33c66531ece8ab34ace4a36b9f5fea77b0079e8f5d7a3d39ce3b1bb3599', '71d5c33c66531ece8ab34ace4a36b9f5fea77b0079e8f5d7a3d39ce3b1bb3599'],
+      sweep: ['0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc', '0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -515,18 +515,26 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
     const lines = windowsScriptText('install', VALUES.install).split('\n')
     const reader = lines.findIndex((l) => l.startsWith("$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native')"))
     expect(reader).toBeGreaterThan(0)
-    expect(lines[reader]).toContain("if(!$v){AiccNo 'no-stdin-reader'}")
+    // Fix round (review MINOR): no such type, or no such member on it, refuses before anything is read.
+    expect(lines[reader]).toBe("$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if($v){$v=$v.GetMethod('GetStdHandle',40)};if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.Invoke($null,@(-10))")
     expect(lines[reader + 1]).toBe("try{$r=[IO.FileStream]::new($m,'Read',0,4096,1)}catch{$r=[IO.FileStream]::new($m,'Read',0,4096,0)};$r=[IO.StreamReader]::new($r).ReadToEnd()")
     // Never the console stream.
     expect(lines.join('\n')).not.toMatch(/OpenStandardInput|\[Console\]::In/)
-    // The device folder is checked as this install's before anything is made under it, and every folder private after.
+    // The device folder is checked as this install's before anything is made under it.
     const mine = lines.findIndex((l) => l === "if([IO.Directory]::Exists($A) -and !(AiccMk)){AiccNo 'not-this-install'}")
-    const made = lines.findIndex((l) => l.includes('CreateDirectory'))
-    const checked = lines.findIndex((l) => l.startsWith('foreach($v in $B,$A,'))
+    const made = lines.findIndex((l) => l.includes('CreateDirectory') || l.includes('WriteAllText'))
     expect(mine).toBeGreaterThan(0)
     expect(made).toBeGreaterThan(mine)
-    expect(checked).toBeGreaterThan(made)
-    expect(checked).toBeLessThan(reader)
+    expect(made).toBeLessThan(reader)
+    // Fix round (review MINOR): one level at a time, as the sh table's install: each folder, from the aicc
+    // folder down, is made only when missing and checked private before the next is made in it, and the
+    // owner file is written only once its device folder is checked. One line holds every make and write.
+    expect(lines.filter((l) => l.includes('CreateDirectory') || l.includes('WriteAllText'))).toEqual([lines[made]])
+    expect(lines[made]).toBe(String.raw`foreach($v in $B,$A,($A+'\helper'),$G,($G+'\conpty')){try{$q=[IO.Directory]::CreateDirectory($v)}catch{AiccNo 'cannot-make-folder'};if(!(AiccPv $v)){AiccNo 'folder-not-private'};if($v -eq $A -and !(AiccMk)){try{[IO.File]::WriteAllText(($A+'\owner'),'aicc-owner 1 '+$D+' '+$I)}catch{AiccNo 'cannot-make-folder'}}};if(!(AiccMk)){AiccNo 'not-this-install'}`)
+    const make = lines[made].indexOf('CreateDirectory($v)'), check = lines[made].indexOf('AiccPv $v'), owner = lines[made].indexOf('WriteAllText')
+    expect(make).toBeGreaterThan(0)
+    expect(check).toBeGreaterThan(make)
+    expect(owner).toBeGreaterThan(check)
     expect(lines.join('\n')).toContain("if($j.Length -ne [long]$Z){AiccNo 'short-upload'}")
     expect(lines[lines.length - 2]).toMatch(/^\[IO\.File\]::WriteAllBytes\(\$t,\$j\);.*AiccOut hash /)
   })
@@ -537,6 +545,23 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
     expect(text).toContain(`if(!(AiccMv)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccMv)){AiccNo 'file-in-use'}}`)
     expect(text.match(/Sleep/g)).toHaveLength(1)
     expect(WINDOWS_IN_USE_WAIT_MS).toBeLessThanOrEqual(5000)
+    // Fix round (review NIT): a helper folder that is not private is refused in those words.
+    expect(text).toContain("if([IO.Directory]::Exists($Q)){if(!(AiccPv $Q)){AiccNo 'folder-not-private'};")
+    expect(text).not.toContain('helper-folder-not-a-folder')
+  })
+
+  // Fix round (review MAJOR): .NET Framework's recursive delete goes on past a file it cannot delete, so
+  // the owner file goes last, after one bounded wait for a file in use; a refused Remove keeps it, and
+  // Remove can be pressed again (the local PowerShell 5.1 run in the lane's fragment ran this).
+  it('remove deletes everything but the owner file first, waits once for a file in use and refuses file-in-use, then the owner file and the folder', () => {
+    const lines = windowsScriptText('remove', VALUES.remove).split('\n')
+    const dl = lines.findIndex((l) => l.startsWith('function AiccDl{'))
+    expect(lines[dl]).toBe(String.raw`function AiccDl{try{foreach($v in [IO.Directory]::GetDirectories($A)){[IO.Directory]::Delete($v,1)};foreach($v in [IO.Directory]::GetFiles($A)){if($v -cne $A+'\owner'){[IO.File]::Delete($v)}};1}catch{0}}`)
+    expect(lines[dl + 1]).toBe(`if(!(AiccDl)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccDl)){AiccNo 'file-in-use'}}`)
+    expect(lines[dl + 2]).toBe(String.raw`try{[IO.File]::Delete($A+'\owner');[IO.Directory]::Delete($A)}catch{AiccNo 'cannot-remove'};try{[IO.Directory]::Delete($B)}catch{};if([IO.Directory]::Exists($A)){AiccNo 'still-there'};AiccOut end ok`)
+    // The marker is read as this install's before anything goes, and nothing deletes the device folder with what it holds.
+    expect(lines.findIndex((l) => l.includes("AiccNo 'not-this-install'"))).toBeLessThan(dl)
+    expect(lines.join('\n')).not.toContain('Delete($A,1)')
   })
 
   it('hold gives its kind as the sh table\'s does; the anchor holds with the away clock, says so, and waits on the helper\'s own reader of its input', () => {
@@ -551,8 +576,13 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
     expect(anchor[held + 2]).toBe('AiccEnd 0')
   })
 
-  it('the sweep removes only earlier helper folders and session folders it reads, named with their sizes, and none while the store holds anything', () => {
+  it('the sweep removes only earlier helper folders and session folders it reads, named with their sizes, and none while the store holds a record', () => {
     const text = windowsScriptText('sweep', VALUES.sweep)
+    // Fix round (review MAJOR): a record (`<sid>.json`) or one being written (`<sid>.json.<pid>.tmp`) keeps
+    // them, as the sh sweep counts; the helper's own `.lock`, there for good once a holder ran, does not;
+    // a store that does not read keeps them all.
+    expect(text).toContain(String.raw`$S=$A+'\store';$k=0;if([IO.Directory]::Exists($S)){$k=1;try{$k=[IO.Directory]::GetFiles($S,'*.json*').Length}catch{}}`)
+    expect(text).not.toContain('GetFileSystemEntries')
     expect(text).toContain("if($t -cne $F -and $t -cmatch '")
     expect(text).toContain("if($k){$j+=' '+$t}else{$r+=AiccRm $V}")
     expect(text).toContain("AiccOut 'helpers-removed' $r;AiccOut 'helpers-kept' $j")
