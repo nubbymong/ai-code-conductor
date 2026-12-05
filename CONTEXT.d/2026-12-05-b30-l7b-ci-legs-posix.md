@@ -88,4 +88,31 @@ the pre-stable round:
   Electron's main process and is never part of the app's build.
 - What the pass should look at in the app: the askpass on macOS (helper/src/askpass.rs and
   src/main/remote-helper/askpass.ts, as used by the macOS check), and saved passwords read on
-  Linux through Electron's storage with a secret service (credential-store.ts).
+  Linux through Electron's storage with a secret service (credential-store.ts). Plan section 9
+  item 5 also names saved passwords read on macOS: that read (credential-store.ts through
+  Electron's safeStorage and the Keychain) is NOT exercised by any CI check, so the pass has
+  nothing to lean on there and must read it by hand (see the next section).
+
+Not proved in CI by this lane, for the aggregate PR's not-proved list (plan section 5):
+
+- The app's read of a saved password from the macOS Keychain. The macOS job's password check
+  proves the askpass on a Mac, but it gives the askpass broker the password itself
+  (tests/live/remote-password.live.ts, the `password:` callback of its AskpassBroker, an
+  in-memory stand-in for the store); the real app under Playwright runs there with
+  --use-mock-keychain (playwright-core lib/server/electron/loader.js), and the spec's saved
+  password case runs on Linux only. It stays with the pre-stable pass on a real Mac. The spec's
+  header, the live file's header, ci.yml's macOS comment and the macOS entry's summary all say
+  so.
+
+Fix round of the independent review of this lane (one MINOR, four NITs, all fixed):
+
+- The Keychain statement above (the MINOR): the spec's header had listed the macOS saved
+  password as held by the macOS password check, which it is not.
+- ci.yml step names with a plain ` #NNN` were cut by YAML's comment rule (the Actions UI showed
+  "Run the password sign-in check on the machine (planning"). All nine such names, on the Linux
+  and macOS jobs, are now quoted, and a pin fails when any plain name of ci.yml holds ` #`.
+- The macOS password check runs after the build step rebuilt node-pty and better-sqlite3 for
+  Electron's ABI. The pin test now walks the live file's value imports (relative ones followed,
+  type-only ones erased) and fails when it reaches either; ci.yml says so above the step.
+- A test title that still named a removed assertion, and the host-quarantine allowlist's reason
+  for the pin test (it now names its require-cache stand-in and its pure import), are refreshed.
