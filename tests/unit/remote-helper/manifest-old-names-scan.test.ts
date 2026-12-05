@@ -40,7 +40,7 @@ const OLD_SENTENCES = [
 const KEPT = [
   'MANIFEST_NAME', 'DEV_MANIFEST', 'manifestEntry', 'BundledHelperPaths',
   'HostRowId', 'HostSystem', 'HostPair', 'HostFileCheck', 'HostHelperRow', 'HOST_HELPER_ROWS', 'hostHelperRow', 'hostHelperRowById',
-  'manifestSha256ForHost', 'hostHelperFileFits', 'BundledHostHelper', 'NO_HOST_HELPER', 'CHANGED_HOST_HELPER',
+  'manifestSha256ForHost', 'hostHelperFileFits', 'BundledHostHelper', 'BundledExtraFile', 'NO_HOST_HELPER', 'CHANGED_HOST_HELPER',
   'bundledHostHelperPaths', 'readBundledHostHelper', 'readBundledHostHelpers',
 ] as const
 
