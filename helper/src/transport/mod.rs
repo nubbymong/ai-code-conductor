@@ -26,7 +26,7 @@ use std::time::Duration;
 mod unix;
 #[cfg(unix)]
 pub use unix::{connect, peer_allowed, prepare_run_dir, remove_stale_endpoint, run_dir, Listener, Stream};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use unix::{check_dir, peer_uid};
 #[cfg(unix)]
 pub(crate) use unix::poll_readable;
