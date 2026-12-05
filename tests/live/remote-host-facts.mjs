@@ -37,10 +37,11 @@
  * Values a host reports come back as the hex of their UTF-8 bytes.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { machine } from 'node:os'
 import { join } from 'node:path'
+import { askpassEnv, encode, exitLine, field, linesOf, psq, script, shown, unhex, wrapper, writeAskpass } from './windows-c1.mjs'
 
 const env = process.env
 const need = (name) => {
@@ -80,48 +81,7 @@ function readJournal() {
 
 // ---------------------------------------------------------------- the host side
 
-const psq = (s) => `'${String(s).split("'").join("''")}'`
-const newNonce = () => randomBytes(16).toString('hex')
-const unhex = (h) => (h === '-' || h === undefined ? null : Buffer.from(h, 'hex').toString('utf8'))
 const sha256 = (b) => createHash('sha256').update(b).digest('hex')
-
-/** The plan's C1 wrapper around a PowerShell text. */
-const encode = (script) => Buffer.from(script, 'utf16le').toString('base64')
-const wrapper = (b64) => `powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand ${b64}`
-
-/** Hex of a value's UTF-8 bytes, `-` for none (C2: results are ASCII whatever the code page). */
-const PS_HEX = "function Hex([string] $s) { if ([string]::IsNullOrEmpty($s)) { return '-' }; return [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($s)).Replace('-', '') }"
-
-/** A script: the fixed first statement, the closing step and its one trap, then the values and the body, ending through the closing step. */
-function script(body, { nonce = newNonce(), values = [] } = {}) {
-  const text = [
-    "$ErrorActionPreference = 'Stop'",
-    `function Close-Aicc([long] $s) { try { $w = [Console]::OpenStandardError(); $b = [Text.Encoding]::ASCII.GetBytes('AICC-EXIT ${nonce} ' + $s + [char]10); $w.Write($b, 0, $b.Length); $w.Flush() } catch { }; if ($s -lt 0 -or $s -gt 254) { $s = 1 }; exit $s }`,
-    "trap { try { $m = [Text.Encoding]::UTF8.GetBytes('AICC-TRAP ' + $_.Exception.Message + [char]10); $w = [Console]::OpenStandardError(); $w.Write($m, 0, $m.Length); $w.Flush() } catch { }; Close-Aicc 1 }",
-    "$ProgressPreference = 'SilentlyContinue'",
-    PS_HEX,
-    ...values,
-    ...(Array.isArray(body) ? body : [body]),
-    'Close-Aicc 0',
-  ].join('\n')
-  return { text, nonce }
-}
-
-/** The closing step's line for `nonce`, found anywhere in a line of standard error, with what is in front of it. */
-function exitLine(stderr, nonce) {
-  const text = stderr.toString('utf8')
-  for (const line of text.split(/\r?\n/)) {
-    const at = line.indexOf(`AICC-EXIT ${nonce} `)
-    if (at < 0) continue
-    const m = /^AICC-EXIT [0-9a-f]{32} (-?\d+)/.exec(line.slice(at))
-    if (m) return { status: Number(m[1]), before: line.slice(0, at) }
-  }
-  return null
-}
-
-const linesOf = (buf) => buf.toString('utf8').split(/\r?\n/)
-const field = (buf, tag) => linesOf(buf).filter((l) => l.startsWith(`${tag} `)).map((l) => l.slice(tag.length + 1).trim())
-const shown = (buf, n = 400) => JSON.stringify(buf.toString('utf8').slice(0, n))
 
 // ---------------------------------------------------------------- ssh
 
@@ -148,7 +108,7 @@ function sshEnvFor(a, o) {
   const e = { ...env }
   if (o.password) {
     if (!a.passwordFile) throw new Error(`${a.role} has no password`)
-    Object.assign(e, { SSH_ASKPASS: join(BIN, 'askpass.cmd'), SSH_ASKPASS_REQUIRE: 'force', AICC_FACTS_PW_FILE: a.passwordFile, AICC_FACTS_PROMPTS: join(BIN, 'prompts.jsonl') })
+    Object.assign(e, askpassEnv(join(BIN, 'askpass.cmd'), a.passwordFile, join(BIN, 'prompts.jsonl')))
   }
   return e
 }
@@ -253,15 +213,6 @@ const ECHO = [
   'process.stdin.resume()',
   '',
 ].join('\n')
-const ASKPASS = [
-  "'use strict'",
-  "// ssh's askpass for the facts: notes the prompt it was given, answers the password from its file.",
-  "const fs = require('fs')",
-  "const prompt = process.argv.slice(2).join(' ')",
-  "fs.appendFileSync(process.env.AICC_FACTS_PROMPTS, JSON.stringify({ prompt, hex: Buffer.from(prompt, 'utf8').toString('hex') }) + '\\n')",
-  "process.stdout.write(fs.readFileSync(process.env.AICC_FACTS_PW_FILE, 'utf8').trim() + '\\n')",
-  '',
-].join('\n')
 
 function prepareBin() {
   mkdirSync(BIN, { recursive: true })
@@ -269,8 +220,7 @@ function prepareBin() {
   copyFileSync(process.execPath, join(BIN, 'node.exe'))
   writeFileSync(join(BIN, 'standin.cjs'), STAND_IN)
   writeFileSync(join(BIN, 'echo.cjs'), ECHO)
-  writeFileSync(join(BIN, 'askpass.cjs'), ASKPASS)
-  writeFileSync(join(BIN, 'askpass.cmd'), `@"${join(BIN, 'node.exe')}" "${join(BIN, 'askpass.cjs')}" %*\r\n`)
+  writeAskpass(BIN, join(BIN, 'node.exe'))
   copyFileSync(need('FACTS_HELPER'), join(BIN, 'aicc-helper.exe'))
 }
 const VALUES = () => [
