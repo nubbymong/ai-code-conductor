@@ -1,0 +1,594 @@
+/**
+ * The remote preview from a macOS or Linux app machine, through the REAL app
+ * (plan 2.1.3-beta.30, steps L7.6 and L7.9; aicc_planning#491, #519). The
+ * built app (out/main/index.js, under Playwright's Electron) adds the CI
+ * runner as another machine on the Machines page, starts tabs on it through
+ * the session helper, and removes it, as a user does. #519's scenarios E1 to
+ * E7, in this order (each needs the one before it):
+ *   E1 Add a machine from its saved SSH config (the Add list, the question,
+ *      Install), then Check it: the helper's folder is there on the machine.
+ *   E2 A Claude Code tab on it starts through the session helper (the main
+ *      process's own line says so, kept until it is ended): the fake CLI the
+ *      job put on the login PATH answers what is typed, runs in the config's
+ *      folder, and sees what the login shell's rc file exported.
+ *   E6 Its partner terminal: a login shell on the machine, through the
+ *      session helper too, in the session's folder.
+ *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
+ *      tab comes back by itself on a new connection to the same program.
+ *   E5 A tab whose config has a post-connect command: the command first, then
+ *      the program, which sees what the command exported.
+ *   E4 Kept through a quit: the app quits with Save sessions, the helper's
+ *      session outlives it on the machine, and when the app opens again the
+ *      tab re-attaches to the SAME session, its earlier output replayed.
+ *   E7 Every tab closed (the kept one ended with its close dialog's End),
+ *      then Remove on the Machines page: the helper's folder is gone and no
+ *      helper process of that machine is left.
+ * On a Linux app machine (step L7.9, fact F21) also a saved password: the
+ * password is saved for its config through the app's own door (as the New
+ * Session dialog saves it), the job's password-only sshd is added, checked and
+ * opened in a Terminal only tab, every ssh signed in by the app's askpass with
+ * that password, then removed. The readings name the storage back end
+ * Electron used (the job starts a GNOME keyring on a D-Bus session for it).
+ *
+ * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
+ * their linux-x64 and macos-arm64 entries, after every module check of the
+ * entry (the machine is the runner itself, over its localhost sshd; nothing
+ * else is reached). The job puts the entry's helper, its manifest and the
+ * app's own helper where this unpackaged app reads them (beside out/main),
+ * and gives the account the fake CLI as `claude` on its login PATH. With no
+ * REMOTE_HELPER_HOSTS (any other run) it is skipped; in the job it fails,
+ * never skips, when anything else it needs is not there.
+ *
+ * What it takes, from the environment:
+ *   REMOTE_HELPER_HOSTS        the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... })
+ *   REMOTE_HELPER_OUT          the folder for the readings
+ *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
+ *   REMOTE_APP_PASSWORD_PORT   (Linux) the password-only sshd's port
+ *   REMOTE_APP_PASSWORD_FILE   (Linux) a 0600 file holding the account's password, read
+ *                              here; the password is in no argument, variable, log
+ *                              line or reading
+ *   REMOTE_APP_SECRET_SERVICE  (Linux) what the job started for Electron's storage
+ *                              (`gnome-keyring`), or `none`
+ *
+ * What it cannot reach, each with the check that holds it: a host other than
+ * the app machine itself (the jobs have one runner; the module checks run
+ * each host row); the Windows app machine (step L7.6's windows-x64 run waits
+ * for lane L6); a packaged app (the release dry run); a real Claude Code turn
+ * (the restart check, with the model stand-in); the macOS Local Network
+ * permission (localhost is exempt, #448); a saved password on a macOS app
+ * machine (the macOS job's password check, under Node: plan step L7.9).
+ */
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { spawnSync } from 'child_process'
+import { randomBytes } from 'crypto'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { launchIsolatedApp } from './helpers/electron-app'
+import { isolatedLaunchEnv } from './helpers/isolated-env'
+
+const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
+const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
+const OUT = process.env.REMOTE_HELPER_OUT ?? ''
+const IS_LINUX = process.platform === 'linux'
+/** The run's own mark: the session folder on the machine and the post-connect command's value. */
+const RUN = randomBytes(6).toString('hex')
+/** The folder the tabs run in on the machine (the runner's own home: the machine is this runner). */
+const FOLDER = path.join(os.homedir(), `aicc-app-e2e-${RUN}`)
+const PC_MARK = `pc-${RUN}`
+
+const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
+const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
+const PASSWORD = { id: 'cfg-e2e-app-password', label: 'E2E password' }
+
+const need = (name: string): string => {
+  const v = process.env[name]
+  if (!v) throw new Error(`${name} is not set: this spec needs it (see the file's header)`)
+  return v
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+// --- readings ---
+const readings: Record<string, unknown> = {}
+const note = (k: string, v: unknown) => { readings[k] = v }
+/** What the app's main process printed (its log lines), in order. */
+const mainLines: string[] = []
+/** The password, once read; kept out of every reading. */
+let password = ''
+
+/** Write the readings; whether the password was found in them or in a main-process line (then nothing of them is written). */
+function writeReadings(): boolean {
+  const lines = mainLines.filter((l) => /\[(remote-helper|remote-machines|askpass)\]|session helper|askpass/i.test(l)).slice(-400)
+  const text = JSON.stringify({ readings, mainLines: lines }, null, 2)
+  const leaked = password !== '' && (text.includes(password) || mainLines.some((l) => l.includes(password)))
+  if (OUT) {
+    fs.mkdirSync(OUT, { recursive: true })
+    fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{"leaked":true}' : text)
+  }
+  return leaked
+}
+
+// --- the machine (this runner) ---
+type Hosts = { host: string; user: string; port: number }
+let hosts: Hosts
+
+/** Every process on this runner: its id, its parent's and its command line, whole. */
+function processes(): Array<{ pid: number; ppid: number; args: string }> {
+  const r = spawnSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='], { encoding: 'utf8', timeout: 15_000 })
+  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] }))
+}
+
+/** The ssh this computer runs for a helper session's bridge: a child of the app's main process. */
+function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args: string }> {
+  return processes().filter((p) => p.ppid === appPid && /(^|\/)ssh\s/.test(p.args) && p.args.includes(' bridge --store ') && p.args.trimEnd().endsWith(` ${helperSid}`))
+}
+
+/** The helper's processes on the machine for device `did` (they run from its folder). */
+const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(`.aicc/${did}`))
+
+// --- the app ---
+let dataDir = ''
+let live: { app: ElectronApplication; page: Page } | null = null
+
+function seed(dir: string): void {
+  const config = path.join(dir, 'resources', 'CONFIG')
+  const settingsFile = path.join(config, 'settings.json')
+  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(settingsFile, JSON.stringify({
+    ...settings,
+    // The Settings switch "Remote sessions through the session helper (preview)".
+    remoteSessionsThroughHelper: true,
+    // The DOM renderer, so the terminal's rows can be read.
+    terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
+    gpuDefaultOnMigrated: true,
+  }, null, 2))
+  const ssh = (port: number, extra: Record<string, unknown> = {}) => ({ host: hosts.host, port, username: hosts.user, remotePath: FOLDER, ...extra })
+  const base = { workingDirectory: FOLDER, color: '#89b4fa', sessionType: 'ssh', provider: 'claude' }
+  const configs: Array<Record<string, unknown>> = [
+    // SSH Persistent (no `detachable`): kept by the helper until it is ended.
+    { ...base, id: KEY.id, label: KEY.label, sshConfig: ssh(hosts.port) },
+    // SSH (detachable off), with a post-connect command.
+    { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: `export AICC_APP_PC=${PC_MARK}` }) },
+  ]
+  // Linux: a Terminal only config on the password-only sshd, its password saved by the app (below).
+  if (IS_LINUX) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(need('REMOTE_APP_PASSWORD_PORT')), { detachable: false, hasPassword: true }) })
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+}
+
+function watch(app: ElectronApplication): void {
+  app.on('console', (m) => { mainLines.push(m.text()) })
+}
+
+/** Open the app again at the same data dir (a fresh Electron user-data dir; the app's own data is in the data dir). */
+async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, {}) })
+  watch(app)
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.waitForSelector('[data-tour="new-config"]', { timeout: 30_000 })
+  return { app, page }
+}
+
+/** Tree-kill an app that did not quit by itself. */
+function hardKill(app: ElectronApplication | undefined): void {
+  let pid: number | undefined
+  try { pid = app?.process().pid } catch { return }
+  if (!pid) return
+  try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+}
+
+const pageOf = (): Page => { if (!live) throw new Error('the app is not running'); return live.page }
+const appPid = (): number => { const pid = live?.app.process().pid; if (!pid) throw new Error('the app has no process'); return pid }
+
+async function openPage(page: Page, view: string): Promise<void> {
+  await page.locator(`aside [data-tour="nav-${view}"]`).click()
+  await expect(page.locator(`[data-testid="page-tab"][data-page="${view}"][aria-current="page"]`)).toBeVisible({ timeout: 10_000 })
+}
+
+/** Bring a session's tab to the front from the sidebar's Running tab, and give its id. */
+async function openSession(page: Page, label: string): Promise<string> {
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  const card = page.locator('.session-card').filter({ hasText: label }).first()
+  await expect(card, `no session card for ${label} in the Running tab`).toBeVisible({ timeout: 30_000 })
+  await card.click()
+  const active = page.locator('[data-terminal-active]')
+  await expect(active).toHaveCount(1, { timeout: 15_000 })
+  const id = await active.getAttribute('data-terminal-session')
+  if (!id) throw new Error('the active terminal names no session')
+  return id
+}
+
+/** Launch a saved config from the sidebar's Saved tab, as a user does (its row's Launch). */
+async function launchConfig(page: Page, label: string): Promise<string> {
+  await page.locator('[data-testid="panel-tab-saved"]').click()
+  const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
+  await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
+  await row.hover()
+  const launch = row.locator('[data-testid="config-row-hover-actions"] button').first()
+  const title = await launch.getAttribute('title')
+  if (title !== 'Launch') throw new Error(`${label} cannot be launched: ${title}`)
+  await launch.click()
+  return openSession(page, label)
+}
+
+/** A terminal's rows as text, by its PTY id. */
+async function screenOf(page: Page, ptyId: string): Promise<string> {
+  const rows = await page.evaluate((id) => Array.from(document.querySelectorAll(`[data-terminal-session="${id}"] .xterm-rows > div`))
+    .map((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+$/, '')), ptyId)
+  return rows.join('\n')
+}
+
+/** Type into a session as its terminal does (the renderer's own pty write). */
+async function type(page: Page, ptyId: string, data: string): Promise<void> {
+  await page.evaluate(([id, d]) => {
+    (window as unknown as { electronAPI: { pty: { write: (id: string, data: string) => void } } }).electronAPI.pty.write(id, d)
+  }, [ptyId, data] as const)
+}
+
+/** Wait until the terminal `ptyId` shows `want`; on a timeout, the error carries its last rows. */
+async function shows(page: Page, ptyId: string, want: string | RegExp, what: string, ms = 30_000): Promise<string> {
+  const until = Date.now() + ms
+  let screen = ''
+  while (Date.now() < until) {
+    screen = await screenOf(page, ptyId)
+    if (typeof want === 'string' ? screen.includes(want) : want.test(screen)) return screen
+    await sleep(250)
+  }
+  note(`screen-${what}`, screen.split('\n').filter((l) => l.trim()).slice(-30))
+  throw new Error(`${what}: the terminal did not show ${String(want)} within ${ms} ms; its rows:\n${screen.split('\n').filter((l) => l.trim()).slice(-30).join('\n')}`)
+}
+
+/** The main process's line for tab `ptyId`'s start, among its lines from `from` on: through the session helper (its session id), or the reason it was not. */
+async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: string; helperSid: string }> {
+  const esc = ptyId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const through = new RegExp(`\\[remote-helper\\] ${esc}: .*through the session helper on .*, session ([A-Za-z0-9_.-]+)`)
+  const not = new RegExp(`\\[remote-helper\\] ${esc}: (the usual SSH path|nothing started), because (.*)$`)
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    for (const l of mainLines.slice(from)) {
+      const m = through.exec(l)
+      if (m) return { line: l, helperSid: m[1] }
+      const n = not.exec(l)
+      if (n) throw new Error(`${ptyId} did not start through the session helper: ${n[1]}, because ${n[2]}`)
+    }
+    await sleep(250)
+  }
+  throw new Error(`no line from the main process says how ${ptyId} started, within ${ms} ms; its remote lines:\n${remoteLines().slice(-20).join('\n')}`)
+}
+
+/** The main process's remote-helper lines (the post-connect command and the password are never among them). */
+const remoteLines = () => mainLines.filter((l) => l.includes('[remote-helper]'))
+
+/** Watch the Machines page's notice: every line it shows from now on, in order (an action first clears it, then says how it went). */
+async function watchNotice(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { aiccNotices: Array<{ text: string; ok: boolean }>; aiccNoticeWatch?: MutationObserver }
+    w.aiccNoticeWatch?.disconnect()
+    w.aiccNotices = []
+    const box = document.querySelector('[data-testid="remote-notice"]')
+    if (!box) throw new Error('the Machines page has no notice line')
+    const watch = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of Array.from(r.addedNodes)) {
+          if (n instanceof HTMLElement && n.tagName === 'P') w.aiccNotices.push({ text: (n.textContent ?? '').trim(), ok: /status-success/.test(n.getAttribute('style') ?? '') })
+        }
+      }
+    })
+    watch.observe(box, { childList: true })
+    w.aiccNoticeWatch = watch
+  })
+}
+
+/** The first notice the Machines page showed since watchNotice. */
+async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok: boolean; text: string }> {
+  const got = await page.waitForFunction(() => (window as unknown as { aiccNotices?: Array<{ text: string; ok: boolean }> }).aiccNotices?.[0] ?? null, null, { timeout: ms, polling: 250 })
+    .catch(() => { throw new Error(`${what}: the Machines page said nothing within ${ms} ms`) })
+  return (await got.jsonValue()) as { ok: boolean; text: string }
+}
+
+/** Add the machine of saved config `configId` on the Machines page; its device id. */
+async function addMachine(page: Page, configId: string, what: string): Promise<string> {
+  await openPage(page, 'machines')
+  const section = page.locator('[data-testid="remote-machines"]')
+  await expect(section, 'the Machines page has no other-machines section: the remote machines deps were not plugged in').toBeVisible({ timeout: 20_000 })
+  const noHelper = page.locator('[data-testid="remote-no-helper"]')
+  if (await noHelper.count()) throw new Error(`the app found no helper to install: ${await noHelper.innerText()}`)
+  const before = await page.locator('[data-testid="remote-machine"]').count()
+  const select = section.getByLabel('Saved SSH config to add')
+  const option = select.locator(`option[value="${configId}"]`)
+  await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
+  if ((await option.getAttribute('disabled')) !== null) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
+  await select.selectOption(configId)
+  await page.locator('[data-testid="remote-add"]').click()
+  const consent = page.locator('[data-testid="remote-consent"]')
+  await expect(consent, `${what}: the question before the install did not come`).toBeVisible({ timeout: 60_000 })
+  note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
+  await watchNotice(page)
+  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
+  const said = await nextNotice(page, `${what}: Add`)
+  note(`${what}-add`, said)
+  expect(said.ok, `${what}: Add said: ${said.text}`).toBe(true)
+  await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(before + 1, { timeout: 30_000 })
+  const did = await page.locator('[data-testid="remote-machine"]').last().getAttribute('data-did')
+  if (!did || !/^[A-Za-z0-9_-]{8,}$/.test(did)) throw new Error(`${what}: the new card names no device id (${did})`)
+  return did
+}
+
+const cardOf = (page: Page, did: string) => page.locator(`[data-testid="remote-machine"][data-did="${did}"]`)
+
+async function checkMachine(page: Page, did: string, what: string): Promise<void> {
+  const card = cardOf(page, did)
+  await watchNotice(page)
+  await card.getByRole('button', { name: /^Check / }).click()
+  const said = await nextNotice(page, `${what}: Check`)
+  note(`${what}-check`, said)
+  expect(said.ok, `${what}: Check said: ${said.text}`).toBe(true)
+}
+
+/** Remove the machine `did` on the Machines page (every tab on it closed first). */
+async function removeMachine(page: Page, did: string, what: string): Promise<void> {
+  // Leave the page and come back, so it reads its machines again (no tab runs there now).
+  await openPage(page, 'insights')
+  await openPage(page, 'machines')
+  const card = cardOf(page, did)
+  await expect(card).toBeVisible({ timeout: 20_000 })
+  const remove = card.getByRole('button', { name: /^Remove / })
+  await expect(remove, `${what}: Remove is held back`).toBeEnabled({ timeout: 30_000 })
+  await remove.click()
+  const confirm = card.getByRole('group', { name: /^Confirm removing / })
+  await expect(confirm).toBeVisible({ timeout: 10_000 })
+  note(`${what}-remove-question`, (await confirm.innerText()).split('\n').filter((l) => l.trim()))
+  await watchNotice(page)
+  await confirm.getByRole('button', { name: /^(Remove|Sign out and remove)$/ }).click()
+  const said = await nextNotice(page, `${what}: Remove`)
+  note(`${what}-remove`, said)
+  expect(said.ok, `${what}: Remove said: ${said.text}`).toBe(true)
+  await expect(card).toHaveCount(0, { timeout: 30_000 })
+}
+
+/** Close tab `label` with its tab's close button; a kept one is ended with its dialog's End. */
+async function closeTab(page: Page, label: string, kept: boolean): Promise<void> {
+  await page.getByRole('button', { name: `Close ${label}`, exact: true }).first().click({ force: true })
+  if (kept) {
+    const end = page.locator('[data-testid="ssh-close-end"]')
+    await expect(end, `${label}: the close dialog of a kept session did not come`).toBeVisible({ timeout: 10_000 })
+    await end.click()
+  }
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await expect(page.locator('.session-card').filter({ hasText: label })).toHaveCount(0, { timeout: 30_000 })
+}
+
+/** Wait until no session holder of the machine `did` runs (its tabs closed); what is left, if any. */
+async function holdersGone(did: string, ms: number): Promise<string[]> {
+  const held = () => processes().filter((p) => p.args.includes(`.aicc/${did}/store`) && / hold /.test(p.args)).map((p) => p.args.replace(os.homedir(), '~').slice(0, 300))
+  const until = Date.now() + ms
+  while (Date.now() < until && held().length > 0) await sleep(1000)
+  return held()
+}
+
+// --- the run ---
+/** What the steps hand on. */
+const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string } = {}
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+test.describe('the remote preview from a macOS or Linux app machine, through the real app (#519 E1 to E7)', () => {
+  test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64 and macos-arm64 entries only: it needs their localhost sshd')
+  test.describe.configure({ mode: 'serial' })
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000)
+    hosts = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as Hosts
+    // The machine is this runner itself, over its localhost sshd, and nothing else.
+    if (hosts.host !== '127.0.0.1') throw new Error('this spec runs against the CI job\'s own sshd on 127.0.0.1 only')
+    need('REMOTE_HELPER_OUT')
+    note('leg', { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null, port: hosts.port })
+    if (IS_LINUX) {
+      password = fs.readFileSync(need('REMOTE_APP_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
+      if (password.length < 16) throw new Error('the password file holds no password of the run')
+      need('REMOTE_APP_SECRET_SERVICE')
+    }
+    fs.mkdirSync(FOLDER, { recursive: true })
+    run.folderReal = fs.realpathSync(FOLDER)
+    const first = await launchIsolatedApp({ seedExtra: (dir) => seed(dir) })
+    dataDir = first.dataDir
+    live = { app: first.app, page: first.page }
+    watch(first.app)
+    // The unpackaged app reads the host helpers and its own helper beside out/main (app.getAppPath()); the job puts them there.
+    const appPath = await first.app.evaluate(({ app }) => app.getAppPath())
+    const placed = ['helper/target/helper-manifest/manifest.json', 'helper/target/release/aicc-helper'].map((f) => ({ f, there: fs.existsSync(path.join(appPath, f)) }))
+    note('app', { appPath: path.relative(path.resolve(__dirname, '../..'), appPath), placed })
+    for (const p of placed) expect(p.there, `the job did not put ${p.f} where the app reads it (${appPath})`).toBe(true)
+  })
+
+  test.afterAll(async () => {
+    test.setTimeout(60_000)
+    const leaked = writeReadings()
+    if (live) hardKill(live.app)
+    live = null
+    for (const d of [dataDir, FOLDER]) {
+      try { if (d) fs.rmSync(d, { recursive: true, force: true }) } catch { /* best effort */ }
+    }
+    if (leaked) throw new Error('the password was found in a main-process line or a reading')
+  })
+
+  test('E1: the machine is added from its saved config on the Machines page, and checked', async () => {
+    test.setTimeout(240_000)
+    const page = pageOf()
+    run.did = await addMachine(page, KEY.id, 'key')
+    expect(fs.existsSync(path.join(os.homedir(), '.aicc', run.did)), 'the helper\'s folder is not on the machine after Add').toBe(true)
+    await checkMachine(page, run.did, 'key')
+    note('E1', { did: run.did.slice(0, 8), card: (await cardOf(page, run.did).innerText()).split('\n').filter((l) => l.trim()) })
+  })
+
+  test('E2: a Claude Code tab starts through the session helper, kept until it is ended; its program answers, in its folder, with what the rc file exported', async () => {
+    test.setTimeout(180_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, KEY.label)
+    run.keyTab = id
+    const route = await routeOf(id, from)
+    note('E2-route', route.line)
+    expect(route.line, 'not kept until it is ended (an SSH Persistent tab on a machine that keeps it)').toContain(', kept until it is ended')
+    expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+    run.helperSid = route.helperSid
+    await shows(page, id, 'FAKE-CLI READY', 'E2-banner', 60_000)
+    await type(page, id, 'hello\r')
+    await shows(page, id, 'echo: hello', 'E2-echo')
+    await type(page, id, 'pwd\r')
+    await shows(page, id, new RegExp(`cwd: (${escape(FOLDER)}|${escape(run.folderReal!)})$`, 'm'), 'E2-folder')
+    await type(page, id, 'env AICC_RC_MARK\r')
+    await shows(page, id, 'env AICC_RC_MARK=from-rc', 'E2-rc')
+    expect(bridgeSsh(appPid(), route.helperSid), 'no bridge ssh of this tab runs on this computer').toHaveLength(1)
+  })
+
+  test('E6: its partner terminal is a login shell on the machine, through the session helper, in the session\'s folder', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const from = mainLines.length
+    await page.locator('[data-testid="partner-toggle"]').click()
+    const partner = `${id}-partner`
+    const route = await routeOf(partner, from)
+    note('E6-route', route.line)
+    expect(route.line).toContain(`${partner}: a partner terminal through the session helper on ${hosts.user}@127.0.0.1:${hosts.port}`)
+    await sleep(1500)
+    await type(page, partner, 'echo "PARTNER:$((6*7)):$(pwd -P)"\r')
+    await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
+    await page.locator('[data-testid="partner-toggle"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  test('E3: its connection dropped, the tab comes back by itself to the same program', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    const [link] = bridgeSsh(appPid(), sid)
+    expect(link, 'no bridge ssh of the tab to end').toBeDefined()
+    process.kill(link.pid, 'SIGTERM')
+    const until = Date.now() + 60_000
+    let next: { pid: number } | undefined
+    while (Date.now() < until && !next) {
+      next = bridgeSsh(appPid(), sid).find((p) => p.pid !== link.pid)
+      if (!next) await sleep(250)
+    }
+    note('E3', { ended: link.pid, next: next?.pid ?? null })
+    expect(next, 'no new connection within 60 s').toBeDefined()
+    await type(page, id, 'after-drop\r')
+    await shows(page, id, 'echo: after-drop', 'E3-after')
+  })
+
+  test('E5: a tab whose config has a post-connect command runs it first; its program sees what the command exported', async () => {
+    test.setTimeout(180_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, POST.label)
+    const route = await routeOf(id, from)
+    note('E5-route', route.line)
+    expect(route.line).toContain(', its post-connect command first')
+    // An SSH tab (detachable off): held with the away clock, not kept.
+    expect(route.line).not.toContain(', kept until it is ended')
+    // The command itself is never in the remote module's lines.
+    expect(remoteLines().join('\n')).not.toContain(PC_MARK)
+    await shows(page, id, 'FAKE-CLI READY', 'E5-banner', 60_000)
+    await type(page, id, 'env AICC_APP_PC\r')
+    await shows(page, id, `env AICC_APP_PC=${PC_MARK}`, 'E5-export')
+    await closeTab(page, POST.label, false)
+  })
+
+  test('E4: kept through a quit: the app quits with Save sessions, and opened again the tab re-attaches to the same session, its output replayed', async () => {
+    test.setTimeout(300_000)
+    let page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    await openSession(page, KEY.label)
+    await type(page, id, 'before-quit\r')
+    await shows(page, id, 'echo: before-quit', 'E4-before')
+    // The quit a user makes: the app asks, and Save sessions keeps the tab for the next start.
+    const app = live!.app
+    const exited = new Promise<number | null>((resolve) => app.process().once('exit', (code) => resolve(code)))
+    await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+    const save = page.locator('[data-testid="close-dialog-save"]')
+    await expect(save, 'the app did not ask before it quit').toBeVisible({ timeout: 20_000 })
+    await save.click()
+    const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
+    note('E4-quit', { exit: code })
+    if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
+    live = null
+    // The session outlives the app on the machine: its holder still runs there.
+    const holders = processes().filter((p) => p.args.includes(` ${sid} `) && / hold /.test(p.args))
+    note('E4-holder-after-quit', holders.map((p) => p.args.replace(os.homedir(), '~').slice(0, 300)))
+    expect(holders.length, 'the kept session\'s holder is not running on the machine after the quit').toBe(1)
+    const from = mainLines.length
+    live = await relaunch('2')
+    page = live.page
+    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
+    await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
+    const again = await openSession(page, KEY.label)
+    note('E4-tab', { sameId: again === id })
+    const route = await routeOf(again, from)
+    note('E4-route', route.line)
+    expect(route.helperSid, 'the tab did not re-attach to the session it had before the quit').toBe(sid)
+    run.keyTab = again
+    await shows(page, again, 'echo: before-quit', 'E4-replay', 60_000)
+    await type(page, again, 'after-quit\r')
+    await shows(page, again, 'echo: after-quit', 'E4-after')
+  })
+
+  test('E7: every tab closed, the kept one ended, Remove takes the machine away: its folder is gone and no helper process of it is left', async () => {
+    test.setTimeout(300_000)
+    const page = pageOf()
+    const did = run.did!
+    await openSession(page, KEY.label)
+    await closeTab(page, KEY.label, true)
+    // Every session of the machine ends with its tab (a partner the quit left ends on its away clock).
+    const held = await holdersGone(did, 180_000)
+    note('E7-held-before-remove', held)
+    expect(held, 'a session holder of the machine still runs after its tabs were closed').toEqual([])
+    await removeMachine(page, did, 'key')
+    const until = Date.now() + 30_000
+    while (Date.now() < until && helperProcessesOf(did).length > 0) await sleep(500)
+    const left = helperProcessesOf(did)
+    note('E7', { folder: fs.existsSync(path.join(os.homedir(), '.aicc', did)), processes: left.map((p) => p.args.replace(os.homedir(), '~').slice(0, 300)) })
+    expect(fs.existsSync(path.join(os.homedir(), '.aicc', did)), 'the helper\'s folder is still on the machine').toBe(false)
+    expect(left, 'a helper process of the machine is still running').toEqual([])
+  })
+
+  if (IS_LINUX) {
+    test('a saved password (a Linux app machine): saved through the app, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
+      test.setTimeout(300_000)
+      const page = pageOf()
+      const storage = await live!.app.evaluate(({ safeStorage }) => {
+        const available = safeStorage.isEncryptionAvailable()
+        let backend: string | null = null
+        try { backend = safeStorage.getSelectedStorageBackend() } catch { backend = null }
+        return { available, backend }
+      })
+      const service = need('REMOTE_APP_SECRET_SERVICE')
+      note('storage', { secretService: service, ...storage })
+      if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${storage.backend ?? 'unknown'} (encryption available: ${storage.available}; the job's secret service: ${service})\n`)
+      // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
+      if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service})`).not.toMatch(/^(basic_text|unknown)$/)
+      const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
+      expect(saved, 'the app did not save the password').toBe(true)
+      const did = await addMachine(page, PASSWORD.id, 'password')
+      await checkMachine(page, did, 'password')
+      const from = mainLines.length
+      const id = await launchConfig(page, PASSWORD.label)
+      const route = await routeOf(id, from)
+      note('password-route', route.line)
+      expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${hosts.user}@127.0.0.1:${need('REMOTE_APP_PASSWORD_PORT')}`)
+      await sleep(1500)
+      await type(page, id, 'echo "PW:$((6*7))"\r')
+      await shows(page, id, 'PW:42', 'password-shell')
+      await closeTab(page, PASSWORD.label, false)
+      note('password-held-before-remove', await holdersGone(did, 180_000))
+      await removeMachine(page, did, 'password')
+      expect(fs.existsSync(path.join(os.homedir(), '.aicc', did)), 'the helper\'s folder is still on the machine').toBe(false)
+      // The password went to no main-process line.
+      expect(mainLines.some((l) => l.includes(password)), 'the password is in a main-process line').toBe(false)
+    })
+  }
+})

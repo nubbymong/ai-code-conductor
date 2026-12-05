@@ -1290,9 +1290,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the leg's summary of the checks it ran, and the upload (step L5.10).
-    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the restart check when no test ran') + 1)
-    expect(macAt('Upload the two programs')).toBe(macAt('Fail the restart check when no test ran') + 2)
+    // Then the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].uses)).toMatch(/^actions\/setup-python@/)
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the app machine check when Playwright retried it') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the app machine check when Playwright retried it') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
     expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
     expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
@@ -2007,5 +2008,252 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
     const stray = JSON.parse(JSON.stringify(ci.jobs)) as Record<string, Job>
     stray['remote-helper-e2e'].strategy!.matrix!.include!.push({ ...legs()[0], leg: 'linux-riscv64', row: 'linux-riscv64' })
     expect(legsWithoutRow(stray)).toEqual(['remote-helper-e2e: linux-riscv64 (linux-riscv64)'])
+  })
+})
+
+// Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
+// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E7, on the
+// Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
+// after every module check of its entry; and, in the same spec and step,
+// step L7.9's Linux half: on the linux-x64 entry, a saved password through
+// the app with a GNOME keyring backing Electron's storage (fact F21). The
+// windows-x64 run of the spec waits for lane L6.
+const APP_SPEC = 'tests/e2e/remote-app-machine.spec.ts'
+const LINUX_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'linux-x64' }}"
+const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
+const PW_COMMAND = `npx playwright test ${APP_SPEC} --retries=0 --workers=1 --reporter=list,json`
+const OUT_DIR = '${{ runner.temp }}/remote-helper-e2e'
+/** The Linux job's steps of steps L7.6 and L7.9, in order, after the logind check's verdict and before the summary. */
+const LINUX_APP_STEPS = [
+  'Put logind back as the runner had it, for the app machine check (linux-x64 entry)',
+  'actions/setup-python',
+  'Build the app, and put the helpers beside it where it reads them (linux-x64 entry)',
+  'Give the account a password of the run\'s for the app machine check, and the keyring one (linux-x64 entry)',
+  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)',
+  'Fail the app machine check when Playwright retried it, or a test did not pass',
+]
+/** The macOS job's, after the restart check's verdict and before the summary. */
+const MAC_APP_STEPS = [
+  'actions/setup-python',
+  'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
+  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)',
+  'Fail the app machine check when Playwright retried it, or a test did not pass',
+]
+/** A step's name, or for an action's step its action without the pin. */
+const stepId = (s: Step) => String(s.name ?? String(s.uses ?? '').replace(/@.*$/, ''))
+/** The run's lines, trimmed. */
+const linesOf = (s: Step) => String(s.run ?? '').trim().split('\n').map((l) => l.trim())
+/** The entry `leg` of the Linux job, or of the macOS job. */
+const entry = (j: Job, leg: string): Entry => (j.strategy?.matrix?.include ?? []).find((e) => e.leg === leg) as Entry
+
+/**
+ * Each way a Playwright step of `steps` could pass without its tests
+ * passing once: it is found by what it runs (`playwright test`), not by its
+ * name. Retries off exactly once, one worker, a JSON report named by
+ * PLAYWRIGHT_JSON_OUTPUT_NAME under the step's own REMOTE_HELPER_OUT (the
+ * folder the job uploads), nothing that swallows a failure, and the step
+ * after it the report's own verdict, which runs after a red check and on
+ * the same entries.
+ */
+function playwrightProblems(steps: Step[]): string[] {
+  const problems: string[] = []
+  steps.forEach((s, i) => {
+    const run = String(s.run ?? '')
+    if (!/\bplaywright\b[^\n]*\btest\b/.test(run)) return
+    const name = String(s.name)
+    if (run.split(/\s+/).filter((t) => t === '--retries=0').length !== 1 || (run.match(/--retries\b/g) ?? []).length !== 1) problems.push(`${name}: --retries=0 must be there exactly once`)
+    if (!run.split(/\s+/).includes('--workers=1')) problems.push(`${name}: not one worker`)
+    if (!/--reporter=\S*\bjson\b/.test(run)) problems.push(`${name}: does not write a json report`)
+    if (/--pass-with-no-tests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
+    const report = String(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME ?? '')
+    if (!report.startsWith(`${String(s.env?.REMOTE_HELPER_OUT)}/`) || s.env?.REMOTE_HELPER_OUT !== OUT_DIR) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
+    const next = steps[i + 1]
+    if (!next || String(next.run ?? '').trim() !== PW_VERDICT) problems.push(`${name}: the step after it is not \`${PW_VERDICT}\``)
+    else {
+      if (!String(next.if ?? '').includes('!cancelled()')) problems.push(`${name}: its verdict step does not run after a red check (needs !cancelled())`)
+      if (String(next.if ?? '').replace('!cancelled() && ', '') !== String(s.if ?? '').replace('!cancelled() && ', '')) problems.push(`${name}: its verdict step does not run on the same entries`)
+      if (next.env?.REPORT !== report) problems.push(`${name}: its verdict step reads ${String(next.env?.REPORT)}, not its own report ${report}`)
+      if (next['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: its verdict step may fail without failing the job`)
+    }
+  })
+  return problems
+}
+
+describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
+  it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
+    const ids = job.steps.map(stepId)
+    const start = ids.indexOf('Fail the logind check when no test ran, or one did not pass') + 1
+    expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
+    expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
+    for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
+      expect(s.if, stepId(s)).toBe(LINUX_X64_UNLESS_CANCELLED)
+      expect(evalIf(s.if, { matrix: entry(job, 'linux-x64') }), stepId(s)).toBe(true)
+      expect(evalIf(s.if, { matrix: entry(job, 'linux-arm64') }), stepId(s)).toBe(false)
+    }
+  })
+
+  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order', () => {
+    const ids = mac.steps.map(stepId)
+    const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
+    expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
+    expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
+    for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
+      expect(s.if, stepId(s)).toBe(ARM64_UNLESS_CANCELLED)
+      expect(evalIf(s.if, { matrix: macLegs()[0] }), stepId(s)).toBe(true)
+      expect(evalIf(s.if, { matrix: OTHER }), stepId(s)).toBe(false)
+    }
+    // Python for the native rebuild, as the Paste e2e job sets it up, pinned.
+    for (const j of [job, mac]) {
+      const py = j.steps.find((s) => String(s.uses ?? '').startsWith('actions/setup-python@'))
+      expect(py?.uses).toBe(ci.jobs['paste-e2e'].steps.find((s) => String(s.uses ?? '').startsWith('actions/setup-python@'))?.uses)
+      expect(py?.with).toEqual({ 'python-version': '3.12' })
+    }
+  })
+
+  it('puts logind back first on Linux, read back from logind itself: the logind step left KillUserProcesses=yes, under which an SSH Persistent tab is held, not kept', () => {
+    const back = linesOf(step('Put logind back as the runner had it'))
+    expect(back[0]).toBe('set -euo pipefail')
+    // The drop-in the logind step wrote, by its own path, and logind's own answer.
+    const dropIn = /printf '\[Login\]\\nKillUserProcesses=yes\\n' \| sudo tee (\S+) >\/dev\/null/.exec(String(step('Provision a logind that ends').run))?.[1]
+    expect(dropIn).toBe('/etc/systemd/logind.conf.d/zz-aicc-logind-e2e.conf')
+    expect(back).toContain(`sudo rm -f ${dropIn}`)
+    expect(back).toContain('sudo systemctl kill -s HUP systemd-logind')
+    expect(back).toContain('[ "$(kup)" = \'b false\' ] || { echo "::error::logind still ends a login\'s processes"; exit 1; }')
+  })
+
+  it('builds the app as the Paste e2e job does, and puts the entry\'s helper, its manifest and the app\'s own helper where an unpackaged app reads them (beside out/main)', () => {
+    const paste = ci.jobs['paste-e2e'].steps.map((s) => String(s.run ?? '').trim())
+    for (const [j, leg] of [[job, 'linux-x64'], [mac, 'macos-arm64']] as const) {
+      const build = j.steps.find((s) => s.name === `Build the app, and put the helpers beside it where it reads them (${leg} entry)`) as Step
+      expect(build, leg).toBeDefined()
+      expect(build.env).toEqual({ HELPER_DIR: '${{ matrix.helper_dir }}' })
+      const lines = linesOf(build)
+      expect(lines[0]).toBe('set -euo pipefail')
+      for (const l of ['pip install setuptools', 'node node_modules/electron/install.js', 'npm run build']) {
+        expect(lines, `${leg}: ${l}`).toContain(l)
+        expect(paste, l).toContain(l)
+      }
+      expect(lines.some((l) => l.startsWith('node -e ') && l.includes("require('@electron/rebuild').rebuild(") && l.includes("onlyModules: ['node-pty', 'better-sqlite3']")), leg).toBe(true)
+      // Where the app reads them: <app path>/<DEV_MANIFEST>, <app path>/<row's dev path>, and its own helper (session-helper/install.ts: helper/target/release).
+      const e = entry(j, leg)
+      const target = (p: string) => p.replace(/"/g, '').replace(/\$HELPER_DIR\b/g, e.helper_dir).replace(/\$A\b/g, 'out/main/helper/target')
+      expect(lines).toContain('A=out/main/helper/target')
+      const copies = lines.filter((l) => l.startsWith('cp ')).map((l) => target(l).split(/\s+/).slice(1))
+      expect(copies).toEqual([
+        [BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), `out/main/${hostHelperRowById(e.row)!.dev}`],
+        [DEV_MANIFEST, `out/main/${DEV_MANIFEST}`],
+        [BIN.replace('${{ matrix.helper_dir }}', e.helper_dir), 'out/main/helper/target/release/aicc-helper'],
+      ])
+      expect(read('src/main/session-helper/install.ts')).toContain(": path.join(opts.appPath, 'helper', 'target', 'release', exe)")
+      expect(read('src/main/remote-helper/manifest.ts')).toContain('return { manifest: path.join(opts.appPath, ...DEV_MANIFEST.split(\'/\')), file: path.join(opts.appPath, ...row.dev.split(\'/\')) }')
+    }
+    // On Linux: Electron's sandbox let run, and the virtual display, D-Bus and the GNOME keyring (fact F21's recipe) installed.
+    const linux = linesOf(step('Build the app, and put the helpers beside it'))
+    expect(linux).toContain('sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0')
+    expect(linux).toContain('sudo apt-get install -y -q xvfb gnome-keyring dbus-x11')
+    // On a Mac, the copies keep the entry's ad hoc signature.
+    const macBuild = linesOf(macStep('Build the app, and put the helpers beside it'))
+    expect(macBuild).toContain('codesign --verify --strict "$A/$HELPER_DIR/aicc-helper"')
+    expect(macBuild).toContain('codesign --verify --strict "$A/release/aicc-helper"')
+  })
+
+  it('runs the spec under Playwright with retries off, one worker and a JSON report in the readings folder, each run followed by its own verdict (found by what it runs)', () => {
+    const count = (steps: Step[]) => steps.filter((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? ''))).length
+    expect(count(job.steps)).toBe(1)
+    expect(count(mac.steps)).toBe(1)
+    expect(playwrightProblems(job.steps)).toEqual([])
+    expect(playwrightProblems(mac.steps)).toEqual([])
+    const linuxRun = step('Run the app machine check, the real app on this runner')
+    const macRun = macStep('Run the app machine check, the real app on this runner')
+    expect(String(macRun.run).trim()).toBe(PW_COMMAND)
+    expect(String(linuxRun.run)).toContain(PW_COMMAND)
+    for (const s of [linuxRun, macRun]) {
+      expect(s.env?.REMOTE_HELPER_HOSTS).toBe(`${OUT_DIR}/hosts.json`)
+      expect(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(`${OUT_DIR}/playwright-app.json`)
+    }
+    expect(Object.keys(macRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    // On Linux: on a virtual display, in a D-Bus session of its own with a GNOME keyring unlocked from the keyring file (fact F21's recipe), Electron told it is on GNOME.
+    const linux = String(linuxRun.run).trim()
+    expect(linux.startsWith('xvfb-run -a --server-args="-screen 0 1920x1080x24" dbus-run-session -- sh -c \'')).toBe(true)
+    expect(linux).toContain('eval "$(gnome-keyring-daemon --unlock --components=secrets < "$REMOTE_APP_KEYRING_FILE")"; eval "$(gnome-keyring-daemon --start --components=secrets)"; export GNOME_KEYRING_CONTROL; export XDG_CURRENT_DESKTOP=GNOME; exec ')
+    expect(linuxRun.env).toMatchObject({ REMOTE_APP_PASSWORD_PORT: '2223', REMOTE_APP_SECRET_SERVICE: 'gnome-keyring', REMOTE_APP_PASSWORD_FILE: '${{ runner.temp }}/app-e2e/password', REMOTE_APP_KEYRING_FILE: '${{ runner.temp }}/app-e2e/keyring' })
+    // The password sshd on 2223 is the one the password check signs in to.
+    expect(step('Run the password sign-in check on the machine').env?.REMOTE_PASSWORD_PORT).toBe(linuxRun.env?.REMOTE_APP_PASSWORD_PORT)
+  })
+
+  it('goes red for each way a Playwright step or its verdict can be weakened (the sweep proved reachable)', () => {
+    const base = structuredClone(job.steps)
+    const at = base.findIndex((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? '')))
+    expect(at).toBeGreaterThan(0)
+    const mutate = (f: (steps: Step[], i: number) => void): string[] => {
+      const steps = structuredClone(base)
+      f(steps, at)
+      return playwrightProblems(steps)
+    }
+    expect(mutate(() => {})).toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', '') }), 'retries not set off').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=1') }), 'retries on').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=0 --retries=0') }), 'twice').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --workers=1', '') }), 'more workers').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = String(s[i].run).replace('--reporter=list,json', '--reporter=list') }), 'no json report').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} || true` }), 'a failure swallowed').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()} --pass-with-no-tests` }), 'zero tests pass').not.toEqual([])
+    expect(mutate((s, i) => { s[i]['continue-on-error' as keyof Step] = true as never }), 'the step may fail').not.toEqual([])
+    expect(mutate((s, i) => { s[i].env = { ...s[i].env, PLAYWRIGHT_JSON_OUTPUT_NAME: '/tmp/elsewhere/report.json' }; s[i + 1].env = { REPORT: '/tmp/elsewhere/report.json' } }), 'a report outside the readings folder').not.toEqual([])
+    expect(mutate((s, i) => { s.splice(i + 1, 1) }), 'no verdict step').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = 'success()' }), 'a verdict that skips after a red check').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].if = '${{ !cancelled() }}' }), 'a verdict on other entries').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].env = { REPORT: `${OUT_DIR}/another.json` } }), 'a verdict on another report').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = `${PW_VERDICT} || true` }), 'a verdict that cannot fail').not.toEqual([])
+    // A step that only names the spec, and runs nothing, is not a Playwright step: no false red.
+    expect(mutate((s, i) => { s.splice(i + 2, 0, { name: 'Show the report', run: 'cat "$REMOTE_HELPER_OUT/playwright-app.json"' }) })).toEqual([])
+  })
+
+  it('gives the account its passwords masked, through standard input and 0600 files only, never on a command line', () => {
+    const linux = linesOf(step('Give the account a password of the run\'s for the app machine check'))
+    expect(linux.slice(0, 3)).toEqual(['set -euo pipefail', 'umask 077', 'D="$RUNNER_TEMP/app-e2e"; mkdir -p "$D"'])
+    for (const l of [
+      'PW="$(openssl rand -hex 24)"', 'echo "::add-mask::$PW"', 'printf \'%s:%s\\n\' "$(whoami)" "$PW" | sudo chpasswd', 'printf \'%s\' "$PW" > "$D/password"',
+      'KP="$(openssl rand -hex 24)"', 'echo "::add-mask::$KP"', 'printf \'%s\' "$KP" > "$D/keyring"', 'unset PW KP',
+    ]) expect(linux, l).toContain(l)
+    // Each value is masked before anything else reads it.
+    expect(linux.indexOf('echo "::add-mask::$PW"')).toBe(linux.indexOf('PW="$(openssl rand -hex 24)"') + 1)
+    expect(linux.indexOf('echo "::add-mask::$KP"')).toBe(linux.indexOf('KP="$(openssl rand -hex 24)"') + 1)
+    // The variable is never a word of any command but the shell's own printf and the mask.
+    for (const [lines, v] of [[linux, 'PW'], [linux, 'KP']] as const) {
+      for (const l of lines.filter((x) => x.includes(`$${v}`))) expect(l, l).toMatch(new RegExp(`^(echo "::add-mask::\\$${v}"|printf .*"\\$${v}"( \\| sudo chpasswd| > "\\$D/(password|keyring)")|unset PW( KP)?)$`))
+    }
+    expect(JSON.stringify([...job.steps, ...mac.steps])).not.toMatch(/dscl \. -passwd|chpasswd -e|sysadminctl[^\n]*-newPassword/)
+  })
+
+  it('lists the app check (and on Linux the storage Electron used) in each entry\'s summary, read with the Playwright verdict', () => {
+    for (const [j, leg] of [[job, 'linux-x64'], [mac, 'macos-arm64']] as const) {
+      const lines = linesOf(j.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
+      expect(lines).toContain('pw() {')
+      expect(lines).toContain('said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?')
+      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+    }
+    expect(linesOf(step('List the checks the leg ran in its summary'))).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
+  })
+
+  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, the password in no reading, and no assistant other than Claude Code named', () => {
+    const spec = read(APP_SPEC)
+    expect(spec).not.toMatch(/codex/i)
+    expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
+    expect(spec).toContain("test.skip(!HOSTS, ")
+    expect(spec.match(/test\.skip\(/g)).toHaveLength(1)
+    expect(spec).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
+    for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
+    // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
+    for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE'].includes(x))) expect(spec, k).toContain(k)
+    }
+    expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
+    expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")
+    expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
+    expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
+    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
+    for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 })
