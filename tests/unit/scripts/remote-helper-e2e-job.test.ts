@@ -9,6 +9,7 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
+import { isAllowedCredentialKey } from '../../../src/main/credential-key'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -2311,6 +2312,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // the app closed as every isolated app is (a tree kill after a 5 s quit), or the worker's teardown waits on it.
     expect(spec).toContain('multiSpawnIntroVersion: meta.setupVersion')
     expect(spec).toContain('if (live) await closeIsolatedApp({ app: live.app, page: live.page, dataDir })')
+    // The saved password's config has an id of the app's own shape, or the credentials door refuses the save (fifth dispatch).
+    const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
+    expect(passwordId).toBeDefined()
+    expect(isAllowedCredentialKey(passwordId)).toBe(true)
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {

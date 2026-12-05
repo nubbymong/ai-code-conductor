@@ -87,7 +87,8 @@ const PC_MARK = `pc-${RUN}`
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
-const PASSWORD = { id: 'cfg-e2e-app-password', label: 'E2E password' }
+// Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
+const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -617,7 +618,7 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
       // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
       if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service}); the app's main process sees ${JSON.stringify(appEnv)}; a bare Electron here reads ${JSON.stringify(control)}; Chromium said: ${storageLines.slice(-12).join(' | ') || 'nothing'}`).not.toMatch(/^(basic_text|unknown)$/)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
-      expect(saved, 'the app did not save the password').toBe(true)
+      expect(saved, `the app did not save the password; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
       const did = await addMachine(page, PASSWORD.id, 'password')
       await checkMachine(page, did, 'password')
       const from = mainLines.length

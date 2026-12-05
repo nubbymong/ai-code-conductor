@@ -56,7 +56,11 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   NODE_OPTIONS from the environment it launches Electron with (fourth dispatch, where the
   app still held password-store=basic and a bare Electron in the same session read
   gnome_libsecret). Its readings also hold the switch as the app sees it, Chromium's own
-  storage lines and, as the control, what a bare Electron (F21's probe) reads there.
+  storage lines and, as the control, what a bare Electron (F21's probe) reads there. The
+  fifth dispatch, the switch gone, read gnome_libsecret (Chromium: Selected backend for
+  OSCrypt: GNOME_LIBSECRET) and found the case's config id refused by the credentials door,
+  which takes only the app's own id shape (src/main/credential-key.ts: letters and digits);
+  the case's config now has such an id, and the pinning test checks it against that rule.
 - The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
   with saved configs) covering the app, so E1's click never landed; the spec now marks it as
   offered in its seed, and closes the app as every isolated app is closed.
