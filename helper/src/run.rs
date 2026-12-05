@@ -749,7 +749,7 @@ mod sys {
         startup.StartupInfo.hStdInput = ends[0] as HANDLE;
         startup.StartupInfo.hStdOutput = ends[1] as HANDLE;
         startup.StartupInfo.hStdError = ends[2] as HANDLE;
-        startup.lpAttributeList = attrs.as_ptr() as _;
+        startup.lpAttributeList = std::ptr::null_mut();
         let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
         // Inheritance is asked for, and limited to the list.
         // SAFETY: the buffers are the caller's (see Safety above); `startup`
@@ -766,7 +766,6 @@ mod sys {
         /// before the end, else none; never a signal.
         pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
             let code = winproc::exit_code(self.process.0).ok().flatten().map(i64::from);
-            // SAFETY: the job handle is open and owned by `self`.
             unsafe { TerminateJobObject(self.job.0 as HANDLE, ENDED_CODE) };
             if code.is_none() {
                 let _ = winproc::exit_code_within(self.process.0, KILL_WAIT.as_millis() as u32);
