@@ -12,7 +12,7 @@
  * PURE: a fake ssh that answers either table (fake-ssh-windows.ts) and a
  * fake holder.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -20,6 +20,8 @@ import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPl
 import { launchHash, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { listKept, scriptHostOf } from '../../../src/main/remote-helper/kept'
 import { readHostForStart } from '../../../src/main/remote-helper/host-reads'
+import { _resetHostAccountsForTest, accountsValues, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../../src/main/remote-helper/host-accounts'
+import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remote-launch'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { ExecCall, FakeAnswer } from './fake-ssh'
@@ -122,5 +124,41 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     expect(got.account).toEqual({ notShown: 'not-read' })
     expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8\.2\)\)/)
     expect(ssh.calls).toEqual([])
+  })
+})
+
+// 2.1.3-beta.30 (lane L6's fix round, review MINOR): an account-bound tab's
+// start reads the machine's sign-ins and brings its account's folder up to
+// date, and Remove and a sign-out sign out there. On a Windows machine each
+// is refused before any exec until its table has the script (plan step
+// L8.1), never sent the sh text; the accounts read names the machine's launch hash.
+describe('host-accounts.ts on a Windows machine', () => {
+  const VIA = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => [] }
+  const later = (name: string): string => `remote-helper script ${name} has no Windows script in this build (L8.1)`
+  beforeEach(() => _resetHostAccountsForTest())
+
+  it('the accounts read, the account folder\'s write and each sign-out are refused before any exec', async () => {
+    const ssh = new FakeWindowsSsh({ answer: () => ({ code: 1 }) })
+    const logs: string[] = []
+    const ctx = { runner: ssh, installId: INSTALL, log: (l: string) => logs.push(l) }
+    await readMachineAccounts(ctx, WINDOWS, VIA)
+    expect(logs).toContain(`[remote-helper] the accounts on win.lan were not read (${later('accounts')})`)
+    for (const mode of ['make', 'refresh', 'adopt'] as const) expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', mode, null), mode).toEqual({ ok: false, why: later('account') })
+    expect(await signOutOnMachine(ctx, WINDOWS, VIA, 'own')).toEqual({ ok: false, why: later('signout') })
+    expect(await signOutOnMachine(ctx, WINDOWS, VIA, { profileId: 'p1' })).toEqual({ ok: false, why: later('signout') })
+    expect(await signOutListOnMachine(ctx, WINDOWS, VIA, ['p1'])).toMatchObject({ ok: false, why: later('signout') })
+    expect(ssh.calls).toEqual([])
+  })
+
+  it('the accounts read\'s launcher is given the machine\'s launch hash; a POSIX record runs the sh table with its helper\'s SHA-256, as before', async () => {
+    expect(accountsValues(WINDOWS, VIA)[1]).toBe(launchHash(WINDOWS))
+    expect(accountsValues(POSIX, VIA)[1]).toBe(SHA)
+    const ssh = new FakeWindowsSsh({ answer: () => ({ code: 1 }) })
+    await readMachineAccounts({ runner: ssh, installId: INSTALL, log: () => {} }, POSIX, VIA)
+    await prepareAccountFolder({ runner: ssh, installId: INSTALL, log: () => {} }, POSIX, VIA, 'p1', 'refresh', null)
+    await signOutOnMachine({ runner: ssh, installId: INSTALL, log: () => {} }, POSIX, VIA, 'own')
+    expect(ssh.calls.map((c) => c.script)).toEqual(['accounts', 'account', 'signout'])
+    expect(ssh.windows).toEqual([false, false, false])
+    expect(ssh.calls[0].values[4]).toBe(SHA)
   })
 })
