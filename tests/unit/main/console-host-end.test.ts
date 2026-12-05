@@ -10,7 +10,7 @@ import type { IPty } from 'node-pty'
  * app now times each such terminal's start and, after node-pty reports the
  * program's exit, has the session helper's end-console-host mode end the host
  * made in that time. The helper's own rules (which hosts it ends: never one
- * that still has a program or is less than 6 s old) are
+ * that still has a program of its terminal or is less than 6 s old) are
  * tested in helper/tests/console_hosts.rs and helper/src/consoles.rs; this is
  * the app's side: which terminals are timed, when the helper is asked (no
  * sooner than 6 s and the clock's slack after the start), with what (the time

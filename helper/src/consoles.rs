@@ -760,8 +760,8 @@ mod win {
             return Ok((answer(0), notes));
         }
         // The time can hold the host of a terminal that still runs (the app's
-        // clock is not quite Windows' one): a host that still has a program is
-        // never ended.
+        // clock is not quite Windows' one): a host that still has a program of
+        // its terminal is never ended.
         let answers = match host_answers(&list) {
             Ok(answers) => answers,
             Err(why) => {
@@ -1087,7 +1087,8 @@ mod tests {
         // a terminal's program is: kept.
         assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize | 1), HOST, HOST_MADE));
         // Made at the host's time, or at a time that could not be read: kept
-        // too, so a host that still has a program is never ended.
+        // too, so a host that still has a program of its terminal is never
+        // ended.
         assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize | 1), HOST, HOST_MADE));
         assert!(keeps_host(&answer(900, None, HOST as usize | 1), HOST, HOST_MADE));
         // One made before the host is not its terminal's: not kept (see
@@ -1107,7 +1108,7 @@ mod tests {
         // A process with no console names the process that made it (flag bit
         // 0 clear). Made after the host, at the same time, or at a time that
         // could not be read, the host may be its maker: kept, so a host that
-        // still has a program is never ended.
+        // still has a program of its terminal is never ended.
         assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize), HOST, HOST_MADE));
         assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize), HOST, HOST_MADE));
         assert!(keeps_host(&answer(900, None, HOST as usize), HOST, HOST_MADE));

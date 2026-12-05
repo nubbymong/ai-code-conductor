@@ -29,9 +29,10 @@
 //! The app's clock runs up to one Windows clock tick behind the creation times
 //! Windows stamps, so the app widens the time it passes, and that time can
 //! hold a running terminal's host as well: the mode never ends a host that
-//! still has a program, nor one made less than 6 s before it ran (until then a
-//! running terminal's program may not have started in its host). So each test
-//! waits until its hosts are 6 s old before it asks for one to be ended.
+//! still has a program of its terminal, nor one made less than 6 s before it
+//! ran (until then a running terminal's program may not have started in its
+//! host). So each test waits until its hosts are 6 s old before it asks for
+//! one to be ended.
 #![cfg(windows)]
 
 use aicc_helper::pty::{Pty, PtySize};
