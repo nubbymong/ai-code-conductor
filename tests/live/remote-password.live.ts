@@ -6,7 +6,10 @@
  * helper/src/askpass.rs, as SSH_ASKPASS).
  *
  * Where it runs: the dispatch-only `remote-helper-e2e` job of ci.yml, after
- * the device, review and paste checks: a second localhost sshd on the
+ * the device, review and paste checks, and (plan 2.1.3-beta.30, step L7.9)
+ * the `remote-helper-e2e-macos` job's macos-arm64 entry, after its app
+ * machine check, the direct proof of the app's askpass on macOS (step L4.1):
+ * a second localhost sshd on the
  * runner, on its own port, with password sign-in on and key sign-in off,
  * its host key known here (ssh-keyscan) and the account's password a random
  * one of the run's, in a file only the account reads. It is not part of any
@@ -21,8 +24,9 @@
  *   REMOTE_PASSWORD_FILE    a file holding the account's password (0600); the
  *                           password is read from it here and is never in an
  *                           argument, a variable, a log line or a reading
- *   REMOTE_HELPER_BIN       the static Linux helper: the program ssh runs as its askpass,
- *                           and the helper Add installs
+ *   REMOTE_HELPER_BIN       the leg's own helper (its row's build: the static Linux one, or
+ *                           the Mac one signed ad hoc): the program ssh runs as its
+ *                           askpass, and the helper Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_PASSPHRASE_HOST  an ~/.ssh/config alias of the key sshd that offers one key only,
  *                           a key with a passphrase (the job makes both)
@@ -64,7 +68,7 @@
  * dispatch's Remove failed on the wrong password a red step left saved).
  *
  * What it cannot reach (each named in the job's comment): the Windows ssh
- * client and the app's named pipe (the CI runner is Linux: the unit tests
+ * client and the app's named pipe (the CI runners are Linux and macOS: the unit tests
  * hold the pipe's server; the helper's Windows askpass is compiled and unit
  * tested by the Helper job), an app folder whose name has a letter outside
  * ASCII (given to ssh by its 8.3 short name; unit tested with cmd.exe's

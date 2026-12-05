@@ -3571,8 +3571,7 @@ jobs:
   # its own. A step that always runs deletes the keychain and puts the
   # account's search list back. Not on this job, each for its reason: the
   # review check (unproven on a Mac by design, plan decision D14), the paste
-  # check (its stand-in is Linux only), the password check (the app's askpass
-  # is not built for macOS, #491), the sudo check (it needs Docker), the
+  # check (its stand-in is Linux only), the sudo check (it needs Docker), the
   # logind check (not a macOS thing) and the no-CLI check (both vendors ship
   # macOS builds). The second part (plan step L5.8), on every entry: the
   # pinned toolchain, the helper and the fake CLI built for the entry's target
@@ -3593,9 +3592,12 @@ jobs:
   # planning #498): a real Claude Code tab there, restarted on its machine
   # keeping its conversation, against P11's model stand-in with a made-up
   # key (no keychain), with its own verdict step. Then, on that entry too
-  # (plan 2.1.3-beta.30, step L7.6): the real app through #519's E1 to E7
-  # (tests/e2e/remote-app-machine.spec.ts, as the Linux job's linux-x64
-  # entry runs it), with its own verdict step.
+  # (plan 2.1.3-beta.30, steps L7.6 and L7.9): the real app through #519's
+  # E1 to E7 (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
+  # linux-x64 entry runs it), and the password check
+  # (tests/live/remote-password.live.ts, the direct proof of the app's
+  # askpass on macOS, step L4.1) on a password-only sshd of its own, each
+  # with its own verdict step.
   remote-helper-e2e-macos:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -4067,10 +4069,27 @@ jobs:
       # Electron, the runner its own other machine over the job's key sshd
       # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E7 through the
       # Machines page and the app's own tabs), as the Linux job's linux-x64
-      # entry runs it; its saved password case is Linux only. The unpackaged app
+      # entry runs it; its saved password case is Linux only, and a Mac's
+      # askpass is proved by the password check after it. The unpackaged app
       # reads the entry's helper, its manifest and its own helper beside
       # out/main, where the build step puts them, each keeping its ad hoc
-      # signature.
+      # signature. Then step L7.9: the password check
+      # (tests/live/remote-password.live.ts) as the Linux job runs it, the
+      # direct proof of the app's askpass on macOS (step L4.1). A second sshd
+      # on 127.0.0.1:2223 takes a password and no key (UsePAM yes, as a Mac
+      # runs its own), its host key known here (ssh-keyscan). The account's
+      # password is a new random one of the run's, masked, kept in a 0600 file
+      # whose path, never the password, the check is given, and set with dscl
+      # reading its commands from standard input (never an argument), or, if
+      # that is not taken, by passwd answered by expect from the file; the
+      # step signs in with it once (an askpass that reads the file) before
+      # the check, or fails, and says which way set it. A key with a
+      # passphrase, allowed by the key sshd and reached through an
+      # ~/.ssh/config alias that offers that key only, is made as on Linux.
+      # After the app check (never beside it: both use the account's ~/.aicc),
+      # and last, since it changes the account's password. What it cannot
+      # reach, as on Linux: the app's dialog itself (the check answers in its
+      # place), and a host that offers keyboard-interactive sign-in only.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         with:
@@ -4111,6 +4130,78 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      - name: Provision a password sshd beside it on the Mac (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          set -euo pipefail
+          umask 077
+          me=$(whoami)
+          D="$RUNNER_TEMP/sshd-password"; mkdir -p "$D"
+          PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$PW"
+          printf '%s' "$PW" > "$D/password"
+          unset PW
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/password" > "$D/password-askpass"
+          chmod 700 "$D/password-askpass"
+          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
+          printf '%s\n' "Port 2223" "ListenAddress 127.0.0.1" "HostKey $D/hostkey" "PidFile $D/sshd.pid" "PasswordAuthentication yes" "PubkeyAuthentication no" "KbdInteractiveAuthentication no" "PermitEmptyPasswords no" "AllowTcpForwarding no" "UsePAM yes" "StrictModes no" "LogLevel VERBOSE" > "$D/sshd_config"
+          if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo 'PerSourcePenalties no' >> "$D/sshd_config"; fi
+          sudo /usr/sbin/sshd -t -f "$D/sshd_config"
+          sudo /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2223 && break; sleep 0.5; done
+          nc -z 127.0.0.1 2223 || { echo "the password sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
+          ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
+          grep -q '^\[127\.0\.0\.1\]:2223 ' ~/.ssh/known_hosts || { echo "::error::the password sshd's host key was not read"; exit 1; }
+          signs_in() { [ "$(SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh -o BatchMode=no -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 -p 2223 "$me@127.0.0.1" 'echo PASSWORD_OK' < /dev/null 2>>"$D/client.log" | tail -n 1)" = PASSWORD_OK ]; }
+          printf 'passwd /Users/%s %s\n' "$me" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true
+          if signs_in; then how='dscl, its commands on standard input'
+          else
+            sudo env PWFILE="$D/password" ME="$me" expect -c 'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME); expect -re {[Nn]ew [Pp]assword:}; send -- "$pw\r"; expect -re {[Rr]etype|[Vv]erify|[Aa]gain}; send -- "$pw\r"; expect eof' 2>>"$D/set.log" || true
+            if signs_in; then how='passwd, answered by expect'
+            else
+              echo "::error::the account's password could not be set, or the password sshd does not take it"
+              for f in "$D/set.log" "$D/client.log" "$D/sshd.log"; do echo "== $f"; sudo cat "$f" 2>/dev/null || true; done
+              exit 1
+            fi
+          fi
+          echo "the account's password was set with: $how"
+          rm -f -- "$D/password-askpass"
+          PP="$(openssl rand -hex 24)"
+          echo "::add-mask::$PP"
+          printf '%s' "$PP" > "$D/passphrase"
+          unset PP
+          printf '#!/bin/sh\nexec cat "%s"\n' "$D/passphrase" > "$D/passphrase-askpass"
+          chmod 700 "$D/passphrase-askpass"
+          SSH_ASKPASS="$D/passphrase-askpass" SSH_ASKPASS_REQUIRE=force ssh-keygen -q -t ed25519 -C aicc-e2e-passphrase -f "$D/passphrase-key" < /dev/null
+          if ssh-keygen -y -P '' -f "$D/passphrase-key" >/dev/null 2>&1; then echo "::error::the passphrase key opens with no passphrase"; exit 1; fi
+          cat "$D/passphrase-key.pub" >> ~/.ssh/authorized_keys
+          printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$PORT" "$D/passphrase-key" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Run the password sign-in check on the machine (planning #487)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_PASSWORD_PORT: '2223'
+          REMOTE_PASSWORD_FILE: ${{ runner.temp }}/sshd-password/password
+          REMOTE_PASSPHRASE_HOST: aicc-passphrase
+          REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/sshd-password/passphrase
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"
+
+      - name: Fail the password check when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-password.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan section 5.7's acceptance (step L5.10), as on the Linux job: the
       # checks the entry ran, each with its verdict, those it does not run
       # here and those no Mac entry runs, each named with its reason.
@@ -4139,7 +4230,8 @@ jobs:
             row 'folder check' vitest-folder.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
-            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the password check (the app'\''s askpass is not built for macOS, #491), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+            if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
+            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two programs, the manifest and the readings

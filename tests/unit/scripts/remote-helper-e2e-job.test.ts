@@ -935,7 +935,11 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const macRun = String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'keychain readings' vitest-keychain.json; else echo '- keychain readings: not on this entry (the macos-arm64 entry only)'; fi")
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry")
-    for (const c of ['the review check', 'the paste check', 'the password check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    // Plan 2.1.3-beta.30, step L7.9: the password check runs on the macos-arm64 entry (the app's askpass is built for macOS, step L4.1), so no Mac entry names it as not run.
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi")
+    expect(macRun).not.toMatch(/the password check \(/)
+    expect(macRun).not.toContain('not built for macOS')
+    for (const c of ['the review check', 'the paste check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
   })
 
   it('has a job timeout, which no step raises', () => {
@@ -1167,7 +1171,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
 
   it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
     const all = JSON.stringify(mac.steps)
-    for (const f of ['remote-review', 'remote-paste', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    // The password check is given to the macos-arm64 entry from plan 2.1.3-beta.30, step L7.9 (its pins below).
+    for (const f of ['remote-review', 'remote-paste', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    expect(read('.github/workflows/ci.yml')).not.toContain('askpass is not built for macOS')
   })
 
   it('the keychain readings\' live file: the decision lines fixed in it, the made-up values kept out of every reading, every other address sent to a dead port, and the assistants never named in it', () => {
@@ -1292,8 +1298,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
     // Then the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].uses)).toMatch(/^actions\/setup-python@/)
-    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the app machine check when Playwright retried it') + 1)
-    expect(macAt('Upload the two programs')).toBe(macAt('Fail the app machine check when Playwright retried it') + 2)
+    expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
+    expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
     expect(macStep('Locate the installed Claude Code').if).toBe(ARM64)
     expect(macAt('Run the restart check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
@@ -2014,10 +2020,12 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
 // Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
 // (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E7, on the
 // Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
-// after every module check of its entry; and, in the same spec and step,
-// step L7.9's Linux half: on the linux-x64 entry, a saved password through
-// the app with a GNOME keyring backing Electron's storage (fact F21). The
-// windows-x64 run of the spec waits for lane L6.
+// after every module check of its entry; and step L7.9: on the linux-x64
+// entry, a saved password through the app with a GNOME keyring backing
+// Electron's storage (fact F21), and on the macos-arm64 entry the password
+// check (tests/live/remote-password.live.ts) as the Linux job runs it, the
+// direct proof of the app's askpass on macOS (step L4.1). The windows-x64
+// run of the spec waits for lane L6.
 const APP_SPEC = 'tests/e2e/remote-app-machine.spec.ts'
 const LINUX_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'linux-x64' }}"
 const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
@@ -2038,6 +2046,10 @@ const MAC_APP_STEPS = [
   'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
   'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
+  'Provision a password sshd beside it on the Mac (macos-arm64 entry)',
+  // The Linux job's own name for it, as YAML reads it (its ` #487` is a comment there).
+  String(ci.jobs['remote-helper-e2e'].steps.find((s) => String(s.name ?? '').startsWith('Run the password sign-in check on the machine'))?.name),
+  'Fail the password check when no test ran, or one did not pass',
 ]
 /** A step's name, or for an action's step its action without the pin. */
 const stepId = (s: Step) => String(s.name ?? String(s.uses ?? '').replace(/@.*$/, ''))
@@ -2092,7 +2104,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     }
   })
 
-  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order', () => {
+  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the app, then the password check', () => {
     const ids = mac.steps.map(stepId)
     const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
@@ -2220,11 +2232,41 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // Each value is masked before anything else reads it.
     expect(linux.indexOf('echo "::add-mask::$PW"')).toBe(linux.indexOf('PW="$(openssl rand -hex 24)"') + 1)
     expect(linux.indexOf('echo "::add-mask::$KP"')).toBe(linux.indexOf('KP="$(openssl rand -hex 24)"') + 1)
+    const macPw = linesOf(macStep('Provision a password sshd beside it on the Mac (macos-arm64 entry)'))
+    expect(macPw.slice(0, 2)).toEqual(['set -euo pipefail', 'umask 077'])
+    expect(macPw.indexOf('echo "::add-mask::$PW"')).toBe(macPw.indexOf('PW="$(openssl rand -hex 24)"') + 1)
+    expect(macPw).toContain('printf \'%s\' "$PW" > "$D/password"')
+    // dscl takes the password on its standard input; passwd, if dscl does not take it, from expect reading the file.
+    expect(macPw).toContain('printf \'passwd /Users/%s %s\\n\' "$me" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true')
+    expect(macPw.some((l) => l.startsWith('sudo env PWFILE="$D/password" ME="$me" expect -c \'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME);'))).toBe(true)
     // The variable is never a word of any command but the shell's own printf and the mask.
-    for (const [lines, v] of [[linux, 'PW'], [linux, 'KP']] as const) {
+    for (const [lines, v] of [[linux, 'PW'], [linux, 'KP'], [macPw, 'PW']] as const) {
       for (const l of lines.filter((x) => x.includes(`$${v}`))) expect(l, l).toMatch(new RegExp(`^(echo "::add-mask::\\$${v}"|printf .*"\\$${v}"( \\| sudo chpasswd| > "\\$D/(password|keyring)")|unset PW( KP)?)$`))
     }
     expect(JSON.stringify([...job.steps, ...mac.steps])).not.toMatch(/dscl \. -passwd|chpasswd -e|sysadminctl[^\n]*-newPassword/)
+  })
+
+  it('on the macos-arm64 entry, provisions a password-only sshd on 2223 as the Linux job does (UsePAM yes, a Mac\'s), signs in with the password once before the check, and makes the passphrase key\'s alias on the job\'s key sshd', () => {
+    const s = macStep('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(s.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const lines = linesOf(s)
+    const config = /^printf '%s\\n' (.*) > "\$D\/sshd_config"$/.exec(lines.find((l) => l.endsWith('> "$D/sshd_config"')) ?? '')?.[1] ?? ''
+    for (const o of ['Port 2223', 'ListenAddress 127.0.0.1', 'PasswordAuthentication yes', 'PubkeyAuthentication no', 'KbdInteractiveAuthentication no', 'PermitEmptyPasswords no', 'UsePAM yes']) expect(config, o).toContain(`"${o}"`)
+    expect(lines).toContain('if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo \'PerSourcePenalties no\' >> "$D/sshd_config"; fi')
+    expect(lines).toContain('ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts')
+    expect(lines.some((l) => l.startsWith('signs_in() {') && l.includes('SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh ') && l.includes('-p 2223 '))).toBe(true)
+    // The passphrase key, as the Linux step makes it, its alias on this job's key sshd's port.
+    const linux = linesOf(step('Provision a password sshd beside it'))
+    for (const l of linux.filter((x) => /passphrase/.test(x) && !x.startsWith('printf \'Host aicc-passphrase'))) expect(lines, l).toContain(l)
+    expect(lines).toContain('printf \'Host aicc-passphrase\\n  HostName 127.0.0.1\\n  Port %s\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n  IdentityAgent none\\n\' "$PORT" "$D/passphrase-key" >> ~/.ssh/config')
+    // The check itself, and its verdict, as the Linux job runs them.
+    const check = macStep('Run the password sign-in check on the machine')
+    expect(check.run).toBe(step('Run the password sign-in check on the machine').run)
+    expect(check.env).toEqual(step('Run the password sign-in check on the machine').env)
+    expect(String(check.run)).toContain('tests/live/remote-password.live.ts')
+    expect(macStep('Fail the password check when no test ran').env).toEqual(step('Fail the password check when no test ran').env)
+    // After the app check (both use the account's ~/.aicc), and last, since it changes the account's password.
+    expect(macAt('Provision a password sshd beside it')).toBeGreaterThan(macAt('Fail the app machine check'))
   })
 
   it('lists the app check (and on Linux the storage Electron used) in each entry\'s summary, read with the Playwright verdict', () => {
@@ -2255,5 +2297,12 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
     // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
     for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+  })
+
+  it('the password check\'s live file says it runs on the macos-arm64 entry too, its askpass the leg\'s own helper', () => {
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live).not.toContain('the static Linux helper')
+    expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
+    expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
   })
 })
