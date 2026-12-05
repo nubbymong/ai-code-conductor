@@ -498,7 +498,7 @@ describe('the installer ships the release session helper and nothing else of hel
     ])
     const manifest = wat((s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
     for (const i of newDownloads) expect(i, ws[i].name).toBeLessThan(manifest)
-    const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
+    const wpack = wat((s) => s.run?.trim() === 'npx electron-builder --win --publish never --config.npmRebuild=false', 'the packaging')
     const wverify = wat((s) => s.run?.trim() === 'npm run verify:helper', 'the packaged check')
     expect(wbuild).toBeLessThan(wpack)
     expect(download).toBeLessThan(manifest)

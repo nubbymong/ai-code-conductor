@@ -444,7 +444,7 @@ describe('release.yml: build-windows packages every host row and its manifest', 
     const ciWin = ci.jobs['release-windows-installer']
     expect(step(ciWin, 'Download the arm64 Windows helper for the arm64 app').with).toEqual({ name: step(ciWin, 'Download the arm64 Windows helper').with!.name, path: 'helper/target/app-win-arm64' })
     expect(step(ciWin, "Lay out the x64 app's helper").run).toBe(x64.run)
-    const ciPack = indexOf(ciWin, (s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the test packaging')
+    const ciPack = indexOf(ciWin, (s) => s.run?.trim() === 'npx electron-builder --win --publish never --config.npmRebuild=false', 'the test packaging')
     expect(indexOf(ciWin, (s) => s.name === "Lay out the x64 app's helper", 'the x64 app helper layout')).toBeLessThan(ciPack)
     expect(indexOf(ciWin, (s) => s.name === 'Download the arm64 Windows helper for the arm64 app', 'the arm64 app helper download')).toBeLessThan(ciPack)
   })
@@ -603,7 +603,7 @@ describe('ci.yml: the release/* test installer packages them the same way, in jo
     const armDownload = indexOf(win, (s) => s.name === 'Download the static arm64 Linux helper', 'the arm64 download')
     expect(win.steps[armDownload].with).toEqual({ name: step(arm, 'Upload the static arm64 Linux helper').with!.name, path: posix.dirname(LINUX_ARM64_HELPER_SOURCE) })
     const manifest = indexOf(win, (s) => s.run?.trim() === 'node scripts/write-helper-manifest.mjs --package win', 'the manifest')
-    const pack = indexOf(win, (s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false', 'the packaging')
+    const pack = indexOf(win, (s) => s.run?.trim() === 'npx electron-builder --win --publish never --config.npmRebuild=false', 'the packaging')
     expect(download).toBeLessThan(manifest)
     expect(armDownload).toBeLessThan(manifest)
     expect(manifest).toBeLessThan(pack)

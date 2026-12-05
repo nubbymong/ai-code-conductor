@@ -184,7 +184,10 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
     const size = steps.findIndex((s) => s.name === "Print the installer's size beside 2.1.3-beta.29's")
-    expect(size).toBeGreaterThan(steps.findIndex((s) => s.run?.trim() === 'npx electron-builder --win --config.npmRebuild=false'))
+    // A test installer is never published: on a dispatch electron-builder would try to, and stop for want of a token (run 47523237743).
+    const pack = steps.findIndex((s) => s.run?.trim() === 'npx electron-builder --win --publish never --config.npmRebuild=false')
+    expect(pack, 'the packaging step, never publishing').toBeGreaterThan(-1)
+    expect(size).toBeGreaterThan(pack)
     expect(size).toBeLessThan(steps.findIndex((s) => s.name === 'Upload Windows installer'))
     expect(steps[size].run).toContain(`$old = ${BETA29.bytes}`)
   })

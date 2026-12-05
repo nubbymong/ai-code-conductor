@@ -22,7 +22,10 @@ on:
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
-  # claude_rc_version is set, and
+  # claude_rc_version is set, the Windows test parts and the Windows build and
+  # native tests when windows_tests is set, the release/* test installer with
+  # the helper jobs it needs and its install and update-path jobs when
+  # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
   # condition skips it.
   # The inputs reach a step through env, never a shell line.
@@ -1149,7 +1152,10 @@ jobs:
       - name: Package Windows installer (release/* branches only)
         # --config.npmRebuild=false: Windows uses the prebuilds as-is (see above
         # test-windows-part), so electron-builder must not rebuild them either.
-        run: npx electron-builder --win --config.npmRebuild=false
+        # --publish never: a test installer is never published. On a pull
+        # request electron-builder skips publishing by itself; on a dispatch
+        # (windows_installer) it would try to, and stop for want of a token.
+        run: npx electron-builder --win --publish never --config.npmRebuild=false
 
       - name: Verify native modules unpacked (release/* branches only)
         run: npm run verify:package

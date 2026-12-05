@@ -223,7 +223,7 @@ describe('fetch-locked-arch-packages: the arm64 app\'s optional native packages,
     expect(runsOf(ci)).toEqual([['release-windows-installer', LINE]])
     for (const [steps, pack, tests] of [
       [release['build-windows'].steps!, /npx electron-builder --win --publish never/, 'npx vitest run'],
-      [ci['release-windows-installer'].steps!, /npx electron-builder --win --config\.npmRebuild=false/, null],
+      [ci['release-windows-installer'].steps!, /npx electron-builder --win --publish never --config\.npmRebuild=false/, null],
     ] as const) {
       const at = steps.findIndex((s) => s.run?.trim() === LINE)
       const pk = steps.findIndex((s) => pack.test(s.run ?? ''))
