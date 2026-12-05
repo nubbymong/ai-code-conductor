@@ -13,9 +13,22 @@
  * a status line counted with another exec's nonce; a reader that does not
  * read a value outside ASCII back as it was; a process id that is not a
  * positive whole number spliced into a script; a tool that calls a cmdlet.
+ *
+ * Step L7.5.1: the restart check's host actions (make the run's private
+ * folder, write a private file, read a file, read the home folder, is a
+ * process running with a word on its command line, remove the run's folder
+ * and the env file) became named tools, hostActions. The POSIX set must be
+ * the check's text before the move, word for word: each text below is the
+ * one tests/live/remote-restart.live.ts held at the lane's base (cb47a4ddc,
+ * lines 148-166, 190, 284, 299 and 326-327). Red before the step: hostActions
+ * did not exist. Mutants this must catch: any change of a moved text; the
+ * check keeping a text of its own; a pid, a mode or a name spliced in
+ * unchecked.
  */
 import { describe, it, expect } from 'vitest'
-import { WINDOWS_LEGS, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from '../../live/host-tools'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { WINDOWS_LEGS, hostActions, legOf, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from '../../live/host-tools'
 import { hostHelperRowById } from '../../../src/main/remote-helper/manifest'
 
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
@@ -111,5 +124,60 @@ describe('windowsTools: PowerShell texts that call .NET only, and their readers'
     const lines = t.readCommandLine(`AICC-CMDLINE ${hex('42')} ${hex('"C:\\n\u00e9\\node.exe" a.js')}\nAICC-CMDLINE ${hex('43')} -\n`)
     expect(lines.get(42)).toBe('"C:\\n\u00e9\\node.exe" a.js')
     expect(lines.get(43)).toBeNull()
+  })
+})
+
+describe('hostActions: the restart check\'s host actions (plan 2.1.3-beta.30, step L7.5.1)', () => {
+  const linux = legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'x86_64', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+  const mac = legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'darwin-arm64', REMOTE_HELPER_ARCH: 'arm64', REMOTE_HELPER_RC_FILE: '~/.zshenv' })
+  const a = hostActions(linux)
+  // The check's own values: its line before the output, its folder, a file, a pid and a word.
+  const OWN = 'AICC-RESTART-E2E-OUTPUT'
+  const quoted = (s: string) => `'${s.split("'").join(`'"'"'`)}'`
+  const hostDir = "/home/runner/aicc-restart.Ab12Cd34"
+  const file = `${hostDir}/config/it's.json`
+
+  it('is one POSIX set for the Linux and macOS legs, and none for another system', () => {
+    expect(hostActions(mac)).toBe(a)
+    expect(() => hostActions({ ...linux, os: 'Windows' })).toThrow(/no host actions for the system "Windows"/)
+  })
+
+  it('is the check\'s text before the move, word for word', () => {
+    expect(a.quoted(file)).toBe(quoted(file))
+    expect(a.framed(OWN, 'true')).toBe(`echo ${OWN}; true`)
+    expect(a.makeRunFolder('aicc-restart')).toBe('umask 077; d=$(mktemp -d "$HOME/aicc-restart.XXXXXXXX") && mkdir "$d/config" "$d/project" && cd "$d/project" && echo "$d $(pwd -P)"')
+    expect(a.writePrivateFile(file, '600')).toBe(`umask 077; cat > ${quoted(file)} && chmod 600 ${quoted(file)} && echo PUT-OK`)
+    expect(a.writePrivateFile(file, '700')).toBe(`umask 077; cat > ${quoted(file)} && chmod 700 ${quoted(file)} && echo PUT-OK`)
+    expect(a.readFile(`${hostDir}/generations.log`)).toBe(`cat ${quoted(`${hostDir}/generations.log`)} 2>/dev/null`)
+    expect(a.homeFolder).toBe('printf %s "$HOME"')
+    expect(a.runsWith(4242, '--session tab-1')).toBe(`if ps -o args= -p 4242 2>/dev/null | grep -qF -- ${quoted('--session tab-1')}; then echo PROC-RUNS; else echo PROC-GONE; fi`)
+    expect(a.removeRunFolder(hostDir)).toBe(`rm -rf -- ${quoted(hostDir)}`)
+    expect(a.removeFromHome('.aicc-e2e-paste-env')).toBe('rm -f -- "$HOME/.aicc-e2e-paste-env"')
+  })
+
+  it('reads the answers as the check did: the output after its own line, a file written, a process running or gone, or no answer', () => {
+    expect(a.output(OWN, `rc line\r\n${OWN}\r\n/home/runner\r\n`)).toBe('/home/runner\n')
+    expect(a.output(OWN, 'rc line\n')).toBe('')
+    expect(a.wroteFile('PUT-OK\n')).toBe(true)
+    expect(a.wroteFile('')).toBe(false)
+    expect(a.readRunsWith('PROC-RUNS\n')).toBe(true)
+    expect(a.readRunsWith('PROC-GONE\n')).toBe(false)
+    expect(a.readRunsWith('')).toBeNull()
+  })
+
+  it('splices no pid, mode or name in unchecked', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => a.runsWith(bad, 'claude'), String(bad)).toThrow(/positive whole number/)
+    for (const bad of ['', '6000x', '600; rm -rf ~', '8']) expect(() => a.writePrivateFile(file, bad), bad).toThrow(/octal digits/)
+    for (const bad of ['', 'a b', '$(id)', 'x/y', '"']) {
+      expect(() => a.removeFromHome(bad), bad).toThrow(/letters, digits/)
+      expect(() => a.makeRunFolder(bad), bad).toThrow(/letters, digits/)
+    }
+  })
+
+  it('is what the restart check sends: it keeps none of the moved texts of its own', () => {
+    const check = readFileSync(join(__dirname, '..', '..', 'live', 'remote-restart.live.ts'), 'utf8')
+    expect(check).toContain('const ACTIONS = hostActions(LEG)')
+    for (const moved of ['mktemp -d', 'ps -o args=', 'echo PUT-OK', 'PROC-RUNS', 'rm -rf --', 'rm -f --', 'printf %s "$HOME"', '2>/dev/null`', 'echo ${OWN};', `split("'").join`]) expect(check, moved).not.toContain(moved)
+    for (const used of ['ACTIONS.framed(OWN, command)', 'ACTIONS.output(OWN, ', 'ACTIONS.writePrivateFile(file, mode)', 'ACTIONS.wroteFile(r.out)', 'ACTIONS.runsWith(pid, word)', 'ACTIONS.readRunsWith(r.out)', 'ACTIONS.readFile(`${hostDir}/generations.log`)', "ACTIONS.makeRunFolder('aicc-restart')", 'ACTIONS.homeFolder', 'ACTIONS.removeRunFolder(hostDir)', 'ACTIONS.removeFromHome(ENV_FILE)']) expect(check, used).toContain(used)
   })
 })

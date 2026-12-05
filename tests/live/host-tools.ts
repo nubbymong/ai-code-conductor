@@ -117,6 +117,88 @@ export function hostTools(leg: Leg): HostTools {
   throw new Error(`no host commands for the system ${JSON.stringify(leg.os)}`)
 }
 
+// ---------------------------------------------------------------- the restart check's host actions (plan 2.1.3-beta.30, step L7.5.1)
+
+/** A process id: a positive whole number, never a word spliced into a command. */
+const pidOf = (pid: number): number => {
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(`a process id is a positive whole number, not ${JSON.stringify(pid)}`)
+  return pid
+}
+
+/** A file mode: three or four octal digits. */
+const modeOf = (mode: string): string => {
+  if (!/^[0-7]{3,4}$/.test(mode)) throw new Error(`a mode is three or four octal digits, not ${JSON.stringify(mode)}`)
+  return mode
+}
+
+/** A name that goes inside a double-quoted word: letters, digits, `.`, `_` and `-` only. */
+const plainName = (what: string, s: string): string => {
+  if (!/^[A-Za-z0-9._-]+$/.test(s)) throw new Error(`${what} is letters, digits, '.', '_' and '-' only, not ${JSON.stringify(s)}`)
+  return s
+}
+
+/** The host actions of the restart check (tests/live/remote-restart.live.ts),
+ *  each the text of one command its own ssh call sends, with a reader where
+ *  the action answers. The POSIX set is the check's own text, moved word for
+ *  word; it serves the Linux and macOS legs alike. Step L7.5.2 adds the
+ *  Windows set. */
+export interface HostActions {
+  /** A word for the host's shell, quoted so it stays one word. */
+  quoted(s: string): string
+  /** The command with a line of the check's own (`own`) before its output,
+   *  so whatever the logon prints first (an rc file's line) is dropped. */
+  framed(own: string, command: string): string
+  /** What the command printed after the check's own line; empty when that line did not come back. */
+  output(own: string, stdout: string): string
+  /** Makes the run's private folder in the home folder, `<prefix>.<random>`,
+   *  with `config` and `project` in it, and prints `<folder> <the project folder's real path>`. */
+  makeRunFolder(prefix: string): string
+  /** Writes standard input to `file`, private to the account, with `mode`. */
+  writePrivateFile(file: string, mode: string): string
+  /** Whether writePrivateFile's output says the file was written. */
+  wroteFile(out: string): boolean
+  /** Prints `file`; prints nothing when it cannot be read. */
+  readFile(file: string): string
+  /** Prints the home folder. */
+  readonly homeFolder: string
+  /** Whether process `pid` runs with `word` on its command line: never a pid alone. */
+  runsWith(pid: number, word: string): string
+  /** runsWith's answer: null when the host gave none. */
+  readRunsWith(out: string): boolean | null
+  /** Removes the run's folder and all in it. */
+  removeRunFolder(dir: string): string
+  /** Removes the file `name` from the home folder. */
+  removeFromHome(name: string): string
+}
+
+/** A word for a POSIX shell, single-quoted. */
+const posixQuoted = (s: string) => `'${s.split("'").join(`'"'"'`)}'`
+
+const POSIX_ACTIONS: HostActions = Object.freeze({
+  quoted: posixQuoted,
+  framed: (own: string, command: string) => `echo ${own}; ${command}`,
+  output: (own: string, stdout: string) => {
+    const raw = stdout.split('\r\n').join('\n')
+    const at = raw.indexOf(`${own}\n`)
+    return at >= 0 ? raw.slice(at + own.length + 1) : ''
+  },
+  makeRunFolder: (prefix: string) => `umask 077; d=$(mktemp -d "$HOME/${plainName('the folder\'s prefix', prefix)}.XXXXXXXX") && mkdir "$d/config" "$d/project" && cd "$d/project" && echo "$d $(pwd -P)"`,
+  writePrivateFile: (file: string, mode: string) => `umask 077; cat > ${posixQuoted(file)} && chmod ${modeOf(mode)} ${posixQuoted(file)} && echo PUT-OK`,
+  wroteFile: (out: string) => out.includes('PUT-OK'),
+  readFile: (file: string) => `cat ${posixQuoted(file)} 2>/dev/null`,
+  homeFolder: 'printf %s "$HOME"',
+  runsWith: (pid: number, word: string) => `if ps -o args= -p ${pidOf(pid)} 2>/dev/null | grep -qF -- ${posixQuoted(word)}; then echo PROC-RUNS; else echo PROC-GONE; fi`,
+  readRunsWith: (out: string) => (out.includes('PROC-RUNS') ? true : out.includes('PROC-GONE') ? false : null),
+  removeRunFolder: (dir: string) => `rm -rf -- ${posixQuoted(dir)}`,
+  removeFromHome: (name: string) => `rm -f -- "$HOME/${plainName('the file\'s name', name)}"`,
+})
+
+/** The restart check's host actions for the leg's system. */
+export function hostActions(leg: Leg): HostActions {
+  if (leg.os === 'Linux' || leg.os === 'Darwin') return POSIX_ACTIONS
+  throw new Error(`no host actions for the system ${JSON.stringify(leg.os)}`)
+}
+
 // ---------------------------------------------------------------- Windows (plan 2.1.3-beta.30, step L7.3)
 
 /** The Windows legs: each row's id, the host's own PROCESSOR_ARCHITECTURE
@@ -205,11 +287,6 @@ export interface WindowsHostTools {
    *  47488515976), and its script ends through the trap with status 1. */
   commandLine(pid: number): readonly string[]
   readCommandLine(out: Buffer | string): ReadonlyMap<number, string | null>
-}
-
-const pidOf = (pid: number): number => {
-  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(`a process id is a positive whole number, not ${JSON.stringify(pid)}`)
-  return pid
 }
 
 const WINDOWS_TOOLS: WindowsHostTools = Object.freeze({

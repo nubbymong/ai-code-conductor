@@ -80,7 +80,7 @@ import { machineCliVersions } from '../../src/shared/remote-machines'
 import { routeSshTab } from '../../src/main/remote-helper/route'
 import { readListing, type HolderRecord } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
-import { legOf } from './host-tools'
+import { hostActions, legOf } from './host-tools'
 import { checkTarget } from './never-hosts'
 
 const need = (name: string): string => {
@@ -91,6 +91,9 @@ const need = (name: string): string => {
 /** The leg this run is on: its row of the helper table and the host's
  *  expected answers (tests/live/host-tools.ts). */
 const LEG = legOf()
+/** What the check does on the host, as commands for the leg's system
+ *  (tests/live/host-tools.ts; plan 2.1.3-beta.30, step L7.5.1). */
+const ACTIONS = hostActions(LEG)
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -146,26 +149,25 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 60
 /** A line of this file's own before the command's output: the rc file's line is dropped. */
 const OWN = 'AICC-RESTART-E2E-OUTPUT'
 function sshRun(command: string, input?: Buffer): { code: number | null; out: string } {
-  const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; ${command}`), { input: input ?? Buffer.alloc(0), env: sshEnv(process.env), timeout: 60_000 })
-  const raw = String(r.stdout ?? '').split('\r\n').join('\n')
-  const at = raw.indexOf(`${OWN}\n`)
-  return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
+  const r = spawnSync('ssh', execArgv(target, { version: null }, ACTIONS.framed(OWN, command)), { input: input ?? Buffer.alloc(0), env: sshEnv(process.env), timeout: 60_000 })
+  return { code: r.status, out: ACTIONS.output(OWN, String(r.stdout ?? '')) }
 }
 
-/** A word for a POSIX shell, single-quoted. */
-const quoted = (s: string) => `'${s.split("'").join(`'"'"'`)}'`
+/** A word for the host's shell, quoted so it stays one word. */
+const quoted = (s: string) => ACTIONS.quoted(s)
 
 /** A file of the run's own written on the machine, private to the account. */
 function put(file: string, text: string, mode = '600'): void {
-  const r = sshRun(`umask 077; cat > ${quoted(file)} && chmod ${mode} ${quoted(file)} && echo PUT-OK`, Buffer.from(text))
-  if (!r.out.includes('PUT-OK')) throw new Error(`${file} was not written on the machine`)
+  const r = sshRun(ACTIONS.writePrivateFile(file, mode), Buffer.from(text))
+  if (!ACTIONS.wroteFile(r.out)) throw new Error(`${file} was not written on the machine`)
 }
 
 /** Whether process `pid` runs there with `word` on its command line: never a pid alone. */
 function runsThere(pid: number, word: string): boolean {
-  const r = sshRun(`if ps -o args= -p ${pid} 2>/dev/null | grep -qF -- ${quoted(word)}; then echo PROC-RUNS; else echo PROC-GONE; fi`)
-  if (!/PROC-(RUNS|GONE)/.test(r.out)) throw new Error(`the machine did not answer whether ${pid} runs (exit ${r.code})`)
-  return r.out.includes('PROC-RUNS')
+  const r = sshRun(ACTIONS.runsWith(pid, word))
+  const runs = ACTIONS.readRunsWith(r.out)
+  if (runs === null) throw new Error(`the machine did not answer whether ${pid} runs (exit ${r.code})`)
+  return runs
 }
 
 /** The helper's list mode on the machine: the holders it keeps. */
@@ -187,7 +189,7 @@ async function holderOf(not?: number): Promise<HolderRecord> {
 
 /** The wrapper's log: one line per CLI start, its generation and pid. */
 function generations(): Array<{ gen: number; pid: number }> {
-  const out = sshRun(`cat ${quoted(`${hostDir}/generations.log`)} 2>/dev/null`).out
+  const out = sshRun(ACTIONS.readFile(`${hostDir}/generations.log`)).out
   return out.split('\n').map((l) => /^gen (\d+) (\d+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => m !== null).map((m) => ({ gen: Number(m[1]), pid: Number(m[2]) }))
 }
 
@@ -281,7 +283,7 @@ beforeAll(async () => {
   if (!path.posix.isAbsolute(claude)) throw new Error('REMOTE_RESTART_CLAUDE is the absolute path of Claude Code on the machine')
   standIn = createModelStandIn({ onEvent: (e) => { events.push(e) } })
   const port = await standIn.listen()
-  const up = sshRun('umask 077; d=$(mktemp -d "$HOME/aicc-restart.XXXXXXXX") && mkdir "$d/config" "$d/project" && cd "$d/project" && echo "$d $(pwd -P)"')
+  const up = sshRun(ACTIONS.makeRunFolder('aicc-restart'))
   const [dir, real] = up.out.trim().split('\n').pop()?.split(' ') ?? []
   if (!HOST_DIR_RE.test(dir ?? '')) throw new Error(`the run's folder was not made on the machine (exit ${up.code})`)
   hostDir = dir
@@ -296,7 +298,7 @@ beforeAll(async () => {
   }, null, 2)}\n`)
   const env = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: FAKE_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
   put(`${hostDir}/config/settings.json`, `${JSON.stringify({ env }, null, 2)}\n`)
-  const home = sshRun('printf %s "$HOME"').out.trim()
+  const home = sshRun(ACTIONS.homeFolder).out.trim()
   if (!path.posix.isAbsolute(home)) throw new Error('the machine\'s home folder did not read')
   put(`${home}/${ENV_FILE}`, `${Object.entries(env).map(([k, v]) => `export ${k}=${quoted(v)}`).join('\n')}\n`)
   const version = sshRun(`${quoted(claude)} --version`)
@@ -323,8 +325,8 @@ afterAll(async () => {
   if (machine) {
     try { await machines.remove(machine.did) } catch { /* the readings say what is left */ }
   }
-  if (target && HOST_DIR_RE.test(hostDir)) sshRun(`rm -rf -- ${quoted(hostDir)}`)
-  if (target) sshRun(`rm -f -- "$HOME/${ENV_FILE}"`)
+  if (target && HOST_DIR_RE.test(hostDir)) sshRun(ACTIONS.removeRunFolder(hostDir))
+  if (target) sshRun(ACTIONS.removeFromHome(ENV_FILE))
   await standIn?.close()
   note('model-requests', events.filter((e) => e.ev === 'request').map(({ t, path: p, kind, run }) => ({ t, path: p, kind, run })))
   if (OUT) {
