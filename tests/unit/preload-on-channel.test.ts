@@ -234,7 +234,7 @@ describe("pty.onUsualPathNote -- only a bounded line of text reaches the tab's c
     expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyUsualPathNoteChannel('sess-2'), expect.any(Function))
     for (const bad of [undefined, null, 42, true, { note: 'x' }, ['x'], '', 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX + 1)]) deliver(ch, bad)
     expect(cb).not.toHaveBeenCalled()
-    const line = 'Started on the usual SSH path, not through the session helper, because its machine is not added on the Machines page.'
+    const line = 'This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.'
     const longest = 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX)
     deliver(ch, line)
     deliver(ch, longest)

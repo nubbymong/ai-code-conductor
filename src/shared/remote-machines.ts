@@ -86,11 +86,13 @@ export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
  * you what was happening". `why` is the route's reason as its log line says
  * it (route.ts ROUTE_WHY, or why a launch could not be made, such as a
  * machine whose Check found no Claude Code). Bounded to
- * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two.
+ * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two. Its lead
+ * says which path the tab took, never that it started: the usual path
+ * refuses some tabs too (ROUTE_WHY.containerUnread), and says why itself.
  */
 export function usualPathNoteOf(why: string): string {
   const reason = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
-  const line = `Started on the usual SSH path, not through the session helper, because ${reason}.`
+  const line = `This tab took the usual SSH path, not the session helper, because ${reason}.`
   if (line.length <= REMOTE_USUAL_PATH_NOTE_MAX) return line
   let cut = REMOTE_USUAL_PATH_NOTE_MAX - 3
   const last = line.charCodeAt(cut - 1)

@@ -251,7 +251,7 @@ export const ROUTE_WHY = {
    *  it does not know: shared/container-command.ts composeRuntimeCommand),
    *  which the usual path refuses to start, saying why, where the helper
    *  would start it on the machine itself. */
-  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), so the usual SSH path refuses it and says why',
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), and the usual SSH path refuses to start it too, saying why in the tab',
   /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
    *  command, or (planning #488) a Terminal only tab's container entry, on a
    *  machine whose login shell is not of the sh family (fish, tcsh), as the

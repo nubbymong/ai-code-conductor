@@ -558,7 +558,7 @@ describe('a Codex session on another machine', () => {
 // the view's start, before the frames that spawn; no longer once it is gone.
 describe('an SSH tab told it took the usual SSH path', () => {
   const SSH_TAB = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
-  const LINE = 'Started on the usual SSH path, not through the session helper, because its machine is not added on the Machines page.'
+  const LINE = 'This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.'
   const mountView = (props: Record<string, unknown>) => {
     H.sessionState.sessions = [{ id: 's-1', label: 'box', workingDirectory: '~', color: '#89b4fa', sessionType: props.ssh ? 'ssh' : 'local', model: '' }]
     act(() => {
