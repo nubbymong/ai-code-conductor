@@ -205,7 +205,6 @@ fn main() -> ExitCode {
     // The wait mode too (wait.rs): it takes no argument, and one that is not
     // Unicode is a usage error (2) like any other, never a panic.
     if raw.first().map_or(false, |c| c.as_os_str() == "wait") {
-        let _ = std::env::args().count();
         return cmd_wait(&raw[1..]);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
