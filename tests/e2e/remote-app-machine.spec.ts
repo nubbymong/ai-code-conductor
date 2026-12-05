@@ -23,18 +23,30 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
- * On a Linux app machine (step L7.9, fact F21) also a saved password: the
+ * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
- * Session dialog saves it), the job's password-only sshd is added, checked and
- * opened in a Terminal only tab, every ssh signed in by the app's askpass with
- * that password, then removed. The readings name the storage back end
- * Electron used (the job starts a GNOME keyring on a D-Bus session for it).
- * Playwright's Electron loader appends --password-store=basic to every app it
- * launches; the relaunched app (where the password case runs) loads
+ * Session dialog saves it), the app is quit and started again, and that next
+ * start adds, checks and opens the job's password-only sshd in a Terminal only
+ * tab, every ssh signed in by the app's askpass with the password it read back
+ * from Electron's storage, then removes it. The readings name the storage
+ * Electron used. On Linux (fact F21) that is the back end Electron chose: the
+ * job starts a GNOME keyring on a D-Bus session for it, and as a control the
+ * readings also hold what a bare Electron (F21's probe) reads in the same
+ * session. On macOS it is the Keychain (lane L7 part 2c): the job makes a
+ * keychain of the run's, unlocked, the account's default as a signed-in
+ * user's login keychain is, and the only keychain it searches (so no search
+ * reaches the runner's login keychain, whose lock the run does not control),
+ * and this file gives the app's own home (a folder of the run's,
+ * isolated-env.ts) the same default and search list, in case macOS reads a
+ * user's keychain list under HOME. The readings
+ * name the item of Electron's storage key found there after the save (its
+ * service and account, read by `security find-generic-password` without -g
+ * or -w, so never its secret), and, as a control, whether the first start,
+ * which keeps Playwright's --use-mock-keychain, left one. Playwright's
+ * Electron loader appends --password-store=basic and --use-mock-keychain to
+ * every app it launches; every relaunch here loads
  * helpers/keep-store-choice.cjs right after it (a second `-r`), which takes
- * that one switch away, so its storage is chosen as a user's start chooses
- * it. As a control, the readings
- * also hold what a bare Electron (fact F21's probe) reads in the same session.
+ * them away, so the app's storage is chosen as a user's start chooses it.
  *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
  * their linux-x64 and macos-arm64 entries, after every module check of the
@@ -49,25 +61,31 @@
  *   REMOTE_HELPER_HOSTS        the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... })
  *   REMOTE_HELPER_OUT          the folder for the readings
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
- *   REMOTE_APP_PASSWORD_PORT   (Linux) the password-only sshd's port
- *   REMOTE_APP_PASSWORD_FILE   (Linux) a 0600 file holding the account's password, read
- *                              here; the password is in no argument, variable, log
- *                              line or reading
+ *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
+ *   REMOTE_APP_PASSWORD_FILE   (Linux, macOS) a 0600 file holding the password of the
+ *                              account that sshd signs in, read here; the password is
+ *                              in no argument, variable, log line or reading
+ *   REMOTE_APP_PASSWORD_USER   (macOS) that account, when not the hosts file's: the job's
+ *                              throwaway one (the runner's own holds a secure token, so
+ *                              its password is not set without the old one); its device
+ *                              folder is then read as that account (sudo -n -H -u)
  *   REMOTE_APP_SECRET_SERVICE  (Linux) what the job started for Electron's storage
  *                              (`gnome-keyring`), or `none`
+ *   REMOTE_APP_KEYCHAIN        (macOS) the keychain of the run's the job made the
+ *                              account's default (its path; the job keeps no password
+ *                              of it)
  *
  * What it cannot reach, each with the check that holds it: a host other than
  * the app machine itself (the jobs have one runner; the module checks run
  * each host row); the Windows app machine (step L7.6's windows-x64 run waits
  * for lane L6); a packaged app (the release dry run); a real Claude Code turn
  * (the restart check, with the model stand-in); the macOS Local Network
- * permission (localhost is exempt, #448). Also not proved in CI, and held by
- * no check at all: the app's read of a saved password from the macOS Keychain
- * (credential-store.ts through Electron's safeStorage). The macOS job's password
- * check (under Node: plan step L7.9) proves the askpass on a Mac, but it hands
- * the askpass its password itself, and Playwright's Electron loader launches
- * every app with --use-mock-keychain, so this spec reads no real Keychain
- * either. It stays with the pre-stable pass on a real Mac (#320).
+ * permission (localhost is exempt, #448). The app's read of a saved password
+ * from the macOS Keychain (credential-store.ts through Electron's safeStorage)
+ * is proved here, by the app as Electron runs it from npm, in a keychain of the
+ * run's; what it does not reach is the packaged, signed app's own item in a
+ * user's login keychain, which stays with the pre-stable pass on a real Mac
+ * (#320).
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'child_process'
@@ -76,14 +94,19 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
-import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
-/** Keeps the app's own storage choice under Playwright (Linux; see the file). */
+/** Keeps the app's own storage choice under Playwright (Linux and macOS; see the file). */
 const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')
 const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
 const OUT = process.env.REMOTE_HELPER_OUT ?? ''
 const IS_LINUX = process.platform === 'linux'
+const IS_MAC = process.platform === 'darwin'
+/** The saved password case runs on a Linux and a macOS app machine (step L7.9). */
+const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC
+/** macOS: the keychain of the run's that the job made the account's default (its path). */
+const KEYCHAIN = process.env.REMOTE_APP_KEYCHAIN ?? ''
 /** The run's own mark: the session folder on the machine and the post-connect command's value. */
 const RUN = randomBytes(6).toString('hex')
 /** The folder the tabs run in on the machine (the runner's own home: the machine is this runner). */
@@ -101,6 +124,9 @@ const need = (name: string): string => {
   return v
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** `p`, or a clear error when it gives no answer within `ms` (on a Mac, a Keychain question no one can answer here would hold it). */
+const within = <T>(ms: number, p: Promise<T>, what: string): Promise<T> =>
+  Promise.race([p, sleep(ms).then((): never => { throw new Error(`${what}: no answer within ${ms} ms (on a Mac, the Keychain may be asking a question no one can answer here)`) })])
 
 // --- readings ---
 const readings: Record<string, unknown> = {}
@@ -143,6 +169,92 @@ function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args
 /** The helper's processes on the machine for device `did` (they run from its folder). */
 const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(`.aicc/${did}`))
 
+/** The account the password-only sshd signs in: the hosts file's, or on macOS the job's throwaway one. */
+let passwordUser = ''
+/** macOS: what the first start, which keeps Playwright's --use-mock-keychain, read of its storage, and whether it left an item in the run's keychain. */
+let keychainControl: (Awaited<ReturnType<typeof storageOf>> & { item: ReturnType<typeof storageKeyItem> }) | null = null
+
+/** Whether the device folder `did` is in `user`'s home on this runner; another account's is read as that account. */
+function deviceFolderThere(user: string, did: string): boolean {
+  if (user === os.userInfo().username) return fs.existsSync(path.join(os.homedir(), '.aicc', did))
+  const r = spawnSync('sudo', ['-n', '-H', '-u', user, 'sh', '-c', 'if [ -d "$HOME/.aicc/$1" ]; then echo THERE; else echo GONE; fi', 'sh', did], { encoding: 'utf8', timeout: 30_000 })
+  const said = String(r.stdout ?? '').trim()
+  if (said !== 'THERE' && said !== 'GONE') throw new Error(`the device folder of ${user} could not be read: ${String(r.stderr ?? '').slice(0, 300)}`)
+  return said === 'THERE'
+}
+
+// --- the Keychain (macOS) ---
+/** `security` as this runner's account runs it, or with `home` as HOME (as the app, whose home is a folder of the run's, runs it). */
+function security(args: string[], home?: string): { status: number | null; out: string } {
+  // With `home`, only what `security` needs: none of the runner's environment besides (e2e-isolated-env.test.ts).
+  const env = home ? { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username } : process.env
+  const r = spawnSync('/usr/bin/security', args, { encoding: 'utf8', timeout: 30_000, env })
+  return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() }
+}
+
+/** The keychain paths a `security list-keychains` or `default-keychain` answer names, in order. */
+const keychainPaths = (out: string): string[] => [...out.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+
+/** The keychain set-up `home` gives a program run with it as HOME: its default keychain and its search list. */
+const keychainsOf = (home?: string) => ({
+  default: keychainPaths(security(['default-keychain', '-d', 'user'], home).out)[0] ?? null,
+  list: keychainPaths(security(['list-keychains', '-d', 'user'], home).out),
+})
+
+/**
+ * Give the app's own home the keychain set-up the job gave the account: the
+ * run's keychain its default and the only one in its search list. The app's
+ * HOME is a folder of the run's (isolated-env.ts), where nothing names a
+ * keychain, in case macOS reads a user's keychain list under HOME; where it
+ * reads the account's own list instead, this sets what the job set already.
+ * Before the first start, so no start of the app finds no default keychain.
+ */
+function useRunKeychain(home: string): { was: string[]; now: { default: string | null; list: string[] } } {
+  for (const d of [['Library', 'Preferences'], ['Library', 'Keychains']]) fs.mkdirSync(path.join(home, ...d), { recursive: true })
+  const was = keychainsOf(home).list
+  const said = [
+    security(['list-keychains', '-d', 'user', '-s', KEYCHAIN], home),
+    security(['default-keychain', '-d', 'user', '-s', KEYCHAIN], home),
+  ]
+  const now = keychainsOf(home)
+  if (said.some((r) => r.status !== 0) || now.default !== KEYCHAIN || now.list.join('\n') !== KEYCHAIN) {
+    throw new Error(`the app's home was not given the run's keychain as its default and only keychain: ${JSON.stringify({ was, now, said: said.map((r) => r.out.slice(0, 200)) })}`)
+  }
+  return { was, now }
+}
+
+type KeychainItem = { found: boolean; keychain?: string; service?: string; account?: string; status: number | null }
+
+/** The run's keychain's item for `service`, read by `security find-generic-password` without -g or -w: its account, never its secret. */
+function keychainItem(service: string): KeychainItem {
+  const r = security(['find-generic-password', '-s', service, KEYCHAIN])
+  if (r.status !== 0) return { found: false, status: r.status }
+  const attr = (k: string) => new RegExp(`"${k}"<blob>="([^"]*)"`).exec(r.out)?.[1]
+  return { found: true, status: 0, keychain: /^keychain: "([^"]+)"/m.exec(r.out)?.[1], service: attr('svce'), account: attr('acct') }
+}
+
+/** Each item the run's keychain holds, as its service and account only (`security dump-keychain` without -d reads no secret). */
+function keychainItems(): Array<{ service: string; account: string }> {
+  const out = security(['dump-keychain', KEYCHAIN]).out
+  return out.split(/^keychain: /m).slice(1).map((item) => {
+    const attr = (k: string) => new RegExp(`"${k}"<blob>="([^"]*)"`).exec(item)?.[1] ?? '?'
+    return { service: attr('svce'), account: attr('acct') }
+  })
+}
+
+/**
+ * The item of Electron's storage key in the run's keychain: "<the app's name>
+ * Safe Storage", or, should Electron have named it under another name of the
+ * app's, the one item there whose service ends so. Neither: not found.
+ */
+function storageKeyItem(appName: string): KeychainItem & { lookedFor: string } {
+  const lookedFor = `${appName} Safe Storage`
+  const named = keychainItem(lookedFor)
+  if (named.found) return { ...named, lookedFor }
+  const others = keychainItems().filter((i) => i.service.endsWith(' Safe Storage'))
+  return { ...(others.length === 1 ? keychainItem(others[0].service) : named), lookedFor }
+}
+
 // --- the app ---
 let dataDir = ''
 let live: { app: ElectronApplication; page: Page } | null = null
@@ -167,9 +279,11 @@ function seed(dir: string): void {
     // SSH (detachable off), with a post-connect command.
     { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: `export AICC_APP_PC=${PC_MARK}` }) },
   ]
-  // Linux: a Terminal only config on the password-only sshd, its password saved by the app (below).
-  if (IS_LINUX) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(need('REMOTE_APP_PASSWORD_PORT')), { detachable: false, hasPassword: true }) })
+  // Linux and macOS: a Terminal only config on the password-only sshd, its password saved by the app (below).
+  if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(need('REMOTE_APP_PASSWORD_PORT')), { username: passwordUser, detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
+  if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
   // The Allow Multi Spawn page: a start that finds saved configs shows it once
   // over the whole app (its boot gate), and the run's first launch would be
   // that start. Marked as offered, so the app opens on its own pages.
@@ -195,12 +309,31 @@ function probeStorage(env: Record<string, string | undefined>, sandbox: boolean)
   return line ? line.slice('AICC-F21 '.length) : `no reading (status ${r.status}${r.error ? `, ${r.error.message}` : ''}): ${String(r.stderr ?? '').trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`
 }
 
+/**
+ * Electron's storage as the app's main process sees it: whether it can
+ * encrypt, the back end it chose (Linux only), whether a made-up value comes
+ * back from a round trip, the app's name (its Keychain item's name on macOS),
+ * and whether Playwright's --use-mock-keychain is on its command line. On
+ * macOS the first use reads the Keychain, or adds the item there.
+ */
+async function storageOf(app: ElectronApplication) {
+  return within(30_000, app.evaluate(({ app: a, safeStorage }) => {
+    const available = safeStorage.isEncryptionAvailable()
+    let backend: string | null = null
+    try { backend = safeStorage.getSelectedStorageBackend() } catch { backend = null }
+    let roundTrip = false
+    try { roundTrip = available && safeStorage.decryptString(safeStorage.encryptString('aicc-e2e')) === 'aicc-e2e' } catch { roundTrip = false }
+    return { available, backend, roundTrip, name: a.getName(), mockKeychain: a.commandLine.hasSwitch('use-mock-keychain') }
+  }), "Electron's storage")
+}
+
 /** Open the app again at the same data dir (a fresh Electron user-data dir; the app's own data is in the data dir). */
 async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: Page }> {
-  // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up),
-  // and the storage chosen as a user's start chooses it: Playwright's loader (its own `-r`, first)
-  // appends --password-store=basic, and helpers/keep-store-choice.cjs, the next `-r`, takes it away.
-  const keep = IS_LINUX ? ['-r', KEEP_STORE_CHOICE] : []
+  // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up).
+  // On Linux and macOS the storage chosen as a user's start chooses it: Playwright's loader (its own `-r`,
+  // first) appends --password-store=basic and --use-mock-keychain, and helpers/keep-store-choice.cjs, the
+  // next `-r`, takes them away (--use-mock-keychain on macOS, where it would keep the app off the Keychain).
+  const keep = SAVED_PASSWORD_CASE ? ['-r', KEEP_STORE_CHOICE] : []
   const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
   const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
   watch(app)
@@ -216,6 +349,23 @@ function hardKill(app: ElectronApplication | undefined): void {
   try { pid = app?.process().pid } catch { return }
   if (!pid) return
   try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+}
+
+/** Quit the app as a user does with no tab open (it asks nothing then), and wait until its process has ended. */
+async function quitWithNoTabs(what: string): Promise<void> {
+  const app = live!.app
+  const page = live!.page
+  const exited = new Promise<number | null>((resolve) => app.process().once('exit', (code) => resolve(code)))
+  await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+  const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
+  note(`${what}-quit`, { exit: code })
+  if (code === 'timeout') {
+    const asked = await page.locator('[data-testid="close-dialog-save"]').isVisible().catch(() => false)
+    hardKill(app)
+    live = null
+    throw new Error(`${what}: the app did not quit within 60 s${asked ? '; it asked about open tabs, and none was open' : ''}`)
+  }
+  live = null
 }
 
 const pageOf = (): Page => { if (!live) throw new Error('the app is not running'); return live.page }
@@ -426,10 +576,12 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     if (hosts.host !== '127.0.0.1') throw new Error('this spec runs against the CI job\'s own sshd on 127.0.0.1 only')
     need('REMOTE_HELPER_OUT')
     note('leg', { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null, port: hosts.port })
-    if (IS_LINUX) {
+    passwordUser = process.env.REMOTE_APP_PASSWORD_USER || hosts.user
+    if (SAVED_PASSWORD_CASE) {
       password = fs.readFileSync(need('REMOTE_APP_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
       if (password.length < 16) throw new Error('the password file holds no password of the run')
-      need('REMOTE_APP_SECRET_SERVICE')
+      if (IS_LINUX) need('REMOTE_APP_SECRET_SERVICE')
+      if (IS_MAC && !fs.existsSync(need('REMOTE_APP_KEYCHAIN'))) throw new Error(`the run's keychain is not there: ${KEYCHAIN}`)
     }
     fs.mkdirSync(FOLDER, { recursive: true })
     run.folderReal = fs.realpathSync(FOLDER)
@@ -442,6 +594,13 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     const placed = ['helper/target/helper-manifest/manifest.json', 'helper/target/release/aicc-helper'].map((f) => ({ f, there: fs.existsSync(path.join(appPath, f)) }))
     note('app', { appPath: path.relative(path.resolve(__dirname, '../..'), appPath), placed })
     for (const p of placed) expect(p.there, `the job did not put ${p.f} where the app reads it (${appPath})`).toBe(true)
+    // macOS, the control: this first start keeps Playwright's --use-mock-keychain (no keep-store-choice.cjs).
+    // Whether its storage, used once here, left an item in the run's keychain (recorded, not judged).
+    if (IS_MAC) {
+      const s = await storageOf(first.app)
+      keychainControl = { ...s, item: storageKeyItem(s.name) }
+      note('keychain-control-first-start', keychainControl)
+    }
   })
 
   test.afterAll(async () => {
@@ -601,52 +760,77 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     expect(left, 'a helper process of the machine is still running').toEqual([])
   })
 
-  if (IS_LINUX) {
-    test('a saved password (a Linux app machine): saved through the app, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
-      test.setTimeout(300_000)
-      const page = pageOf()
-      const storage = await live!.app.evaluate(({ safeStorage }) => {
-        const available = safeStorage.isEncryptionAvailable()
-        let backend: string | null = null
-        try { backend = safeStorage.getSelectedStorageBackend() } catch { backend = null }
-        let roundTrip = false
-        try { roundTrip = available && safeStorage.decryptString(safeStorage.encryptString('aicc-e2e')) === 'aicc-e2e' } catch { roundTrip = false }
-        return { available, backend, roundTrip }
-      })
-      const service = need('REMOTE_APP_SECRET_SERVICE')
-      // What the app's main process sees of the D-Bus session and the keyring, and, as the control, what a
-      // bare Electron (fact F21's probe) reads here under the app's own launch environment: as F21 ran it
-      // (no sandbox), sandboxed, and without the library path the Python set-up exported.
-      const appEnv = await live!.app.evaluate(({ app }) => ({ passwordStore: app.commandLine.getSwitchValue('password-store'), desktop: process.env.XDG_CURRENT_DESKTOP ?? null, bus: Boolean(process.env.DBUS_SESSION_BUS_ADDRESS), keyringControl: Boolean(process.env.GNOME_KEYRING_CONTROL), runtimeDir: process.env.XDG_RUNTIME_DIR ?? null, libraryPath: process.env.LD_LIBRARY_PATH ?? null, noSandbox: process.argv.includes('--no-sandbox') }))
-      const control = {
-        asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false),
-        sandboxed: probeStorage(isolatedLaunchEnv(dataDir, {}), true),
-        noLibraryPath: probeStorage(isolatedLaunchEnv(dataDir, { LD_LIBRARY_PATH: undefined }), false),
+  if (SAVED_PASSWORD_CASE) {
+    test('a saved password (a Linux or macOS app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
+      test.setTimeout(420_000)
+      let page = pageOf()
+      const storage = await storageOf(live!.app)
+      const port = need('REMOTE_APP_PASSWORD_PORT')
+      /** What the app's storage is, in one line for the job's summary (written once the storage is known). */
+      let backendLine = ''
+      if (IS_LINUX) {
+        const service = need('REMOTE_APP_SECRET_SERVICE')
+        // What the app's main process sees of the D-Bus session and the keyring, and, as the control, what a
+        // bare Electron (fact F21's probe) reads here under the app's own launch environment: as F21 ran it
+        // (no sandbox), sandboxed, and without the library path the Python set-up exported.
+        const appEnv = await live!.app.evaluate(({ app }) => ({ passwordStore: app.commandLine.getSwitchValue('password-store'), desktop: process.env.XDG_CURRENT_DESKTOP ?? null, bus: Boolean(process.env.DBUS_SESSION_BUS_ADDRESS), keyringControl: Boolean(process.env.GNOME_KEYRING_CONTROL), runtimeDir: process.env.XDG_RUNTIME_DIR ?? null, libraryPath: process.env.LD_LIBRARY_PATH ?? null, noSandbox: process.argv.includes('--no-sandbox') }))
+        const control = {
+          asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false),
+          sandboxed: probeStorage(isolatedLaunchEnv(dataDir, {}), true),
+          noLibraryPath: probeStorage(isolatedLaunchEnv(dataDir, { LD_LIBRARY_PATH: undefined }), false),
+        }
+        note('storage', { secretService: service, ...storage, appEnv, control, chromium: storageLines.slice(-40) })
+        backendLine = `${storage.backend ?? 'unknown'} (encryption available: ${storage.available}; the job's secret service: ${service})`
+        if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\n`)
+        // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
+        if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service}); the app's main process sees ${JSON.stringify(appEnv)}; a bare Electron here reads ${JSON.stringify(control)}; Chromium said: ${storageLines.slice(-12).join(' | ') || 'nothing'}`).not.toMatch(/^(basic_text|unknown)$/)
       }
-      note('storage', { secretService: service, ...storage, appEnv, control, chromium: storageLines.slice(-40) })
-      if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${storage.backend ?? 'unknown'} (encryption available: ${storage.available}; the job's secret service: ${service})\n`)
-      // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
-      if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service}); the app's main process sees ${JSON.stringify(appEnv)}; a bare Electron here reads ${JSON.stringify(control)}; Chromium said: ${storageLines.slice(-12).join(' | ') || 'nothing'}`).not.toMatch(/^(basic_text|unknown)$/)
+      if (IS_MAC) {
+        // The app's own home, as macOS reads it (its default keychain and search list), and the account's.
+        note('storage', { ...storage, keychain: KEYCHAIN, asTheAppsHome: keychainsOf(isolatedHomeDir(dataDir)), asTheAccount: keychainsOf() })
+        expect(storage.mockKeychain, "Playwright's --use-mock-keychain is still on the app's command line: keep-store-choice.cjs did not take it away").toBe(false)
+        expect(storage.available, "Electron's storage says it cannot encrypt: the app found no Keychain it could use").toBe(true)
+      }
       expect(storage.roundTrip, "Electron's storage did not read back what it wrote").toBe(true)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
       expect(saved, `the app did not save the password; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
-      // The Machines page is still in front from E7, its Add list read before the save (the sixth dispatch
-      // found it saying the password could not be read): leave it, so Add's page reads the list again.
+      if (IS_MAC) {
+        // The key Electron's storage encrypted the password with is an item of the run's keychain: the Keychain, not a stand-in.
+        const item = storageKeyItem(storage.name)
+        note('keychain-after-save', item)
+        expect(item.found, `no "${item.lookedFor}" item in the run's keychain (${KEYCHAIN}) after the save; it holds: ${keychainItems().map((i) => `${i.service} (account ${i.account})`).join(', ') || 'nothing'}; the app's home reads ${JSON.stringify(keychainsOf(isolatedHomeDir(dataDir)))}`).toBe(true)
+        const firstStart = keychainControl?.item.found ? 'found the item there already' : keychainControl ? 'left no item there' : 'was not read'
+        backendLine = `keychain: the item "${item.service}" (account "${item.account}") in the run's keychain, the app's default (encryption available: ${storage.available}; Playwright's --use-mock-keychain taken away; the first start, which kept it, ${firstStart})`
+        if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\n`)
+      }
+      // The next start reads the password back: the app quits (no tab is open, so it asks nothing) and
+      // starts again, with nothing of Electron's storage in memory, and that start signs in with it.
+      await quitWithNoTabs('password-save')
+      live = await relaunch('3')
+      page = live.page
+      await sleep(2000)
+      expect(await page.getByRole('dialog', { name: /Resume previous sessions/i }).isVisible(), 'the app offered tabs again after a quit with none open').toBe(false)
+      const next = await storageOf(live.app)
+      note('storage-next-start', { ...next, ...(IS_MAC ? { item: storageKeyItem(next.name) } : {}) })
+      if (IS_LINUX) expect(next.backend, "the next start's storage is not the one the password was saved with").toBe(storage.backend)
+      if (IS_MAC) expect(next.mockKeychain, "Playwright's --use-mock-keychain is on the next start's command line").toBe(false)
+      // A start's first page is the one it left in front; Add's page reads its list when it comes to the front.
       await openPage(page, 'insights')
       const did = await addMachine(page, PASSWORD.id, 'password')
+      expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is not on the machine after Add').toBe(true)
       await checkMachine(page, did, 'password')
       const from = mainLines.length
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)
       note('password-route', route.line)
-      expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${hosts.user}@127.0.0.1:${need('REMOTE_APP_PASSWORD_PORT')}`)
+      expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${passwordUser}@127.0.0.1:${port}`)
       await sleep(1500)
       await type(page, id, 'echo "PW:$((6*7))"\r')
       await shows(page, id, 'PW:42', 'password-shell')
       await closeTab(page, PASSWORD.label, false)
       note('password-held-before-remove', await holdersGone(did, 180_000))
       await removeMachine(page, did, 'password')
-      expect(fs.existsSync(path.join(os.homedir(), '.aicc', did)), 'the helper\'s folder is still on the machine').toBe(false)
+      expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is still on the machine').toBe(false)
       // The password went to no main-process line.
       expect(mainLines.some((l) => l.includes(password)), 'the password is in a main-process line').toBe(false)
     })

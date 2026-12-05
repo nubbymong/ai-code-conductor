@@ -1298,8 +1298,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].uses)).toMatch(/^actions\/setup-python@/)
+    // Then the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -2042,13 +2043,15 @@ const LINUX_APP_STEPS = [
   'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
 ]
-/** The macOS job's, after the restart check's verdict and before the summary. */
+/** The macOS job's, after the restart check's verdict and before the summary (lane L7 part 2c: the password sshd first, then the app with a keychain of the run's). */
 const MAC_APP_STEPS = [
+  'Provision a password sshd beside it on the Mac (macos-arm64 entry)',
   'actions/setup-python',
   'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
-  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7)',
+  'Make a keychain of the run\'s, as the account\'s default, for the app machine check (macos-arm64 entry)',
+  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
-  'Provision a password sshd beside it on the Mac (macos-arm64 entry)',
+  'Put the account\'s default keychain and search list back, and delete the run\'s (macos-arm64 entry, always)',
   // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
   String(ci.jobs['remote-helper-e2e'].steps.find((s) => String(s.name ?? '').startsWith('Run the password sign-in check on the machine'))?.name),
   'Fail the password check when no test ran, or one did not pass',
@@ -2106,13 +2109,14 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     }
   })
 
-  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the app, then the password check', () => {
+  it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
     const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
-      expect(s.if, stepId(s)).toBe(ARM64_UNLESS_CANCELLED)
+      // The keychain's clean-up runs whatever happened; every other step whenever the job was not cancelled.
+      expect(s.if, stepId(s)).toBe(stepId(s).startsWith('Put the account\'s default keychain') ? ARM64_ALWAYS : ARM64_UNLESS_CANCELLED)
       expect(evalIf(s.if, { matrix: macLegs()[0] }), stepId(s)).toBe(true)
       expect(evalIf(s.if, { matrix: OTHER }), stepId(s)).toBe(false)
     }
@@ -2185,7 +2189,14 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       expect(s.env?.REMOTE_HELPER_HOSTS).toBe(`${OUT_DIR}/hosts.json`)
       expect(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(`${OUT_DIR}/playwright-app.json`)
     }
-    expect(Object.keys(macRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    expect(Object.keys(macRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYCHAIN', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_PASSWORD_USER', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    // On a Mac: the password sshd, its account and its password file are the password check's own (made by the step before the app),
+    // and the keychain is the one the keychain step made the account's default.
+    const macCheck = macStep('Run the password sign-in check on the machine')
+    expect(macRun.env).toMatchObject({ REMOTE_APP_PASSWORD_PORT: macCheck.env?.REMOTE_PASSWORD_PORT, REMOTE_APP_PASSWORD_FILE: macCheck.env?.REMOTE_PASSWORD_FILE, REMOTE_APP_PASSWORD_USER: macCheck.env?.REMOTE_PASSWORD_USER })
+    expect(macRun.env?.REMOTE_APP_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
+    expect(macRun.env?.REMOTE_APP_PASSWORD_USER).toBe('aiccpw')
+    expect(macRun.env?.REMOTE_APP_KEYCHAIN).toBe(`${String(macStep('Make a keychain of the run\'s').env?.K)}/app.keychain-db`)
     expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
     // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
     // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
@@ -2287,18 +2298,25 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(live).toContain("spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', ")
     expect(live).toContain("expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)")
     expect(live).toContain('expect(deviceFolderThere(machine.did)).toBe(false)')
-    // After the app check, and last, since it adds an account and a key the earlier checks do not expect.
-    expect(macAt('Provision a password sshd beside it')).toBeGreaterThan(macAt('Fail the app machine check'))
+    // After every module check, which do not expect the account and the key it adds, and before the app check, whose saved password
+    // case signs in to it (lane L7 part 2c), as on Linux, where the app check runs after the password check's set-up too.
+    expect(macAt('Provision a password sshd beside it')).toBeGreaterThan(macAt('Fail the restart check'))
+    expect(macAt('Provision a password sshd beside it')).toBeLessThan(macAt('Run the app machine check'))
+    const linuxAt = (start: string) => names().findIndex((n) => n.startsWith(start))
+    expect(linuxAt('Provision a password sshd beside it')).toBeGreaterThanOrEqual(0)
+    expect(linuxAt('Provision a password sshd beside it')).toBeLessThan(linuxAt('Run the app machine check'))
   })
 
-  it('lists the app check (and on Linux the storage Electron used) in each entry\'s summary, read with the Playwright verdict', () => {
+  it('lists the app check and the storage the app used for the saved password in each entry\'s summary, read with the Playwright verdict', () => {
     for (const [j, leg] of [[job, 'linux-x64'], [mac, 'macos-arm64']] as const) {
       const lines = linesOf(j.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
       expect(lines).toContain('pw() {')
       expect(lines).toContain('said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?')
-      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)'`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+      // The line the spec writes once it knows the storage (on a Mac, the Keychain item it found after the save).
+      expect(lines, leg).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
     }
-    expect(linesOf(step('List the checks the leg ran in its summary'))).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
+    expect(read(APP_SPEC)).toContain("if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\\n`)")
   })
 
   // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
@@ -2321,6 +2339,33 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c).
+    expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC')
+    expect(spec).toContain("  if (SAVED_PASSWORD_CASE) {\n    test('a saved password (a Linux or macOS app machine)")
+    expect(spec).not.toMatch(/if \(IS_LINUX\) \{\s*test\(/)
+    const quit = pwCase.indexOf("await quitWithNoTabs('password-save')")
+    expect(quit).toBeGreaterThan(0)
+    expect(pwCase.indexOf("live = await relaunch('3')")).toBeGreaterThan(quit)
+    expect(pwCase.indexOf("live = await relaunch('3')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
+    // On a Mac: Playwright's mock keychain off, and the item of the storage key in the run's keychain after the save, read without its secret.
+    const macReading = spec.indexOf('      if (IS_MAC) {\n        // The app\'s own home, as macOS reads it')
+    expect(macReading).toBeGreaterThan(0)
+    const macBeforeSave = spec.slice(macReading, spec.indexOf('const saved = await page.evaluate('))
+    expect(macBeforeSave).toContain('expect(storage.mockKeychain, ')
+    expect(macBeforeSave).toContain('expect(storage.available, ')
+    expect(pwCase.indexOf('const item = storageKeyItem(storage.name)')).toBeGreaterThan(0)
+    expect(pwCase.indexOf('const item = storageKeyItem(storage.name)')).toBeLessThan(quit)
+    expect(pwCase).toContain('expect(item.found, ')
+    // The app's home searches the run's keychain alone, as the account does for the check.
+    expect(spec).toContain("security(['list-keychains', '-d', 'user', '-s', KEYCHAIN], home)")
+    expect(spec).toContain("const r = security(['find-generic-password', '-s', service, KEYCHAIN])")
+    expect(spec).toContain("const out = security(['dump-keychain', KEYCHAIN]).out")
+    expect(spec).not.toMatch(/'find-generic-password'[^\]]*'-[gw]'|'dump-keychain'[^\]]*'-d'/)
+    expect(spec.match(/'(find-generic-password|dump-keychain)'/g)).toHaveLength(2)
+    // The app's own home given the run's keychain as its default before the first start (macOS reads a user's keychain list under HOME).
+    expect(spec).toContain("if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))")
+    // Another account's device folder is read as that account.
+    expect(spec).toContain("spawnSync('sudo', ['-n', '-H', '-u', user, 'sh', '-c', ")
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
@@ -2341,16 +2386,19 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
   })
 
-  it('keeps the app\'s own storage choice under Playwright on Linux: the relaunch names a helper as the next -r after the loader\'s, which takes --password-store away (or drops it when appended later) and no other switch, in Electron\'s main process only', () => {
+  it('keeps the app\'s own storage choice under Playwright on Linux and macOS: each relaunch names a helper as the next -r after the loader\'s', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')")
-    expect(spec).toContain("const keep = IS_LINUX ? ['-r', KEEP_STORE_CHOICE] : []")
+    expect(spec).toContain("const keep = SAVED_PASSWORD_CASE ? ['-r', KEEP_STORE_CHOICE] : []")
     expect(spec).toContain('args: [...keep, APP_PATH, ')
     // Not through NODE_OPTIONS: Playwright deletes it from the environment it launches Electron with (fourth dispatch).
     expect(spec).not.toContain('NODE_OPTIONS')
-    // Its readings say what the app's command line holds, and what a bare Electron reads in the same session (the control).
+    // Its readings say what the app's command line holds (Linux: the storage switch; macOS: the mock keychain), and on Linux what a
+    // bare Electron reads in the same session (the control); on macOS the control is the first start, which keeps the mock keychain.
     expect(spec).toContain("passwordStore: app.commandLine.getSwitchValue('password-store')")
+    expect(spec).toContain("mockKeychain: a.commandLine.hasSwitch('use-mock-keychain')")
     expect(spec).toContain('asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false)')
+    expect(spec).toContain('keychainControl = { ...s, item: storageKeyItem(s.name) }')
   })
 
   it('the helper takes away the loader\'s --password-store on every system, and on macOS its --use-mock-keychain too (or drops each when appended later), and no other switch, in Electron\'s main process only', () => {
@@ -2660,18 +2708,73 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(joinWrappedComment('/**\r\n * one\r\n *   two\r\n *\r\n * three')).toBe('/** one two three')
   })
 
-  it('says the app\'s read of a saved password from the macOS Keychain is not proved in CI: the spec\'s header, the check\'s header and the Mac entry\'s summary, with Playwright\'s mock keychain as the reason', () => {
+  it('says the app\'s read of a saved password from the macOS Keychain is proved by the app check (lane L7 part 2c), and no statement that it is not proved is left: the spec\'s header, the check\'s header, ci.yml and the Mac entry\'s summary', () => {
     const spec = read(APP_SPEC)
     const header = joinWrappedComment(spec.slice(0, spec.indexOf('*/')))
-    expect(header).toContain("the app's read of a saved password from the macOS Keychain")
-    expect(header).toContain('not proved in CI')
+    expect(header).toContain("The app's read of a saved password from the macOS Keychain (credential-store.ts through Electron's safeStorage) is proved here")
+    // What stays unproved is named: the packaged, signed app's own item in a user's login keychain.
+    expect(header).toContain("the packaged, signed app's own item in a user's login keychain, which stays with the pre-stable pass on a real Mac")
+    expect(header).not.toMatch(/not proved in CI|held by no check|reads no real Keychain/)
     expect(header).not.toMatch(/a saved password on a macOS app machine \(the macOS job's password check/)
     const live = read('tests/live/remote-password.live.ts')
-    expect(live.slice(0, live.indexOf('*/'))).toContain("does not prove the app's read of a saved password from the macOS Keychain")
-    const lines = linesOf(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
-    expect(lines.some((l) => l.startsWith("echo '- not proved on a Mac entry: ") && l.includes('read of a saved password from the Keychain') && l.includes('mock keychain'))).toBe(true)
-    // The reason holds: Playwright's Electron loader gives every app it launches the mock keychain, and the check hands the askpass its password itself.
-    expect(read('node_modules/playwright-core/lib/server/electron/loader.js')).toContain('"--use-mock-keychain"')
+    const liveHeader = joinWrappedComment(live.slice(0, live.indexOf('*/')))
+    expect(liveHeader).toContain("the app's read of a saved password from the macOS Keychain is proved by that app machine check")
+    expect(liveHeader).not.toMatch(/does not prove the app's read|runs with a mock keychain/)
+    // The check still hands the askpass its password itself, as its header says.
     expect(live).toContain('password: (t) => (!typed && ')
+    // ci.yml: no comment or summary line says the Keychain read is not proved, or that the app runs with a mock keychain.
+    const workflow = read('.github/workflows/ci.yml').replace(/\n[ \t]*#[ \t]?/g, ' ')
+    expect(workflow).not.toMatch(/not proved on a Mac entry|What neither proves|runs with a mock keychain|with a mock keychain/)
+    const lines = linesOf(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
+    expect(lines.filter((l) => /Keychain/.test(l) && /not proved/.test(l))).toEqual([])
+    expect(lines).toContain('if [ "$LEG" = macos-arm64 ]; then echo "- not on a Mac entry: the packaged, signed app\'s own Keychain item in a user\'s login keychain (the app check\'s item is made and read by the npm Electron under Playwright, in a keychain of the run\'s; the packaged app\'s stays with the pre-stable pass on a real Mac)"; fi')
+  })
+
+  it('on the macos-arm64 entry, makes a keychain of the run\'s the account\'s default before the app check, its password masked and given to security on standard input only, and puts the account\'s own back whatever happened', () => {
+    const make = macStep('Make a keychain of the run\'s, as the account\'s default, for the app machine check')
+    expect(make.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(make.if, { matrix: OTHER })).toBe(false)
+    expect(make.env).toEqual({ K: '${{ runner.temp }}/aicc-app-keychain' })
+    // Its own folder, never the keychain readings' one (the two steps' clean-ups each delete their own).
+    expect(make.env?.K).not.toBe(macStep('Make the keychain readings').env?.K)
+    // Directly before the app check, after the build.
+    expect(macAt('Make a keychain of the run\'s')).toBe(macAt('Run the app machine check') - 1)
+    expect(macAt('Make a keychain of the run\'s')).toBeGreaterThan(macAt('Delete the throwaway keychain'))
+    const lines = linesOf(make)
+    expect(lines.slice(0, 3)).toEqual(['set -euo pipefail', 'umask 077', 'mkdir -p "$K"'])
+    // The account's default and search list kept for the clean-up, before anything changes them.
+    expect(lines).toContain('security default-keychain -d user > "$K/default.before" 2>/dev/null || : > "$K/default.before"')
+    expect(lines).toContain('security list-keychains -d user > "$K/search-list.before"')
+    // The password: random, masked on the line it is made, given to security on standard input only, and gone after the unlock.
+    expect(lines).toContain('kp=$(openssl rand -hex 24); echo "::add-mask::$kp"')
+    expect(lines).toContain('printf \'create-keychain -p "%s" "%s"\\n\' "$kp" "$K/app.keychain-db" | security -i >/dev/null 2>&1')
+    expect(lines).toContain('printf \'unlock-keychain -p "%s" "%s"\\n\' "$kp" "$K/app.keychain-db" | security -i >/dev/null 2>&1')
+    expect(lines.indexOf('unset kp')).toBe(lines.findIndex((l) => l.startsWith('printf \'unlock-keychain')) + 1)
+    for (const l of lines.filter((x) => x.includes('$kp'))) expect(l, l).toMatch(/^(kp=\$\(openssl rand -hex 24\); echo "::add-mask::\$kp"|printf '(create|unlock)-keychain -p "%s" "%s"\\n' "\$kp" "\$K\/app\.keychain-db" \| security -i >\/dev\/null 2>&1)$/)
+    expect(String(make.run)).not.toMatch(/(^|[;&|(]\s*)security\s+(create|unlock)-keychain\s+-p/m)
+    expect(lines.findIndex((l) => l.includes('$kp') && !l.startsWith('kp='))).toBeGreaterThan(lines.indexOf('kp=$(openssl rand -hex 24); echo "::add-mask::$kp"'))
+    // Unlocked for the run (it locks itself only after two hours idle), the default and the only keychain searched (the runner's login
+    // keychain, whose lock the run does not control, out of every search the app makes), each read back.
+    expect(lines).toContain('security set-keychain-settings -u -t 7200 "$K/app.keychain-db"')
+    expect(lines.filter((l) => l.startsWith('security list-keychains -d user -s '))).toEqual(['security list-keychains -d user -s "$K/app.keychain-db"'])
+    expect(lines).toContain('[ "$searched" = "$K/app.keychain-db" ] || { echo "::error::the account\'s search list is not the run\'s keychain alone: $searched"; exit 1; }')
+    expect(lines).toContain('security default-keychain -d user -s "$K/app.keychain-db"')
+    expect(lines).toContain('security show-keychain-info "$K/app.keychain-db" || { echo "::error::the run\'s keychain is locked"; exit 1; }')
+    expect(lines).toContain('[ "$now" = "$K/app.keychain-db" ] || { echo "::error::the account\'s default keychain is $now, not the run\'s"; exit 1; }')
+    // The clean-up: after the app check's verdict, whatever happened, on that entry only; the account's own default and list back, the run's keychain deleted.
+    const clean = macStep('Put the account\'s default keychain and search list back, and delete the run\'s')
+    expect(clean.if).toBe(ARM64_ALWAYS)
+    expect(evalIf(clean.if, { matrix: OTHER })).toBe(false)
+    expect(clean.env).toEqual(make.env)
+    expect(macAt('Put the account\'s default keychain')).toBe(macAt('Fail the app machine check') + 1)
+    const back = linesOf(clean)
+    expect(back[0]).toBe('set +e -uo pipefail')
+    expect(back).toContain('security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"')
+    expect(back).toContain('security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"')
+    expect(back).toContain('security delete-keychain "$K/app.keychain-db" || echo "::warning::the run\'s keychain was not deleted"')
+    expect(back).toContain('rm -rf -- "${K:?}"')
+    expect(back.indexOf('security delete-keychain "$K/app.keychain-db" || echo "::warning::the run\'s keychain was not deleted"')).toBeGreaterThan(back.indexOf('security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"'))
+    // The upload takes neither keychain folder.
+    expect(String(macStep('Upload the two programs, the manifest and the readings').with?.path)).not.toMatch(/aicc-(app-)?keychain/)
   })
 })
