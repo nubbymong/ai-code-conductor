@@ -111,7 +111,7 @@ describe('a Windows machine with no Claude Code found: the sentence names where 
 // names what it needs (the tab keeps the usual path); a launch that needs
 // neither, and every launch on a POSIX machine, is not.
 describe('a Windows launch that needs a script the Windows table does not have yet', () => {
-  const OPTIONS: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\Users\ops\work', settings: null, tools: true }
+  const OPTIONS: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
   const planOf = (m: RemoteMachineRecord, o: RemoteLaunchOptions = OPTIONS) => {
     const helper = remoteHelperCommands(m, SID)
     const reads = claudeRemoteLaunch.hostReads(o, m)
