@@ -2455,12 +2455,20 @@ const NAME_ADVICE = 'quote the name, or keep it on one line'
  *   (a) an empty value is flagged, and so is a next non-blank line that is
  *       indented deeper than the key (a continuation, or a comment);
  *   (b) a value that holds " #", or starts with "#", is flagged: YAML ends it there;
- *   (c) for each plain name that passes (a) and (b), the name js-yaml reads must
- *       be the text on the key's line (a tag, an anchor, a number or a flow value
- *       fails). The key lines are paired in order with the names js-yaml reads, so
- *       a differing count is flagged too: a `name:` line inside a script is no key.
+ *   (c) for each plain name that passes (a), (b) and (d), the name js-yaml reads
+ *       must be the text on the key's line (a tag, an anchor, a number or a flow
+ *       value fails). The key lines are paired in order with the names js-yaml
+ *       reads, so a differing count is flagged too: a `name:` line inside a
+ *       script is no key;
+ *   (d) a next non-blank line that is a "#" line at or left of the key's column
+ *       (YAML ignores a comment's indentation, so it is no continuation to YAML)
+ *       is flagged when the "#" is followed directly by a non-space character (a
+ *       wrapped "#487)") or when the name opens more brackets than it closes (a
+ *       wrapped "(planning" whose rest is "# 487)"). A "# " comment line under a
+ *       balanced plain name is indistinguishable from an annotation in YAML and is
+ *       accepted by design.
  * A quoted value (even one that continues) and a block scalar (`|`, `>`) are
- * exempt from (a), (b) and (c): their text is read as it is written.
+ * exempt from (a) to (d): their text is read as it is written.
  */
 function plainNameFaults(workflow: string): string[] {
   const lines = workflow.replace(/\r\n/g, '\n').split('\n')
@@ -2477,8 +2485,18 @@ function plainNameFaults(workflow: string): string[] {
     let next = i + 1
     while (next < lines.length && lines[next].trim() === '') next++
     const keyColumn = key[1].length + (key[2]?.length ?? 0)
-    const deeper = next < lines.length && lines[next].length - lines[next].trimStart().length > keyColumn
-    const why = value === '' ? 'has no value on its own line' : deeper ? `goes on under its own line (${value})` : /(?:^|[ \t])#/.test(value) ? `holds a " #", where YAML ends it (${value})` : ''
+    const nextText = next < lines.length ? lines[next].trimStart() : ''
+    const nextIndent = next < lines.length ? lines[next].length - nextText.length : 0
+    const deeper = next < lines.length && nextIndent > keyColumn
+    const opens = (value.match(/[([{]/g) ?? []).length
+    const closes = (value.match(/[)\]}]/g) ?? []).length
+    const wrappedComment = nextText.startsWith('#') && nextIndent <= keyColumn && (/^#\S/.test(nextText) || opens > closes)
+    const why =
+      value === '' ? 'has no value on its own line'
+      : deeper ? `goes on under its own line (${value})`
+      : /(?:^|[ \t])#/.test(value) ? `holds a " #", where YAML ends it (${value})`
+      : wrappedComment ? `has a "#" line under it that YAML drops, where the rest of the name may have wrapped (${nextText})`
+      : ''
     if (why) faults.push({ line: i + 1, text: `${i + 1}: ${why}; ${NAME_ADVICE}` })
     keys.push({ line: i + 1, value, checked: why === '' })
   })
@@ -2522,11 +2540,14 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
   const stepName = (workflow: string): unknown => (yaml.load(workflow) as { jobs: { a: { steps: Array<{ name?: unknown }> } } }).jobs.a.steps[0].name
   const fault = (line: number, why: string): string => `${line}: ${why}; ${NAME_ADVICE}`
   const CUT = 'Run the password sign-in check on the machine (planning'
+  /** The fault for a "#" line under a name, at or left of the key's column, that may be the rest of a wrapped name. */
+  const hashLine = (line: number, text: string): string => fault(line, `has a "#" line under it that YAML drops, where the rest of the name may have wrapped (${text})`)
 
   const wraps: Array<{ shape: string; lines: string[]; flagged: string }> = [
     { shape: 'A, cut mid-line on the line it continues on', lines: ['      - name: Run the password sign-in check on the machine', '          (planning #487)'], flagged: fault(4, 'goes on under its own line (Run the password sign-in check on the machine)') },
     { shape: 'B, the wrap lands on the space before the " #"', lines: ['      - name: Run the password sign-in check on the machine (planning', '          #487)'], flagged: fault(4, `goes on under its own line (${CUT})`) },
     { shape: 'C, an empty key with the whole name on the line under it', lines: ['      - name:', '          Run the password sign-in check on the machine (planning #487)'], flagged: fault(4, 'has no value on its own line') },
+    { shape: 'D, shape B with the wrapped "#487)" at the key\'s own column, where YAML reads it as a comment', lines: ['      - name: Run the password sign-in check on the machine (planning', '        #487)'], flagged: hashLine(4, '#487)') },
   ]
   for (const w of wraps) {
     it(`flags wrap shape ${w.shape}: YAML reads the name cut at "(planning"`, () => {
@@ -2545,6 +2566,10 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     { title: 'a block-scalar name', lines: ['      - name: |', '          a block # scalar'], name: 'a block # scalar\n' },
     { title: 'a folded block-scalar name', lines: ['      - name: >-', '          a folded # scalar'], name: 'a folded # scalar' },
     { title: "a comment line at the key's own column under a name", lines: ['      - name: A comment line under it', '        # not a part of the name # at all'], name: 'A comment line under it' },
+    // YAML cannot tell this comment from the rest of a cut name; ci.yml has one (the annotation under the installer step's name). Accepted by design.
+    { title: "a spaced comment line at the key's own column under a balanced name that holds brackets", lines: ['      - name: Package the installer (release branches only)', '        # --config.npmRebuild=false: as the Windows tests do'], name: 'Package the installer (release branches only)' },
+    { title: 'a spaced comment line left of the key column under a balanced name', lines: ['      - name: Run the check (planning)', '      # a note about the step'], name: 'Run the check (planning)' },
+    { title: 'a name that opens a bracket it does not close, with no comment under it', lines: ['      - name: Run the check (planning'], name: 'Run the check (planning' },
   ]
   for (const e of exempt) {
     it(`flags nothing for ${e.title}, which YAML reads as it is written`, () => {
@@ -2557,6 +2582,13 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
   const others: Array<{ title: string; workflow: string; flagged: string[] }> = [
     { title: 'a name that wraps whole onto a second line (read whole by YAML, but a wrap is not modelled)', workflow: stepWith('      - name: Wrapped but whole', '          across two lines'), flagged: [fault(4, 'goes on under its own line (Wrapped but whole)')] },
     { title: 'a comment line under a name that is deeper than its key', workflow: stepWith('      - name: Whole name', '          # a comment, deeper than the key'), flagged: [fault(4, 'goes on under its own line (Whole name)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line at the key column under it', workflow: stepWith('      - name: Run the check (planning', '        # 487)'), flagged: [hashLine(4, '# 487)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line left of the key column under it', workflow: stepWith('      - name: Run the check [planning', '      # 487]'), flagged: [hashLine(4, '# 487]')] },
+    { title: 'a wrapped "#487)" left of the key column under a cut name', workflow: stepWith('      - name: Run the check (planning', '      #487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a wrapped "#487)" at column 0 under a cut name', workflow: stepWith('      - name: Run the check (planning', '#487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a wrapped "#487)" at the key column under a cut job name', workflow: jobWith('    name: Job check (planning', '    #487)'), flagged: [hashLine(3, '#487)')] },
+    { title: 'a comment glued to its "#" at the key column under a balanced name (read as a wrapped "#487)")', workflow: stepWith('      - name: Run the check (planning)', '        #487'), flagged: [hashLine(4, '#487')] },
+    { title: 'a wrapped "#487)" under a cut name after a blank line', workflow: stepWith('      - name: Run the check (planning', '', '        #487)'), flagged: [hashLine(4, '#487)')] },
     { title: 'a name with " #" on its own line', workflow: stepWith('      - name: Cut on its own line # a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut on its own line # a comment)')] },
     { title: 'a name cut by a tab before the "#"', workflow: stepWith('      - name: Cut by a tab\t# a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut by a tab\t# a comment)')] },
     { title: 'a name that starts with "#" (YAML reads it empty)', workflow: stepWith('      - name: #only a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (#only a comment)')] },
