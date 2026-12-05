@@ -1,0 +1,55 @@
+## 2026-12-05 -- beta.30 lane L7 part 2a: no row without a leg, the real app on Linux and a Mac, saved passwords
+
+Plan 2.1.3-beta.30 (approved v1), steps L7.7, L7.6 and L7.9 (aicc_planning#491, #519). Tests
+and CI only: no file under src/ changed. Every job here stays dispatch-only (input
+`remote_helper_e2e`), and every sshd it reaches is on 127.0.0.1 on its own runner.
+
+- L7.7, the pinning test (tests/unit/scripts/remote-helper-e2e-job.test.ts). Both Windows
+  entries were pinned already (L7.2). New: every row of the helper table
+  (src/main/remote-helper/manifest.ts, HOST_HELPER_ROWS) is the row of exactly one entry of the
+  three Remote helper e2e jobs, in its own system's job, and no entry names a row the table
+  does not have. Red, naming the row, when an entry is taken out, a job is gone, the table
+  gains a row, or an entry names a stray row.
+- L7.6, the real app (tests/e2e/remote-app-machine.spec.ts). The built app under Playwright's
+  Electron is the app machine; the runner is its own other machine over the job's key sshd.
+  E1 Add (the Add list, the question, Install) and Check on the Machines page; E2 a Claude Code
+  tab through the session helper, kept until it is ended, the fake CLI answering in the
+  config's folder with the rc file's variable; E6 its partner terminal through the helper in
+  the same folder; E3 the tab's bridge ssh ended on this computer and a new one taking its
+  place; E5 a tab whose config has a post-connect command (run first, its export seen, the
+  command never in the remote module's lines); E4 the app quit with Save sessions, the
+  holder still running, Resume after a relaunch at the same data folder re-attaching to the
+  same helper session with its output replayed; E7 every tab closed (the kept one ended from
+  its close dialog), no holder left, Remove, the device folder gone and no helper process of
+  it. It runs on the Linux job's linux-x64 entry (xvfb) and the macOS job's macos-arm64 entry,
+  after every module check, each with a Playwright verdict (scripts/ci/playwright-no-retry.mjs)
+  and a summary row. The job builds the app as the Paste e2e job does and puts the entry's
+  helper, the manifest and the app's own helper beside out/main, where an unpackaged app
+  reads them (app.getAppPath() is out/main). Linux puts logind back first: the logind check
+  leaves KillUserProcesses=yes, under which a Check reads that the machine ends a login's
+  processes, so an SSH Persistent tab would be held, not kept. The spec is skipped only with
+  no REMOTE_HELPER_HOSTS; in the job it fails, never skips. The windows-x64 run of it waits
+  for lane L6.
+- L7.9, saved passwords. Linux (fact F21's recipe): the run step starts a D-Bus session and an
+  unlocked GNOME keyring, the spec saves a password through the app's own credentials door,
+  records the storage back end Electron chose (app-storage-backend.txt and the summary), and
+  adds, checks and opens the password-only sshd on 2223 in a Terminal only tab, every ssh
+  signed in by the app's askpass. macOS: the macos-arm64 entry runs
+  tests/live/remote-password.live.ts as the Linux job does, the direct proof of the askpass
+  of step L4.1, on a password-only sshd of its own (UsePAM yes), last in the job.
+
+ADR-009 notes for #320 (plan section 9, item 5, credentials). No attack pass at beta time; for
+the pre-stable round:
+
+- The test side's own handling of passwords: each is random per run, masked with ::add-mask::
+  on the line after it is made, given to chpasswd (Linux) or to dscl (macOS) on standard input
+  only, kept in a 0600 file whose path, never the value, a check is given. On a Mac, if dscl
+  does not take it, passwd is answered by expect, which reads the file itself; the step signs
+  in once with an askpass that reads the file before the check runs. The pinning test fails
+  when a password variable is a word of any other command.
+- The spec reads the password from its file, hands it to the app only through the renderer's
+  credentials door, and writes no reading when the password is found in a main-process line
+  or a reading (the run then fails).
+- What the pass should look at in the app: the askpass on macOS (helper/src/askpass.rs and
+  src/main/remote-helper/askpass.ts, as used by the macOS check), and saved passwords read on
+  Linux through Electron's storage with a secret service (credential-store.ts).
