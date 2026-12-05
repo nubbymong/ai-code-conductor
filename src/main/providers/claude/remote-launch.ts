@@ -464,9 +464,14 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
   return Object.keys(s).length > 0 ? s : null
 }
 
-/** The CLI's arguments for the session's files. */
+/** The CLI's arguments for the session's files. 2.1.3-beta.30 (plan step
+ *  L6.3): named by the session folder's own separator, `\` in a Windows
+ *  machine's folder (a drive path, core's remoteHelperCommands), as Claude
+ *  Code on Windows takes a path. */
 function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[] {
-  const at = (name: string): string => `${helper.folder.replace(/\/+$/, '')}/${name}`
+  const at = (name: string): string => (/^[A-Za-z]:\\/.test(helper.folder)
+    ? `${helper.folder.replace(/\\+$/, '')}\\${name}`
+    : `${helper.folder.replace(/\/+$/, '')}/${name}`)
   return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE)] : [])]
 }
 

@@ -6,10 +6,11 @@
  * helper commands core gives a Windows record.
  */
 import { describe, it, expect } from 'vitest'
-import { claudeRemoteHookLauncher, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
-import { HELPER_HOOK_KINDS } from '../../../src/main/session-helper/protocol'
-import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
+import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
+import { HELPER_HOOK_KINDS, checkLaunch } from '../../../src/main/session-helper/protocol'
+import { remoteHelperCommands, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { RemoteLaunchOptions } from '../../../src/main/providers/types'
 
 const SHA = 'a'.repeat(64)
 const POSIX: RemoteMachineRecord = {
@@ -48,5 +49,41 @@ describe('L5\'s hand-off 2: the status line and hook commands take a Windows mac
   it('a POSIX machine\'s commands are as before', () => {
     const settings = claudeRemoteSettings(remoteHelperCommands(POSIX, SID), []) as { statusLine: { command: string } }
     expect(settings.statusLine.command).toBe(`'/home/dev/.aicc/${POSIX.did}/helper/${POSIX.helper.folder}/aicc-helper' status --store '/home/dev/.aicc/${POSIX.did}/store' --session ${SID}`)
+  })
+})
+
+describe('L6.3: the session\'s files on a Windows machine, named as Claude Code there takes them', () => {
+  const OPTIONS: RemoteLaunchOptions = { model: 'opus[1m]', effortLevel: 'high', reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
+  const helper = remoteHelperCommands(WINDOWS, SID)
+  const folder = `${DEVICE}\\sessions\\${SID}`
+
+  it('its settings and tools files by the session folder\'s own separator, and the tools\' relay by the helper\'s Windows path', () => {
+    const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
+    expect(launch.program).toBe(WINDOWS.claudePath)
+    expect(launch.args.slice(0, 4)).toEqual(['--settings', `${folder}\\settings.json`, '--mcp-config', `${folder}\\mcp.json`])
+    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
+    expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
+    const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
+    expect(settings.statusLine.command.startsWith(`'${DEVICE_FWD}/helper/`)).toBe(true)
+    // Without the tools, the settings file alone.
+    expect(claudeRemoteLaunch.launch({ ...OPTIONS, tools: false }, WINDOWS, helper, []).args.slice(0, 3)).toEqual(['--settings', `${folder}\\settings.json`, '--effort'])
+  })
+
+  it('the launch the holder gets: an .exe by itself, an npm shim through cmd.exe\'s line, and either one the launch check takes', () => {
+    const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
+    const exe = remoteLaunchSpec(WINDOWS, launch, {}, '~\\work', 80, 24, helper.folder)
+    expect(exe.argv).toEqual([WINDOWS.claudePath, ...launch.args])
+    expect(checkLaunch(exe, 'windows')).toBeNull()
+    const shimmed: RemoteMachineRecord = { ...WINDOWS, claudePath: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd' }
+    const shim = remoteLaunchSpec(shimmed, claudeRemoteLaunch.launch(OPTIONS, shimmed, helper, []), {}, '~\\work', 80, 24, helper.folder)
+    expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+    expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${shimmed.claudePath}"${launch.args.map((a) => ` "${a}"`).join('')}"`)
+    expect(checkLaunch(shim, 'windows')).toBeNull()
+  })
+
+  it('a POSIX machine\'s session files are named as before', () => {
+    const posix = remoteHelperCommands(POSIX, SID)
+    expect(claudeRemoteLaunch.launch(OPTIONS, POSIX, posix, []).args.slice(0, 4)).toEqual(['--settings', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/settings.json`, '--mcp-config', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/mcp.json`])
   })
 })
