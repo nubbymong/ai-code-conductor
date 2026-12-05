@@ -624,7 +624,7 @@ fn two_ended_terminals_in_one_time_have_both_hosts_ended_by_one_ask_and_a_runnin
 fn a_terminal_whose_program_still_runs_keeps_its_host_when_asked_for_with_its_own_start() {
     // The app's time can hold a running terminal's host: its own, when the
     // program has not ended, or one started just before or after another
-    // terminal. What keeps that host is that it still has a program.
+    // terminal. What keeps that host is that its terminal's program still runs.
     let _serial = one_at_a_time();
     let live = terminal(&keeps_running());
     let live_host = host_made_in(live.from, live.to);

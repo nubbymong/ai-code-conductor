@@ -35,18 +35,18 @@
  * So the helper is asked no sooner than NEW_HOST_WAIT_MS and the slack after
  * the start. Once node-pty reports the program's exit, the helper ends each
  * console host that is a child of this process, Windows' own
- * System32\conhost.exe, this user's, made in that time, still running, 6 s
- * old or more and with no program left, so terminals started together whose
- * programs ended together have every host ended by the first ask; when none
- * is, it ends nothing (docs/remote/helper-protocol.md section 15). After a kill
- * while the program still ran, node-pty has closed the pseudoconsole, so the
- * helper finds no running host made then and ends nothing: one short run on
- * every end, so node-pty's own state at the kill is never read. A terminal
- * whose program still runs is never asked for. Two starts in the same
- * millisecond, or with the clock set back between them, are not asked for:
- * their times do not order their hosts. Only the PTY's own exit asks, so it is
- * asked once, and whichever session the PTY was for by then (a Restart's
- * stale exit too).
+ * System32\conhost.exe, this user's, made in that time, still running, 6 s old
+ * or more and with no program of its terminal left, so terminals started
+ * together whose programs ended together have every host ended by the first
+ * ask; when none is, it ends nothing (docs/remote/helper-protocol.md section
+ * 15). After a kill while the program still ran, node-pty has closed the
+ * pseudoconsole, so the helper finds no running host made then and ends
+ * nothing: one short run on every end, so node-pty's own state at the kill is
+ * never read. A terminal whose program still runs is never asked for. Two
+ * starts in the same millisecond, or with the clock set back between them, are
+ * not asked for: their times do not order their hosts. Only the PTY's own exit
+ * asks, so it is asked once, and whichever session the PTY was for by then (a
+ * Restart's stale exit too).
  */
 import type { IPty } from 'node-pty'
 import { logInfo } from './debug-logger'
