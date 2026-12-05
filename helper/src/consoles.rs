@@ -1082,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_attached_to_a_host_keeps_it_and_nothing_else_does() {
+    fn a_process_naming_the_host_keeps_it_only_when_made_no_earlier_than_it() {
         // A program in the host's console (flag bit 0 set), made after it, as
         // a terminal's program is: kept.
         assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize | 1), HOST, HOST_MADE));
