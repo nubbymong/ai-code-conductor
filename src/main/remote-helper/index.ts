@@ -160,6 +160,25 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
 }
 
+/**
+ * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
+ * F5(a)): every tab's start through the helper on machine `o.machine`, told
+ * back a Windows hold's job reading that disagrees with the machine's
+ * record (session.ts jobReadingChange). That start ends and says Press
+ * Check, and the record is corrected here (machines.ts noteJobReading), so
+ * the machine's next start and its card read the hold's own word. A record
+ * that cannot be written is said in the log; the start ends either way.
+ */
+function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof RemoteHelperPty>[0], 'onJobReading'>): RemoteHelperPty {
+  const m = o.machine
+  return new RemoteHelperPty({
+    ...o,
+    onJobReading: (reading) => {
+      try { d.machines.noteJobReading(m.did, reading) } catch (err) { d.log(`[remote-helper] ${m.host}: its record's job reading was not corrected (${(err as Error).message})`) }
+    },
+  })
+}
+
 /** The open tabs through the helper, by app session id. */
 const openTabs = new Map<string, RemoteHelperPty>()
 /** Each tab whose latest start went through the helper, by app session id,
@@ -774,7 +793,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
-    pty = new RemoteHelperPty({
+    pty = helperPtyOf(d, {
       appPtyId: sessionId,
       machine: m,
       installId: d.machines.installId(),
@@ -977,7 +996,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
@@ -1295,7 +1314,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // login's processes, its holder starts from an exec kept open for it, as
     // every other tab's there: the one-shot hold's holder is gone 10 s after
     // its exec ends (P3), before any sign-in could finish.
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
   } catch (err) {
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }

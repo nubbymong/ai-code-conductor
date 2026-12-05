@@ -23,7 +23,8 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { RemoteHelperPty, holdJobReading, jobReadingChange, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
-import { launchHash, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { RemoteMachines, WINDOWS_KEPT_NOTE, WINDOWS_NOT_KEPT_NOTE, launchHash, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
 import type { WindowsJobReading } from '../../../src/main/remote-helper/host-flavour'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -174,5 +175,81 @@ describe('a tab on a Windows machine: the hold\'s reading, and a session kept th
     for (const c of t.ssh.calls) expect(c.values[4], c.script).toBe(launchHash(WINDOWS))
     expect(t.logs.join('\n')).toContain('a session kept for this tab runs on win.lan; attaching to it, nothing is launched')
     t.pty.kill()
+  })
+})
+
+// Lane L6's second fix round (review MAJOR F5(a), plan step L6.6: "corrects
+// the record"): the app's own start of a tab (index.ts remoteHelperPty), on
+// the machines' own records. A hold whose word disagrees ends that start
+// with Press Check and writes its reading into the record (machines.ts
+// noteJobReading), so the next start routes by it and the card says it.
+describe('a hold that disagrees with the record corrects the record', () => {
+  let store: string
+  beforeAll(() => { store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-win-job-rec-')) })
+  afterAll(() => {
+    setRemoteHelperDeps(null)
+    fs.rmSync(store, { recursive: true, force: true })
+  })
+  const until = async (what: string, ok: () => boolean, ms = 4000): Promise<void> => {
+    const start = Date.now()
+    while (!ok()) {
+      if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+  const win = { webContents: { send: () => {} }, isDestroyed: () => false }
+
+  it('left in the record, inside by the hold: that start ends with Press Check; the record and the card now say stayed, and the next start is held from an exec kept open', async () => {
+    const records: { value: unknown } = { value: { v: 1, installId: INSTALL, machines: [WINDOWS] } }
+    const memory: MachineStore = { read: () => records.value, write: (v) => { records.value = JSON.parse(JSON.stringify(v)) } }
+    const logs: string[] = []
+    const machines = new RemoteMachines({ runner: undefined as never, store: memory, bundled: async () => ({ ok: true, helpers: [] }), inUse: () => 0, log: (l) => logs.push(l) })
+    expect(machines.get(WINDOWS.did)?.jobReading).toBe('left')
+    const id = 'win-job-record'
+    const sid = remoteSessionId(id)
+    const holder = new FakeHolder(sid, id, store)
+    const answer = (c: ExecCall): FakeAnswer => {
+      if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `\\\\.\\pipe\\aicc-helper-${sid}-${'0123456789abcdef'.repeat(2)}` })}\n`, stderr: 'AICC-JOB inside\n' }
+      return { code: 0 }
+    }
+    const ssh = new FakeWindowsSsh({ answer, bridge: () => holder.connect() })
+    setRemoteHelperDeps({ platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines, runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (l) => logs.push(l) })
+    forgetRemoteHelperTab(id)
+    const pty = remoteHelperPty(win as never, id, { ssh: PLAIN, shellOnly: true }, 100, 30)
+    expect(pty, 'the Terminal only tab goes through the helper').not.toBeNull()
+    let out = ''
+    pty!.onData((d) => { out += d })
+    try {
+      await until('the note', () => out.includes('Press Check on the Machines page'))
+      expect(holder.requests.filter((r) => r.t === 'term.launch')).toEqual([])
+      // The record now keeps the hold's own word, and the card reads it.
+      const now = machines.get(WINDOWS.did)!
+      expect(now.jobReading).toBe('stayed')
+      expect(logs.join('\n')).toContain(`ops@win.lan:22 (${WINDOWS.did.slice(0, 8)}): a session started there read its job reading as stayed, not the record's (left); the record now keeps stayed`)
+      const card = machines.views(() => SHA).find((v) => v.did === WINDOWS.did)!
+      expect(card.persistentNote).toBe(WINDOWS_NOT_KEPT_NOTE)
+      expect(card.persistentNote).not.toBe(WINDOWS_KEPT_NOTE)
+      // The next start routes by it: held from an exec kept open, not kept.
+      expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: false, machine: now, bundledSha256: () => SHA })).toEqual({ via: 'helper', machine: now, kind: 'away', anchored: true, noReattach: true })
+    } finally {
+      pty!.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('the store method writes only a Windows record\'s reading that differs, and never a POSIX one\'s', () => {
+    const records: { value: unknown; writes: number } = { value: { v: 1, installId: INSTALL, machines: [WINDOWS, { ...LINUX, did: 'e'.repeat(32) }] }, writes: 0 }
+    const memory: MachineStore = { read: () => records.value, write: (v) => { records.writes++; records.value = JSON.parse(JSON.stringify(v)) } }
+    const machines = new RemoteMachines({ runner: undefined as never, store: memory, bundled: async () => ({ ok: true, helpers: [] }), inUse: () => 0, log: () => {} })
+    machines.noteJobReading(WINDOWS.did, 'left')
+    machines.noteJobReading('e'.repeat(32), 'stayed')
+    machines.noteJobReading('9'.repeat(32), 'stayed')
+    machines.noteJobReading(WINDOWS.did, 'gone' as WindowsJobReading)
+    expect(records.writes).toBe(0)
+    expect(machines.get('e'.repeat(32))?.jobReading).toBeUndefined()
+    machines.noteJobReading(WINDOWS.did, 'stayed')
+    expect(records.writes).toBe(1)
+    expect(machines.get(WINDOWS.did)?.jobReading).toBe('stayed')
+    expect(machines.get('e'.repeat(32))).toEqual(machines.list()[1])
   })
 })

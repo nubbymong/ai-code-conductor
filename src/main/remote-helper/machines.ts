@@ -1019,6 +1019,26 @@ export class RemoteMachines {
 
   get(did: string): RemoteMachineRecord | undefined { return this.list().find((m) => m.did === did) }
 
+  /**
+   * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
+   * F5(a)): a Windows hold's own job reading that disagrees with machine
+   * `did`'s record (session.ts jobReadingChange: that start was ended and
+   * its tab said Press Check), written into the record, so the machine's
+   * next start routes by it (route.ts, logoutCleanUp) and its card says it
+   * (persistentNote) without waiting for a Check. One log line names the
+   * change. Nothing is written for a POSIX record, a record not there, a
+   * reading that is not one, or the one it has. Throws only as load does.
+   */
+  noteJobReading(did: string, reading: WindowsJobReading): void {
+    if (!isWindowsJobReading(reading)) return
+    const f = this.load()
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || m.flavour !== 'windows' || m.jobReading === reading) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, jobReading: reading } : x))
+    this.save(f)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a session started there read its job reading as ${reading}, not the record's (${m.jobReading ?? 'none'}); the record now keeps ${reading}`)
+  }
+
   /** The machine added for this host, port and user. */
   findByTarget(t: { host: string; port: number; username: string }): RemoteMachineRecord | undefined {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
