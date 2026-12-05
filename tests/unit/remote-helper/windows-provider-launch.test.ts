@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteProgram, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
 import { HELPER_HOOK_KINDS, checkLaunch } from '../../../src/main/session-helper/protocol'
-import { remoteHelperCommands, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import { remoteHelperCommands, remoteLaunchSpec, windowsStartGap } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { RemoteLaunchOptions } from '../../../src/main/providers/types'
 
@@ -101,5 +101,40 @@ describe('a Windows machine with no Claude Code found: the sentence names where 
     expect(() => claudeRemoteLaunch.launch(options, none, helper, [])).toThrow(new Error(WIN))
     expect(() => claudeRemoteProgram({ ...POSIX, claudePath: null })).toThrow(new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'))
     expect(claudeRemoteProgram(WINDOWS)).toBe(WINDOWS.claudePath)
+  })
+})
+
+// 2.1.3-beta.30 (lane L6's fix round, review MAJOR): a Claude Code launch
+// reads settings files on the host and writes the session's own files there
+// before its CLI starts. The Windows table has no script for either yet, so a
+// launch that needs one is refused before any exec, with a sentence that
+// names what it needs (the tab keeps the usual path); a launch that needs
+// neither, and every launch on a POSIX machine, is not.
+describe('a Windows launch that needs a script the Windows table does not have yet', () => {
+  const OPTIONS: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\Users\ops\work', settings: null, tools: true }
+  const planOf = (m: RemoteMachineRecord, o: RemoteLaunchOptions = OPTIONS) => {
+    const helper = remoteHelperCommands(m, SID)
+    const reads = claudeRemoteLaunch.hostReads(o, m)
+    return { name: 'Claude Code', reads, first: claudeRemoteLaunch.launch(o, m, helper, reads.map((r) => ({ from: r.from, path: r.path, content: null }))) }
+  }
+
+  it('Claude Code\'s launch: refused, naming both the host reads and the session files', () => {
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS))).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview')
+  })
+
+  it('each alone names only itself; a provider with no name is Claude Code', () => {
+    const plan = planOf(WINDOWS)
+    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } })).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first })).toBe('Other\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { reads: plan.reads, first: { ...plan.first, files: [] } })).toMatch(/^Claude Code's launch needs/)
+  })
+
+  it('a launch that needs neither (a sign-in), no plan, and a POSIX machine\'s launch: none', () => {
+    const signIn = planOf(WINDOWS, { ...OPTIONS, configDir: '.aicc-accounts/p1', signIn: {} })
+    expect(signIn.reads).toEqual([])
+    expect(signIn.first.files).toEqual([])
+    expect(windowsStartGap(WINDOWS, signIn)).toBeNull()
+    expect(windowsStartGap(WINDOWS, undefined)).toBeNull()
+    expect(windowsStartGap(POSIX, planOf(POSIX, { ...OPTIONS, cwd: '/home/dev/work' }))).toBeNull()
   })
 })

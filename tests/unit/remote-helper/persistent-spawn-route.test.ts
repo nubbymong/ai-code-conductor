@@ -286,8 +286,12 @@ describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s s
 // session of its is under tmux to keep a tab on the usual path for: a restored
 // tab with no mark, and a Restart of a tab started on the usual path, are
 // routed past the three standing rules there. From plan lane L6 (L5's
-// hand-off 5), which builds the Windows launch, such a tab goes through the
-// helper: no node-pty, and no usual-path line at all.
+// hand-off 5), which builds the Windows launch, the route sends such a tab to
+// the helper. Lane L6's fix round (review MAJOR): its Claude Code launch reads
+// settings files there and writes the session's files, scripts the Windows
+// table does not have yet (session.ts windowsStartGap), so the tab then
+// keeps the usual path for exactly that reason, said before anything starts
+// there, and for no other.
 describe('a Windows machine: no session there is under tmux', () => {
   const { logind: _none, ...posix } = MACHINE
   const WINDOWS: RemoteMachineRecord = {
@@ -295,14 +299,18 @@ describe('a Windows machine: no session there is under tmux', () => {
     claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
   }
   const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
-  /** The tab was routed past the standing rules, through the helper (plan
-   *  lane L6; L5's hand-off 5): node-pty got nothing, and no usual-path line. */
+  /** The one reason the tab keeps the usual path (the fake provider's name is Claude). */
+  const GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview'
+  /** The tab was routed past the standing rules, to the helper, whose
+   *  launch there refused it for GAP alone: node-pty got the usual path, and
+   *  no exec ran on the machine. */
   const pastStanding = (id: string, got: unknown): void => {
     const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
     for (const why of STANDING) expect(said, said).not.toContain(why)
-    expect(got, said).toBeNull()
-    expect(said, said).not.toContain(`${id}: the usual SSH path, because `)
-    expect(isRemoteHelperTab(id), said).toBe(true)
+    expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: the usual SSH path, because ${GAP}`])
+    expect(got, said).not.toBeNull()
+    expect(ssh.calls, said).toHaveLength(0)
+    expect(isRemoteHelperTab(id), said).toBe(false)
   }
 
   it('a restored SSH Persistent tab with no mark is not kept on the usual path for a tmux session', () => {

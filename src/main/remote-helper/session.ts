@@ -130,6 +130,7 @@ import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
+import { hasWindowsScript } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -296,6 +297,27 @@ export interface RemoteLaunchPlan {
    *  the same. */
   readonly first: RemoteLaunch
   readonly spec: LaunchSpec
+}
+
+/**
+ * 2.1.3-beta.30 (lane L6's fix round, review MAJOR): why a tab's launch on a
+ * Windows machine cannot go through the session helper in this build, or
+ * null. Before the holder starts, a launch reads the host files its provider
+ * names (the `reads` script) and writes the session's own files (`files`);
+ * the Windows table has neither yet (scripts-windows.ts WINDOWS_LATER), so
+ * such a start would fail at its first exec with no CLI started. Read from
+ * that table, so the sentence goes when its scripts come; lifting it also
+ * needs the local application data folder, of which a Windows record keeps
+ * no reading yet (remoteHelperCommands). Any other launch, and every launch
+ * on a POSIX machine: null.
+ */
+export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined): string | null {
+  if (!plan || hostFlavour(m) !== 'windows') return null
+  const needs: string[] = []
+  if (plan.reads.length > 0 && !hasWindowsScript('reads')) needs.push('read its settings files on the machine')
+  if (plan.first.files.length > 0 && !hasWindowsScript('files')) needs.push('write the session\'s own files there')
+  if (needs.length === 0) return null
+  return `${plan.name ?? 'Claude Code'}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
 }
 
 /**
@@ -2311,6 +2333,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   private exited = false
 
   constructor(private readonly o: RemoteSessionOptions) {
+    // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
+    // needs a script its table does not have yet is refused before anything
+    // is made (the tab keeps the usual path). A tab on an account's other
+    // launch is the same provider's on the same machine, with the same needs.
+    const gap = windowsStartGap(o.machine, o.plan)
+    if (gap) throw new Error(gap)
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.driver = new RemoteDriver(o)
