@@ -18,7 +18,8 @@
 //! whole message within one time limit however slowly the peer reads
 //! (`write_all_within`; the holder uses `WRITE_TIMEOUT`), and `shutdown` from
 //! any clone wakes a blocked reader. On macOS and Linux `shutdown_write` ends
-//! the writing half alone (the bridge, `bridge.rs`).
+//! the writing half alone (the bridge, `bridge.rs`); a Windows pipe has no
+//! half-close, so there it ends the connection both ways (`shutdown`).
 
 use std::time::Duration;
 
