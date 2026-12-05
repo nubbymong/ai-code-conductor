@@ -45,6 +45,14 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   and its D-Bus session run with a runtime folder of the run's (XDG_RUNTIME_DIR, 0700): the
   logind check ends the account's last session and logind takes /run/user/<uid> with it, and
   the second dispatch's keyring, with no control socket there, left Electron on basic_text.
+  The third dispatch, the keyring up, still read basic_text: Playwright's Electron loader
+  (playwright-core lib/server/electron/loader.js) appends Chromium's automation switches to
+  every app it launches, among them --password-store=basic (and --use-mock-keychain), so no
+  app under Playwright uses a secret service as it stands. The relaunched app, where the
+  password case runs, now loads tests/e2e/helpers/keep-store-choice.cjs through NODE_OPTIONS
+  (before the loader's own -r), which drops that one switch, so its storage is chosen as a
+  user's start chooses it. Its readings also hold the switch as the app sees it and, as the
+  control, what a bare Electron (F21's probe) reads in the same session.
 - The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
   with saved configs) covering the app, so E1's click never landed; the spec now marks it as
   offered in its seed, and closes the app as every isolated app is closed.
@@ -62,6 +70,9 @@ the pre-stable round:
 - The spec reads the password from its file, hands it to the app only through the renderer's
   credentials door, and writes no reading when the password is found in a main-process line
   or a reading (the run then fails).
+- Test-only: keep-store-choice.cjs changes Electron's command line of the app the spec
+  relaunches on Linux, dropping only Playwright's --password-store; it does nothing outside
+  Electron's main process and is never part of the app's build.
 - What the pass should look at in the app: the askpass on macOS (helper/src/askpass.rs and
   src/main/remote-helper/askpass.ts, as used by the macOS check), and saved passwords read on
   Linux through Electron's storage with a secret service (credential-store.ts).

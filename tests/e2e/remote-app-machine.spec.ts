@@ -29,6 +29,11 @@
  * opened in a Terminal only tab, every ssh signed in by the app's askpass with
  * that password, then removed. The readings name the storage back end
  * Electron used (the job starts a GNOME keyring on a D-Bus session for it).
+ * Playwright's Electron loader appends --password-store=basic to every app it
+ * launches; the relaunched app (where the password case runs) loads
+ * helpers/keep-store-choice.cjs first, which drops that one switch, so its
+ * storage is chosen as a user's start chooses it. As a control, the readings
+ * also hold what a bare Electron (fact F21's probe) reads in the same session.
  *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
  * their linux-x64 and macos-arm64 entries, after every module check of the
@@ -68,6 +73,8 @@ import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
+/** Keeps the app's own storage choice under Playwright (Linux; see the file). */
+const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')
 const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
 const OUT = process.env.REMOTE_HELPER_OUT ?? ''
 const IS_LINUX = process.platform === 'linux'
@@ -95,6 +102,8 @@ const note = (k: string, v: unknown) => { readings[k] = v }
 const mainLines: string[] = []
 /** The password, once read; kept out of every reading. */
 let password = ''
+/** Chromium's own lines on Electron's storage (Linux: the relaunched app logs them), in order. */
+const storageLines: string[] = []
 
 /** Write the readings; whether the password was found in them or in a main-process line (then nothing of them is written). */
 function writeReadings(): boolean {
@@ -164,11 +173,29 @@ function seed(dir: string): void {
 
 function watch(app: ElectronApplication): void {
   app.on('console', (m) => { mainLines.push(m.text()) })
+  // Chromium's lines on its storage back end (Linux, where the relaunch turns its log on).
+  app.process().stderr?.on('data', (b: Buffer) => {
+    for (const l of String(b).split('\n')) if (/os_crypt|OSCrypt|key_storage|[Ll]ibsecret|[Kk]eyring/.test(l)) storageLines.push(l.trim().slice(0, 300))
+  })
+}
+
+/** Electron's storage as a bare Electron reads it here (fact F21's probe), under `env`: the control for the app's own reading. */
+function probeStorage(env: Record<string, string | undefined>, sandbox: boolean): string {
+  const bin = path.resolve(__dirname, '../../node_modules/electron/dist/electron')
+  const probe = path.resolve(__dirname, '../live/remote-host-facts-safe-storage.cjs')
+  const r = spawnSync(bin, [...(sandbox ? [] : ['--no-sandbox']), probe], { env: env as NodeJS.ProcessEnv, encoding: 'utf8', timeout: 60_000, input: '' })
+  const line = String(r.stdout ?? '').split('\n').find((l) => l.startsWith('AICC-F21 '))
+  return line ? line.slice('AICC-F21 '.length) : `no reading (status ${r.status}${r.error ? `, ${r.error.message}` : ''}): ${String(r.stderr ?? '').trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`
 }
 
 /** Open the app again at the same data dir (a fresh Electron user-data dir; the app's own data is in the data dir). */
 async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, {}) })
+  // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up).
+  // On Linux, too, the storage chosen as a user's start chooses it: Playwright's loader appends
+  // --password-store=basic, and helpers/keep-store-choice.cjs, loaded before it, drops that one switch.
+  const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
+  const linux = IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${KEEP_STORE_CHOICE}"`.trim() } : {}
+  const app = await electron.launch({ args: [APP_PATH, ...log, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, linux) })
   watch(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -575,10 +602,19 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
         return { available, backend }
       })
       const service = need('REMOTE_APP_SECRET_SERVICE')
-      note('storage', { secretService: service, ...storage })
+      // What the app's main process sees of the D-Bus session and the keyring, and, as the control, what a
+      // bare Electron (fact F21's probe) reads here under the app's own launch environment: as F21 ran it
+      // (no sandbox), sandboxed, and without the library path the Python set-up exported.
+      const appEnv = await live!.app.evaluate(({ app }) => ({ passwordStore: app.commandLine.getSwitchValue('password-store'), desktop: process.env.XDG_CURRENT_DESKTOP ?? null, bus: Boolean(process.env.DBUS_SESSION_BUS_ADDRESS), keyringControl: Boolean(process.env.GNOME_KEYRING_CONTROL), runtimeDir: process.env.XDG_RUNTIME_DIR ?? null, libraryPath: process.env.LD_LIBRARY_PATH ?? null, noSandbox: process.argv.includes('--no-sandbox') }))
+      const control = {
+        asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false),
+        sandboxed: probeStorage(isolatedLaunchEnv(dataDir, {}), true),
+        noLibraryPath: probeStorage(isolatedLaunchEnv(dataDir, { LD_LIBRARY_PATH: undefined }), false),
+      }
+      note('storage', { secretService: service, ...storage, appEnv, control, chromium: storageLines.slice(-40) })
       if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${storage.backend ?? 'unknown'} (encryption available: ${storage.available}; the job's secret service: ${service})\n`)
       // With a secret service the job started, Electron's storage must use it; without one, the readings say the proof ran without it.
-      if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service})`).not.toMatch(/^(basic_text|unknown)$/)
+      if (service !== 'none') expect(storage.backend, `Electron's storage did not use the job's secret service (${service}); the app's main process sees ${JSON.stringify(appEnv)}; a bare Electron here reads ${JSON.stringify(control)}; Chromium said: ${storageLines.slice(-12).join(' | ') || 'nothing'}`).not.toMatch(/^(basic_text|unknown)$/)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
       expect(saved, 'the app did not save the password').toBe(true)
       const did = await addMachine(page, PASSWORD.id, 'password')

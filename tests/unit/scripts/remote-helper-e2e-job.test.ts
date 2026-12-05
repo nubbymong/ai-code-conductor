@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
+import { createRequire } from 'module'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
@@ -2328,5 +2329,42 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(live).not.toContain('the static Linux helper')
     expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
+  })
+
+  it('keeps the app\'s own storage choice under Playwright on Linux: the relaunch loads a helper before the loader, which drops --password-store and no other switch, in Electron\'s main process only', () => {
+    const spec = read(APP_SPEC)
+    expect(spec).toContain("const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')")
+    expect(spec).toContain('--require "${KEEP_STORE_CHOICE}"')
+    // Its readings say what the app's command line holds, and what a bare Electron reads in the same session (the control).
+    expect(spec).toContain("passwordStore: app.commandLine.getSwitchValue('password-store')")
+    expect(spec).toContain('asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false)')
+    // The helper itself, with a stand-in for Electron's command line.
+    const helper = resolve(ROOT, 'tests/e2e/helpers/keep-store-choice.cjs')
+    const req = createRequire(helper)
+    const electronPath = req.resolve('electron')
+    const appended: Array<[string, string | undefined]> = []
+    const commandLine = { appendSwitch: (name: string, value?: string) => { appended.push([name, value]) } }
+    const was = { type: (process as { type?: string }).type, electron: req.cache[electronPath] }
+    const load = (type: string | undefined) => {
+      appended.length = 0
+      commandLine.appendSwitch = (name: string, value?: string) => { appended.push([name, value]) }
+      ;(process as { type?: string }).type = type
+      req.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { app: { commandLine } } } as never
+      delete req.cache[helper]
+      req(helper)
+      commandLine.appendSwitch('password-store', 'basic')
+      commandLine.appendSwitch('disable-sync', '')
+      return [...appended]
+    }
+    try {
+      expect(load('browser')).toEqual([['disable-sync', '']])
+      // Not Electron's main process: nothing changed.
+      expect(load(undefined)).toEqual([['password-store', 'basic'], ['disable-sync', '']])
+    } finally {
+      ;(process as { type?: string }).type = was.type
+      if (was.electron) req.cache[electronPath] = was.electron
+      else delete req.cache[electronPath]
+      delete req.cache[helper]
+    }
   })
 })
