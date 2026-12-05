@@ -2374,11 +2374,33 @@ sends `file.put`.
   taken as usual; after any other frame, an empty chunk among them, the upload
   then ends with `timeout`. This is an exception to the rule above (a
   connection) that each limit is for the whole frame.
+- **On a Windows host (from 2.1.3-beta.30, plan step L4.6; ADR-032 R1 and
+  probe PR4).** A CLI there reads a pasted picture from that machine's own
+  clipboard, so after the rename the holder also puts the picture on the
+  clipboard of its own window station, where its CLI runs as its descendant
+  (each SSH connection is its own logon with its own window station, so this
+  is never the console user's clipboard). It does so only when the first
+  bytes it took begin as the name's type does (PNG `89 50 4E 47 0D 0A 1A
+  0A`, JPEG `FF D8 FF`); other bytes are stored as above and put on no
+  clipboard. It starts its own program once more as a hidden mode
+  (`__clipboard <name>`, `helper/src/hostclip.rs`), in `paste/`, holding
+  none of its handles, with no console, and waits up to 8 s for it, then
+  ends it. The mode reads the file (not a link, at most 20 MiB), decodes it
+  with Windows' own GDI+ (`gdiplus.dll` from the system folder, no codec but
+  Windows' own), takes at most 2^25 pixels, and from a message-only window
+  of its own empties the clipboard and writes CF_DIB (32 bits a pixel, rows
+  from the bottom) and, for a PNG, the registered `PNG` format holding the
+  file's own bytes; what it wrote stays after it ends. The answer is then
+  `file.stored`, still within 10 s of the last chunk. When the clipboard
+  write fails or runs out of time it is `io` with `re`, its text naming the
+  clipboard and why, and the picture stays stored (a later `file.put`
+  replaces it as usual).
 - **What it is not.** The reply carries no path, and nothing is pasted or
   typed from it: the app then sends the CLI's own paste key as typed input on
   channel 1 (ADR-032 decision 3), and the CLI reads the picture through the
-  stand-in. The holder decides nothing about the picture and never reads it
-  (ADR-030 row 4).
+  stand-in, or on a Windows host from the clipboard. The holder decides
+  nothing about the picture and never reads it (ADR-030 row 4); on a Windows
+  host only the short-lived mode above does.
 
 **The clipboard stand-in (from 2.1.3-beta.21; ADR-032; probe PR1 passed on
 the Rocky test host, 28 Nov 2026).**

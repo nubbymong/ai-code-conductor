@@ -238,6 +238,12 @@ fn main() -> ExitCode {
         // tests (`detach.rs`); not a public command.
         #[cfg(unix)]
         "__close-check" => cmd_close_check(rest),
+        // On a Windows host, a picture the holder stored put on the
+        // clipboard of its window station, for its CLI's own paste
+        // (hostclip.rs, from 2.1.3-beta.30); the holder starts it, in the
+        // picture's folder. Not a public command.
+        #[cfg(windows)]
+        "__clipboard" => aicc_helper::hostclip::command(rest),
         _ => usage(&format!("unknown command {command}")),
     }
 }
@@ -644,7 +650,7 @@ mod tests {
     fn each_command_is_one_the_askpass_mode_leaves_alone() {
         let listed = super::USAGE.split(['<', '>']).nth(1).expect("the usage line lists the commands");
         let mut commands: Vec<&str> = listed.split('|').map(str::trim).collect();
-        commands.extend(["__console-parent", "__echo", "__close-check"]);
+        commands.extend(["__console-parent", "__echo", "__close-check", "__clipboard"]);
         assert!(commands.len() > 15, "{commands:?}");
         for c in commands {
             assert!(aicc_helper::askpass::HELPER_COMMANDS.contains(&c), "{c} is not on askpass.rs HELPER_COMMANDS");

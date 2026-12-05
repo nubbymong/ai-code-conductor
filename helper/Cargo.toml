@@ -68,7 +68,8 @@ libc = "=0.2.172"
 # mode can see the screen. From 2.1.3-beta.30 (plan step L4.6) a stored
 # picture is put on a Windows host's clipboard (hostclip.rs):
 # System_DataExchange opens and writes the clipboard, System_Memory makes
-# the global memory it takes.
+# the global memory it takes, and UI_WindowsAndMessaging makes the
+# message-only window that owns what is written.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_Foundation",
@@ -90,6 +91,7 @@ windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_HiDpi",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 # The tests: the same pinned crate and feature. Diagnostics_ToolHelp lists

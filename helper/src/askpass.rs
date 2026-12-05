@@ -77,6 +77,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "__console-parent",
     "__echo",
     "__close-check",
+    "__clipboard",
 ];
 
 /// Whether this run is ssh asking: the token variable is set and the first
