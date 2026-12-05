@@ -14,7 +14,14 @@
 //! only (elsewhere `bad-field`): it asks for the holder's private Wayland
 //! data-control socket (`wayland.rs`, ADR-032 R4). The holder then sets the
 //! child's `WAYLAND_DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` itself, so such a
-//! launch whose `env` names either, in any case, is `bad-field`.
+//! launch whose `env` names either, in any case, is `bad-field`. From
+//! 2.1.3-beta.30 (plan step L4.7, ADR-030 D10) a `term.launch` may carry
+//! `envBase`, `"own"` alone, on Windows only (elsewhere `bad-field`): the
+//! program's environment is then the holder's own with `env` laid over it
+//! (`pty::merge_env`), since a Windows host has no login shell to build one.
+//! With it, and only with it, `pathFirst`: 1 to `MAX_PATH_FIRST` absolute
+//! folders, each with no `;`, `"` or NUL, put in that order in front of the
+//! holder's own Path.
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -57,6 +64,9 @@ pub const MAX_ENV_VALUE_CHARS: usize = 32767;
 /// the line, so 32766 without it. A character outside the Basic Multilingual
 /// Plane is two units.
 pub const MAX_LINE_UNITS: usize = 32766;
+/// The most folders a launch may put in front of Path (`pathFirst`, from
+/// 2.1.3-beta.30); each is a folder as long as `cwd` may be.
+pub const MAX_PATH_FIRST: usize = 8;
 pub const MAX_TERM_CELLS: u64 = 1000;
 /// The largest integer a JavaScript number holds exactly: request ids and offsets.
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -112,7 +122,8 @@ fn refuse<T>(code: &'static str, re: Option<u64>, text: &str) -> Result<T, Refus
     Err(Refusal { code, re, text: text.to_string() })
 }
 
-/// A launch, checked: `env` is the child's whole environment.
+/// A launch, checked: `env` is the child's whole environment, unless
+/// `own_env` lays it over the holder's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub id: u64,
@@ -133,6 +144,11 @@ pub struct Launch {
     /// Linux only: the launch asked for the holder's private Wayland
     /// data-control socket (`wayland`, from 2.1.3-beta.25; `wayland.rs`).
     pub wayland: bool,
+    /// Windows only (`envBase` and `pathFirst`, from 2.1.3-beta.30): Some
+    /// when the program's environment is the holder's own with `env` over
+    /// it, holding the folders to put in front of its Path (empty: none).
+    /// None: `env` is the whole environment, as before.
+    pub own_env: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,7 +199,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -363,7 +379,61 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => parse_wayland(value, &folded, re)?,
         None => false,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland })
+    let own_env = parse_own_env(v, re)?;
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env })
+}
+
+/// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030
+/// D10): `envBase` is `"own"`, or left out; on Windows only. `pathFirst`
+/// comes only with it: 1 to `MAX_PATH_FIRST` absolute folders, each at most
+/// `MAX_CWD_CHARS` characters (else `too-large`) and with no `;` (Path's
+/// separator: one folder must stay one), no `"` (Path's quote) and no NUL.
+/// Some(folders) when the launch is on the holder's own environment, else
+/// None.
+fn parse_own_env(v: &Value, re: Option<u64>) -> Result<Option<Vec<String>>, Refusal> {
+    let first = v.get("pathFirst");
+    match v.get("envBase") {
+        None if first.is_some() => refuse(CODE_BAD_FIELD, re, "pathFirst comes only with envBase own"),
+        None => Ok(None),
+        Some(value) => {
+            if value.as_str() != Some("own") {
+                return refuse(CODE_BAD_FIELD, re, "envBase must be own, or left out");
+            }
+            if cfg!(not(windows)) {
+                return refuse(CODE_BAD_FIELD, re, "envBase is for Windows only");
+            }
+            match first {
+                Some(list) => Ok(Some(parse_path_first(list, re)?)),
+                None => Ok(Some(Vec::new())),
+            }
+        }
+    }
+}
+
+/// `pathFirst`'s folders, by the rules `parse_own_env` gives.
+fn parse_path_first(v: &Value, re: Option<u64>) -> Result<Vec<String>, Refusal> {
+    let items = match v.as_array() {
+        Some(items) if !items.is_empty() => items,
+        _ => return refuse(CODE_BAD_FIELD, re, "pathFirst must be an array of 1 to 8 folders, or left out"),
+    };
+    if items.len() > MAX_PATH_FIRST {
+        return refuse(CODE_TOO_LARGE, re, "pathFirst has more than 8 folders");
+    }
+    let mut folders = Vec::with_capacity(items.len());
+    for item in items {
+        let folder = match item.as_str() {
+            Some(s) => s,
+            None => return refuse(CODE_BAD_FIELD, re, "pathFirst must be an array of strings"),
+        };
+        if folder.chars().count() > MAX_CWD_CHARS {
+            return refuse(CODE_TOO_LARGE, re, "a pathFirst folder is over 4096 characters");
+        }
+        if folder.contains(['\0', ';', '"']) || !is_absolute(folder) {
+            return refuse(CODE_BAD_FIELD, re, "a pathFirst folder must be an absolute path with no ; \" or NUL character");
+        }
+        folders.push(folder.to_string());
+    }
+    Ok(folders)
 }
 
 /// The variables the holder sets itself for a launch that asks for its
@@ -854,6 +924,52 @@ mod tests {
         for other in ["1", "null", "true", "[\"a\"]", "{}"] {
             assert_eq!(code(&launch_with(&p, &format!("\"line\":{other}"))), CODE_BAD_FIELD, "line {other}");
         }
+    }
+
+    /// `envBase` and `pathFirst` (2.1.3-beta.30, plan step L4.7): a launch on
+    /// the holder's own environment, with folders in front of its Path, on
+    /// Windows only; `pathFirst` only with `envBase`.
+    #[test]
+    fn the_holders_own_environment_and_folders_first_on_path_are_for_windows_only() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let own_env = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.own_env,
+            other => panic!("{other:?}"),
+        };
+        // JSON text: C:\a and \\server\share\b once read.
+        let own = launch_with(&p, r#""envBase":"own""#);
+        let with_folders = launch_with(&p, r#""envBase":"own","pathFirst":["C:\\a","\\\\server\\share\\b"]"#);
+        let first = |list: &str| launch_with(&p, &format!("\"envBase\":\"own\",\"pathFirst\":{list}"));
+        let folders = |n: usize| format!("[{}]", (0..n).map(|i| format!("\"C:\\\\f{i}\"")).collect::<Vec<_>>().join(","));
+        let nine = first(&folders(9));
+        if cfg!(windows) {
+            assert_eq!(own_env(&launch(&p, "{}")), None, "without envBase, env is the whole environment as before");
+            assert_eq!(own_env(&own), Some(Vec::new()));
+            assert_eq!(own_env(&with_folders), Some(vec!["C:\\a".to_string(), "\\\\server\\share\\b".to_string()]));
+            assert_eq!(own_env(&first(&folders(8))).map(|f| f.len()), Some(8));
+            assert_eq!(code(&nine), CODE_TOO_LARGE, "nine folders");
+            // C:\ and n letters: 4096 characters at most.
+            let long = |n: usize| format!("[\"C:\\\\{}\"]", "a".repeat(n));
+            assert!(parsed(&first(&long(4093))).is_ok(), "a folder of 4096 characters refused");
+            assert_eq!(code(&first(&long(4094))), CODE_TOO_LARGE, "a folder of 4097 characters");
+        } else {
+            for text in [&own, &with_folders, &nine] {
+                assert_eq!(code(text), CODE_BAD_FIELD, "{text}");
+            }
+        }
+        // Refused on every OS: on Windows by pathFirst's own rules, elsewhere
+        // for envBase. Not a list of folders; a relative folder, a drive
+        // alone or one from the drive's root; a ; that would make two
+        // folders; a quote; a NUL.
+        for bad in ["[]", r#""C:\\a""#, "[1]", "null", "{}", r#"["relative"]"#, r#"["C:"]"#, r#"["\\a"]"#, r#"["C:\\a;C:\\b"]"#, r#"["C:\\a\"b"]"#, r#"["C:\\a\u0000"]"#] {
+            assert_eq!(code(&first(bad)), CODE_BAD_FIELD, "pathFirst {bad}");
+        }
+        for other in ["\"Own\"", "\"\"", "\"base\"", "true", "null", "1", "[\"own\"]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"envBase\":{other}"))), CODE_BAD_FIELD, "envBase {other}");
+        }
+        assert_eq!(code(&launch_with(&p, r#""pathFirst":["C:\\a"]"#)), CODE_BAD_FIELD, "pathFirst without envBase");
+        assert_eq!(code(&launch_with(&p, r#""envBase":"own","envBase":"own""#)), CODE_BAD_FIELD, "envBase given twice");
+        assert_eq!(code(&launch_with(&p, r#""envBase":"own","pathFirst":["C:\\a"],"pathFirst":["C:\\a"]"#)), CODE_BAD_FIELD, "pathFirst given twice");
     }
 
     #[cfg(windows)]
