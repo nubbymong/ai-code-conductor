@@ -1,11 +1,13 @@
 // The Machines page's doors plug in password sign-in (2.1.3-beta.26,
-// planning #487): on Windows the machine list's ssh runner gets this run's
-// askpass server (remote-helper/askpass.ts AskpassBroker), whose askpass
-// program is this computer's own session helper (bundledHelperPath) and whose
-// saved password is read from the saved configs and the credential store at
-// each ssh, never kept in the runner's environment; the local ssh's version is
-// read for it while the remote sessions switch is on, and not otherwise. Off
-// Windows nothing of it is made.
+// planning #487): the machine list's ssh runner gets this run's askpass
+// server (remote-helper/askpass.ts AskpassBroker), whose askpass program is
+// this computer's own session helper (bundledHelperPath) and whose saved
+// password is read from the saved configs and the credential store at each
+// ssh, never kept in the runner's environment; the local ssh's version is
+// read for it while the remote sessions switch is on, and not otherwise. On
+// Windows, macOS and Linux alike from 2.1.3-beta.30 (planning #491; until
+// then off Windows nothing of it was made), with the short-name lookup
+// (cmd.exe) on Windows only.
 //
 // PURE: ipcMain is the shared mock; the records file is in memory, ssh a fake
 // one, the credential store a map, and the one Windows helper path below is
@@ -248,9 +250,53 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     }
   })
 
-  it('off Windows no runner and no askpass server are made', () => {
-    registerRemoteMachinesHandlers(() => win, 'linux')
-    expect(h.runnerArgs).toEqual([])
-    expect(h.helperAsked).toEqual([])
+  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows no
+  // runner and no askpass server were made, so a machine there saw no saved
+  // password and no dialog. The lease below stops at the jump host check,
+  // after the saved password is read and before any server starts, so it
+  // runs the same on every host (a socket's folder made on a Windows host
+  // for an app told it runs on Linux would land at the drive's root).
+  it('on macOS and Linux the runner gets this run\'s askpass server too, its saved password is read at each ssh, and cmd.exe is never asked for a short name', async () => {
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyjump j@jump.lan:22\n'
+    for (const p of ['darwin', 'linux'] as const) {
+      h.helperAsked = []
+      h.named = []
+      registerRemoteMachinesHandlers(() => win, p)
+      const signIn = signInOf()
+      expect(signIn, p).toBeInstanceOf(AskpassBroker)
+      expect(signIn.problem(), p).toBeNull()
+      expect(h.helperAsked.length, p).toBeGreaterThan(0)
+      // A machine whose config keeps a password reaches the jump host check,
+      // which only a saved password or the user's own answer does; a key
+      // config's machine gets no lease.
+      expect(await signIn.lease(PI, [9, 5]), p).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5]), p).toBeNull()
+      expect(h.named, p).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pi.lan'] }])
+      expect(h.named.some((n) => /cmd\.exe$/i.test(n.file)), p).toBe(false)
+    }
+  })
+
+  // The whole sign-in question off Windows needs a real socket in a private
+  // folder, which Node listens on only on macOS and Linux: there it runs as
+  // the Windows passphrase test above does, with the app told the system it
+  // runs on. On a Windows host it is skipped (the named-pipe case above).
+  it.skipIf(process.platform === 'win32')('on this macOS or Linux host, a passphrase is asked in the app window and answered from it, as on Windows', async () => {
+    registerRemoteMachinesHandlers(() => win, process.platform)
+    const signIn = signInOf()
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find((c) => c[0] === IPC.REMOTE_SIGN_IN_ANSWER)?.[1] as (e: unknown, a: unknown) => boolean
+    expect(handler, 'the answer door is registered').toBeTypeOf('function')
+    vi.mocked(win.webContents.send).mockClear()
+    const ROCKY = { host: 'rocky.lan', port: 22, user: 'dev' }
+    signIn.retry(ROCKY)
+    const l = (await signIn.lease(ROCKY, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    const reply = signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("Enter passphrase for key 'id_ed25519': ").toString('hex')}`)
+    await vi.waitFor(() => expect(win.webContents.send).toHaveBeenCalledTimes(1))
+    const [channel, ask] = vi.mocked(win.webContents.send).mock.calls[0] as [string, { id: string; kind: string; machine: string; subject: string }]
+    expect(channel).toBe(IPC.REMOTE_SIGN_IN_ASK)
+    expect(ask).toMatchObject({ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: 'id_ed25519' })
+    expect(handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { id: ask.id, answer: 'the passphrase', keep: false })).toBe(true)
+    expect(await reply).toBe(`ok ${Buffer.from('the passphrase').toString('hex')}\n`)
+    l.end({ code: 0, stderr: '' })
   })
 })
