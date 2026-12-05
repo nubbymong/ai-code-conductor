@@ -21,6 +21,11 @@
  *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... });
  *                           its host and user, with REMOTE_PASSWORD_PORT
  *   REMOTE_PASSWORD_PORT    the password sshd's port
+ *   REMOTE_PASSWORD_USER    the account the password sshd signs in, when not the hosts
+ *                           file's (optional): the macOS job's throwaway one, since the
+ *                           runner's own account holds a secure token there and its
+ *                           password is not set without the old one. Its device folder
+ *                           is then read as that account (sudo -n -H -u)
  *   REMOTE_PASSWORD_FILE    a file holding the account's password (0600); the
  *                           password is read from it here and is never in an
  *                           argument, a variable, a log line or a reading
@@ -157,11 +162,21 @@ async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void
 const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true } }]
 
 const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
+
+/** Whether the machine's device folder is in the password account's home: this
+ *  account's own, or (the macOS job's throwaway account) read as that account. */
+function deviceFolderThere(did: string): boolean {
+  if (target.user === os.userInfo().username) return fs.existsSync(path.join(os.homedir(), '.aicc', did))
+  const r = spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', 'if [ -d "$HOME/.aicc/$1" ]; then echo THERE; else echo GONE; fi', 'sh', did], { encoding: 'utf8', timeout: 30_000 })
+  const said = String(r.stdout).trim()
+  if (said !== 'THERE' && said !== 'GONE') throw new Error(`the device folder of ${target.user} could not be read: ${String(r.stderr).slice(0, 300)}`)
+  return said === 'THERE'
+}
 const ssh = () => 'ssh'
 
 beforeAll(async () => {
   const hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as { host: string; user: string; port: number }
-  target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: hosts.user }
+  target = { host: hosts.host, port: Number(need('REMOTE_PASSWORD_PORT')), user: process.env.REMOTE_PASSWORD_USER || hosts.user }
   ppTarget = { host: need('REMOTE_PASSPHRASE_HOST'), port: Number(hosts.port), user: hosts.user }
   passphrase = fs.readFileSync(need('REMOTE_PASSPHRASE_FILE'), 'utf8').replace(/\r?\n$/, '')
   if (passphrase.length < 16) throw new Error('the passphrase file holds no passphrase of the run')
@@ -435,9 +450,10 @@ describe('password sign-in through the session helper (planning #487)', () => {
   })
 
   it('Remove takes it away: its device folder is gone', async () => {
+    expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)
     const r = await machines.remove(machine.did)
     note('remove', r)
     expect(r.ok, JSON.stringify(r)).toBe(true)
-    expect(fs.existsSync(path.join(os.homedir(), '.aicc', machine.did))).toBe(false)
+    expect(deviceFolderThere(machine.did)).toBe(false)
   })
 })

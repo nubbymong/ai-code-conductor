@@ -64,7 +64,7 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { launchIsolatedApp } from './helpers/electron-app'
+import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -154,6 +154,12 @@ function seed(dir: string): void {
   // Linux: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (IS_LINUX) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(need('REMOTE_APP_PASSWORD_PORT')), { detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // The Allow Multi Spawn page: a start that finds saved configs shows it once
+  // over the whole app (its boot gate), and the run's first launch would be
+  // that start. Marked as offered, so the app opens on its own pages.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 function watch(app: ElectronApplication): void {
@@ -404,7 +410,9 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
   test.afterAll(async () => {
     test.setTimeout(60_000)
     const leaked = writeReadings()
-    if (live) hardKill(live.app)
+    // As every isolated app is closed (a quit raced with 5 s, then the process
+    // tree killed): a tab left open keeps the app from quitting by itself.
+    if (live) await closeIsolatedApp({ app: live.app, page: live.page, dataDir })
     live = null
     for (const d of [dataDir, FOLDER]) {
       try { if (d) fs.rmSync(d, { recursive: true, force: true }) } catch { /* best effort */ }

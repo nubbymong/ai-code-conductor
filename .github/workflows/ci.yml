@@ -4077,17 +4077,20 @@ jobs:
       # (tests/live/remote-password.live.ts) as the Linux job runs it, the
       # direct proof of the app's askpass on macOS (step L4.1). A second sshd
       # on 127.0.0.1:2223 takes a password and no key (UsePAM yes, as a Mac
-      # runs its own), its host key known here (ssh-keyscan). The account's
-      # password is a new random one of the run's, masked, kept in a 0600 file
-      # whose path, never the password, the check is given, and set with dscl
-      # reading its commands from standard input (never an argument), or, if
-      # that is not taken, by passwd answered by expect from the file; the
-      # step signs in with it once (an askpass that reads the file) before
-      # the check, or fails, and says which way set it. A key with a
+      # runs its own), its host key known here (ssh-keyscan). It signs in a
+      # throwaway account of the run's (REMOTE_PASSWORD_USER), made here with
+      # dscl: the runner's own account holds a secure token, so its password
+      # is not set without the old one (dscl: eDSAuthFailed). That account's
+      # password is a new random one of the run's, masked, kept in a 0600
+      # file whose path, never the password, the check is given, and set with
+      # dscl reading its commands from standard input (never an argument),
+      # or, if that is not taken, by passwd answered by expect from the file;
+      # the step signs in with it once (an askpass that reads the file)
+      # before the check, or fails, and says which way set it. A key with a
       # passphrase, allowed by the key sshd and reached through an
       # ~/.ssh/config alias that offers that key only, is made as on Linux.
-      # After the app check (never beside it: both use the account's ~/.aicc),
-      # and last, since it changes the account's password. What it cannot
+      # After the app check, and last, since it adds an account and a key
+      # the earlier checks do not expect. What it cannot
       # reach, as on Linux: the app's dialog itself (the check answers in its
       # place), and a host that offers keyboard-interactive sign-in only.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -4138,7 +4141,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          me=$(whoami)
+          u=aiccpw
           D="$RUNNER_TEMP/sshd-password"; mkdir -p "$D"
           PW="$(openssl rand -hex 24)"
           echo "::add-mask::$PW"
@@ -4146,6 +4149,18 @@ jobs:
           unset PW
           printf '#!/bin/sh\nexec cat "%s"\n' "$D/password" > "$D/password-askpass"
           chmod 700 "$D/password-askpass"
+          uid=$(dscl . -list /Users UniqueID | awk 'BEGIN { m = 600 } $2 > m && $2 < 60000 { m = $2 } END { print m + 1 }')
+          sudo dscl . -create "/Users/$u"
+          sudo dscl . -create "/Users/$u" UniqueID "$uid"
+          sudo dscl . -create "/Users/$u" PrimaryGroupID 20
+          sudo dscl . -create "/Users/$u" UserShell /bin/zsh
+          sudo dscl . -create "/Users/$u" RealName 'AICC password check'
+          sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"
+          sudo mkdir -p "/Users/$u"
+          sudo chown "$uid:20" "/Users/$u"
+          sudo chmod 755 "/Users/$u"
+          if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then sudo dseditgroup -o edit -a "$u" -t user com.apple.access_ssh; fi
+          sudo dscacheutil -flushcache
           ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
           printf '%s\n' "Port 2223" "ListenAddress 127.0.0.1" "HostKey $D/hostkey" "PidFile $D/sshd.pid" "PasswordAuthentication yes" "PubkeyAuthentication no" "KbdInteractiveAuthentication no" "PermitEmptyPasswords no" "AllowTcpForwarding no" "UsePAM yes" "StrictModes no" "LogLevel VERBOSE" > "$D/sshd_config"
           if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo 'PerSourcePenalties no' >> "$D/sshd_config"; fi
@@ -4155,19 +4170,20 @@ jobs:
           nc -z 127.0.0.1 2223 || { echo "the password sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
           ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts
           grep -q '^\[127\.0\.0\.1\]:2223 ' ~/.ssh/known_hosts || { echo "::error::the password sshd's host key was not read"; exit 1; }
-          signs_in() { [ "$(SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh -o BatchMode=no -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 -p 2223 "$me@127.0.0.1" 'echo PASSWORD_OK' < /dev/null 2>>"$D/client.log" | tail -n 1)" = PASSWORD_OK ]; }
-          printf 'passwd /Users/%s %s\n' "$me" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true
+          signs_in() { [ "$(SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh -o BatchMode=no -o PubkeyAuthentication=no -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 -p 2223 "$u@127.0.0.1" 'echo PASSWORD_OK' < /dev/null 2>>"$D/client.log" | tail -n 1)" = PASSWORD_OK ]; }
+          printf 'passwd /Users/%s %s\n' "$u" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true
           if signs_in; then how='dscl, its commands on standard input'
           else
-            sudo env PWFILE="$D/password" ME="$me" expect -c 'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME); expect -re {[Nn]ew [Pp]assword:}; send -- "$pw\r"; expect -re {[Rr]etype|[Vv]erify|[Aa]gain}; send -- "$pw\r"; expect eof' 2>>"$D/set.log" || true
+            sudo env PWFILE="$D/password" ME="$u" expect -c 'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME); expect -re {[Nn]ew [Pp]assword:}; send -- "$pw\r"; expect -re {[Rr]etype|[Vv]erify|[Aa]gain}; send -- "$pw\r"; expect eof' 2>>"$D/set.log" || true
             if signs_in; then how='passwd, answered by expect'
             else
               echo "::error::the account's password could not be set, or the password sshd does not take it"
               for f in "$D/set.log" "$D/client.log" "$D/sshd.log"; do echo "== $f"; sudo cat "$f" 2>/dev/null || true; done
+              sudo sysadminctl -secureTokenStatus "$u" 2>&1 || true
               exit 1
             fi
           fi
-          echo "the account's password was set with: $how"
+          echo "the password check signs in as the run's own account $u (uid $uid); its password was set with: $how"
           rm -f -- "$D/password-askpass"
           PP="$(openssl rand -hex 24)"
           echo "::add-mask::$PP"
@@ -4193,6 +4209,7 @@ jobs:
           REMOTE_PASSPHRASE_HOST: aicc-passphrase
           REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/sshd-password/passphrase
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_PASSWORD_USER: aiccpw
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-password.json"
 
       - name: Fail the password check when no test ran, or one did not pass

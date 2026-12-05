@@ -2237,8 +2237,8 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macPw.indexOf('echo "::add-mask::$PW"')).toBe(macPw.indexOf('PW="$(openssl rand -hex 24)"') + 1)
     expect(macPw).toContain('printf \'%s\' "$PW" > "$D/password"')
     // dscl takes the password on its standard input; passwd, if dscl does not take it, from expect reading the file.
-    expect(macPw).toContain('printf \'passwd /Users/%s %s\\n\' "$me" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true')
-    expect(macPw.some((l) => l.startsWith('sudo env PWFILE="$D/password" ME="$me" expect -c \'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME);'))).toBe(true)
+    expect(macPw).toContain('printf \'passwd /Users/%s %s\\n\' "$u" "$(cat "$D/password")" | sudo dscl . >/dev/null 2>>"$D/set.log" || true')
+    expect(macPw.some((l) => l.startsWith('sudo env PWFILE="$D/password" ME="$u" expect -c \'log_user 0; set f [open $env(PWFILE)]; set pw [read -nonewline $f]; close $f; spawn passwd $env(ME);'))).toBe(true)
     // The variable is never a word of any command but the shell's own printf and the mask.
     for (const [lines, v] of [[linux, 'PW'], [linux, 'KP'], [macPw, 'PW']] as const) {
       for (const l of lines.filter((x) => x.includes(`$${v}`))) expect(l, l).toMatch(new RegExp(`^(echo "::add-mask::\\$${v}"|printf .*"\\$${v}"( \\| sudo chpasswd| > "\\$D/(password|keyring)")|unset PW( KP)?)$`))
@@ -2254,7 +2254,12 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const o of ['Port 2223', 'ListenAddress 127.0.0.1', 'PasswordAuthentication yes', 'PubkeyAuthentication no', 'KbdInteractiveAuthentication no', 'PermitEmptyPasswords no', 'UsePAM yes']) expect(config, o).toContain(`"${o}"`)
     expect(lines).toContain('if sudo /usr/sbin/sshd -t -f "$D/sshd_config" -o PerSourcePenalties=no 2>/dev/null; then echo \'PerSourcePenalties no\' >> "$D/sshd_config"; fi')
     expect(lines).toContain('ssh-keyscan -p 2223 -t ed25519 127.0.0.1 2>/dev/null >> ~/.ssh/known_hosts')
-    expect(lines.some((l) => l.startsWith('signs_in() {') && l.includes('SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh ') && l.includes('-p 2223 '))).toBe(true)
+    expect(lines.some((l) => l.startsWith('signs_in() {') && l.includes('SSH_ASKPASS="$D/password-askpass" SSH_ASKPASS_REQUIRE=force ssh ') && l.includes('-p 2223 "$u@127.0.0.1" '))).toBe(true)
+    // A throwaway account of the run's, made with dscl before its password is set (the runner's own holds a secure token: its password is not set without the old one).
+    expect(lines).toContain('u=aiccpw')
+    for (const l of ['sudo dscl . -create "/Users/$u"', 'sudo dscl . -create "/Users/$u" UniqueID "$uid"', 'sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"', 'sudo chown "$uid:20" "/Users/$u"']) expect(lines, l).toContain(l)
+    expect(lines.indexOf('sudo dscl . -create "/Users/$u"')).toBeLessThan(lines.findIndex((l) => l.startsWith('printf \'passwd /Users/%s')))
+    expect(lines.join('\n')).not.toMatch(/\$me\b|whoami/)
     // The passphrase key, as the Linux step makes it, its alias on this job's key sshd's port.
     const linux = linesOf(step('Provision a password sshd beside it'))
     for (const l of linux.filter((x) => /passphrase/.test(x) && !x.startsWith('printf \'Host aicc-passphrase'))) expect(lines, l).toContain(l)
@@ -2262,10 +2267,17 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     // The check itself, and its verdict, as the Linux job runs them.
     const check = macStep('Run the password sign-in check on the machine')
     expect(check.run).toBe(step('Run the password sign-in check on the machine').run)
-    expect(check.env).toEqual(step('Run the password sign-in check on the machine').env)
+    // The Linux step's values, and the account the step made.
+    expect(check.env).toEqual({ ...step('Run the password sign-in check on the machine').env, REMOTE_PASSWORD_USER: 'aiccpw' })
     expect(String(check.run)).toContain('tests/live/remote-password.live.ts')
     expect(macStep('Fail the password check when no test ran').env).toEqual(step('Fail the password check when no test ran').env)
-    // After the app check (both use the account's ~/.aicc), and last, since it changes the account's password.
+    // The check signs in that account, and reads its device folder as that account, there before Remove and gone after.
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live).toContain('user: process.env.REMOTE_PASSWORD_USER || hosts.user }')
+    expect(live).toContain("spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', ")
+    expect(live).toContain("expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)")
+    expect(live).toContain('expect(deviceFolderThere(machine.did)).toBe(false)')
+    // After the app check, and last, since it adds an account and a key the earlier checks do not expect.
     expect(macAt('Provision a password sshd beside it')).toBeGreaterThan(macAt('Fail the app machine check'))
   })
 
@@ -2286,6 +2298,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("test.skip(!HOSTS, ")
     expect(spec.match(/test\.skip\(/g)).toHaveLength(1)
     expect(spec).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
+    // The Allow Multi Spawn page (a start with saved configs) marked as offered, or it covers the app (first dispatch: E1's click held behind it);
+    // the app closed as every isolated app is (a tree kill after a 5 s quit), or the worker's teardown waits on it.
+    expect(spec).toContain('multiSpawnIntroVersion: meta.setupVersion')
+    expect(spec).toContain('if (live) await closeIsolatedApp({ app: live.app, page: live.page, dataDir })')
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {

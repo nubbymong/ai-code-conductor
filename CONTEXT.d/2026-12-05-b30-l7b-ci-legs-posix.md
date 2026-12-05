@@ -36,14 +36,22 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   adds, checks and opens the password-only sshd on 2223 in a Terminal only tab, every ssh
   signed in by the app's askpass. macOS: the macos-arm64 entry runs
   tests/live/remote-password.live.ts as the Linux job does, the direct proof of the askpass
-  of step L4.1, on a password-only sshd of its own (UsePAM yes), last in the job.
+  of step L4.1, on a password-only sshd of its own (UsePAM yes), last in the job. It signs in
+  a throwaway account the step makes with dscl (REMOTE_PASSWORD_USER): the runner's own
+  account holds a secure token, so the first dispatch's dscl could not set its password
+  without the old one (eDSAuthFailed). The check reads that account's device folder as that
+  account (sudo -n -H -u), there before Remove and gone after.
+- The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
+  with saved configs) covering the app, so E1's click never landed; the spec now marks it as
+  offered in its seed, and closes the app as every isolated app is closed.
 
 ADR-009 notes for #320 (plan section 9, item 5, credentials). No attack pass at beta time; for
 the pre-stable round:
 
 - The test side's own handling of passwords: each is random per run, masked with ::add-mask::
-  on the line after it is made, given to chpasswd (Linux) or to dscl (macOS) on standard input
-  only, kept in a 0600 file whose path, never the value, a check is given. On a Mac, if dscl
+  on the line after it is made, given to chpasswd (Linux) or to dscl (macOS, for the run's
+  throwaway account) on standard input only, kept in a 0600 file whose path, never the value,
+  a check is given. On a Mac, if dscl
   does not take it, passwd is answered by expect, which reads the file itself; the step signs
   in once with an askpass that reads the file before the check runs. The pinning test fails
   when a password variable is a word of any other command.
