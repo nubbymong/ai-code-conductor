@@ -42,6 +42,12 @@ const KEPT: Record<string, string> = {
   // socket in a private folder on macOS and Linux (plan section 3.2). Both
   // serve the same askpass; neither system goes without one.
   "askpass.ts: if (this.d.platform === 'win32') {": 'the askpass endpoint kind, one per system',
+  // Probe P2 is a limit of the Windows ssh client alone: it cannot start the
+  // askpass program from a folder whose name has a letter outside ASCII. The
+  // rule is applied on Windows only (fix round 1: until then it was applied
+  // on every system, and L2.2 made that reachable on macOS and Linux). It
+  // narrows a limit to the system that has it; no system loses a feature.
+  "askpass.ts: return this.d.needsAsciiProgram ?? this.d.platform === 'win32'": 'the plain-ASCII program rule is a limit of the Windows ssh client (probe P2)',
 }
 
 function sources(dir: string): string[] {

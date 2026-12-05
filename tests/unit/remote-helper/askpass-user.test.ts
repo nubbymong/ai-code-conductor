@@ -440,13 +440,16 @@ describe('a key config\'s ssh, and what the user types', () => {
   })
 })
 
+// Probe P2 is the Windows ssh client's limit, so the brokers below have the
+// rule switched on (needsAsciiProgram) whatever host runs them, with that
+// host's own endpoint kind for the leases (a real named pipe or socket).
 describe('an askpass program in a folder whose name has a letter outside ASCII (probe P2)', () => {
   const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
 
   it('is given to ssh by its short name, looked up once; until then, and where there is none, password sign-in is off and says why', async () => {
     const looked: string[] = []
-    const { b } = broker(undefined, { program: () => LONG, shortPath: async (f) => { looked.push(f); return SHORT } })
+    const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: async (f) => { looked.push(f); return SHORT } })
     expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     await b.warm()
     expect(b.problem()).toBeNull()
@@ -455,20 +458,20 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
     expect(l.env.SSH_ASKPASS).toBe(SHORT)
     expect(looked).toEqual([LONG])
     for (const answer of [null, LONG, 'C:\\Users\\J?rgen\\x.exe']) {
-      const n = broker(undefined, { program: () => LONG, shortPath: async () => answer, exists: (f) => !f.includes('?') })
+      const n = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: async () => answer, exists: (f) => !f.includes('?') })
       await n.b.warm()
       expect(n.b.problem(), String(answer)).toBe(ASKPASS_TEXT.nonAscii)
       n.b.retry(T)
       expect(await n.b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) })
     }
-    const none = broker(undefined, { program: () => LONG })
+    const none = broker(undefined, { program: () => LONG, needsAsciiProgram: true })
     await none.b.warm()
     expect(none.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
   })
 
   it('a lease waits for the lookup the start-up began', async () => {
     let done: (s: string) => void = () => {}
-    const { b } = broker(undefined, { program: () => LONG, shortPath: () => new Promise<string>((r) => { done = r }) })
+    const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((r) => { done = r }) })
     expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     b.retry(T)
     const p = b.lease(T, [9, 5])
