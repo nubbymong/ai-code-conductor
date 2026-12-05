@@ -2434,16 +2434,71 @@ function runtimeBareImports(root: string, readSource: (abs: string) => string | 
   return { bare, files }
 }
 
+/**
+ * A block comment's text with its wrapped lines joined: each line break, with
+ * the " * " that leads the next line, becomes one space. A phrase that a
+ * negative check keeps out of a comment is matched against this, never against
+ * the raw lines, or the line break that wraps it lets it through.
+ */
+const joinWrappedComment = (comment: string): string => comment.replace(/(?:[ \t]*\r?\n[ \t]*\*?)+[ \t]*/g, ' ')
+
+/**
+ * The plain (unquoted) `name:` values of a workflow's text that a YAML comment
+ * cuts (a " #" in the name), as "line: name". A plain name may wrap onto the
+ * lines under it, each indented deeper than its key: the cut is looked for on
+ * every one of them, not on the key's line alone. A comment line under it ends
+ * it, and a block scalar (`name: |`) is not a plain name.
+ */
+function namesCutByAComment(workflow: string): string[] {
+  const lines = workflow.split('\n')
+  const cut: string[] = []
+  lines.forEach((line, i) => {
+    const key = /^(\s*)(-\s+)?name:\s+([^'"\s][^\n]*)$/.exec(line)
+    if (!key || /^[|>]/.test(key[3])) return
+    const keyColumn = key[1].length + (key[2]?.length ?? 0)
+    const parts = [key[3]]
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() === '') continue
+      if (next.trim().startsWith('#') || next.length - next.trimStart().length <= keyColumn) break
+      parts.push(next.trim())
+    }
+    if (parts.some((part) => /\s#/.test(part))) cut.push(`${i + 1}: ${parts.join(' ')}`)
+  })
+  return cut
+}
+
 describe('ci.yml: names read as they are written, and the Mac\'s password check (fix round of the first review of steps L7.6 and L7.9)', () => {
   it('has no step or job name that a YAML comment cuts: a plain (unquoted) name holds no " #", or the Actions UI shows it cut there', () => {
-    const cut = read('.github/workflows/ci.yml')
-      .split('\n')
-      .map((l, i) => ({ at: i + 1, value: /^\s*(?:-\s+)?name:\s+([^'"\s][^\n]*)$/.exec(l)?.[1] ?? '' }))
-      .filter((x) => /\s#/.test(x.value))
-      .map((x) => `${x.at}: ${x.value}`)
-    expect(cut).toEqual([])
+    expect(namesCutByAComment(read('.github/workflows/ci.yml'))).toEqual([])
     // The password check's name, as YAML reads it, is the whole of it on both jobs.
     for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
+  })
+
+  it('the name-cut check sees a cut on the line a wrapped name continues on, and flags neither a whole name, a quoted one, a comment line under one nor a block scalar', () => {
+    const workflow = [
+      'jobs:',
+      '  a:',
+      '    steps:',
+      '      - name: Run the password',
+      '          check # planning #487',
+      '        run: echo hi',
+      '      - name: Wrapped but whole',
+      '          across two lines',
+      '        run: echo hi',
+      '      - name: Cut on its own line # a comment',
+      '        run: echo hi',
+      "      - name: 'Quoted # is not a comment'",
+      '        run: echo hi',
+      '      - name: A comment line under it',
+      '        # not a part of the name # at all',
+      '        run: echo hi',
+      '      - name: |',
+      '          a block # scalar',
+      '        run: echo hi',
+    ].join('\n')
+    // The cut is real: YAML reads the first name as ending at the comment.
+    expect((yaml.load(workflow) as { jobs: { a: { steps: Array<{ name: string }> } } }).jobs.a.steps[0].name).toBe('Run the password check')
+    expect(namesCutByAComment(workflow)).toEqual(['4: Run the password check # planning #487', '10: Cut on its own line # a comment'])
   })
 
   it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {
@@ -2475,9 +2530,17 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect([...typeOnly.bare]).toEqual([])
   })
 
+  it('the wrapped-comment join lets a negative check see a claim that a comment wraps across lines (the spec\'s old header cut it after "macOS app")', () => {
+    const old = " * permission (localhost is exempt, #448); a saved password on a macOS app\n * machine (the macOS job's password check, under Node: plan step L7.9).\n"
+    const claim = /a saved password on a macOS app machine \(the macOS job's password check/
+    expect(claim.test(old), 'the raw lines hide it').toBe(false)
+    expect(claim.test(joinWrappedComment(old)), 'the joined text shows it').toBe(true)
+    expect(joinWrappedComment('/**\r\n * one\r\n *   two\r\n *\r\n * three')).toBe('/** one two three')
+  })
+
   it('says the app\'s read of a saved password from the macOS Keychain is not proved in CI: the spec\'s header, the check\'s header and the Mac entry\'s summary, with Playwright\'s mock keychain as the reason', () => {
     const spec = read(APP_SPEC)
-    const header = spec.slice(0, spec.indexOf('*/'))
+    const header = joinWrappedComment(spec.slice(0, spec.indexOf('*/')))
     expect(header).toContain("the app's read of a saved password from the macOS Keychain")
     expect(header).toContain('not proved in CI')
     expect(header).not.toMatch(/a saved password on a macOS app machine \(the macOS job's password check/)

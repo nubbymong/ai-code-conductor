@@ -116,3 +116,15 @@ Fix round of the independent review of this lane (one MINOR, four NITs, all fixe
   type-only ones erased) and fails when it reaches either; ci.yml says so above the step.
 - A test title that still named a removed assertion, and the host-quarantine allowlist's reason
   for the pin test (it now names its require-cache stand-in and its pure import), are refreshed.
+
+NIT round after the recheck of that fix round (one NIT, fixed; test-only):
+
+- The Keychain case's negative check on the spec's header could not fail on the claim it keeps
+  out: the old header wrapped that claim across a comment line ("a saved password on a macOS app"
+  then "machine (the macOS job's password check"), and the check matched the raw lines. The case
+  now matches the header with its wrapped lines joined. Proved red on a header that carries the
+  wrapped claim and on the header at 244822b0b, and green on the old check (it passed on both).
+- The one other negative check of that block that a wrap could defeat, the check that no plain
+  step name is cut by a YAML comment, looked at the key's line only; a name that wraps onto a
+  second line, with the cut there, passed. It now reads the lines a name continues on. Proved the
+  same way, with a control case for it. The block's import walk already reads wrapped imports.
