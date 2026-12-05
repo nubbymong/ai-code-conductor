@@ -2331,10 +2331,13 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
   })
 
-  it('keeps the app\'s own storage choice under Playwright on Linux: the relaunch loads a helper before the loader, which drops --password-store and no other switch, in Electron\'s main process only', () => {
+  it('keeps the app\'s own storage choice under Playwright on Linux: the relaunch names a helper as the next -r after the loader\'s, which takes --password-store away (or drops it when appended later) and no other switch, in Electron\'s main process only', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const KEEP_STORE_CHOICE = path.resolve(__dirname, 'helpers/keep-store-choice.cjs')")
-    expect(spec).toContain('--require "${KEEP_STORE_CHOICE}"')
+    expect(spec).toContain("const keep = IS_LINUX ? ['-r', KEEP_STORE_CHOICE] : []")
+    expect(spec).toContain('args: [...keep, APP_PATH, ')
+    // Not through NODE_OPTIONS: Playwright deletes it from the environment it launches Electron with (fourth dispatch).
+    expect(spec).not.toContain('NODE_OPTIONS')
     // Its readings say what the app's command line holds, and what a bare Electron reads in the same session (the control).
     expect(spec).toContain("passwordStore: app.commandLine.getSwitchValue('password-store')")
     expect(spec).toContain('asF21: probeStorage(isolatedLaunchEnv(dataDir, {}), false)')
@@ -2342,24 +2345,31 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const helper = resolve(ROOT, 'tests/e2e/helpers/keep-store-choice.cjs')
     const req = createRequire(helper)
     const electronPath = req.resolve('electron')
-    const appended: Array<[string, string | undefined]> = []
-    const commandLine = { appendSwitch: (name: string, value?: string) => { appended.push([name, value]) } }
     const was = { type: (process as { type?: string }).type, electron: req.cache[electronPath] }
-    const load = (type: string | undefined) => {
-      appended.length = 0
-      commandLine.appendSwitch = (name: string, value?: string) => { appended.push([name, value]) }
+    /** Load the helper in a process of `type` over a command line that holds `before`, then append the loader's switch and another; what it holds then. */
+    const run = (type: string | undefined, before: Record<string, string>) => {
+      const switches = new Map(Object.entries(before))
+      const commandLine = {
+        hasSwitch: (name: string) => switches.has(name),
+        removeSwitch: (name: string) => { switches.delete(name) },
+        appendSwitch: (name: string, value?: string) => { switches.set(name, value ?? '') },
+      }
       ;(process as { type?: string }).type = type
       req.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: { app: { commandLine } } } as never
       delete req.cache[helper]
       req(helper)
+      const after = Object.fromEntries(switches)
       commandLine.appendSwitch('password-store', 'basic')
       commandLine.appendSwitch('disable-sync', '')
-      return [...appended]
+      return { after, then: Object.fromEntries(switches) }
     }
     try {
-      expect(load('browser')).toEqual([['disable-sync', '']])
+      // After the loader (the spec's order): the switch it appended is taken away; the others stay.
+      expect(run('browser', { 'password-store': 'basic', 'no-first-run': '' })).toEqual({ after: { 'no-first-run': '' }, then: { 'no-first-run': '', 'disable-sync': '' } })
+      // Before it: the switch is dropped when it is appended.
+      expect(run('browser', {})).toEqual({ after: {}, then: { 'disable-sync': '' } })
       // Not Electron's main process: nothing changed.
-      expect(load(undefined)).toEqual([['password-store', 'basic'], ['disable-sync', '']])
+      expect(run(undefined, { 'password-store': 'basic' })).toEqual({ after: { 'password-store': 'basic' }, then: { 'password-store': 'basic', 'disable-sync': '' } })
     } finally {
       ;(process as { type?: string }).type = was.type
       if (was.electron) req.cache[electronPath] = was.electron

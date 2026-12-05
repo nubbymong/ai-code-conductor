@@ -31,8 +31,9 @@
  * Electron used (the job starts a GNOME keyring on a D-Bus session for it).
  * Playwright's Electron loader appends --password-store=basic to every app it
  * launches; the relaunched app (where the password case runs) loads
- * helpers/keep-store-choice.cjs first, which drops that one switch, so its
- * storage is chosen as a user's start chooses it. As a control, the readings
+ * helpers/keep-store-choice.cjs right after it (a second `-r`), which takes
+ * that one switch away, so its storage is chosen as a user's start chooses
+ * it. As a control, the readings
  * also hold what a bare Electron (fact F21's probe) reads in the same session.
  *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
@@ -190,12 +191,12 @@ function probeStorage(env: Record<string, string | undefined>, sandbox: boolean)
 
 /** Open the app again at the same data dir (a fresh Electron user-data dir; the app's own data is in the data dir). */
 async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: Page }> {
-  // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up).
-  // On Linux, too, the storage chosen as a user's start chooses it: Playwright's loader appends
-  // --password-store=basic, and helpers/keep-store-choice.cjs, loaded before it, drops that one switch.
+  // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up),
+  // and the storage chosen as a user's start chooses it: Playwright's loader (its own `-r`, first)
+  // appends --password-store=basic, and helpers/keep-store-choice.cjs, the next `-r`, takes it away.
+  const keep = IS_LINUX ? ['-r', KEEP_STORE_CHOICE] : []
   const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
-  const linux = IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${KEEP_STORE_CHOICE}"`.trim() } : {}
-  const app = await electron.launch({ args: [APP_PATH, ...log, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, linux) })
+  const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
   watch(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

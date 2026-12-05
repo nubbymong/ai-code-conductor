@@ -49,10 +49,14 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   (playwright-core lib/server/electron/loader.js) appends Chromium's automation switches to
   every app it launches, among them --password-store=basic (and --use-mock-keychain), so no
   app under Playwright uses a secret service as it stands. The relaunched app, where the
-  password case runs, now loads tests/e2e/helpers/keep-store-choice.cjs through NODE_OPTIONS
-  (before the loader's own -r), which drops that one switch, so its storage is chosen as a
-  user's start chooses it. Its readings also hold the switch as the app sees it and, as the
-  control, what a bare Electron (F21's probe) reads in the same session.
+  password case runs, now names tests/e2e/helpers/keep-store-choice.cjs as a second -r after
+  the loader's own (Electron's default app requires each in order, before the app's main
+  script), which takes that one switch away again, so its storage is chosen as a user's
+  start chooses it. A NODE_OPTIONS --require cannot carry it: Playwright deletes
+  NODE_OPTIONS from the environment it launches Electron with (fourth dispatch, where the
+  app still held password-store=basic and a bare Electron in the same session read
+  gnome_libsecret). Its readings also hold the switch as the app sees it, Chromium's own
+  storage lines and, as the control, what a bare Electron (F21's probe) reads there.
 - The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
   with saved configs) covering the app, so E1's click never landed; the spec now marks it as
   offered in its seed, and closes the app as every isolated app is closed.
