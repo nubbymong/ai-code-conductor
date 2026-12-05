@@ -401,6 +401,22 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     }
   })
 
+  // 2.1.3-beta.30, lane L8 part 1 (item D): the refusal is kept for exactly
+  // the case that cannot be made safe (route.ts, windowsGitBashCli): a CLI
+  // tab whose command is not blank. With no command, or a blank one, a CLI
+  // tab on a Git Bash machine goes through the helper, its CLI started by
+  // itself; so does a Terminal only tab with a command.
+  it('Git Bash: the CLI tab\'s refusal holds only for a command that is not blank', () => {
+    for (const postCommand of [undefined, '', '   ']) {
+      expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, ...(postCommand !== undefined ? { postCommand } : {}) } }), JSON.stringify(postCommand)).toEqual(helper(GIT_BASH))
+      expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, ...(postCommand !== undefined ? { postCommand } : {}) } }), JSON.stringify(postCommand)).toEqual(helper(GIT_BASH))
+    }
+    expect(route({ shellOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual(helper(GIT_BASH))
+    expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual({ via: 'today', why: ROUTE_WHY.windowsGitBashCli })
+    // The same CLI tab with a command on cmd.exe or PowerShell machines goes through the helper.
+    for (const m of [WINDOWS, { ...WINDOWS, outerShell: 'powershell' as const }]) expect(route({ machine: m, ssh: { ...PLAIN, postCommand: 'echo ready' } }), m.outerShell).toEqual(helper(m))
+  })
+
   it('Git Bash: a CLI tab\'s command is refused with a sentence; with none the CLI starts by itself, as on any Windows machine', () => {
     const pre = { command: 'cd /c/work', name: 'Claude Code' }
     expect(() => remoteLaunchSpec(GIT_BASH, CLI, TERMINAL, '~', 100, 30, undefined, pre)).toThrow('its post-connect command would run in Git Bash, the ssh shell of win.lan, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there')
