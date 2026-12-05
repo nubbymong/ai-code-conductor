@@ -62,9 +62,18 @@ function record(id, answer, detail) {
   console.log(`FACT ${id} (${line.leg}): ${answer} | ${oneLine(detail)}`)
 }
 
+/** Set when a fact leaves the machine in a state no later fact can be read
+ *  in (F8's lockdown variable still set): each fact after it is then
+ *  recorded as not measured, with this reason, never with a wrong answer. */
+let stopped = null
+
 /** Measures one fact; a throw is recorded as not measured, never as an answer. */
 async function fact(id, measure) {
   const t0 = Date.now()
+  if (stopped) {
+    record(id, 'not measured', { error: stopped })
+    return
+  }
   try {
     const { answer, detail } = await measure()
     record(id, answer, { ...detail, seconds: Math.round((Date.now() - t0) / 1000) })
@@ -294,8 +303,12 @@ async function f1() {
   const pwOn2223 = await run(std, s(), { port: hosts.passwordPort, password: true })
   const pwOn22 = await run(std, s(), { password: true })
   const second = ok(pwOn2223) && !ok(keyOn2223) && !ok(pwOn22) && ok(keyOn22)
+  // The service as the image had it, read before the set-up added or started
+  // anything ('no sshd service', or its status and start type), then after.
+  const before = setup['F1-server']?.serviceBefore
+  const asFound = typeof before === 'string' ? before : before ? `${before.status}, ${before.startType}` : 'not read'
   return {
-    answer: `${setup['F1-server']?.installedBy ?? 'unknown'}; service ${setup['F1-service']?.status}; ${setup['F1-server']?.sshdV || setup['F1-server']?.sshdFileVersion}; second password-only port: ${second ? 'yes' : 'no'}`,
+    answer: `${setup['F1-server']?.installedBy ?? 'unknown'}; the service as found: ${asFound}; after the set-up: ${setup['F1-service']?.status}; ${setup['F1-server']?.sshdV || setup['F1-server']?.sshdFileVersion}; second password-only port: ${second ? 'yes' : 'no'}`,
     detail: { server: setup['F1-server'], service: setup['F1-service'], keyOn22: brief(keyOn22), keyOn2223: brief(keyOn2223), passwordOn2223: brief(pwOn2223), passwordOn22: brief(pwOn22), sshProgram: setup['ssh-program'] },
   }
 }
@@ -413,20 +426,27 @@ async function f8() {
   const reg = join(WINDIR(), 'System32', 'reg.exe')
   const key = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'
   let machineWide
+  let off
+  let after
   const set = program(reg, ['add', key, '/v', '__PSLockdownPolicy', '/t', 'REG_SZ', '/d', '4', '/f'])
   try {
     machineWide = await run(std, probe())
   } finally {
-    program(reg, ['delete', key, '/v', '__PSLockdownPolicy', '/f'])
+    off = program(reg, ['delete', key, '/v', '__PSLockdownPolicy', '/f'])
+    // Every fact after this one signs in to Windows PowerShell again: were
+    // the machine variable still set, each would run in Constrained Language
+    // mode and answer wrongly. So a new logon must read FullLanguage, or the
+    // measuring stops here and every later fact reads not measured.
+    after = await run(std, probe()).catch((e) => ({ out: Buffer.alloc(0), err: Buffer.from(String(e)), code: null }))
+    if (lang(after) !== 'FullLanguage') stopped = `F8 could not take the machine's __PSLockdownPolicy off again (reg delete exited ${off.code}): a new logon reads ${lang(after)}, not FullLanguage, so no fact after F8 is measured`
   }
-  const after = await run(std, probe())
   const clm = [inProcess, machineWide].find((r) => lang(r) === 'ConstrainedLanguage')
   const rows = clm ? field(clm.out, 'AICC-CLM') : []
   return {
     answer: clm
       ? `the probe reads ConstrainedLanguage first (for the process: ${lang(inProcess)}; for the machine: ${lang(machineWide)}; control ${lang(control)}); .NET calls: ${rows.map((x) => x.split(' ')[0] + (x.includes(' ok') ? ' ok' : ' refused')).join(', ')}; the closing line ${clm.exit ? 'came back' : 'did not come back'}`
       : `the mode could not be set either way (for the process it read ${lang(inProcess)}, for the machine ${lang(machineWide)}; control ${lang(control)})`,
-    detail: { control: lang(control), inProcess: lang(inProcess), machineWide: lang(machineWide), machineVariableSet: set.code, afterTakenOff: lang(after), rows, out: clm ? shown(clm.out, 1500) : null, run: clm ? brief(clm) : brief(inProcess) },
+    detail: { control: lang(control), inProcess: lang(inProcess), machineWide: lang(machineWide), machineVariableSet: set.code, machineVariableOff: off.code, afterTakenOff: lang(after), stopped, rows, out: clm ? shown(clm.out, 1500) : null, run: clm ? brief(clm) : brief(inProcess) },
   }
 }
 
@@ -921,7 +941,8 @@ async function measure() {
   await fact('F16', f16)
   await fact('F22', f22)
   let shells = null
-  try { shells = await perShell() } catch (err) { shells = { error: String(err?.stack ?? err) } }
+  if (stopped) shells = { error: stopped }
+  else try { shells = await perShell() } catch (err) { shells = { error: String(err?.stack ?? err) } }
   const each = (id, key, say) => fact(id, async () => {
     if (shells.error) throw new Error(shells.error)
     return { answer: shellAnswer(shells[key], say), detail: { imageDefaultShell, ...shells[key] } }

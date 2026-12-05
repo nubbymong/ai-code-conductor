@@ -1714,6 +1714,34 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     const answer = /await each\('F4', [\s\S]*?\n/.exec(driver)?.[0] ?? ''
     for (const part of ['the console stream: 4 MiB as base64 lines ${upload(v.base64Lines)}', '64 KiB written before the script read ${upload(v.writtenFirst)}', 'a FileStream for overlapped reads: 4 MiB as base64 lines ${upload(v.overlapped.lines)}', 'a native child: 4 MiB as base64 lines ${upload(v.native)}']) expect(answer, part).toContain(part)
   })
+
+  it('F1 says how the image had its sshd service before the set-up, beside how the set-up left it', () => {
+    // On windows-11-arm the image had no sshd service; the first answer read
+    // only the state after the set-up had added and started one ("Running").
+    const driver = read(FACTS_DRIVER)
+    const f1 = /async function f1\(\)[\s\S]*?\n\}\n/.exec(driver)?.[0] ?? ''
+    expect(f1).toContain("const before = setup['F1-server']?.serviceBefore")
+    expect(f1).toContain("const asFound = typeof before === 'string' ? before : before ? `${before.status}, ${before.startType}` : 'not read'")
+    expect(f1).toContain("the service as found: ${asFound}; after the set-up: ${setup['F1-service']?.status}")
+    expect(f1).not.toMatch(/; service \$\{setup\['F1-service'\]/)
+    // The set-up reads it before it adds or starts anything.
+    const setup = read(FACTS_SETUP)
+    expect(setup).toContain("$f1.serviceBefore = if ($before) { [ordered]@{ status = \"$($before.Status)\"; startType = \"$($before.StartType)\" } } else { 'no sshd service' }")
+  })
+
+  it('F8 stops the measuring when a new logon is not back in FullLanguage after its machine variable is taken off, so no later fact answers wrongly', () => {
+    const driver = read(FACTS_DRIVER)
+    // Taken off, and checked by a new logon, whatever the machine-wide probe did.
+    expect(driver).toMatch(/\} finally \{\s*off = program\(reg, \['delete', key, '\/v', '__PSLockdownPolicy', '\/f'\]\)[\s\S]*?after = await run\(std, probe\(\)\)\.catch\([\s\S]*?if \(lang\(after\) !== 'FullLanguage'\) stopped = `[^`]*`\s*\}/)
+    // Each fact after that reads not measured, with the reason, before any measuring.
+    expect(driver).toMatch(/async function fact\(id, measure\) \{\s*const t0 = Date\.now\(\)\s*if \(stopped\) \{\s*record\(id, 'not measured', \{ error: stopped \}\)\s*return\s*\}\s*try \{/)
+    // The rounds under each outer shell are not started at all.
+    expect(driver).toContain('if (stopped) shells = { error: stopped }\n  else try { shells = await perShell() }')
+    // F8 is measured before every fact that signs in again after it.
+    const order = [...driver.matchAll(/await fact\('([\w.]+)'/g)].map((m) => m[1])
+    expect(order.indexOf('F8')).toBeGreaterThan(-1)
+    expect(driver.indexOf("await fact('F8', f8)")).toBeLessThan(driver.indexOf('shells = await perShell()'))
+  })
 })
 
 // Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
