@@ -112,7 +112,7 @@ describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names i
     // 2.1.3-beta.29 (plan section 5.7, step L5.4): arm64 Linux on GitHub's own arm64 runner, built natively.
     expect(legs().find((e) => e.leg === 'linux-arm64')).toMatchObject({ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-musl', arch: 'aarch64' })
     // From step L5.6 the Mac host legs are a job of their own beside it (its own pins below).
-    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e', 'remote-helper-e2e-macos'])
+    expect(Object.entries(ci.jobs).filter(([, j]) => String(j.name ?? '').startsWith('Remote helper e2e')).map(([id]) => id)).toEqual(['remote-helper-e2e', 'remote-helper-e2e-macos', 'remote-helper-e2e-windows'])
   })
 
   it('names, in each leg, a runner, a Rust target, the dev folder of its row of the helper table, and that row', () => {
@@ -991,10 +991,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(mac.needs).toBeUndefined()
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-macos'))).toBe(false)
     expect(mac['continue-on-error']).toBeUndefined()
-    // Placed directly after the Linux job and before the Helper job (plan section 7.5).
+    // Placed directly after the Linux job (plan section 7.5); the Windows job comes next (plan 2.1.3-beta.30, step L7.2), then the Helper job.
     const ids = Object.keys(ci.jobs)
     expect(ids.indexOf('remote-helper-e2e-macos')).toBe(ids.indexOf('remote-helper-e2e') + 1)
-    expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
+    expect(ids.indexOf('remote-helper-e2e-windows')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
+    expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-windows') + 1)
     expect(mac['timeout-minutes']).toBe(40)
     for (const s of mac.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
@@ -1677,5 +1678,147 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     const setup = read(FACTS_SETUP)
     expect(setup).toContain('$psi.UserName = $Account.user')
     expect(setup).not.toMatch(/\$Account\.name\b/)
+  })
+})
+
+// Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+// Windows host legs, a job of their own on the same dispatch as the Linux and
+// macOS jobs. Its first part sets each runner up as a Windows host and proves
+// the sign-ins with a trivial script per account; no helper is connected yet.
+const win = ci.jobs['remote-helper-e2e-windows']
+const winLegs = (): Entry[] => win?.strategy?.matrix?.include ?? []
+const winStep = (start: string): Step => {
+  const s = win.steps.find((x) => String(x.name ?? '').startsWith(start))
+  expect(s, `no step named "${start}..."`).toBeDefined()
+  return s as Step
+}
+const WIN_OUT = '${{ runner.temp }}/remote-helper-e2e'
+
+describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-beta.30, step L7.2)', () => {
+  it('starts exactly when the Linux job does, and is none of the required checks, needed by no job, nor in release.yml or the release gate', () => {
+    expect(win, 'ci.yml has no `remote-helper-e2e-windows` job').toBeDefined()
+    expect(win.if).toBe(job.if)
+    for (const action of ci.on.pull_request.types) expect(evalIf(win.if, pr(action, action === 'labeled' || action === 'unlabeled' ? 'ci-run' : undefined)), `pull_request ${action}`).toBe(false)
+    expect(evalIf(win.if, push())).toBe(false)
+    expect(evalIf(win.if, dispatch({ remote_helper_e2e: true }))).toBe(true)
+    expect(evalIf(win.if, dispatch({ remote_helper_e2e: false }))).toBe(false)
+    expect(evalIf(win.if, dispatch({ remote_host_facts: true }))).toBe(false)
+    expect(String(win.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
+    for (const e of winLegs()) {
+      const leg = String(win.name).replace('${{ matrix.leg }}', e.leg)
+      expect(REQUIRED_CHECKS).not.toContain(leg)
+      expect(leg.startsWith('Test (')).toBe(false)
+      expect(TEST_JOB_RE.test(leg)).toBe(false)
+    }
+    expect(win.needs).toBeUndefined()
+    expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-windows'))).toBe(false)
+    expect(win['continue-on-error']).toBeUndefined()
+    expect(win['timeout-minutes']).toBe(40)
+    for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    // The one input names it (plan section 5: one dispatch input for all legs).
+    expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
+    // Placed directly after the macOS job and before the Helper job.
+    const ids = Object.keys(ci.jobs)
+    expect(ids.indexOf('remote-helper-e2e-windows')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
+    expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-windows') + 1)
+  })
+
+  it('runs one entry per Windows system, each on its own runner, named by its row, the host\'s own answer and its Rust target', () => {
+    expect(win['runs-on']).toBe('${{ matrix.runner }}')
+    expect(win.strategy?.['fail-fast']).toBe(false)
+    expect(Object.keys(win.strategy?.matrix ?? {})).toEqual(['include'])
+    expect(winLegs()).toEqual([
+      { leg: 'windows-x64', runner: 'windows-2025', row: 'windows-x64', arch: 'AMD64', target: 'x86_64-pc-windows-msvc' },
+      { leg: 'windows-arm64', runner: 'windows-11-arm', row: 'windows-arm64', arch: 'ARM64', target: 'aarch64-pc-windows-msvc' },
+    ])
+    expect(win.env).toEqual({ REMOTE_HELPER_ROW: '${{ matrix.row }}', REMOTE_HELPER_ARCH: '${{ matrix.arch }}', REMOTE_HELPER_TARGET: '${{ matrix.target }}', CARGO_TERM_COLOR: 'never', CARGO_INCREMENTAL: '0' })
+  })
+
+  it('only reads: read permissions, no secret, a checkout that leaves no token, actions pinned by commit, no expression in a shell line', () => {
+    expect(win.permissions).toEqual({ contents: 'read' })
+    expect(JSON.stringify(win)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+    const checkout = win.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+    expect(checkout?.with).toEqual({ 'persist-credentials': false })
+    for (const u of win.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    for (const s of win.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+    expect(JSON.stringify(win.env ?? {})).not.toContain('runner.')
+  })
+
+  it('builds the helper and the fake CLI with the lock file (a debug build: nothing is packaged), then sets the runner up with the shared script', () => {
+    const order = ['Install dependencies', 'Install the pinned Rust toolchain', 'Build the helper and the fake CLI (debug)', 'Set up the localhost sshd', "Resolve this runner's Claude Code package", 'Install Claude Code 2.1.332 into its own prefix', 'Locate the installed Claude Code', 'Put the fake CLI and the stand-in Codex', 'Sign in as each account', 'Keep the sshd log', 'List the set-up readings', 'Upload the two programs and the readings']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(win.steps[win.steps.length - 1]).toBe(winStep('Upload the two programs and the readings'))
+    const build = winStep('Build the helper and the fake CLI (debug)')
+    expect(build['working-directory']).toBe('helper')
+    expect(String(build.run)).toContain('cargo build --locked --bin aicc-helper --bin aicc-fake-cli\n')
+    expect(JSON.stringify(win.steps)).not.toMatch(/--release|check-pe-imports|write-helper-manifest/)
+    const setup = winStep('Set up the localhost sshd')
+    expect(setup.shell).toBe('powershell')
+    expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW")
+    expect(setup.env).toEqual({ REMOTE_HELPER_OUT: WIN_OUT })
+    // No helper is connected in this part, and no live check runs yet.
+    expect(win.steps.some((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? '')))).toBe(false)
+  })
+
+  it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {
+    const install = winStep('Install Claude Code 2.1.332 into its own prefix')
+    const linux = step('Install Claude Code 2.1.332 into its own prefix')
+    expect(install.run).toBe(linux.run)
+    expect(install.env).toMatchObject({ CLAUDE_VERSION: '2.1.332', CLAUDE_PACKAGE: '${{ steps.claudepkg.outputs.package }}', PREFIX: 'C:\\aicc-e2e\\claude' })
+    expect(String(install.run)).toContain('--ignore-scripts')
+    expect(winStep('Locate the installed Claude Code').env).toEqual({ CLAUDE_PACKAGE: '${{ steps.claudepkg.outputs.package }}', PREFIX: 'C:\\aicc-e2e\\claude' })
+  })
+
+  it('puts the fake CLI as claude.exe and the stand-in Codex as a shim in one folder every account can read, and nothing of the runner\'s own temp folder', () => {
+    const put = String(winStep('Put the fake CLI and the stand-in Codex').run)
+    expect(winStep('Put the fake CLI and the stand-in Codex').shell).toBe('pwsh')
+    expect(put).toContain("Copy-Item -LiteralPath helper/target/debug/aicc-fake-cli.exe -Destination (Join-Path $bin 'claude.exe')")
+    expect(put).toContain("Copy-Item -LiteralPath helper/probes/pv-codex-stand-in.cjs -Destination (Join-Path $bin 'pv-codex-stand-in.cjs')")
+    expect(put).toContain("[IO.File]::WriteAllText((Join-Path $bin 'codex.cmd'), $shim")
+    expect(put).toContain("& icacls.exe $root /grant '*S-1-5-32-545:(OI)(CI)RX' /T /Q")
+    expect(put).not.toMatch(/RUNNER_TEMP|runner\.temp/)
+  })
+
+  it('signs in as each account with the accounts script, gives each throwaway account its Path and the model stand-in\'s loopback address, and checks the real Claude Code\'s version', () => {
+    const sign = winStep('Sign in as each account')
+    expect(sign.shell).toBe('pwsh')
+    expect(String(sign.run).trim()).toBe('node tests/live/windows-host-accounts.mjs')
+    expect(sign.if).toBeUndefined()
+    expect(Object.keys(sign.env ?? {}).sort()).toEqual(['ACCOUNT_BIN', 'ACCOUNT_COMMANDS', 'ACCOUNT_REAL_CLAUDE', 'ACCOUNT_REAL_VERSION', 'ACCOUNT_VARIABLES', 'REMOTE_HELPER_OUT'])
+    expect(sign.env?.REMOTE_HELPER_OUT).toBe(WIN_OUT)
+    expect(sign.env?.ACCOUNT_BIN).toBe('C:\\aicc-e2e\\bin')
+    const vars = JSON.parse(String(sign.env?.ACCOUNT_VARIABLES)) as Record<string, string>
+    expect(Object.keys(vars)).toEqual(['ANTHROPIC_BASE_URL'])
+    expect(vars.ANTHROPIC_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    const commands = JSON.parse(String(sign.env?.ACCOUNT_COMMANDS)) as Array<{ command: string }>
+    expect(commands.map((c) => c.command)).toEqual(['claude', 'codex'])
+    expect(sign.env?.ACCOUNT_REAL_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
+    expect(sign.env?.ACCOUNT_REAL_VERSION).toBe(winStep('Install Claude Code 2.1.332 into its own prefix').env?.CLAUDE_VERSION)
+    // The script hands the askpass stand-in a password file's path, and reads none itself.
+    const accounts = read('tests/live/windows-host-accounts.mjs')
+    expect(accounts).not.toMatch(/readFileSync\([^)]*passwordFile/)
+    expect(accounts).toContain("askpassEnv(ASKPASS, a.passwordFile, join(ASK_DIR, 'prompts.jsonl'))")
+    // The administrator account (the runner's own) signs in, and none of its variables is changed.
+    expect(accounts).toContain("if (a.role === 'administrator') continue")
+    // Every tagged line it writes carries a value (the C1 module's `field` reads `<tag> <value>` only).
+    expect(accounts).not.toMatch(/WriteLine\('AICC-[A-Z0-9-]+'\)/)
+    // A logon's Path is the machine's, then the account's own: the folder is
+    // required on it and each command found in it, never first on it.
+    expect(accounts).toContain('if (pathAt < 0) bad.push(')
+    expect(accounts).not.toMatch(/PATH-FIRST/)
+  })
+
+  it('keeps the readings: the sshd log and the summary whatever happened, and the upload last, each leg under its own name', () => {
+    expect(winStep('Keep the sshd log').if).toBe('always()')
+    const summary = winStep('List the set-up readings')
+    expect(summary.if).toBe('always()')
+    expect(String(summary.run)).toContain('$env:GITHUB_STEP_SUMMARY')
+    expect(String(summary.run)).toContain("'ssh-program'")
+    expect(String(summary.run)).toContain("'F1-server'")
+    const upload = winStep('Upload the two programs and the readings')
+    expect(upload.if).toBe('always()')
+    expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
+    expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT])
   })
 })

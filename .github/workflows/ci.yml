@@ -84,7 +84,7 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job runs the device and folder checks on each entry, and takes the keychain readings and runs the restart check on its macos-arm64 entry; each leg uploads its readings'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, remote-helper-e2e-macos, one per Mac host system, and remote-helper-e2e-windows, one per Windows host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job runs the device and folder checks on each entry, and takes the keychain readings and runs the restart check on its macos-arm64 entry; the Windows job sets each runner up as a Windows host and signs in as each of its accounts (plan 2.1.3-beta.30, step L7.2); each leg uploads its readings'
         type: boolean
         required: false
         default: false
@@ -3364,6 +3364,195 @@ jobs:
           name: remote-helper-e2e-${{ matrix.leg }}
           path: |
             helper/target/remote-helper-e2e
+            ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+  # Windows host legs, one entry per Windows system, started by the same
+  # dispatch input as the Linux and macOS jobs. Its first part sets each
+  # runner up as a Windows host is set up for the checks the later steps add:
+  # the shared set-up (tests/live/windows-host-setup.ps1: a localhost sshd
+  # with a config the script writes, the throwaway standard account whose key
+  # a Match User rule names, the three accounts of fact F16, the runner's own
+  # administrator account through administrators_authorized_keys, a second
+  # port where only a password signs in, the machine's Windows PowerShell
+  # policy Restricted), the fake CLI as an .exe and the stand-in Codex as a
+  # shim on each throwaway account's own Path, the real Claude Code 2.1.332
+  # from npm where every account can run it, and the model stand-in's
+  # address as each account's own variable. A trivial script per account
+  # (tests/live/windows-host-accounts.mjs) proves the sshd, the sign-ins and
+  # the key paths; no helper is connected yet. The readings name the ssh.exe
+  # the app would take (the first on PATH) and the OpenSSH server's version.
+  remote-helper-e2e-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: windows-x64
+            runner: windows-2025
+            row: windows-x64
+            arch: AMD64
+            target: x86_64-pc-windows-msvc
+          - leg: windows-arm64
+            runner: windows-11-arm
+            row: windows-arm64
+            arch: ARM64
+            target: aarch64-pc-windows-msvc
+    env:
+      # The leg, for the live files (tests/live/host-tools.ts), as on the
+      # Linux and macOS jobs; arch is the host's PROCESSOR_ARCHITECTURE.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the helper and the fake CLI (debug) with the lock file
+        shell: bash
+        working-directory: helper
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin aicc-helper --bin aicc-fake-cli
+          ./target/debug/aicc-helper.exe version
+
+      # Windows PowerShell 5.1, as the set-up script is written for it.
+      - name: Set up the localhost sshd, the throwaway accounts and the Restricted policy
+        shell: powershell
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: '& .\tests\live\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW'
+
+      # As the Linux job installs it: from its platform package, scripts off,
+      # into a prefix of its own, here one every account can read.
+      - name: Resolve this runner's Claude Code package
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code 2.1.332 into its own prefix
+        shell: bash
+        env:
+          CLAUDE_VERSION: '2.1.332'
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: C:\aicc-e2e\claude
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-claude-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        id: claudebin
+        shell: bash
+        env:
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: C:\aicc-e2e\claude
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      # The fake CLI as claude.exe and the stand-in Codex as codex.cmd (a shim
+      # that runs it with a copy of this Node), in a folder each throwaway
+      # account puts first on its own Path in the next step; the folder
+      # every account can read, the runner's own temp folder not.
+      - name: Put the fake CLI and the stand-in Codex where every account can run them
+        shell: pwsh
+        run: |
+          $root = 'C:\aicc-e2e'
+          $bin = Join-Path $root 'bin'
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          Copy-Item -LiteralPath helper/target/debug/aicc-fake-cli.exe -Destination (Join-Path $bin 'claude.exe')
+          Copy-Item -LiteralPath (Get-Command -Name node -CommandType Application | Select-Object -First 1).Source -Destination (Join-Path $bin 'node.exe')
+          Copy-Item -LiteralPath helper/probes/pv-codex-stand-in.cjs -Destination (Join-Path $bin 'pv-codex-stand-in.cjs')
+          $shim = '@"' + (Join-Path $bin 'node.exe') + '" "' + (Join-Path $bin 'pv-codex-stand-in.cjs') + '" %*'
+          [IO.File]::WriteAllText((Join-Path $bin 'codex.cmd'), $shim + "`r`n", [Text.Encoding]::ASCII)
+          & icacls.exe $root /grant '*S-1-5-32-545:(OI)(CI)RX' /T /Q
+          if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
+          Get-ChildItem -LiteralPath $bin | ForEach-Object { $_.Name }
+
+      # Each account by key with a trivial script in the plan's C1 wrapper;
+      # then each throwaway account's own Path and variables (the model
+      # stand-in's address: fact F17, C11), read back in a second sign-in
+      # with the two CLIs found on that Path; the standard account on the
+      # password-only port; the real Claude Code's version. An account of
+      # fact F16 that does not sign in is a warning: the readings name it.
+      - name: Sign in as each account, and give each throwaway account its Path and variables
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          ACCOUNT_BIN: C:\aicc-e2e\bin
+          ACCOUNT_VARIABLES: '{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47821"}'
+          ACCOUNT_COMMANDS: '[{"command":"claude","args":[],"expect":"FAKE-CLI READY"},{"command":"codex","args":["--version"],"expect":"codex-cli 0.157.1"}]'
+          ACCOUNT_REAL_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          ACCOUNT_REAL_VERSION: '2.1.332'
+        run: node tests/live/windows-host-accounts.mjs
+
+      - name: Keep the sshd log beside the readings
+        if: always()
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          $logs = Join-Path $env:ProgramData 'ssh\logs'
+          if (Test-Path -LiteralPath $logs) {
+            $to = Join-Path $env:REMOTE_HELPER_OUT 'sshd-logs'
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
+          }
+
+      - name: List the set-up readings in the leg's summary
+        if: always()
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          $lines = @("### Remote helper e2e ($env:REMOTE_HELPER_ROW): the Windows host set-up (plan 2.1.3-beta.30, step L7.2)", '')
+          $setup = Join-Path $env:REMOTE_HELPER_OUT 'setup.json'
+          if (Test-Path -LiteralPath $setup) {
+            $s = Get-Content -Raw -LiteralPath $setup | ConvertFrom-Json
+            $lines += "- OpenSSH server: $($s.'F1-server'.sshdV) ($($s.'F1-server'.installedBy))"
+            $lines += "- the ssh.exe first on PATH (the one the app takes): $($s.'ssh-program'.first), $($s.'ssh-program'.version)"
+            $lines += "- the machine's Windows PowerShell policy: $($s.'F15-policy'.after -join ', ')"
+          } else { $lines += '- no set-up readings: the set-up did not run to its end' }
+          $acc = Join-Path $env:REMOTE_HELPER_OUT 'accounts.json'
+          if (Test-Path -LiteralPath $acc) {
+            $a = Get-Content -Raw -LiteralPath $acc | ConvertFrom-Json
+            foreach ($p in $a.results.PSObject.Properties) { $lines += "- $($p.Name): $($p.Value | ConvertTo-Json -Compress -Depth 6)" }
+            foreach ($w in $a.warnings) { $lines += "- warning: $w" }
+            foreach ($e in $a.problems) { $lines += "- PROBLEM: $e" }
+          } else { $lines += '- no account readings: the sign-in step did not run to its end' }
+          $lines += '- not run on this leg yet: the live checks (steps L7.3 to L7.9 add them)'
+          $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Upload the two programs and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-${{ matrix.leg }}
+          path: |
+            helper/target/debug/aicc-helper.exe
+            helper/target/debug/aicc-fake-cli.exe
             ${{ runner.temp }}/remote-helper-e2e
           if-no-files-found: warn
           retention-days: 14
