@@ -185,6 +185,20 @@ describe('the program: where the machine\'s Check found Codex, of a version this
     expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: '/usr/bin/codex', version: null } })).toThrow(/version of Codex on its machine did not read/)
     expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: '/usr/bin/codex', version: '0.100.0' } })).toThrow(/older than this app runs .*update Codex there/)
   })
+
+  // 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): a Windows machine's Check
+  // looks on its logon's Path and in the usual install folders, and finds a
+  // drive path; the sentence says where it looked, and a POSIX one's as before.
+  it('a Windows machine: a drive path is the path found, and where its Check looked is named as it looked there', () => {
+    const WINDOWS: RemoteLaunchMachine = { home: 'C:\\Users\\dev', user: 'dev', claudePath: null, flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' } }
+    expect(codexRemoteProgram(WINDOWS)).toBe('C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd')
+    // Its probe reads no version yet: refused for that, not as not found.
+    expect(() => codexRemoteProgram({ ...WINDOWS, codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: null } })).toThrow(/^the version of Codex on its machine did not read at its last Check$/)
+    for (const codex of [undefined, { path: '/usr/bin/codex', version: '0.157.1' }, { path: 'codex.cmd', version: '0.157.1' }]) {
+      expect(() => codexRemoteProgram({ ...WINDOWS, codex }), JSON.stringify(codex)).toThrow(/^Codex was not found on its machine at its last Check \(not on its Path or in the usual places there\); install Codex there$/)
+    }
+    expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: 'C:\\x\\codex.exe', version: '0.157.1' } })).toThrow(/^Codex was not found on its machine at its last Check \(not on the PATH of its login shell there\); install Codex there$/)
+  })
 })
 
 describe('the hooks: the helper\'s hook mode, one command for every tab', () => {

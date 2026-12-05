@@ -59,6 +59,7 @@ import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/accoun
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
+import { remoteCliNotFoundWhere } from '../types'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { UsageBucket } from '../../../shared/usage-types'
 
@@ -68,10 +69,12 @@ import type { UsageBucket } from '../../../shared/usage-types'
  *  machine whose Check found no Claude Code is refused here, saying what
  *  mends it, as Codex's launch refuses one with no Codex (it used to be
  *  started at a guessed path, /usr/local/bin/claude, which such a Check could
- *  not pass with). Throws. */
-export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath'>): string {
+ *  not pass with). Throws. 2.1.3-beta.30 (L5's hand-off 3): on a Windows
+ *  machine the sentence names where its Check looked there
+ *  (remoteCliNotFoundWhere). */
+export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath' | 'flavour'>): string {
   if (typeof m.claudePath !== 'string' || m.claudePath === '') {
-    throw new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there')
+    throw new Error(`Claude Code was not found on its machine at its last Check (${remoteCliNotFoundWhere(m)}); install Claude Code there`)
   }
   return m.claudePath
 }

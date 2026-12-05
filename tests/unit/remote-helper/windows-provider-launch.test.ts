@@ -6,7 +6,7 @@
  * helper commands core gives a Windows record.
  */
 import { describe, it, expect } from 'vitest'
-import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
+import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteProgram, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
 import { HELPER_HOOK_KINDS, checkLaunch } from '../../../src/main/session-helper/protocol'
 import { remoteHelperCommands, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -85,5 +85,21 @@ describe('L6.3: the session\'s files on a Windows machine, named as Claude Code 
   it('a POSIX machine\'s session files are named as before', () => {
     const posix = remoteHelperCommands(POSIX, SID)
     expect(claudeRemoteLaunch.launch(OPTIONS, POSIX, posix, []).args.slice(0, 4)).toEqual(['--settings', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/settings.json`, '--mcp-config', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/mcp.json`])
+  })
+})
+
+// 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): the note of a tab whose
+// machine's Check found no Claude Code names where that Check looked: on a
+// Windows machine, its logon's Path and the usual install folders.
+describe('a Windows machine with no Claude Code found: the sentence names where its Check looked there', () => {
+  it('its Path or the usual places on a Windows record, through the provider\'s launch; the PATH of its login shell elsewhere, as before', () => {
+    const none = { ...WINDOWS, claudePath: null }
+    const helper = remoteHelperCommands(WINDOWS, SID)
+    const options: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
+    const WIN = 'Claude Code was not found on its machine at its last Check (not on its Path or in the usual places there); install Claude Code there'
+    expect(() => claudeRemoteProgram(none)).toThrow(new Error(WIN))
+    expect(() => claudeRemoteLaunch.launch(options, none, helper, [])).toThrow(new Error(WIN))
+    expect(() => claudeRemoteProgram({ ...POSIX, claudePath: null })).toThrow(new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'))
+    expect(claudeRemoteProgram(WINDOWS)).toBe(WINDOWS.claudePath)
   })
 })
