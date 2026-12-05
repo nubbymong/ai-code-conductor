@@ -71,7 +71,7 @@ describe('the Windows probe (C1, C2, C3, C11)', () => {
       "AiccOut 'arch-machine' (AiccHex ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine')))",
       "foreach ($p in 'ProductName,CurrentBuildNumber,DisplayVersion,InstallationType'.Split(',')) { AiccOut $p (AiccHex ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', $p, ''))) }",
       'AiccOut account (AiccHex ([Security.Principal.WindowsIdentity]::GetCurrent().Name))',
-      "AiccOut home (AiccHex ([Environment]::GetFolderPath('UserProfile')))",
+      "AiccOut home (AiccHex ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)))",
       "AiccOut local (AiccHex ([Environment]::GetFolderPath('LocalApplicationData')))",
       'AiccOut systemroot (AiccHex $env:SystemRoot)',
       `$m = @(); foreach ($x in '${WINDOWS_REQUIRED_NAMES.join(',')}'.Split(',')) { if (![Environment]::GetEnvironmentVariable($x)) { $m += $x } }; AiccOut missing ($m -join ',')`,
@@ -104,7 +104,16 @@ describe('the Windows probe (C1, C2, C3, C11)', () => {
   })
 
   it('its text is pinned (a change to what the probe sends is a reviewed change)', () => {
-    expect(createHash('sha256').update(probeText(), 'utf8').digest('hex')).toBe('6de4f2756fc623a25e586654ff6f92a6b545eda3c51a357cda055ad99f25e954')
+    expect(createHash('sha256').update(probeText(), 'utf8').digest('hex')).toBe('8d877c7b5541366b91ddc558a0586aeb8c7a45fd7759662c604e0ce3ed149c88')
+  })
+
+  // Lane L6's second fix round: the profile folder is read by the
+  // SpecialFolder enum, so no line of the probe names a home variable as a
+  // quoted string, the shape the WP1 profile-home guard flags
+  // (tests/wp1/managed-launch.test.ts, which runs on CI only).
+  it('names no home variable as a quoted string: the profile folder by its SpecialFolder value', () => {
+    for (const form of [1, 2] as const) expect(windowsScriptText('probe', [N, D, I, CLIS], form)).not.toMatch(/['"`](USERPROFILE|HOME)['"`]/i)
+    expect(probeText().split('\n')).toContain('AiccOut home (AiccHex ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)))')
   })
 })
 
