@@ -1859,6 +1859,9 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(file).toContain('checkTarget(String(hosts.host), ')
     expect(file).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
     expect(file).toContain('if (LEG.row) {')
+    // The row's system by equality, as plan C8 selects a row: no case folded away.
+    expect(file).toContain("expect(row.os).toBe('Windows')")
+    expect(file).not.toMatch(/row\.os\)?\)\.toMatch\(/)
     expect(file).not.toMatch(/\.(?:skip|skipIf|todo|only)\(/)
     for (const id of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E11', 'E12']) expect(file).toContain(`{ id: '${id}', what: `)
     // The summary names each scenario not run yet, from the file's readings.

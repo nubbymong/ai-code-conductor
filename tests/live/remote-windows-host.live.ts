@@ -167,7 +167,8 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
     const row = LEG.row
     it('3. the leg\'s row is a Windows row of the helper table that takes the host\'s answer (plan steps L1 and L3)', () => {
       expect(row.id).toBe(LEG.id)
-      expect(String(row.os)).toMatch(/^windows$/i)
+      // By equality, as plan C8 selects a row (L1's HostSystem names it 'Windows').
+      expect(row.os).toBe('Windows')
       expect(row.arches).toContain(LEG.arch)
     })
   } else {
