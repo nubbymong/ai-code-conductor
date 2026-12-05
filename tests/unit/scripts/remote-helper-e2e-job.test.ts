@@ -1745,7 +1745,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
   })
 
   it('builds the helper and the fake CLI with the lock file (a debug build: nothing is packaged), then sets the runner up with the shared script', () => {
-    const order = ['Install dependencies', 'Install the pinned Rust toolchain', 'Build the helper and the fake CLI (debug)', 'Set up the localhost sshd', "Resolve this runner's Claude Code package", 'Install Claude Code 2.1.332 into its own prefix', 'Locate the installed Claude Code', 'Put the fake CLI and the stand-in Codex', 'Sign in as each account', 'Keep the sshd log', 'List the set-up readings', 'Upload the two programs and the readings']
+    const order = ['Install dependencies', 'Install the pinned Rust toolchain', 'Build the helper and the fake CLI (debug)', 'Set up the localhost sshd', "Resolve this runner's Claude Code package", 'Install Claude Code 2.1.332 into its own prefix', 'Locate the installed Claude Code', 'Put the fake CLI and the stand-in Codex', 'Sign in as each account', 'Run the Windows host live file', 'Fail the Windows host live file', 'Keep the sshd log', 'List the set-up readings', 'Upload the two programs and the readings']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual([...at].sort((a, b) => a - b))
     expect(win.steps[win.steps.length - 1]).toBe(winStep('Upload the two programs and the readings'))
@@ -1757,8 +1757,34 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(setup.shell).toBe('powershell')
     expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW")
     expect(setup.env).toEqual({ REMOTE_HELPER_OUT: WIN_OUT })
-    // No helper is connected in this part, and no live check runs yet.
-    expect(win.steps.some((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? '')))).toBe(false)
+    // No helper is connected in this part: the one live file is the legs' own (step L7.3).
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file'])
+  })
+
+  it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
+    const live = winStep('Run the Windows host live file')
+    expect(live.if).toBe('${{ !cancelled() }}')
+    expect(live.shell).toBe('pwsh')
+    expect(live.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT })
+    expect(String(live.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"')
+    const ran = winStep('Fail the Windows host live file')
+    expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
+    expect(ran.if).toBe('${{ !cancelled() }}')
+    expect(ran.shell).toBe('pwsh')
+    expect(ran.env).toEqual({ REPORT: `${WIN_OUT}/vitest-windows-host.json` })
+    expect(String(ran.run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    // The file reads its Windows leg, refuses any host but the runner's own,
+    // and registers the row's check only once the helper table has the row:
+    // a skipped test would read as one that did not pass (vitest-ran.mjs).
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain('const LEG = windowsLegOf()')
+    expect(file).toContain('checkTarget(String(hosts.host), ')
+    expect(file).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
+    expect(file).toContain('if (LEG.row) {')
+    expect(file).not.toMatch(/\.(?:skip|skipIf|todo|only)\(/)
+    for (const id of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E11', 'E12']) expect(file).toContain(`{ id: '${id}', what: `)
+    // The summary names each scenario not run yet, from the file's readings.
+    expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings.json'")
   })
 
   it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {

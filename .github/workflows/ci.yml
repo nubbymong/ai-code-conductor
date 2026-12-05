@@ -3384,6 +3384,9 @@ jobs:
   # (tests/live/windows-host-accounts.mjs) proves the sshd, the sign-ins and
   # the key paths; no helper is connected yet. The readings name the ssh.exe
   # the app would take (the first on PATH) and the OpenSSH server's version.
+  # From step L7.3 it runs the legs' own live file
+  # (tests/live/remote-windows-host.live.ts), to which steps L7.4 and L7.8
+  # add #519's scenarios.
   remote-helper-e2e-windows:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
@@ -3508,6 +3511,29 @@ jobs:
           ACCOUNT_REAL_VERSION: '2.1.332'
         run: node tests/live/windows-host-accounts.mjs
 
+      # Step L7.3: the Windows legs' own live file. Today it proves the leg
+      # (each account by key, the host's architecture answer) and the
+      # Windows host tools of tests/live/host-tools.ts over ssh in the C1
+      # wrapper, and the leg's row once the helper table has it; steps L7.4
+      # and L7.8 add #519's scenarios to it as the Windows host of steps L5
+      # and L6 can run them, and its readings name each one not run yet.
+      # PowerShell 7 rather than bash: a bash step puts Git's own ssh first
+      # on PATH, and the legs are about the system's OpenSSH client.
+      - name: Run the Windows host live file
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"
+
+      - name: Fail the Windows host live file when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       - name: Keep the sshd log beside the readings
         if: always()
         shell: pwsh
@@ -3542,7 +3568,12 @@ jobs:
             foreach ($w in $a.warnings) { $lines += "- warning: $w" }
             foreach ($e in $a.problems) { $lines += "- PROBLEM: $e" }
           } else { $lines += '- no account readings: the sign-in step did not run to its end' }
-          $lines += '- not run on this leg yet: the live checks (steps L7.3 to L7.9 add them)'
+          $live = Join-Path $env:REMOTE_HELPER_OUT 'windows-host-readings.json'
+          if (Test-Path -LiteralPath $live) {
+            $r = Get-Content -Raw -LiteralPath $live | ConvertFrom-Json
+            if ($r.row) { $lines += "- the leg's row: $($r.row)" }
+            foreach ($n in $r.notRunYet) { $lines += "- $n" }
+          } else { $lines += '- no live file readings: the Windows host live file did not run to its end' }
           $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload the two programs and the readings
