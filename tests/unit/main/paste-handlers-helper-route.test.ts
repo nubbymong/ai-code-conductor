@@ -3,13 +3,13 @@
 // tab through the session helper reaches the remote helper's open tab
 // (remoteTabPaste) and the session input module's one door, with the
 // picture this computer's clipboard holds, or a copied image file's; a tab
-// on the old SSH path still gets today's request by file name (Q9). The
-// route is told the app's own platform: on a macOS or Linux app it says
-// image paste is not available yet (plan s4: the remote route from there
-// comes in 2.1.3-beta.23).
+// on the old SSH path still gets today's request by file name (Q9). From
+// 2.1.3-beta.30 (planning #491, plan step L2.3) the same on an app on macOS
+// or Linux (until then the route was told the app's platform, and there it
+// said image paste was not available yet).
 // Mutants this must catch: the route not registered (the helper tab then got
-// the old path's request, as before phase 5); the route told Windows
-// whatever the app runs on.
+// the old path's request, as before phase 5); a rule by the app's system
+// put back.
 // Red on 7e068f5e on macOS and Linux only: the saved picture's path here was
 // Windows-shaped, which the module's basename there does not split, so the
 // request named the whole path; it is now built in the shape of the OS the
@@ -67,7 +67,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 
 const { registerPasteHandlers } = await import('../../../src/main/ipc/paste-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const { PASTE_NOTES, PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
 
 let dir = ''
 const PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -113,14 +113,18 @@ describe('the paste channel registers the helper tab\'s route', () => {
     expect(h.door).toEqual([{ id: 'h1', key: '\u0016', sentence: null }])
   })
 
-  it('on a macOS or Linux app: not available yet, nothing sent by file.put, nothing typed', async () => {
+  // Red before the change: each answered "not available yet" and sent nothing.
+  it('on a macOS or Linux app, the same: the clipboard\'s picture to the machine, then the key through the door; an old-path tab still gets its request', async () => {
     for (const p of ['darwin', 'linux'] as const) {
       runsOn(p)
+      h.puts = []
+      h.door = []
       registerPasteHandlers(() => null)
-      expect(await press('h1'), p).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+      expect(await press('h1'), p).toEqual({ outcome: 'sent' })
+      expect(h.puts, p).toEqual([{ id: 'h1', bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), kind: 'png' }])
+      expect(h.door, p).toEqual([{ id: 'h1', key: '\u0016', sentence: PASTE_SENTENCE }])
+      expect(await press('s1'), p).toEqual({ outcome: 'fetch', filename: 'clipboard-9-abcd.jpg' })
     }
-    expect(h.puts).toEqual([])
-    expect(h.door).toEqual([])
   })
 
   it('a tab on the old SSH path is unchanged: today\'s request by file name, and nothing is sent by file.put', async () => {
