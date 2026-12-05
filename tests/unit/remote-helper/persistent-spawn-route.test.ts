@@ -299,8 +299,10 @@ describe('a Windows machine: no session there is under tmux', () => {
     claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
   }
   const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
-  /** The one reason the tab keeps the usual path (the fake provider's name is Claude). */
-  const GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview'
+  /** The one reason the tab keeps the usual path (the fake provider's name
+   *  is Claude): its host reads. Lane L8 part 1 (step L8.2) added the
+   *  Windows table's script for the session's own files. */
+  const GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview'
   /** The tab was routed past the standing rules, to the helper, whose
    *  launch there refused it for GAP alone: node-pty got the usual path, and
    *  no exec ran on the machine. */
@@ -312,6 +314,40 @@ describe('a Windows machine: no session there is under tmux', () => {
     expect(ssh.calls, said).toHaveLength(0)
     expect(isRemoteHelperTab(id), said).toBe(false)
   }
+
+  // Lane L8 part 1 (step L8.2): a CLI tab whose launch reads no settings
+  // file there, only writes the session's own files, now goes through the
+  // helper on a Windows machine whose record keeps its local folder; with no
+  // such folder it keeps the usual path, naming the Check.
+  it('a CLI tab with no host reads goes through the helper there once its record keeps its local folder', async () => {
+    const id = 'psr-win-cli'
+    const noReads = { ...fakeProvider, remoteLaunch: { ...claudeRemoteLaunch, hostReads: () => [], accounts: undefined, accountField: undefined } } as unknown as SessionProvider
+    for (const local of [undefined, 'C:\\Users\\ops\\AppData\\Local']) {
+      forgetRemoteHelperTab(id)
+      logs = []
+      plugIn(true, { ...WINDOWS, ...(local ? { local } : {}) })
+      registerProvider(noReads)
+      try {
+        const got = spawnSsh(id, PERSISTENT, { configId: 'cfg-win' })
+        const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+        if (!local) {
+          expect(got, said).not.toBeNull()
+          expect(said, said).toContain('its record does not keep where that folder is (its local application data folder); press Check on its card')
+          expect(isRemoteHelperTab(id), said).toBe(false)
+          continue
+        }
+        expect(got, said).toBeNull()
+        expect(said, said).not.toContain('the usual SSH path')
+        expect(isRemoteHelperTab(id), said).toBe(true)
+        // Its first exec on the machine is the Windows table's: this fake reads only the sh one, so it gets no further.
+        await until(() => logs.some((l) => l.includes(id) && /could not|was not|did not/.test(l)) || ssh.calls.length > 0, 2000).catch(() => {})
+        expect(ssh.calls.filter((c) => c.script === 'reads'), said).toHaveLength(0)
+      } finally {
+        forgetRemoteHelperTab(id)
+        registerProvider(fakeProvider)
+      }
+    }
+  })
 
   it('a restored SSH Persistent tab with no mark is not kept on the usual path for a tmux session', () => {
     forgetRemoteHelperTab('psr-win-restored')

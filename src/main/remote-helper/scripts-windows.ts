@@ -96,7 +96,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -519,6 +519,13 @@ const W_STORE = String.raw`'--store',($A+'\store')`
  *  the sh table's read waits 15 s where `timeout` is there). */
 export const WINDOWS_CLI_READ_SECS = 30
 
+/** A session's file layout as the Windows `files` script takes it: the sh
+ *  table's (scripts.ts FILES_LAYOUT_RE) in at most
+ *  WINDOWS_FILES_LAYOUT_MAX characters, for the budget (C3). A launch's
+ *  files today are one or two short names. */
+export const WINDOWS_FILES_LAYOUT_MAX = 160
+export const WINDOWS_FILES_LAYOUT_RE = new RegExp(`^(?=.{1,${WINDOWS_FILES_LAYOUT_MAX}}$)${FILES_LAYOUT_RE.source.slice(1)}`)
+
 
 const WINDOWS_SPECS = {
   /**
@@ -824,6 +831,31 @@ const WINDOWS_SPECS = {
       'try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c',
     ],
   },
+  /**
+   * Plan step L8.2: one session's own files, the sh table's `files`, into
+   * `sessions\<X>\` (each folder made when missing and checked private),
+   * before its launch. `L` is the layout (`<name>:<size>`, joined by commas;
+   * WINDOWS_FILES_LAYOUT_RE). The bytes come as the upload's do (plan C1:
+   * never raw bytes through an outer shell), base64 lines on standard input
+   * (windowsUploadLines), read whole by W_READER and decoded, and their
+   * length checked against the layout's sizes (`short-upload`) before
+   * anything is written. Each file is written to a staging name
+   * (`.<name>.<N>`) and moved over its own name; a folder by that name is
+   * refused (`file-is-a-folder`). A Windows machine has no clipboard stand-in
+   * (step L8.3), so this script takes none and writes no `bin\` folder.
+   */
+  files: {
+    values: [W_SESSION, { name: 'file layout', variable: 'L', re: WINDOWS_FILES_LAYOUT_RE }],
+    body: [
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$S=$A+'\sessions';$Q=$S+'\'+$X;foreach($v in $S,$Q){try{$z=[IO.Directory]::CreateDirectory($v)}catch{AiccNo 'cannot-make-session-folder'};if(!(AiccPv $v)){AiccNo 'session-folder-not-private'}}`,
+      ...W_READER,
+      "try{$j=[Convert]::FromBase64String($r)}catch{$j=@()};$p=0;foreach($e in $L.Split(',')){$p+=[long]$e.Split(':')[1]};if($j.Length -ne $p){AiccNo 'short-upload'}",
+      String.raw`$p=0;foreach($e in $L.Split(',')){$m,$s=$e.Split(':');$s=[int]$s;$t=$Q+'\'+$m;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};$y=$Q+'\.'+$m+'.'+$N;$w=[IO.File]::Create($y);$w.Write($j,$p,$s);$w.Close();try{if([IO.File]::Exists($t)){[IO.File]::Delete($t)};[IO.File]::Move($y,$t)}catch{AiccNo 'cannot-place'};$p+=$s}`,
+      "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
@@ -840,7 +872,6 @@ export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptNam
   reviewread: 'L8.2',
   reads: 'L8.2',
   field: 'L8.2',
-  files: 'L8.2',
   standin: 'L8.3',
   wlsock: 'L8.3',
 })

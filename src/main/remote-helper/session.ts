@@ -130,7 +130,7 @@ import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
-import { hasWindowsScript } from './scripts-windows'
+import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -336,6 +336,22 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
   if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
+}
+
+/**
+ * 2.1.3-beta.30 (plan step L8.2): the `files` exec's values and standard
+ * input for a launch's files on machine `m`, after its nonce, device id,
+ * install id and session (`head`). On a POSIX machine the sh table's: the
+ * layout, this build's helper folder and the stand-in word, and the bytes as
+ * they are. On a Windows machine the Windows table's: the layout alone (that
+ * table has no clipboard stand-in, step L8.3), and the bytes as the upload's
+ * are, base64 lines (plan C1: never raw bytes through an outer shell).
+ * Throws as sessionFilesInput does.
+ */
+export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files'], standIn: boolean): { values: string[]; stdin: Buffer } {
+  const { layout, stdin } = sessionFilesInput(files)
+  if (hostFlavour(m) === 'windows') return { values: [...head, layout], stdin: windowsUploadLines(stdin) }
+  return { values: [...head, layout, m.helper.folder, standIn ? 'clip' : 'none'], stdin }
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -1920,10 +1936,10 @@ export class RemoteDriver implements HelperPtyDriver {
     let why: string | null = null
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
     try {
-      const { layout, stdin } = sessionFilesInput(launch.files)
       const nonce = newNonce()
+      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files, standIn)
       this.filesSent = true
-      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin, host: this.scriptHost })
+      const r = await runScript(this.o.runner, this.target, 'files', values, { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)

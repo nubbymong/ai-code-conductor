@@ -18,7 +18,7 @@ import {
   windowsForm, buildWindowsScript, encodeWindowsScript, windowsCommandOf, windowsValuesLine, windowsScriptText,
   windowsScriptCommand, windowsScriptSpec, hasWindowsScript, statusLineOf, type WindowsScriptSpec, type WindowsScriptName,
   WINDOWS_FORM1_LAUNCH, WINDOWS_FORM2_START, WINDOWS_FORM2_LAUNCH, WINDOWS_LAUNCH_MARK, WINDOWS_ARG_QUOTE, WINDOWS_HELPER_FILES,
-  WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_FOLDER_MAX, WINDOWS_UPLOAD_LINE_BYTES, WINDOWS_IN_USE_WAIT_MS, WINDOWS_CLI_READ_SECS,
+  WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_FOLDER_MAX, WINDOWS_UPLOAD_LINE_BYTES, WINDOWS_IN_USE_WAIT_MS, WINDOWS_CLI_READ_SECS, WINDOWS_FILES_LAYOUT_MAX, WINDOWS_FILES_LAYOUT_RE,
   windowsArgQuote, windowsLaunchHash, windowsLaunchLines, windowsScriptLaunches, windowsUploadLines,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
@@ -79,7 +79,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
   hold: [N, D, I, F, H, X, 'tab-1', 'away'], anchor: [N, D, I, F, H, X, 'tab-1'], bridge: [N, D, I, F, H, X],
   unsession: [N, D, I, X], sweep: [N, D, I, F],
-  run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'],
+  run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -88,6 +88,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   hold: [N, D, I, LONG_F, H, LONG_X, LONG_L, 'until-ended'], anchor: [N, D, I, LONG_F, H, LONG_X, LONG_L], bridge: [N, D, I, LONG_F, H, LONG_X],
   unsession: [N, D, I, LONG_X], sweep: [N, D, I, LONG_F],
   run: [N, D, I, LONG_F, H, '900'], cliread: [N, D, I, LONG_F, H, `C${'O'.repeat(63)}`],
+  files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(28)}:999999999`).join(',')],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -385,6 +386,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // Lane L8 part 1 (step L8.2).
       run: ['d2f3cc1f187ab8973a0ddb1bdf29869589a6982cacb855972bd961fb19dd25fc', '67c181f07fbde9897da9b66acb691c182f967bb21db2aee85500a1e98aefb622'],
       cliread: ['6e8167c5bd087ab7c01b9ded42c69d42601d517bdffee5da1e04e0b3ec413693', 'd40cc2ad14f211ea5deab1fc34a2db68aa5e63194165fcdf4f47d981365c7491'],
+      files: ['950ddaf01bec8f2ccf147be5e447117020017545327159d5179b5b168ce4ebd1', '950ddaf01bec8f2ccf147be5e447117020017545327159d5179b5b168ce4ebd1'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -598,10 +600,11 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
 })
 
 /**
- * Lane L8 part 1 (2.1.3-beta.30, plan step L8.2 with L4.5): the run mode and
- * a CLI read through it. Their texts are pinned above with the others.
+ * Lane L8 part 1 (2.1.3-beta.30, plan step L8.2 with L4.5): the run mode, a
+ * CLI read through it, and a session's own files. Their texts are pinned
+ * above with the others.
  */
-describe('the run mode\'s scripts (L8.2)', () => {
+describe('lane L8 part 1\'s scripts (L8.2)', () => {
   it('run starts the helper\'s run mode with the nonce and the timeout, after the hash line, in the form its shell\'s row names', () => {
     for (const form of [1, 2] as const) {
       const lines = windowsScriptText('run', VALUES.run, form).split('\n')
@@ -630,5 +633,30 @@ describe('the run mode\'s scripts (L8.2)', () => {
     expect(lines[folder + 3]).toBe('try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c')
     // The config variable is a name, never a path or a value with a quote.
     for (const bad of ['tool_home', 'TOOL HOME', "C'X", 'C:\\X', '']) expect(() => windowsScriptText('cliread', [N, D, I, F, H, bad]), bad).toThrow(/config variable/)
+  })
+  it('files makes and checks the session folders before it reads, decodes the whole upload and checks its length before it writes, then writes each file to a staging name and moves it over its own', () => {
+    const lines = windowsScriptText('files', VALUES.files).split('\n')
+    const at = (re: RegExp): number => lines.findIndex((l) => re.test(l))
+    const existing = at(/AiccNo 'not-this-install'/), folders = at(/AiccNo 'session-folder-not-private'/), reader = at(/GetStdHandle/)
+    const length = at(/AiccNo 'short-upload'/), write = at(/\[IO\.File\]::Move\(\$y,\$t\)/)
+    expect(existing).toBeGreaterThan(0)
+    expect(folders).toBeGreaterThan(existing)
+    expect(reader).toBeGreaterThan(folders)
+    expect(length).toBeGreaterThan(reader)
+    expect(write).toBeGreaterThan(length)
+    expect(lines[folders]).toContain(String.raw`$S=$A+'\sessions';$Q=$S+'\'+$X;foreach($v in $S,$Q)`)
+    expect(lines[length]).toContain('[Convert]::FromBase64String($r)')
+    expect(lines[write]).toContain(String.raw`$y=$Q+'\.'+$m+'.'+$N`)
+    expect(lines[write]).toContain("if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'}")
+    expect(lines.at(-2)).toBe("$o.WriteLine('AICC-RESULT '+$N+' end ok')")
+    // No clipboard stand-in on Windows (step L8.3): the script takes none.
+    expect(windowsScriptSpec('files').values.map((v) => v.variable)).toEqual(['X', 'L'])
+  })
+
+  it('files takes the sh layout in at most WINDOWS_FILES_LAYOUT_MAX characters, for the budget', () => {
+    expect(WINDOWS_FILES_LAYOUT_MAX).toBe(160)
+    for (const ok of ['settings.json:0', 'a:1,b.json:999999999', VALUES.files[4], LONGEST.files[4]]) expect(WINDOWS_FILES_LAYOUT_RE.test(ok), ok).toBe(true)
+    expect(LONGEST.files[4].length).toBeLessThanOrEqual(WINDOWS_FILES_LAYOUT_MAX)
+    for (const bad of ['', '.x:1', 'a:01', 'a/b:1', 'a\\b:1', '..:1', 'a:1,', `${'n'.repeat(156)}:1234`]) expect(WINDOWS_FILES_LAYOUT_RE.test(bad), bad).toBe(false)
   })
 })

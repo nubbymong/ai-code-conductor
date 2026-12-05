@@ -15,9 +15,9 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import type { ChildProcess } from 'child_process'
 import { RemoteMachines, launchHash, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { readHostReviewMaterial, runOnHost, runModeSaid, hostRunRequest, type HostReviewCtx } from '../../../src/main/remote-helper/review'
-import { hostRunEnv } from '../../../src/main/remote-helper/session'
+import { hostRunEnv, sessionFilesExec, windowsStartGap } from '../../../src/main/remote-helper/session'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptSpec, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeChild } from './fake-ssh'
@@ -229,5 +229,38 @@ describe('a Check\'s CLI read on a Windows machine (L8.2)', () => {
     const ssh = new Ssh((c) => ({ stdout: `AICC-RESULT ${c.values[0]} out ${Buffer.from(`AICC-CLI ${c.values[0]}\nMODELS z\n`).toString('hex')}\nAICC-RESULT ${c.values[0]} end ok\n` }))
     expect(await readModels(ssh, POSIX, POSIX_TOOL)).toEqual({ version: '0.157.1', models: [{ id: 'z', label: 'Z' }] })
     expect([ssh.calls[0].windows, ssh.calls[0].script, ssh.calls[0].values.slice(3)]).toEqual([false, 'cliread', ['tool', 'debug,models,--bundled', 'TOOL_HOME']])
+  })
+})
+
+describe('a session\'s own files on a Windows machine (L8.2)', () => {
+  const FILES = [{ name: 'settings.json', content: '{"a":"é"}\n' }, { name: 'mcp.json', content: '{}\n' }]
+  const HEAD = ['0'.repeat(32), WINDOWS.did, INSTALL, `rm${'1'.repeat(30)}`] as const
+
+  it('go to the Windows table with the layout alone, their bytes as base64 lines, as the upload\'s are (C1)', () => {
+    const got = sessionFilesExec(WINDOWS, HEAD, FILES, false)
+    expect(got.values).toEqual([...HEAD, 'settings.json:11,mcp.json:3'])
+    const text = got.stdin.toString('ascii')
+    expect(text).toMatch(/^[A-Za-z0-9+/=\n]+$/)
+    expect(text.endsWith('\n')).toBe(true)
+    expect(Buffer.from(text.replace(/\n/g, ''), 'base64').toString('utf8')).toBe(FILES.map((f) => f.content).join(''))
+    expect(got.stdin).toEqual(windowsUploadLines(Buffer.from(FILES.map((f) => f.content).join(''), 'utf8')))
+    // The values are the ones the Windows script takes.
+    expect(() => windowsScriptText('files', got.values)).not.toThrow()
+  })
+
+  it('a POSIX machine\'s are as before: the layout, the helper folder and the stand-in word, the bytes as they are', () => {
+    const got = sessionFilesExec(POSIX, HEAD, FILES, true)
+    expect(got.values).toEqual([...HEAD, 'settings.json:11,mcp.json:3', POSIX.helper.folder, 'clip'])
+    expect(got.stdin.toString('utf8')).toBe(FILES.map((f) => f.content).join(''))
+    expect(sessionFilesExec(POSIX, HEAD, FILES, false).values.at(-1)).toBe('none')
+  })
+
+  it('a launch that only writes the session\'s files is let through on a Windows record that keeps its local folder; one that reads settings files there still waits', () => {
+    const files = { name: 'Tool', reads: [], first: { files: FILES } } as unknown as Parameters<typeof windowsStartGap>[1]
+    expect(windowsStartGap(WINDOWS, files)).toBeNull()
+    const { local: _local, ...noLocal } = WINDOWS
+    expect(windowsStartGap(noLocal, files)).toBe('Tool\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
+    const reads = { name: 'Tool', reads: [{ from: 'home', path: '.tool/settings.json' }], first: { files: FILES } } as unknown as Parameters<typeof windowsStartGap>[1]
+    expect(windowsStartGap(WINDOWS, reads)).toBe('Tool\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
   })
 })
