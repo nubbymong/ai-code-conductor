@@ -19,8 +19,9 @@ on:
   # with the always-on changelog check, probe-p19, probe-p21, snap-e2e and
   # remote-helper-e2e when the dispatch names them (probe_p19, probe_p21,
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
-  # paste part to snap-e2e), paste-e2e when paste_e2e names its part, the
-  # claude-conformance job when
+  # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
+  # remote-host-facts and remote-host-facts-linux when remote_host_facts is
+  # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
   # claude_rc_version is set, and
   # the Helper job too when the `helper` input is set; every other job's
   # condition skips it.
@@ -84,7 +85,12 @@ on:
         required: false
         default: ''
       remote_helper_e2e:
-        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, and remote-helper-e2e-macos, one per Mac host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job runs the device and folder checks on each entry, and takes the keychain readings and runs the restart check on its macos-arm64 entry; each leg uploads its readings'
+        description: 'Run the remote helper e2e legs (remote-helper-e2e, one leg per Linux host system, remote-helper-e2e-macos, one per Mac host system, and remote-helper-e2e-windows, one per Windows host system, each on its own runner): a localhost sshd, the session helper and the fake CLI built there, and the app''s remote-helper code adding the machine, holding a session, carrying its status line, hook events and tool calls, re-attaching and removing it; the macOS job runs the device and folder checks on each entry, and takes the keychain readings and runs the restart check on its macos-arm64 entry; the Windows job sets each runner up as a Windows host and signs in as each of its accounts (plan 2.1.3-beta.30, step L7.2); each leg uploads its readings'
+        type: boolean
+        required: false
+        default: false
+      remote_host_facts:
+        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary'
         type: boolean
         required: false
         default: false
@@ -2045,6 +2051,284 @@ jobs:
       - name: SSH multi-session -R test (#24)
         run: npx vitest run --config vitest.live.config.ts tests/live/ssh-multisession.live.ts
 
+  # Plan 2.1.3-beta.30, step L7.1 (section 6; aicc_planning#492, #519, #530):
+  # the first-hour facts about a Windows host, read on GitHub's own Windows
+  # runners before any Windows host row is built. Dispatch-only, and none of
+  # the required checks: it is evidence for the plan, not a gate. On each entry
+  # the shared set-up (tests/live/windows-host-setup.ps1) gives the runner a
+  # localhost sshd, the throwaway accounts (each password masked before any
+  # use, kept in a file outside the uploaded folder) and the Restricted policy;
+  # the driver (tests/live/remote-host-facts.mjs) then signs in over ssh,
+  # switches the OpenSSH DefaultShell between rounds, and records each fact
+  # with what it saw in a journal, which is uploaded and summed up in the job
+  # summary. The summary step fails the job when a fact the entry must answer
+  # (matrix.facts) has no answer; a fact whose answer is bad does not, as the
+  # plan names a fallback for each. Only the runner's own sshd on 127.0.0.1 is
+  # reached. The helper here is the debug build: nothing is packaged.
+  remote-host-facts:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true
+    name: Remote host facts (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: windows-x64
+            runner: windows-2025
+            facts: 'F1,F2,F3,F4,F5.1,F6,F7,F8,F9,F14,F15,F16,F17,F18,F19,F20.signatures,F22'
+          - leg: windows-arm64
+            runner: windows-11-arm
+            facts: 'F1,F2,F3,F4,F5.1,F6,F7,F8,F9,F12.build,F12.test,F12.x64-helper,F12.x64-node,F14,F15,F16,F17,F18,F19,F20.signatures,F22'
+    env:
+      FACTS_LEG: ${{ matrix.leg }}
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # F6 starts this helper's detached holder; on Windows on Arm the build
+      # is also F12's first part (the pinned toolchain, natively).
+      - name: Build the session helper (debug) with the lock file
+        shell: bash
+        working-directory: helper
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin aicc-helper
+          ./target/debug/aicc-helper.exe version
+          if [ "$FACTS_LEG" = windows-arm64 ]; then
+            FACT_ID=F12.build FACT_ANSWER="yes: the pinned toolchain built the helper natively ($(rustc -vV | sed -n 's/^host: //p'))" FACT_DETAIL="$(rustc --version)" node ../tests/live/remote-host-facts.mjs note
+          fi
+
+      # F12's second part: the helper's own tests, natively on Windows on Arm.
+      # A red run is the fact's answer (the plan's fallback: cross-build on the
+      # x64 runner and test on the ARM one), recorded, not judged here.
+      - name: 'F12: run the helper''s tests natively on Windows on Arm'
+        if: matrix.leg == 'windows-arm64'
+        shell: bash
+        working-directory: helper
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          set -uo pipefail
+          log="$FACTS_OUT/f12-cargo-test.log"
+          cargo test --locked > "$log" 2>&1
+          status=$?
+          tail -n 25 "$log"
+          results=$(grep -E '^test result:' "$log" | tr '\n' ' ')
+          if [ "$status" = 0 ]; then answer="yes: cargo test --locked passed natively"; else answer="no: cargo test --locked exited $status"; fi
+          FACT_ID=F12.test FACT_ANSWER="$answer" FACT_DETAIL="$results" node ../tests/live/remote-host-facts.mjs note
+
+      # Windows PowerShell 5.1, as the set-up script is written for it.
+      - name: Set up the localhost sshd, the throwaway accounts and the Restricted policy
+        shell: powershell
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: '& .\tests\live\windows-host-setup.ps1 -Out $env:FACTS_OUT -Leg $env:FACTS_LEG'
+
+      # PowerShell 7 rather than bash: a bash step puts Git's own ssh first on
+      # PATH, and the facts are about the system's OpenSSH client.
+      - name: Measure the Windows host facts over ssh
+        shell: pwsh
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          FACTS_HOSTS: ${{ runner.temp }}/remote-host-facts/windows-hosts.json
+          FACTS_HELPER: helper/target/debug/aicc-helper.exe
+          FACTS_BIN: C:\aicc-facts
+        run: node tests/live/remote-host-facts.mjs measure
+
+      - name: 'F20: read the signatures of the console files node-pty ships'
+        if: '!cancelled()'
+        shell: pwsh
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          $dir = Get-ChildItem -Directory -LiteralPath node_modules/node-pty/third_party/conpty | Select-Object -First 1
+          $rows = foreach ($arch in 'win10-x64', 'win10-arm64') {
+            foreach ($file in 'conpty.dll', 'OpenConsole.exe') {
+              $p = Join-Path $dir.FullName (Join-Path $arch $file)
+              if (Test-Path -LiteralPath $p) {
+                $s = Get-AuthenticodeSignature -LiteralPath $p
+                [ordered]@{ file = "$arch/$file"; status = "$($s.Status)"; signer = "$($s.SignerCertificate.Subject)"; message = "$($s.StatusMessage)" }
+              } else {
+                [ordered]@{ file = "$arch/$file"; status = 'missing' }
+              }
+            }
+          }
+          $env:FACT_ID = 'F20.signatures'
+          $env:FACT_ANSWER = "$($dir.Name): " + (($rows | ForEach-Object { "$($_.file) $($_.status)" }) -join ', ')
+          $env:FACT_DETAIL = ConvertTo-Json -InputObject @($rows) -Depth 4 -Compress
+          node tests/live/remote-host-facts.mjs note
+
+      # F12's third part: the x64 helper built on Windows on Arm, its version
+      # and self-test run there under emulation. Recorded, not judged here.
+      - name: 'F12: build the x64 helper on Windows on Arm and run its version and self-test under emulation'
+        if: '!cancelled() && matrix.leg == ''windows-arm64'''
+        shell: bash
+        working-directory: helper
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          set -uo pipefail
+          log="$FACTS_OUT/f12-x64-helper.log"
+          { rustup target add x86_64-pc-windows-msvc && cargo build --locked --bin aicc-helper --target x86_64-pc-windows-msvc; } > "$log" 2>&1
+          built=$?
+          tail -n 15 "$log"
+          if [ "$built" != 0 ]; then
+            FACT_ID=F12.x64-helper FACT_ANSWER="no: the x64 build on Windows on Arm exited $built" FACT_DETAIL="$(tail -n 6 "$log" | tr '\n' ' ')" node ../tests/live/remote-host-facts.mjs note
+            exit 0
+          fi
+          x=target/x86_64-pc-windows-msvc/debug/aicc-helper.exe
+          v=$("$x" version 2>&1); vs=$?
+          t=$("$x" selftest 2>&1); ts=$?
+          printf 'version (exit %s): %s\nselftest (exit %s): %s\n' "$vs" "$v" "$ts" "$t"
+          if [ "$vs" = 0 ] && [ "$ts" = 0 ]; then answer="yes: the x64 helper's version and self-test pass under emulation"; else answer="no: version exited $vs, self-test exited $ts"; fi
+          FACT_ID=F12.x64-helper FACT_ANSWER="$answer" FACT_DETAIL="version: $v | selftest: $t" node ../tests/live/remote-host-facts.mjs note
+
+      # F12's fourth part: x64 Node on Windows on Arm, first on PATH from here.
+      - name: Set up x64 Node beside the arm64 one (F12)
+        if: '!cancelled() && matrix.leg == ''windows-arm64'''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          architecture: x64
+
+      # The app's packages installed under x64 Node (its own native bindings),
+      # then one unit file of the app's remote-helper code run with it. A
+      # reading, not a gate: its report is the fact's answer.
+      - name: 'F12: install the app''s packages under x64 Node and run a unit file with it'
+        if: '!cancelled() && matrix.leg == ''windows-arm64'''
+        shell: bash
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          set -uo pipefail
+          node -p '"node " + process.version + " " + process.arch'
+          npm ci --ignore-scripts > "$FACTS_OUT/f12-x64-node-npm.log" 2>&1
+          installed=$?
+          tail -n 5 "$FACTS_OUT/f12-x64-node-npm.log"
+          F12_INSTALLED="$installed" F12_REPORT="$FACTS_OUT/f12-x64-node-vitest.json" node tests/live/remote-host-facts.mjs f12-node
+
+      - name: Keep the sshd log beside the journal
+        if: always()
+        shell: pwsh
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          $logs = Join-Path $env:ProgramData 'ssh\logs'
+          if (Test-Path -LiteralPath $logs) {
+            $to = Join-Path $env:FACTS_OUT 'sshd-logs'
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
+          }
+
+      - name: Sum up the facts journal in the job summary
+        if: always()
+        shell: pwsh
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          FACTS_EXPECT: ${{ matrix.facts }}
+        run: node tests/live/remote-host-facts.mjs summary
+
+      - name: Upload the facts journal and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-host-facts-${{ matrix.leg }}
+          path: ${{ runner.temp }}/remote-host-facts
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Fact F21 of the same step: can a job on ubuntu-latest run a secret service
+  # that Electron's storage uses (the Linux real-app password proof, L7.9).
+  # Electron's own storage is read once with no secret service and once inside
+  # a D-Bus session with a GNOME keyring unlocked by a password made in the
+  # step and masked before any use; the keyring holds nothing but a made-up
+  # value of the round trip.
+  remote-host-facts-linux:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true
+    name: Remote host facts (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      FACTS_LEG: linux-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Fetch Electron's own program (the install script npm ci skipped)
+        run: node node_modules/electron/install.js
+
+      - name: Install the GNOME keyring, D-Bus and a virtual display
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gnome-keyring dbus-x11 xvfb
+
+      - name: 'F21: read Electron''s storage with no secret service, then with an unlocked GNOME keyring'
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: |
+          set -uo pipefail
+          mkdir -p "$FACTS_OUT"
+          pw=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$pw"
+          E=node_modules/electron/dist/electron
+          F=tests/live/remote-host-facts-safe-storage.cjs
+          without=$(xvfb-run -a "$E" --no-sandbox "$F" 2> "$FACTS_OUT/f21-without.log" | grep '^AICC-F21 ' | head -n 1)
+          with=$(printf '%s' "$pw" | xvfb-run -a dbus-run-session -- sh -c 'eval "$(gnome-keyring-daemon --unlock --components=secrets)"; eval "$(gnome-keyring-daemon --start --components=secrets)"; export GNOME_KEYRING_CONTROL; XDG_CURRENT_DESKTOP=GNOME "$0" --no-sandbox "$1" < /dev/null' "$E" "$F" 2> "$FACTS_OUT/f21-with.log" | grep '^AICC-F21 ' | head -n 1)
+          echo "with no secret service: $without"
+          echo "with the GNOME keyring: $with"
+          F21_WITHOUT="$without" F21_WITH="$with" node tests/live/remote-host-facts.mjs f21
+
+      - name: Sum up the facts journal in the job summary
+        if: always()
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          FACTS_EXPECT: F21
+        run: node tests/live/remote-host-facts.mjs summary
+
+      - name: Upload the facts journal and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-host-facts-linux-x64
+          path: ${{ runner.temp }}/remote-host-facts
+          if-no-files-found: warn
+          retention-days: 14
+
   # Remote helper device check (plan 2.1.3-beta.17, section A2, rule 35;
   # aicc_planning#411). The app's own remote-helper code (src/main/remote-helper/,
   # no Electron) under Node, against an ephemeral localhost sshd on this runner
@@ -3359,6 +3643,235 @@ jobs:
           name: remote-helper-e2e-${{ matrix.leg }}
           path: |
             helper/target/remote-helper-e2e
+            ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+  # Windows host legs, one entry per Windows system, started by the same
+  # dispatch input as the Linux and macOS jobs. Its first part sets each
+  # runner up as a Windows host is set up for the checks the later steps add:
+  # the shared set-up (tests/live/windows-host-setup.ps1: a localhost sshd
+  # with a config the script writes, the throwaway standard account whose key
+  # a Match User rule names, the three accounts of fact F16, the runner's own
+  # administrator account through administrators_authorized_keys, a second
+  # port where only a password signs in, the machine's Windows PowerShell
+  # policy Restricted), the fake CLI as an .exe and the stand-in Codex as a
+  # shim on each throwaway account's own Path, the real Claude Code 2.1.332
+  # from npm where every account can run it by its own path (not on the
+  # accounts' Path, a recorded departure from L7.2's text: see its install
+  # step), and the model stand-in's
+  # address as each account's own variable. A trivial script per account
+  # (tests/live/windows-host-accounts.mjs) proves the sshd, the sign-ins and
+  # the key paths; no helper is connected yet. The readings name the ssh.exe
+  # the app would take (the first on PATH) and the OpenSSH server's version.
+  # From step L7.3 it runs the legs' own live file
+  # (tests/live/remote-windows-host.live.ts), to which steps L7.4 and L7.8
+  # add #519's scenarios.
+  remote-helper-e2e-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    name: Remote helper e2e (${{ matrix.leg }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: windows-x64
+            runner: windows-2025
+            row: windows-x64
+            arch: AMD64
+            target: x86_64-pc-windows-msvc
+          - leg: windows-arm64
+            runner: windows-11-arm
+            row: windows-arm64
+            arch: ARM64
+            target: aarch64-pc-windows-msvc
+    env:
+      # The leg, for the live files (tests/live/host-tools.ts), as on the
+      # Linux and macOS jobs; arch is the host's PROCESSOR_ARCHITECTURE.
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the helper and the fake CLI (debug) with the lock file
+        shell: bash
+        working-directory: helper
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin aicc-helper --bin aicc-fake-cli
+          ./target/debug/aicc-helper.exe version
+
+      # Windows PowerShell 5.1, as the set-up script is written for it.
+      - name: Set up the localhost sshd, the throwaway accounts and the Restricted policy
+        shell: powershell
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: '& .\tests\live\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW'
+
+      # As the Linux job installs it: from its platform package, scripts off,
+      # into a prefix of its own, here one every account can read. Plan step
+      # L7.2 puts each CLI on the accounts' Path; this one is not, on
+      # purpose: a second `claude` there would meet the fake claude.exe under
+      # the same name, and which one a logon found would turn on the order of
+      # the Path's folders. It is reached by its absolute path instead
+      # (ACCOUNT_REAL_CLAUDE below), as the Linux restart check reaches the
+      # real CLI (REMOTE_RESTART_CLAUDE). Step L7.5.2's .cmd wrapper takes it
+      # one of the two ways.
+      - name: Resolve this runner's Claude Code package
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code 2.1.332 into its own prefix
+        shell: bash
+        env:
+          CLAUDE_VERSION: '2.1.332'
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: C:\aicc-e2e\claude
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-claude-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        id: claudebin
+        shell: bash
+        env:
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+          PREFIX: C:\aicc-e2e\claude
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      # The fake CLI as claude.exe and the stand-in Codex as codex.cmd (a shim
+      # that runs it with a copy of this Node), in a folder each throwaway
+      # account puts first on its own Path in the next step; the folder
+      # every account can read, the runner's own temp folder not.
+      - name: Put the fake CLI and the stand-in Codex where every account can run them
+        shell: pwsh
+        run: |
+          $root = 'C:\aicc-e2e'
+          $bin = Join-Path $root 'bin'
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          Copy-Item -LiteralPath helper/target/debug/aicc-fake-cli.exe -Destination (Join-Path $bin 'claude.exe')
+          Copy-Item -LiteralPath (Get-Command -Name node -CommandType Application | Select-Object -First 1).Source -Destination (Join-Path $bin 'node.exe')
+          Copy-Item -LiteralPath helper/probes/pv-codex-stand-in.cjs -Destination (Join-Path $bin 'pv-codex-stand-in.cjs')
+          $shim = '@"' + (Join-Path $bin 'node.exe') + '" "' + (Join-Path $bin 'pv-codex-stand-in.cjs') + '" %*'
+          [IO.File]::WriteAllText((Join-Path $bin 'codex.cmd'), $shim + "`r`n", [Text.Encoding]::ASCII)
+          & icacls.exe $root /grant '*S-1-5-32-545:(OI)(CI)RX' /T /Q
+          if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE" }
+          Get-ChildItem -LiteralPath $bin | ForEach-Object { $_.Name }
+
+      # Each account by key with a trivial script in the plan's C1 wrapper;
+      # then each throwaway account's own Path and variables (the model
+      # stand-in's address: fact F17, C11), read back in a second sign-in
+      # with the two CLIs found on that Path; the standard account on the
+      # password-only port; the real Claude Code's version. An account of
+      # fact F16 that does not sign in is a warning: the readings name it.
+      - name: Sign in as each account, and give each throwaway account its Path and variables
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          ACCOUNT_BIN: C:\aicc-e2e\bin
+          ACCOUNT_VARIABLES: '{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47821"}'
+          ACCOUNT_COMMANDS: '[{"command":"claude","args":[],"expect":"FAKE-CLI READY"},{"command":"codex","args":["--version"],"expect":"codex-cli 0.157.1"}]'
+          ACCOUNT_REAL_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          ACCOUNT_REAL_VERSION: '2.1.332'
+        run: node tests/live/windows-host-accounts.mjs
+
+      # Step L7.3: the Windows legs' own live file. Today it proves the leg
+      # (each account by key, the host's architecture answer) and the
+      # Windows host tools of tests/live/host-tools.ts over ssh in the C1
+      # wrapper, and the leg's row once the helper table has it; steps L7.4
+      # and L7.8 add #519's scenarios to it as the Windows host of steps L5
+      # and L6 can run them, and its readings name each one not run yet.
+      # PowerShell 7 rather than bash: a bash step puts Git's own ssh first
+      # on PATH, and the legs are about the system's OpenSSH client.
+      - name: Run the Windows host live file
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"
+
+      - name: Fail the Windows host live file when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
+      - name: Keep the sshd log beside the readings
+        if: always()
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          $logs = Join-Path $env:ProgramData 'ssh\logs'
+          if (Test-Path -LiteralPath $logs) {
+            $to = Join-Path $env:REMOTE_HELPER_OUT 'sshd-logs'
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -Path (Join-Path $logs '*') -Destination $to -Force
+          }
+
+      - name: List the set-up readings in the leg's summary
+        if: always()
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          $lines = @("### Remote helper e2e ($env:REMOTE_HELPER_ROW): the Windows host set-up (plan 2.1.3-beta.30, step L7.2)", '')
+          $setup = Join-Path $env:REMOTE_HELPER_OUT 'setup.json'
+          if (Test-Path -LiteralPath $setup) {
+            $s = Get-Content -Raw -LiteralPath $setup | ConvertFrom-Json
+            $lines += "- OpenSSH server: $($s.'F1-server'.sshdV) ($($s.'F1-server'.installedBy))"
+            $lines += "- the ssh.exe first on PATH (the one the app takes): $($s.'ssh-program'.first), $($s.'ssh-program'.version)"
+            $lines += "- the machine's Windows PowerShell policy: $($s.'F15-policy'.after -join ', ')"
+          } else { $lines += '- no set-up readings: the set-up did not run to its end' }
+          $acc = Join-Path $env:REMOTE_HELPER_OUT 'accounts.json'
+          if (Test-Path -LiteralPath $acc) {
+            $a = Get-Content -Raw -LiteralPath $acc | ConvertFrom-Json
+            foreach ($p in $a.results.PSObject.Properties) { $lines += "- $($p.Name): $($p.Value | ConvertTo-Json -Compress -Depth 6)" }
+            foreach ($w in $a.warnings) { $lines += "- warning: $w" }
+            foreach ($e in $a.problems) { $lines += "- PROBLEM: $e" }
+          } else { $lines += '- no account readings: the sign-in step did not run to its end' }
+          $live = Join-Path $env:REMOTE_HELPER_OUT 'windows-host-readings.json'
+          if (Test-Path -LiteralPath $live) {
+            $r = Get-Content -Raw -LiteralPath $live | ConvertFrom-Json
+            if ($r.row) { $lines += "- the leg's row: $($r.row)" }
+            foreach ($n in $r.notRunYet) { $lines += "- $n" }
+          } else { $lines += '- no live file readings: the Windows host live file did not run to its end' }
+          $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Upload the two programs and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-${{ matrix.leg }}
+          path: |
+            helper/target/debug/aicc-helper.exe
+            helper/target/debug/aicc-fake-cli.exe
             ${{ runner.temp }}/remote-helper-e2e
           if-no-files-found: warn
           retention-days: 14
