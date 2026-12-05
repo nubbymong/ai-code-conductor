@@ -280,3 +280,51 @@ describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s s
     })
   }
 })
+
+// 2.1.3-beta.30 (plan step L5.6; fix round, review MAJOR): a Windows machine
+// has no tmux (the usual path starts its tabs with none, ssh-tmux.ts), so no
+// session of its is under tmux to keep a tab on the usual path for: a restored
+// tab with no mark, and a Restart of a tab started on the usual path, are
+// routed past the three standing rules there. (Until plan lane L6 builds a
+// Windows launch, the launch that follows refuses and the tab takes the usual
+// path with that reason, said on the tab; never with a standing reason.)
+describe('a Windows machine: no session there is under tmux', () => {
+  const { logind: _none, ...posix } = MACHINE
+  const WINDOWS: RemoteMachineRecord = {
+    ...posix, os: 'Windows', arch: 'AMD64', home: 'C:\Users\ops', shell: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\Users\ops\.local\bin\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\Windows', jobReading: 'left',
+  }
+  const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
+  /** The tab was routed past the standing rules: through the helper, or the usual path for a later reason. */
+  const pastStanding = (id: string, got: unknown): void => {
+    const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+    for (const why of STANDING) expect(said, said).not.toContain(why)
+    expect(got === null || said.includes(`${id}: the usual SSH path, because `), said).toBe(true)
+  }
+
+  it('a restored SSH Persistent tab with no mark is not kept on the usual path for a tmux session', () => {
+    forgetRemoteHelperTab('psr-win-restored')
+    plugIn(true, WINDOWS)
+    noteRestoredRemoteTabs([{ id: 'psr-win-restored' }])
+    try {
+      pastStanding('psr-win-restored', spawnSsh('psr-win-restored', PERSISTENT, { configId: 'cfg-win' }))
+    } finally {
+      forgetRemoteHelperTab('psr-win-restored')
+    }
+  })
+
+  it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {
+    forgetRemoteHelperTab('psr-win-restart')
+    plugIn(false, WINDOWS)
+    expect(spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' })).not.toBeNull()
+    forgetRemoteHelperTab('psr-win-restart', true)
+    plugIn(true, WINDOWS)
+    registry = [tmuxEntry({ configId: 'cfg-win', sessionId: 'left-win' })]
+    logs = []
+    try {
+      pastStanding('psr-win-restart', spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' }))
+    } finally {
+      forgetRemoteHelperTab('psr-win-restart')
+    }
+  })
+})

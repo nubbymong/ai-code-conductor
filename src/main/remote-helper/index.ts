@@ -679,13 +679,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // planning #489: on a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    // 2.1.3-beta.30 (plan step L5.6): a Windows machine has no tmux (the
+    // usual path starts its tabs with none: ssh-tmux.ts), so no session of
+    // its is under tmux there to keep a tab on the usual path for.
+    const noTmux = machine?.flavour === 'windows'
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
-          sessionUnderTmux: lastPath.get(sessionId) === 'today',
+          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
           // planning #489: a restored tab with no mark, not started since (the route reads it with the machine's logind).
-          restoredUnmarked: !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
-          configUnderTmux: !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
+          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
+          configUnderTmux: !noTmux && !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
         }
       : undefined
     route = routeSshTab({
