@@ -996,7 +996,7 @@ mod tests {
             let argv = Value::Arr(argv.iter().map(|a| Value::str(a)).collect());
             Value::obj(vec![("argv", argv), ("cwd", Value::str("C:\\")), ("env", Value::Obj(Vec::new())), ("line", line)]).to_json()
         };
-        let shim = "\"C:\\Windows\\System32\\cmd.exe\" /d /v:off /s /c \"\"C:\\npm\\codex.cmd\" \"a b\" \"c&d\"\"";
+        let shim = "\"C:\\Windows\\System32\\cmd.exe\" /d /v:off /s /c \"\"C:\\npm\\tool.cmd\" \"a b\" \"c&d\"\"";
         for program in [CMD, "c:\\windows\\system32\\CMD.EXE"] {
             let r = parse_request_on(with(&[program], Value::str(shim)).as_bytes(), true, Some(CMD)).unwrap_or_else(|e| panic!("{program}: {e}"));
             assert_eq!(r.line.as_deref(), Some(shim));
