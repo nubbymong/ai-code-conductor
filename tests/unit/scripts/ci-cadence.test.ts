@@ -582,6 +582,14 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     expect(build.strategy?.matrix.os).toEqual(['windows-2025', 'windows-11-arm'])
     // Windows on Arm's Windows PowerShell and account reads take many times as long, so its test budget is four times x64's.
     expect(read('vitest.config.ts')).toContain("testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,")
+    // And there, before the suite, Windows PowerShell's assemblies are compiled once (ngen), its start timed before and after.
+    const ngen = part.steps.findIndex((s) => s.name === "Compile Windows PowerShell's assemblies ahead of the suite (Windows on Arm)")
+    expect(ngen).toBeGreaterThan(-1)
+    expect(ngen).toBeLessThan(part.steps.findIndex((s) => s.name === 'Unit tests'))
+    expect(String(part.steps[ngen].if)).toBe("steps.scope.outputs.suite != 'false' && runner.arch == 'ARM64'")
+    expect(evalIf(part.steps[ngen].if, { steps: { scope: { outputs: { suite: 'true' } } }, runner: { arch: 'X64' } })).toBe(false)
+    expect(evalIf(part.steps[ngen].if, { steps: { scope: { outputs: { suite: 'true' } } }, runner: { arch: 'ARM64' } })).toBe(true)
+    expect(part.steps[ngen].run).toContain('& $ngen install $a /nologo /silent')
     const ctx = (p: number, os = 'windows-2025'): GhaContext => ({ matrix: { part: p, of: (part.strategy?.matrix.of as number[])[0], os }, strategy: { 'job-total': 2 * parts.length }, runner: { temp: 'D:\\a\\_temp' } })
     expect(parts.map((p) => evalValue(part.name, ctx(p)))).toEqual(['Test part 1 of 4 (windows-2025)', 'Test part 2 of 4 (windows-2025)', 'Test part 3 of 4 (windows-2025)', 'Test part 4 of 4 (windows-2025)'])
     expect(parts.map((p) => evalValue(part.name, ctx(p, 'windows-11-arm')))).toEqual(['Test part 1 of 4 (windows-11-arm)', 'Test part 2 of 4 (windows-11-arm)', 'Test part 3 of 4 (windows-11-arm)', 'Test part 4 of 4 (windows-11-arm)'])
