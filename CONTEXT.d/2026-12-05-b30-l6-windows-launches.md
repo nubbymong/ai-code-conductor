@@ -306,6 +306,9 @@ New sentences for the S5 wording check:
   naming the shell the record keeps: "a value for <program> on <host> is empty or ends in a
   backslash, which <Windows PowerShell or PowerShell 7> can pass on wrongly, so it is not
   started through the session helper"
+- a sign-out and an Adopt on a Windows machine, while its table has no account scripts: "Nothing
+  was signed out: signing in on a Windows machine is not available yet in this build." and
+  "Nothing was adopted: signing in on a Windows machine is not available yet in this build."
 
 ADR-009 notes for #320, this round:
 
@@ -325,3 +328,32 @@ ADR-009 notes for #320, this round:
   record's `local` prefix (item 2: a host-reported value, read back strictly with `hostPath`,
   `helperStatusCommand`'s refusal still applying) and the Check's `cliread` exec (item 1: it
   takes `scriptHostOf`).
+- (7) Sign-out and Adopt on a Windows machine (third round): each gained one refusal in front
+  of its first exec while the Windows table has no account scripts. Nothing reaches an exec
+  that did not before, and no request field is read differently; a POSIX machine takes the
+  same path as before.
+
+### Third round: the recheck's four NITs and one open point
+
+Each is its own commit, with no other change:
+
+- The comments of `windowsStartGap` and `WindowsStartRefused` each sit on their own symbol (the
+  class and its comment moved below the function).
+- `tests/unit/remote-helper/helper-pty-construction.test.ts` reads `index.ts` as esbuild prints
+  it and requires that `RemoteHelperPty` is named as a value only inside `helperPtyOf`, which
+  passes `onJobReading`. The recheck's two mutants (a direct construction at the CLI start and at
+  the sign-in start) were green before it; with it they are red, as are the same at the
+  plain-terminal start and a helper built without `onJobReading`.
+- The ADR-009 lines for the record's `local` prefix and `cliread` (above).
+- The empty-value and trailing-backslash refusal names the shell the record keeps (Windows
+  PowerShell or PowerShell 7) and says it "can pass on wrongly", true of 7 before 7.3 and of
+  Windows PowerShell; the refusal stays as strict as before, because the record does not say
+  which 7 it keeps. Its two pins went red with the old text and with a hard-coded shell name.
+- Sign-out and Adopt on a Windows machine say the sign-in tab's sentence and run no exec (a
+  sign-out listed the machine's kept sessions first). Five mutants (each guard removed, each
+  made unconditional, the wrong state) went red; a POSIX machine is as before.
+
+Still open from the recheck: `review.ts` (`reviewread` and `run`) name no script host (L8.2);
+the Git Bash CLI tab with a post-connect command stays refused (`windowsGitBashCli`);
+`WindowsStartRefused.later` is always true through `index.ts` in this build; and L7's Windows
+legs, which must run each wrapper in its real shell.

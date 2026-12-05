@@ -40,7 +40,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, WINDOWS_LAUNCH_LATER_STEP, WINDOWS_SIGN_IN_LATER } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, signOutRemoteAccount, adoptRemoteAccounts, WINDOWS_LAUNCH_LATER_STEP, WINDOWS_SIGN_IN_LATER } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { ROUTE_WHY, MARKED_STEP } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -384,6 +384,35 @@ describe('a Windows machine: no session there is under tmux', () => {
     expect(reads.find((r) => r.did === MACHINE.did)?.why).toMatch(/could not be reached/)
     for (const x of [...reads, ...state.machines]) expect(x.why ?? '').not.toMatch(/remote-helper script|L8\.1/)
     expect(logs.join('\n')).not.toMatch(/remote-helper script accounts/)
+  })
+
+  // Lane L6's third round (the recheck's open point): a sign-out and an Adopt
+  // on a Windows machine say the same sentence, run no exec (a sign-out would
+  // list the machine's kept sessions first, then say the table's own words),
+  // and a POSIX machine is as before.
+  it('a sign-out and an Adopt on a Windows machine: the sign-in tab\'s sentence, no exec there; a POSIX machine as before', async () => {
+    const W = { ...WINDOWS, did: 'e'.repeat(32) }
+    const all = [W, MACHINE]
+    ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+    setRemoteHelperDeps({
+      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+    })
+    const out = await signOutRemoteAccount({ did: W.did, profileId: 'profile-personal' })
+    expect(out).toEqual({ ok: false, message: `Nothing was signed out: ${WINDOWS_SIGN_IN_LATER}.`, state: 'not-read' })
+    const adopt = await adoptRemoteAccounts({ did: W.did, profileIds: ['profile-personal'] })
+    expect(adopt).toEqual({ ok: false, message: `Nothing was adopted: ${WINDOWS_SIGN_IN_LATER}.`, adopted: [] })
+    expect(ssh.calls, 'no exec on the Windows machine').toHaveLength(0)
+    for (const x of [out.message, adopt.message, ...logs]) expect(x).not.toMatch(/remote-helper script|L8\.1/)
+    // The POSIX machine goes on as before: a sign-out lists its kept sessions first (an exec, which this fake refuses), and an Adopt with no read naming a folder is refused by its own rule.
+    const posixOut = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-personal' })
+    expect(posixOut.ok).toBe(false)
+    expect(posixOut.message).not.toContain(WINDOWS_SIGN_IN_LATER)
+    expect(ssh.calls.length, 'a POSIX sign-out runs its exec').toBeGreaterThan(0)
+    const posixAdopt = await adoptRemoteAccounts({ did: MACHINE.did, profileIds: ['profile-personal'] })
+    expect(posixAdopt.ok).toBe(false)
+    expect(posixAdopt.message).not.toContain(WINDOWS_SIGN_IN_LATER)
   })
 
   it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {

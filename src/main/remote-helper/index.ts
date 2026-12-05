@@ -1256,7 +1256,9 @@ const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.m
  * Lane L6's second fix round (review item 6a): on a Windows machine, while
  * its script table has no account scripts (plan step L8.1), a sign-in tab
  * and the Accounts read say so in the user's words and run no exec, never
- * the table's own sentence (host-scripts.ts hostScriptCommand).
+ * the table's own sentence (host-scripts.ts hostScriptCommand). Its third
+ * round (the recheck's open point): a sign-out and an Adopt say it too,
+ * before any exec (a sign-out would list the machine's kept sessions first).
  */
 export const WINDOWS_SIGN_IN_LATER = 'signing in on a Windows machine is not available yet in this build'
 
@@ -1475,6 +1477,8 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   // 2.1.3-beta.25 phase 4: the provider whose account folder that id is.
   const a = accountsOwning(req.profileId)
   if (!a) return { ok: false, message: 'That is not an account of this computer.' }
+  // Lane L6's third round: in the user's words and with no exec (the kept list is one), as a sign-in tab says it.
+  if (windowsAccountsLater(m)) return { ok: false, message: `Nothing was signed out: ${WINDOWS_SIGN_IN_LATER}.`, state: 'not-read' }
   const cli = cliOf(a.via)
   const endIt = endItThereOf(a.via)
   const name = machineName(m)
@@ -1630,6 +1634,8 @@ export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAd
   // owner); an id of another provider's is refused with the rest by its rule.
   const a = accountsOwning(req.profileIds[0] ?? '')
   if (!a || !req.profileIds.every((id) => ownsFolder(a.via, id))) return { ok: false, message: "Nothing was adopted: only a folder the machine's last read names as another install's, for one of this computer's accounts, can be adopted.", adopted: [] }
+  // Lane L6's third round: in the user's words, as a sign-in tab says it; the read it needs was never made.
+  if (windowsAccountsLater(m)) return { ok: false, message: `Nothing was adopted: ${WINDOWS_SIGN_IN_LATER}.`, adopted: [] }
   const r = await adoptAccountFolders(accountsCtx(d), m, a.via, req.profileIds, aliasesNow(d))
   // Final review round 2 (F2-2): main's sentence reaches the log only when some id was not adopted.
   d.log(`[remote-helper] Adopt on ${m.host}: ${r.adopted.length ? r.adopted.join(', ') : 'none'}${r.ok ? '' : ` (${r.message})`}`)
