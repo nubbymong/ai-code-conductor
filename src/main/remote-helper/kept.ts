@@ -28,6 +28,7 @@
 import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
 import { launchFailure, type RemoteMachineRecord } from './machines'
+import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
 import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
 
@@ -69,7 +70,7 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   })
   if (launch) return { ok: false, why: launch }
   const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
-  const listing = line ? readListing(line, 'unix') : null
+  const listing = line ? readListing(line, hostHelperOs(m)) : null
   if (!listing) return { ok: false, why: `the session helper on ${m.host} did not list its sessions` }
   return { ok: true, sessions: listing.sessions }
 }
