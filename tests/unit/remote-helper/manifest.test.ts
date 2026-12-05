@@ -26,6 +26,7 @@ import {
   HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair,
   CHANGED_HOST_HELPER, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperFileFits, readBundledHostHelper, readBundledHostHelpers, type HostHelperRow, type HostRowId,
 } from '../../../src/main/remote-helper/manifest'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash } from '../../../src/main/remote-helper/scripts-windows'
 import { HOST_HELPERS, hostFileProblems } from '../../../scripts/verify-bundled-helper.mjs'
 import { buildFatMacho, buildMacho, LC_CODE_SIGNATURE, LC_MAIN, MACHO_CPU_X86_64 } from '../scripts/macho-image'
 import { buildElf32Arm, ELF32_ARM_CONTROLS, SOFT_FLOAT_FLAGS } from '../scripts/elf-image'
@@ -511,7 +512,9 @@ describe('the host helpers: what the app reads, each row by its own kind of file
         const b = FILES[r.id]!
         // 2.1.3-beta.30 (plan step L5.3): a Windows row's console files, each read and checked as its helper is.
         const extras = r.extraFiles?.map((x) => ({ path: x.path, file: extraAt(where, r, x.path), sha256: sha(extraBytes(r, x.path)), size: extraBytes(r, x.path).length }))
-        return { id: r.id, path: r.path, file: bundledHostHelperPaths(where, r).file, version: VERSION, sha256: sha(b), size: b.length, folder: `${VERSION}-${sha(b).slice(0, 12)}`, ...(extras ? { extras } : {}) }
+        // A Windows row's folder is named by the launch hash of its three files (review fix round).
+        const folder = `${VERSION}-${(extras ? windowsLaunchHash([sha(b), ...extras.map((e) => e.sha256)]) : sha(b)).slice(0, 12)}`
+        return { id: r.id, path: r.path, file: bundledHostHelperPaths(where, r).file, version: VERSION, sha256: sha(b), size: b.length, folder, ...(extras ? { extras } : {}) }
       })
       expect(await readBundledHostHelpers(where)).toEqual({ ok: true, helpers: want })
       for (const h of want) expect(await readBundledHostHelper(bundledHostHelperPaths(where, row(h.id)), row(h.id))).toEqual({ ok: true, helper: h })
@@ -572,6 +575,35 @@ describe('the host helpers: what the app reads, each row by its own kind of file
     lay(linux, { 'linux-x64': FILES['linux-x64'] })
     const l = await readBundledHostHelper(bundledHostHelperPaths(linux, row('linux-x64')), row('linux-x64'))
     expect(l.ok && 'extras' in l.helper).toBe(false)
+    expect(l.ok && l.helper.folder).toBe(`${VERSION}-${sha(FILES['linux-x64']!).slice(0, 12)}`)
+  })
+
+  // Review fix round (NIT): the upload names each file by its manifest path, and the launch hash takes the
+  // files in WINDOWS_HELPER_FILES' order; each Windows row lists its files in that same order.
+  it('each Windows row\'s files, helper first, are WINDOWS_HELPER_FILES in order', () => {
+    for (const r of HOST_HELPER_ROWS.filter((x) => x.extraFiles)) {
+      expect([r.path, ...r.extraFiles!.map((x) => x.path)], r.id).toEqual(WINDOWS_HELPER_FILES.map((f) => `${r.id}/${f.replace(/\\/g, '/')}`))
+    }
+  })
+
+  // Review fix round (NIT): a build that changes a console file and not the helper gets a new folder there,
+  // so its files never go over the folder a running session still uses.
+  it('a Windows row\'s folder is named by its three files\' launch hash: a changed console file names another folder', async () => {
+    const x64 = row('windows-x64')
+    const [dll, con] = x64.extraFiles!
+    const where = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    lay(where, { 'windows-x64': FILES['windows-x64'] })
+    const before = await readBundledHostHelper(bundledHostHelperPaths(where, x64), x64)
+    expect(before.ok && before.helper.folder).toBe(`${VERSION}-${windowsLaunchHash([sha(FILES['windows-x64']!), sha(extraBytes(x64, dll.path)), sha(extraBytes(x64, con.path))]).slice(0, 12)}`)
+    // The same helper with another console library (still an x64 console library), the manifest naming it.
+    const other = Buffer.concat([extraBytes(x64, dll.path), Buffer.alloc(16, 7)])
+    const again = { isPackaged: true, resourcesPath: tempRoot(), appPath: '' }
+    lay(again, { 'windows-x64': FILES['windows-x64'] }, manifestText({ v: 1, files: [{ path: x64.path, version: VERSION, sha256: sha(FILES['windows-x64']!) }, { path: dll.path, version: VERSION, sha256: sha(other) }, { path: con.path, version: VERSION, sha256: sha(extraBytes(x64, con.path)) }] }))
+    put(extraAt(again, x64, dll.path), other)
+    const after = await readBundledHostHelper(bundledHostHelperPaths(again, x64), x64)
+    expect(after.ok).toBe(true)
+    expect(after.ok && after.helper.sha256).toBe(before.ok && before.helper.sha256)
+    expect(after.ok && after.helper.folder).not.toBe(before.ok && before.helper.folder)
   })
 
   it('a dev run lists what it has: the macOS arm64 helper alone is offered alone', async () => {

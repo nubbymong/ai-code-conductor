@@ -18,6 +18,7 @@ import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_FOLDER_RE, SHA256_RE } from '../session-helper/protocol'
+import { windowsLaunchHash } from './scripts-windows'
 
 export const MANIFEST_NAME = 'manifest.json'
 
@@ -358,7 +359,8 @@ export interface BundledExtraFile {
  *  here, version, SHA-256, size, and the folder it goes into on the host
  *  (`<version>-<first 12 hex>`). 2.1.3-beta.30 (plan step L5.3): a row
  *  with more files beside its helper has them here too (`extras`, in the
- *  row's order), each checked as the helper is. */
+ *  row's order), each checked as the helper is, and its folder is named by
+ *  their launch hash, not its helper's hash alone. */
 export interface BundledHostHelper {
   id: HostRowId
   path: string
@@ -421,7 +423,25 @@ async function readHostRow(json: unknown, file: string, row: HostHelperRow): Pro
     if (h !== e.sha256 || !hostHelperFileFits(b, row)) return { state: 'changed' }
     extras.push({ path: x.path, file: at, sha256: h, size: b.length })
   }
-  return { state: 'ok', helper: { id: row.id, path: row.path, file, version: entry.version, sha256, size: bytes.length, folder, ...(row.extraFiles ? { extras } : {}) } }
+  // 2.1.3-beta.30 (review fix round): a row with files beside its helper
+  // names its folder there by the launch hash of all of them (its files in
+  // WINDOWS_HELPER_FILES' order, as row.extraFiles lists them), so a build
+  // that changes a console file and not the helper puts the files in a new
+  // folder, never over the one a running session there still uses.
+  const named = row.extraFiles ? launchFolder(entry.version, [sha256, ...extras.map((e) => e.sha256)]) : folder
+  if (!named || !HELPER_FOLDER_RE.test(named)) return { state: 'none' }
+  return { state: 'ok', helper: { id: row.id, path: row.path, file, version: entry.version, sha256, size: bytes.length, folder: named, ...(row.extraFiles ? { extras } : {}) } }
+}
+
+/** A Windows row's helper folder: its version and the first 12 of its
+ *  files' launch hash (scripts-windows.ts windowsLaunchHash); null when its
+ *  files are not the three a launch hashes. */
+function launchFolder(version: string, hashes: readonly string[]): string | null {
+  try {
+    return `${version}-${windowsLaunchHash(hashes).slice(0, 12)}`
+  } catch {
+    return null
+  }
 }
 
 /**
