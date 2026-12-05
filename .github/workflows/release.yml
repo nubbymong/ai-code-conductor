@@ -1068,6 +1068,13 @@ jobs:
       # run (CONTEXT.d/2026-12-05-b30-l3-packaging.md): run the App
       # Certification Kit on the .appx, or decide whether the Store package
       # leaves that row out.
+      # It also carries arm64 native modules beside the x64 ones: the arm64
+      # prebuilds node-pty and better-sqlite3 ship in their own packages, and
+      # node-screenshots-win32-arm64-msvc, which "Fetch the arm64 app's
+      # native packages pinned in the lock" above puts in node_modules for
+      # the installer's arm64 app (plan step L10.2) and which this second
+      # run packs too. The x64 app never loads them; they are part of the
+      # same certification question.
       - name: Package Microsoft Store MSIX
         id: msix
         continue-on-error: true

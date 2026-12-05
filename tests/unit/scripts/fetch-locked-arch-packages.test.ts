@@ -249,5 +249,17 @@ describe('fetch-locked-arch-packages: the arm64 app\'s optional native packages,
       expect(steps[at].if).toBeUndefined()
       if (tests) expect(steps.findIndex((s) => (s.run ?? '').includes(tests))).toBeLessThan(at)
     }
+    // The Store package (release.yml, a second electron-builder run after the
+    // installer's) packs node_modules as it stands, the fetched arm64 module
+    // included, so its certification note names it.
+    const bw = release['build-windows'].steps!
+    expect(bw.findIndex((s) => s.name === 'Package Microsoft Store MSIX')).toBeGreaterThan(bw.findIndex((s) => s.run?.trim() === LINE))
+    const lines = readFileSync(resolve(ROOT, '.github/workflows/release.yml'), 'utf-8').replace(/\r\n/g, '\n').split('\n')
+    const msix = lines.findIndex((l) => l.trim() === '- name: Package Microsoft Store MSIX')
+    let top = msix
+    while (top > 0 && lines[top - 1].trim().startsWith('#')) top--
+    const note = lines.slice(top, msix).map((l) => l.trim().replace(/^#\s?/, '')).join(' ')
+    expect(note).toContain('node-screenshots-win32-arm64-msvc')
+    expect(note).toContain('certification question')
   })
 })
