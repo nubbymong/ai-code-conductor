@@ -128,7 +128,7 @@ import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
-import { hostFlavour, hostHelperOs } from './host-flavour'
+import { hostFlavour, hostHelperOs, hostPathIsAbsolute } from './host-flavour'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -326,13 +326,19 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
   if (command !== undefined && !m.shellIsSh) throw new Error('its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper')
   const folder = remoteCwd(remotePath, m.home)
+  // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
+  // itself, an .exe by its argument list and a command file by cmd.exe's
+  // exact line (windowsProgramStart).
+  const windows = hostFlavour(m) === 'windows' && command === undefined ? windowsProgramStart(m, cli.program, cli.args) : undefined
   const argv = command !== undefined
     ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', preLaunch?.name || 'the CLI', cli.program, ...cli.args]
-    : !m.shellIsSh
-      ? [cli.program, ...cli.args]
-      : bin
-        ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-        : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+    : windows
+      ? windows.argv
+      : !m.shellIsSh
+        ? [cli.program, ...cli.args]
+        : bin
+          ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
+          : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
@@ -345,7 +351,66 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...windowsOwnEnv(m) }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
+}
+
+/** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
+ *  the SystemRoot its record keeps (never ComSpec), when that is a plain
+ *  drive path with no character cmd.exe acts on; else a sentence. */
+function windowsCmdExe(m: RemoteMachineRecord): string {
+  const cmd = typeof m.systemRoot === 'string' ? `${m.systemRoot.replace(/\\+$/, '')}\\System32\\cmd.exe` : ''
+  if (!hostPathIsAbsolute(cmd, 'windows') || WINDOWS_CMD_ACTS_ON.test(cmd)) {
+    throw new Error(`the record of ${m.host} keeps no plain Windows folder to start cmd.exe from (SystemRoot); press Check on its card`)
+  }
+  return cmd
+}
+
+/** A character cmd.exe, or a command file re-reading its own line, acts on
+ *  when it reads a path (windows-programs.ts windowsBatchFileCommand's
+ *  rule): `" % & ^` or a control character. */
+// eslint-disable-next-line no-control-regex
+const WINDOWS_CMD_ACTS_ON = /["%&^\x00-\x1f\x7f]/
+/** A character a value on a command file's line may not hold: `%` (cmd.exe
+ *  expands it even inside quotes), `"` (it ends the quotes the value is in)
+ *  or a control character (ADR-031's allow-listed values refuse the same). */
+// eslint-disable-next-line no-control-regex
+const WINDOWS_LINE_VALUE_REFUSED = /["%\x00-\x1f\x7f]/
+
+/**
+ * 2.1.3-beta.30 (plan step L6.2; C6, C11): how `program` (a Windows host's
+ * full path, as its record or provider names it) starts with `args` there.
+ *
+ * - An `.exe` (or `.com`): by itself, from its argument list. No shell reads
+ *   it, so no character of a path or an argument is acted on.
+ * - A command file (`.cmd`, `.bat`: an npm shim): Windows starts one only
+ *   through cmd.exe, which reads its line as commands. So it starts as
+ *   cmd.exe from the record's SystemRoot with the exact line
+ *   `"<cmd.exe>" /d /v:off /s /c ""<file>" "<arg>" ..."` (the local rule,
+ *   windows-programs.ts windowsBatchFileCommand): no AutoRun, no `!`
+ *   expansion, each argument in double quotes with any backslashes at its
+ *   end doubled, so the program the file starts reads it back whole. A file
+ *   whose path holds `" % & ^` or a control character, or an argument that
+ *   holds `%`, `"` or a control character, is refused with a sentence:
+ *   inside quotes `^ & ! ( )` are plain, but cmd.exe expands `%` there, and
+ *   a `"` would end them.
+ *
+ * Anything else, or a path that is not a full Windows path, is refused with
+ * a sentence (the tab keeps the usual path).
+ */
+export function windowsProgramStart(m: RemoteMachineRecord, program: string, args: readonly string[]): { argv: string[]; line?: string } {
+  // A name with a dot or a space at its end is no full Windows path
+  // (hostPathIsAbsolute), so the extension read here is the one Windows opens.
+  const shim = /\.(cmd|bat)$/i.test(program)
+  if (!shim && !/\.(exe|com)$/i.test(program)) throw new Error(`${program} on ${m.host} is neither a program (.exe) nor a command file (.cmd, .bat), so the session helper cannot start it`)
+  if (shim && WINDOWS_CMD_ACTS_ON.test(program)) throw new Error(`the path ${program} on ${m.host} holds a character cmd.exe would act on (" % & ^ or a control character), so it is not started through the session helper`)
+  if (!hostPathIsAbsolute(program, 'windows')) throw new Error(`${program} is not a full Windows path on ${m.host}`)
+  if (!shim) return { argv: [program, ...args] }
+  for (const a of args) {
+    if (WINDOWS_LINE_VALUE_REFUSED.test(a)) throw new Error(`a value for ${program} on ${m.host} holds a character cmd.exe would act on (% " or a control character), so it is not started through the session helper`)
+  }
+  const cmd = windowsCmdExe(m)
+  const quoted = args.map((a) => ` "${a.replace(/(\\+)$/, '$1$1')}"`).join('')
+  return { argv: [cmd], line: `"${cmd}" /d /v:off /s /c ""${program}"${quoted}"` }
 }
 
 /** 2.1.3-beta.30 (plan C11, step L6.1): the names a launch on a Windows
@@ -356,9 +421,11 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
  *  guard (tests/wp1/managed-launch.test.ts) still finds them in one line. */
 const windowsUnsent = (m: RemoteMachineRecord): readonly string[] => (hostFlavour(m) === 'windows' ? [...Object.keys(hostAccountEnv(m)), 'LANG'] : [])
 
-/** 2.1.3-beta.30 (plan C11, step L6.1): a launch on a Windows machine is on
- *  its holder's own environment (`envBase`); none on a POSIX one. */
-const windowsOwnEnv = (m: RemoteMachineRecord): Pick<LaunchSpec, 'envBase'> => (hostFlavour(m) === 'windows' ? { envBase: 'own' } : {})
+/** 2.1.3-beta.30 (plan C11, step L6.1; C6, step L6.2): a launch on a Windows
+ *  machine is on its holder's own environment (`envBase`) and the bundled
+ *  ConPTY beside the helper there (`conpty`; RemoteDriver falls back to the
+ *  system one once when the holder cannot use it); none on a POSIX one. */
+const windowsLaunchFields = (m: RemoteMachineRecord): Pick<LaunchSpec, 'envBase' | 'conpty'> => (hostFlavour(m) === 'windows' ? { envBase: 'own', conpty: 'bundled' } : {})
 
 /** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
  *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
@@ -672,7 +739,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // post-connect command (the wrapper takes them; SUDO_STEP).
   const sudoEnv = postCommand !== undefined && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}) }
-  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...windowsOwnEnv(m) }
+  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {
@@ -881,6 +948,18 @@ export const HOLDER_LAUNCH_FAILED = 'could not start the program'
  */
 export function heldLaunchFailed(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
   return err instanceof HolderError && err.code === 'io' && !conn.isClosed && err.message.startsWith(HOLDER_LAUNCH_FAILED)
+}
+
+/** The holder's own words when the bundled ConPTY beside it cannot be used
+ *  for a launch (helper/src/pty/windows.rs `unusable`, inside its launch's
+ *  `io` answer). */
+export const BUNDLED_CONSOLE_UNUSABLE = 'the bundled ConPTY cannot be used'
+
+/** 2.1.3-beta.30 (plan C6, step L6.2): whether a launch failed because the
+ *  holder answered that the bundled ConPTY cannot be used there: its own
+ *  failed-launch answer (heldLaunchFailed), naming that, right after it. */
+export function bundledConsoleUnusable(err: unknown, conn: Pick<HolderConnection, 'isClosed'>): err is HolderError {
+  return heldLaunchFailed(err, conn) && err.message.startsWith(`${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}`)
 }
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
@@ -1714,13 +1793,33 @@ export class RemoteDriver implements HelperPtyDriver {
    */
   private wrapRequests(conn: HolderConnection, record: HolderRecord): void {
     const request = conn.request.bind(conn)
-    conn.request = async (msg, onReply) => {
+    conn.request = async (asked, onReply) => {
+      let msg = asked
       // A session kept until it is ended is ended only by End (2.1.3-beta.19):
       // not by a link given up on, nor by a take-over whose attach failed.
       if (msg.t === 'term.end' && this.keepsRunning()) throw new Error('a session kept until it is ended is ended only by End')
       try {
         return await request(msg, onReply)
-      } catch (err) {
+      } catch (first) {
+        let err = first
+        // 2.1.3-beta.30 (plan C6, step L6.2): a launch on the bundled ConPTY
+        // there that the holder answers it cannot use starts once more on
+        // the system's own, as a local session does; the tab is told that
+        // console keeps less scrollback. Only the holder's own answer
+        // (bundledConsoleUnusable), on a connection still open.
+        if (msg.t === 'term.launch' && msg.conpty === 'bundled' && bundledConsoleUnusable(err, conn)) {
+          const { conpty: _bundled, ...system } = msg
+          const why = stripSpoofableText(err.message.slice(`${HOLDER_LAUNCH_FAILED}: ${BUNDLED_CONSOLE_UNUSABLE}`.length).replace(/^:\s*/, ''), 200)
+          this.o.log(`[remote-helper] ${record.session}: the bundled ConPTY there cannot be used (${why}); it is launched again on the system ConPTY`)
+          msg = system
+          try {
+            const launched = await request(msg, onReply)
+            try { this.onNote?.(`[The bundled console could not be used on ${this.o.machine.host} (${why}), so this terminal runs on the system console there, which keeps less scrollback.]\r\n`) } catch { /* the app's own */ }
+            return launched
+          } catch (again) {
+            err = again
+          }
+        }
         if (msg.t === 'term.launch') {
           // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
           // folder to fall back on (a partner terminal's) is made once more
