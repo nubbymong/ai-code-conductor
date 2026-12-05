@@ -376,7 +376,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       remove: ['386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34', '386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34'],
       list: ['4b224e9e1b5b0136ef08df606059ac57baf3ab876ae3409bdc81a44cbb5e6483', '42763fea99750d4bb7e880e06bc3279cb3e51d3ff8ab088ccc18dd15fd4c4e9a'],
       hold: ['9f1d987151332af6d7ef93332b25db14cdcb6655a10bed9473e13db5fe30c642', '043bda71e608957f07e4a3f02a60e520a34fd3f04229e2fef03c7f938c47dd4e'],
-      anchor: ['521991e9f09a4b7ada74fa66c5dd6856f269ba93c649bbd79e4075b6277c6081', 'cd81426b7022983b30bc1d23e525619f1bfab2d16afaeb3d03b5d26bc8b6791d'],
+      anchor: ['827bae61c29f4cfda4ae58c67df732206fb82d943abf7b3b5cb13bdc5039ced3', '2ba5c698bc38941bf9f65db849aa3395a1bc96e01208adb887fdea49e8a2d636'],
       bridge: ['4db9aa009f669943b7ed74d3b40108300db34c6bbeee42c626db870a8d528db5', 'bcf467ae0f08b8364a43cfa3e6da06ce14df5d0b470bf5ae477c8775e179dd10'],
       unsession: ['ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9', 'ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9'],
       sweep: ['0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc', '0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc'],
@@ -571,7 +571,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
     const held = anchor.findIndex((l) => l.includes(ANCHOR_HELD))
     expect(anchor[held - 2]).toBe(String.raw`$g='hold','--store',($A+'\store'),'--session',$X,'--label',$L,'--away','${REMOTE_AWAY_SECS}','--detach'`)
     expect(anchor[held - 1]).toBe(WINDOWS_FORM1_LAUNCH)
-    expect(anchor[held]).toBe(`if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='__echo'`)
+    expect(anchor[held]).toBe(`if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='wait'`)
     expect(anchor[held + 1]).toBe(WINDOWS_FORM1_LAUNCH)
     expect(anchor[held + 2]).toBe('AiccEnd 0')
   })

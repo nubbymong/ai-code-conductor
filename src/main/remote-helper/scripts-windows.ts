@@ -697,22 +697,24 @@ const WINDOWS_SPECS = {
    * The wait is the helper's own standard input reader, the one its bridge
    * reads the exec's standard input with (Rust's, which reads a handle
    * opened for overlapped reads as F4 needs): the second start runs the
-   * helper's line echo (`__echo`, the self-test's child, which answers each
-   * line it is given and ends at the input's end), files the first start
-   * hashed. The app writes the anchor nothing, so it prints nothing. The
-   * script reader (W_READER) would hold it as well and does not fit the
-   * budget with the start in form 2.
+   * helper's `wait` mode (2.1.3-beta.30, plan step L4.9, helper/src/wait.rs;
+   * docs/remote/helper-protocol.md section 4), a public command of the
+   * helper's own that takes no argument, reads its standard input to its
+   * end, keeps none of it, prints nothing and exits 0. It runs the files the
+   * first start hashed. The script reader (W_READER) would hold it as well
+   * and does not fit the budget with the start in form 2. A helper before
+   * 2.1.3-beta.30 has no `wait` and answers it with a usage error at once,
+   * which would end this exec and a holder kept in its job; the app starts
+   * the helper of its own version, hashed by the launcher, so the anchor
+   * and that mode ship together.
    *
-   * Two exceptions, recorded for the plan's owner (plan section 13: hash the
+   * One exception, recorded for the plan's owner (plan section 13: hash the
    * three files before every start). The second start is not hashed again:
    * the launcher's three hashes take some 400 characters and the anchor in
    * form 2 is within 20 of the budget. It starts the same file the first
    * start ran moments before, in a folder checked private (only the account,
    * SYSTEM or the administrators can change it), which is the window every
-   * launch has between its hash and its start. And `__echo` is the helper's
-   * self-test child, which the helper does not offer as a public command
-   * (helper/src/main.rs); a named wait mode of the helper's own would be
-   * plainer, and is the helper lane's to add (plan lane L4).
+   * launch has between its hash and its start.
    */
   anchor: {
     values: [W_FOLDER, W_HASHES, W_SESSION, { name: 'label', variable: 'L', re: LABEL_RE }],
@@ -721,7 +723,7 @@ const WINDOWS_SPECS = {
       ...W_LAUNCH,
       `$g='hold',${W_STORE},'--session',$X,'--label',$L,'--away','${REMOTE_AWAY_SECS}','--detach'`,
       WINDOWS_LAUNCH_MARK,
-      `if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='__echo'`,
+      `if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='wait'`,
       WINDOWS_LAUNCH_MARK,
     ],
   },

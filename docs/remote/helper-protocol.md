@@ -365,12 +365,11 @@ yes` and reads its standard input to its end, which the app keeps open for the
 tab's life (a section 5 host that cleans up at logout). A refusal of the folder
 checks or the launcher prints its `end refused` line and exits 0 with no
 `anchored` line; the app reads that as the hold refused. On a Windows host
-that read is a second start of the helper; from 2.1.3-beta.30 the helper has a
-named mode for it, `wait` (below, after the run mode), which the Windows
-anchor is to run in place of the self-test's line echo, `__echo` (plan step
-L4.9). `list` (section 1.2): through the launcher, list mode's one line
-printed as it is, and nothing else; the list Remove and a tab's start take,
-and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
+that read is a second start of the helper, its named mode `wait` (below,
+after the run mode; plan step L4.9), from 2.1.3-beta.30; the app's anchor
+script ran the self-test's line echo, `__echo`, there before that mode came.
+`list` (section 1.2): through the launcher, list mode's one line printed as
+it is, and nothing else; the list Remove and a tab's start take, and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
 folder and no helper copy (aicc_planning#475: those lists run on connections
 the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
@@ -560,8 +559,9 @@ nothing and exits 0; when standard input cannot be read it writes one line on
 standard error and exits 1. On Windows a pipe whose writer has gone reads as
 its end. It writes no file, opens no connection and starts nothing. It is the
 named wait for a script that must hold its exec open for a tab's life and has
-no reader of its own: the Windows `anchor`, whose second start ran the
-self-test's line echo (`__echo`, not a public command) for it. A helper before
+no reader of its own: the Windows `anchor`, whose second start runs it
+(`src/main/remote-helper/scripts-windows.ts`), where it once ran the
+self-test's line echo (`__echo`, not a public command). A helper before
 2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
 a script runs it only with a helper of this version or later.
 
