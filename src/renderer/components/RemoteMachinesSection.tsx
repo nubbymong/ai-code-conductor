@@ -471,9 +471,10 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         {keptWhy && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</p>}
       </MachineHead>
       {/* Planning #518 step 1: the accounts fold stays as it shipped, a stopgap until step 2. */}
-      {sets.length > 0 && <div className="mt-2.5"><AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} /></div>}
+      {/* 2.1.3-beta.30 (screens S3 and S4 v2): a part of the card, 12 px under the one before it, on the text edge. */}
+      {sets.length > 0 && <div className={`mt-3 ${CARD_TEXT_EDGE}`}><AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} /></div>}
       {ownConfirm && (
-        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={`${CONFIRM_CLASS} mt-2.5`} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
+        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
           <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm), hostSignInWords(setOf(ownConfirm)?.provider))}</span>
           <DialogButton variant="danger-solid" onClick={() => { void signOut(ownConfirm, true) }} disabled={busy}>Sign out {label}&apos;s own sign-in</DialogButton>
           <DialogButton variant="ghost" onClick={() => setOwnConfirm(null)} disabled={busy}>Keep it</DialogButton>
@@ -531,7 +532,7 @@ type Asking = Omit<RemoteConsentAsk, 'ok'> & { label: string }
 function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boolean; onInstall: () => void; onCancel: () => void }) {
   return (
     // A plain list item, as the other cards are; the question is the group.
-    // Planning #518: the same card with a dashed border, the question in its head.
+    // Planning #518: the same card with a dashed border, the question under its head.
     <li className={MACHINE_CARD_CLASS} style={machineCardStyle(true)} data-testid="remote-consent">
       <MachineMark kind={ask.seen?.kind ?? 'unknown'} />
       <MachineHead
@@ -545,25 +546,39 @@ function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boo
               : <Fact data-testid="remote-consent-system">{ask.systemNote ?? 'System not known yet'}</Fact>}
           </Facts>
         )}
-      >
-        {ask.again && <p className={NOTE_CLASS} style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-again">{ask.again}</p>}
-        <div className="mt-3 flex flex-col gap-1" role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
-          <p className="text-[12px] leading-5" style={{ color: 'var(--text-primary)' }}>Install the session helper on {ask.label}?</p>
-          {ask.lead?.map((l) => <p key={l} className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-lead">{l}</p>)}
-          <div className="mt-2 flex items-center gap-2">
-            <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
-            <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
-          </div>
-          <details className="text-[11px] leading-[16.5px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
-            <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
-            <div className="mt-1.5 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
-              {ask.details.map((d) => <p key={d}>{d}</p>)}
-            </div>
-          </details>
+      />
+      {/* 2.1.3-beta.30 (screen S4 v2, as approved): the question is a part of
+          the card, 12 px under its head on the text edge. The sentence why
+          (asked again), the question and its lines are one group, 4 px
+          apart; the buttons 12 px under it; Details 12 px under them. */}
+      <div className={`mt-3 ${CARD_TEXT_EDGE}`} role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
+        <div className="flex flex-col gap-1" data-testid="remote-consent-text">
+          {ask.again && <p className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-again">{ask.again}</p>}
+          <p className="text-[12px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-consent-ask">Install the session helper on {ask.label}?</p>
+          {ask.lead?.map((l) => <p key={l} className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-lead">{l}</p>)}
         </div>
-      </MachineHead>
+        <div className="mt-3 flex items-center gap-2" data-testid="remote-consent-buttons">
+          <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
+          <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
+        </div>
+        <details className="mt-3 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
+          <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
+          <div className="mt-1 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
+            {ask.details.map((d) => <p key={d}>{withPath(d)}</p>)}
+          </div>
+        </details>
+      </div>
     </li>
   )
+}
+
+/** A Details line, with the Windows folder's name in the mono face the
+ *  approved page gives a path. */
+function withPath(line: string): React.ReactNode {
+  const path = 'AppData\\Local'
+  const at = line.indexOf(path)
+  if (at < 0) return line
+  return <>{line.slice(0, at)}<span className="font-mono text-[11px]" data-testid="remote-consent-path">{path}</span>{line.slice(at + path.length)}</>
 }
 
 /** How remote tabs work: said once, beside the section's title, closed until asked. */

@@ -139,6 +139,8 @@ describe("a card's accounts fold to one line", () => {
     // The rows and their buttons are inside the fold.
     expect(rows()).toHaveLength(3)
     for (const r of rows()) expect(fold.contains(r)).toBe(true)
+    // 2.1.3-beta.30 (screens S3 and S4 v2): a part of the card, 12 px under the one before it, on the text edge.
+    expect(fold.parentElement!.className.split(/\s+/)).toEqual(['mt-3', 'pl-14'])
   })
 
   it('a machine whose accounts were not read: Accounts unknown, and each row Unknown with no button', async () => {

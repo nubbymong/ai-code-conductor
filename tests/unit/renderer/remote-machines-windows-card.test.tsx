@@ -16,9 +16,12 @@
 //   after it; a note 4 px under the facts; a Linux card has no shell fact;
 //   Remove's questions name the Windows folder, AppData\Local\aicc.
 // - S4: a config set to Windows: "Remote OS set to Windows" as its system
-//   line, the question, its two Windows lines, Details closed by default;
-//   asked again: the machine's mark and system line, and the sentence why,
-//   before the question, in place of the first question, with no notice.
+//   line, then under the head on the text edge the question and its two
+//   Windows lines (one group, 4 px apart; the question in the medium weight,
+//   its lines quiet), the buttons 12 px under them, Details 12 px under the
+//   buttons and closed by default; asked again: the machine's mark and
+//   system line, and the sentence why first in the group, before the
+//   question, in place of the first question, with no notice.
 //
 // PURE: the real section, a fake window.electronAPI.machines.remote, no IPC.
 import React from 'react'
@@ -59,7 +62,7 @@ const state = (over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => 
 })
 const FIRST: RemoteConsentAsk = {
   ok: true, token: TOKEN, target: 'dev@render-box:22', system: 'windows', lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET,
-  details: ['The session helper, Windows x86-64 (3.4 MB) or Windows arm64 (3.2 MB), whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.'],
+  details: ['The session helper, Windows x86-64 (3.4 MB) or Windows arm64 (3.2 MB), whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.', 'The folder is under AppData\\Local there.'],
 }
 const AGAIN: RemoteConsentAsk = {
   ok: true, token: AGAIN_TOKEN, target: 'dev@render-box:22', system: 'windows', lead: [...WINDOWS_CONSENT_LEAD],
@@ -209,8 +212,31 @@ describe('S4: a Windows machine being added', () => {
     expect(text(q('[data-testid="remote-consent-system"]', card))).toBe(APPROVED.remoteOs)
     expect(text(q('[data-testid="remote-consent-address"]', card))).toBe('dev@render-box')
     const question = q('[data-testid="remote-consent-question"]', card)!
-    expect([...question.querySelectorAll(':scope > p')].map(text)).toEqual(['Install the session helper on render-box?', ...APPROVED.lead])
-    expect((q('[data-testid="remote-consent-details"]', card) as HTMLDetailsElement).open).toBe(false)
+    // A part of the card, 12 px under its head, on the text edge: not inside the head.
+    expect(question.parentElement).toBe(card)
+    expect(classes(question)).toEqual(expect.arrayContaining(['mt-3', 'pl-14']))
+    expect(question.getAttribute('role')).toBe('group')
+    // The question and its lines: one group, 4 px apart; the question in the medium weight, its lines quiet.
+    const group = q('[data-testid="remote-consent-text"]', question)!
+    expect(classes(group)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-1']))
+    expect([...group.querySelectorAll(':scope > p')].map(text)).toEqual(['Install the session helper on render-box?', ...APPROVED.lead])
+    const ask = q('[data-testid="remote-consent-ask"]', group)!
+    expect(classes(ask)).toContain('font-medium')
+    expect(ask.style.color).toBe('var(--text-primary)')
+    for (const lead of group.querySelectorAll('[data-testid="remote-consent-lead"]')) expect((lead as HTMLElement).style.color).toBe('var(--text-muted)')
+    // The buttons 12 px under the group; Details 12 px under the buttons, in the line's size.
+    const buttons = q('[data-testid="remote-consent-buttons"]', question)!
+    expect(buttons.previousElementSibling).toBe(group)
+    expect(classes(buttons)).toContain('mt-3')
+    const details = q('[data-testid="remote-consent-details"]', question)!
+    expect(details.previousElementSibling).toBe(buttons)
+    expect(classes(details)).toEqual(expect.arrayContaining(['mt-3', 'text-[12px]', 'leading-5']))
+    expect((details as HTMLDetailsElement).open).toBe(false)
+    // Each Details line its own paragraph; the folder's name in the mono face the page gives a path.
+    expect([...details.querySelectorAll('p')].map(text)).toEqual(FIRST.details)
+    const path = q('[data-testid="remote-consent-path"]', details)!
+    expect(path.textContent).toBe('AppData\\Local')
+    expect(classes(path)).toContain('font-mono')
     expect(q('[data-testid="remote-consent-again"]', card)).toBeNull()
   })
 
@@ -225,7 +251,12 @@ describe('S4: a Windows machine being added', () => {
     expect([...q('[data-testid="remote-consent-system"]', card)!.children].map(text)).toEqual(['Windows 11 24H2', 'x86-64'])
     const again = q('[data-testid="remote-consent-again"]', card)!
     expect(text(again)).toBe(APPROVED.again)
-    expect(again.compareDocumentPosition(q('[data-testid="remote-consent-question"]', card)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The sentence why is the group's first line, before the question, 4 px above it.
+    const group = q('[data-testid="remote-consent-text"]', card)!
+    expect(again.parentElement).toBe(group)
+    expect(group.firstElementChild).toBe(again)
+    expect(again.nextElementSibling).toBe(q('[data-testid="remote-consent-ask"]', card))
+    expect(again.style.color).toBe('var(--text-secondary)')
     expect(text(q('[data-testid="remote-notice"]'))).toBe('')
     await click(button('Install'))
     expect(remote.add).toHaveBeenLastCalledWith(AGAIN_TOKEN)
