@@ -122,7 +122,7 @@ pub fn dib_into<'a, F: Fn(usize) -> &'a [u8]>(out: &mut [u8], width: u32, height
     out[24..DIB_HEADER].fill(0);
     // The first row written is the bottom one.
     for (i, dst) in out[DIB_HEADER..].chunks_exact_mut(row_len).enumerate() {
-        let src = row(i);
+        let src = row(height as usize - 1 - i);
         if src.len() != row_len {
             return false;
         }
@@ -279,7 +279,7 @@ mod sys {
     /// plain file (a link included), is over `paste::MAX_PICTURE` or cannot be
     /// read; `EXIT_NOT_ITS_TYPE` when it does not begin as `kind` does.
     pub fn open_picture(path: &Path, kind: Kind) -> Result<(File, Vec<u8>), u8> {
-        let mut file = OpenOptions::new().read(true).open(path).map_err(|_| EXIT_FILE)?;
+        let mut file = OpenOptions::new().read(true).share_mode(SHARE_READ).custom_flags(OPEN_REPARSE_POINT).open(path).map_err(|_| EXIT_FILE)?;
         let meta = file.metadata().map_err(|_| EXIT_FILE)?;
         if !meta.is_file() || meta.len() > paste::MAX_PICTURE {
             return Err(EXIT_FILE);
