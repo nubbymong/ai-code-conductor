@@ -458,7 +458,10 @@ mod sys {
         /// `pty::unix::ExitWatch::wait`), so its id still names its session.
         pub(super) fn wait(self) {
             loop {
+                // SAFETY: siginfo_t is plain data; all zero bytes is a value it can hold.
                 let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                // SAFETY: `info` is a siginfo_t this call may write; the id is this mode's own
+                // child, and WNOWAIT leaves it unreaped.
                 let rc = unsafe { libc::waitid(libc::P_PID, self.0 as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };
                 if rc == 0 {
                     return;
@@ -476,6 +479,8 @@ mod sys {
     pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
         // The program alone is waited for, through `waitid` and `try_wait`, so
         // SIGCHLD must not be ignored (a starter may leave it so).
+        // SAFETY: a plain call that sets one signal's action to the default; no
+        // handler is installed.
         unsafe {
             libc::signal(libc::SIGCHLD, libc::SIG_DFL);
         }
@@ -489,6 +494,9 @@ mod sys {
             .stderr(Stdio::piped());
         // A new session, and with it a new process group whose id is the
         // program's: the whole of what it starts can be ended at once.
+        // SAFETY: the closure runs between fork and exec and calls only `setsid`,
+        // which is async-signal-safe; it touches no lock and allocates nothing
+        // but the error it returns.
         unsafe {
             cmd.pre_exec(|| if libc::setsid() == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
         }
@@ -511,6 +519,7 @@ mod sys {
     /// `poll` reports an error or a hangup on it.
     pub(super) fn stdout_closed() -> bool {
         let mut fd = libc::pollfd { fd: 1, events: 0, revents: 0 };
+        // SAFETY: `fd` is one valid pollfd, and the count says one.
         let rc = unsafe { libc::poll(&mut fd, 1, 0) };
         rc > 0 && (fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0
     }
@@ -601,6 +610,8 @@ mod sys {
     impl Drop for Owned {
         fn drop(&mut self) {
             if self.0 != 0 {
+                // SAFETY: a non-zero value is an open handle this value owns;
+                // `take` leaves 0, so it is closed here once and no other way.
                 unsafe { close(self.0) };
             }
         }
@@ -627,6 +638,8 @@ mod sys {
     impl ExitWait {
         /// Block until the program has exited.
         pub(super) fn wait(self) {
+            // SAFETY: the handle is the SYNCHRONIZE-only copy this value owns; it
+            // stays open until `self` drops, after the wait.
             unsafe { WaitForSingleObject(self.0 .0 as HANDLE, INFINITE) };
         }
     }
@@ -635,6 +648,8 @@ mod sys {
     fn pipe(what: &str) -> io::Result<(Owned, Owned)> {
         let mut read: HANDLE = std::ptr::null_mut();
         let mut write: HANDLE = std::ptr::null_mut();
+        // SAFETY: both out places are locals this call may write; no security
+        // attributes (null), so neither end is inheritable until it is made so.
         if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) } == 0 {
             return Err(os_error(what));
         }
@@ -655,6 +670,8 @@ mod sys {
         let app = wide(&request.argv[0]);
         let cmdline = build_command_line(&request.argv);
         let cwd = wide(&request.cwd);
+        // SAFETY: `new_job` has no precondition; the handle it returns is owned
+        // by the `Owned` made here.
         let job = Owned(unsafe { new_job() }.map_err(failed)?);
         let (child_in, input) = pipe("CreatePipe (standard input)").map_err(failed)?;
         let (output, child_out) = pipe("CreatePipe (standard output)").map_err(failed)?;
@@ -664,10 +681,15 @@ mod sys {
         // are, and only until they are closed below. This mode starts nothing
         // else meanwhile.
         for end in ends {
+            // SAFETY: `end` is the open handle of a pipe end held by `child_in`,
+            // `child_out` or `child_err`, which are alive until after this loop.
             if unsafe { SetHandleInformation(end as HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
                 return Err(failed(os_error("SetHandleInformation")));
             }
         }
+        // SAFETY: `app`, `cwd` and `block` are NUL-ended UTF-16 and `cmdline` is a
+        // string, all alive through the call; `ends` are the three open,
+        // inheritable pipe ends, held by the Owned values above.
         let started = unsafe { create(&app, &cmdline, &cwd, &block, ends) };
         // The program holds its own ends now, or nothing started: ours close
         // either way, so each pipe ends when the program's end does.
@@ -675,26 +697,37 @@ mod sys {
         let (process, thread) = started.map_err(failed)?;
         // In the job before it runs, so everything it starts is in it too. A
         // program that is in no job is ended before it ran.
+        // SAFETY: both are open handles, owned by `job` and `process` below this point.
         if unsafe { AssignProcessToJobObject(job.0 as HANDLE, process.0 as HANDLE) } == 0 {
             let e = os_error("AssignProcessToJobObject");
+            // SAFETY: the process handle is open and owned; the program is still
+            // suspended, so this ends it before it ran.
             unsafe { TerminateProcess(process.0 as HANDLE, ENDED_CODE) };
             return Err(failed(e));
         }
         // The exit watch's handle, made before it runs, so a watch that
         // cannot be made leaves nothing run.
         let mut own: HANDLE = std::ptr::null_mut();
+        // SAFETY: the pseudo-handle names this process, the source is the open
+        // process handle, and `own` is a local this call may write.
         if unsafe { DuplicateHandle(GetCurrentProcess(), process.0 as HANDLE, GetCurrentProcess(), &mut own, PROCESS_SYNCHRONIZE, 0, 0) } == 0 {
             let e = os_error("DuplicateHandle");
+            // SAFETY: the job handle is open and owned; this ends the suspended program.
             unsafe { TerminateJobObject(job.0 as HANDLE, ENDED_CODE) };
             return Err(failed(e));
         }
         let watch = ExitWait(Owned(own as usize));
+        // SAFETY: `thread` is the open handle of the suspended program's one
+        // thread, owned here until it is dropped below.
         if unsafe { ResumeThread(thread.0 as HANDLE) } == u32::MAX {
             let e = os_error("ResumeThread");
+            // SAFETY: the job handle is open and owned; this ends the suspended program.
             unsafe { TerminateJobObject(job.0 as HANDLE, ENDED_CODE) };
             return Err(failed(e));
         }
         drop(thread);
+        // SAFETY: each is an open pipe end this mode owns; `take` gives up the
+        // Owned's close, so the File closes it, once.
         let file = |end: Owned| Some(unsafe { File::from_raw_handle(end.take() as RawHandle) });
         Ok((Program { process, job }, Pipes { input: file(input), output: file(output), errors: file(errors) }, watch))
     }
@@ -702,8 +735,14 @@ mod sys {
     /// Create the program suspended, with `ends` as its standard input,
     /// output and error and no other handle inherited; its process and
     /// thread.
+    ///
+    /// # Safety
+    ///
+    /// `app`, `cwd` and `block` must be NUL-ended UTF-16 that lives through the
+    /// call, and `ends` three open handles that may be inherited.
     unsafe fn create(app: &[u16], cmdline: &str, cwd: &[u16], block: &[u16], ends: [usize; 3]) -> io::Result<(Owned, Owned)> {
         let mut attrs = AttrList::handle_list(&ends)?;
+        // SAFETY: STARTUPINFOEXW is plain data; all zero bytes is its empty value.
         let mut startup: STARTUPINFOEXW = std::mem::zeroed();
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
         startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
@@ -713,6 +752,8 @@ mod sys {
         startup.lpAttributeList = attrs.as_ptr() as _;
         let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
         // Inheritance is asked for, and limited to the list.
+        // SAFETY: the buffers are the caller's (see Safety above); `startup`
+        // points at `attrs`, which lives until after the call.
         let info = create_process_env(app, cmdline, cwd, &startup, flags, true, Some(block))?;
         drop(attrs);
         Ok((Owned(info.hProcess as usize), Owned(info.hThread as usize)))
@@ -725,6 +766,7 @@ mod sys {
         /// before the end, else none; never a signal.
         pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
             let code = winproc::exit_code(self.process.0).ok().flatten().map(i64::from);
+            // SAFETY: the job handle is open and owned by `self`.
             unsafe { TerminateJobObject(self.job.0 as HANDLE, ENDED_CODE) };
             if code.is_none() {
                 let _ = winproc::exit_code_within(self.process.0, KILL_WAIT.as_millis() as u32);
