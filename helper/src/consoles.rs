@@ -83,11 +83,14 @@
 //!   - made at least `NEW_HOST_WAIT` (6 s) before this mode (`old_enough`):
 //!     node-pty gives a terminal's program 5 s to start in its pseudoconsole,
 //!     and until it has, a running terminal's host has no program;
-//!   - the console host of no process that still runs (`keeps_host`): a
-//!     host that still has a program is never ended. A process with no
-//!     console names the process that made it instead, and that pid keeps
-//!     the host only when the host could be that maker: made no later than
-//!     that process.
+//!   - the console host of no process that still runs and was made no earlier
+//!     than the host (`keeps_host`): a host that still has a program of its
+//!     terminal is never ended. A terminal's program, and what it starts,
+//!     are made after its host, so a process made before the host is not
+//!     one of them: its answer is a pid that has passed on to the host, or a
+//!     maker's pid (a process with no console names the process that made
+//!     it), or it attached from outside the terminal, and none of those
+//!     keeps the host.
 //! Each is held open from its check to its end, so its pid cannot pass to
 //! another process in between. Each one passes every rule by itself, so two
 //! terminals started in that time whose programs have both ended have both
@@ -336,8 +339,8 @@ pub fn old_enough(made: u64, self_made: u64) -> bool {
 /// which are flags, cleared. For a program attached to a console it is its
 /// console host's pid. A process with no console does not always answer 0: on
 /// Windows 11 build 26320 it answers the pid of the process that made it, with
-/// flag bit 0 clear. `end-console-host` counts that pid only for a host that
-/// could be that maker (`keeps_host`). 0: it names no process (a value too big
+/// flag bit 0 clear. `keeps_host` reads the order in which the process and the
+/// host were made, not those bits. 0: it names no process (a value too big
 /// for a pid names none either).
 pub fn host_pid_of(value: usize) -> u32 {
     u32::try_from(value & !3).unwrap_or(0)
@@ -353,42 +356,57 @@ pub struct HostAnswer {
     /// When it was made, in steps of 100 ns since 1601 (UTC); None when that
     /// could not be read.
     pub made: Option<u64>,
-    /// What Windows answered, its two flag bits included.
+    /// What Windows answered, its two flag bits included. Flag bit 0 is set
+    /// for a program attached to a console, whose host the answer names (read
+    /// on each CI Windows runner by `helper/tests/console_hosts.rs`), and
+    /// clear for a process with no console, whose answer names the process
+    /// that made it (read on the dev PC, `host_pid_of`). A process started
+    /// with no console of its own (`DETACHED_PROCESS`) answers 1 on the CI
+    /// runners: no pid. `keeps_host` does not read the bits.
     pub value: usize,
 }
 
-/// Flag bit 0 of a `ProcessConsoleHostProcess` answer: set when the process
-/// is attached to a console, whose host the answer names (read on each CI
-/// Windows runner by `helper/tests/console_hosts.rs`); clear for a process
-/// with no console whose answer names the process that made it (read on the
-/// dev PC, `host_pid_of`). A process started with no console of its own
-/// (`DETACHED_PROCESS`) answers 1 on the CI runners: no pid, so it keeps no
-/// host.
-pub const ATTACHED_TO_A_CONSOLE: usize = 1;
-
 /// Whether `answer` keeps the console host `host` (its pid), made at
 /// `host_made` (steps of 100 ns since 1601, UTC): the pid it names
-/// (`host_pid_of`) is the host's, and not the answering process's own, and it
-/// is not a maker's pid that cannot be this host's.
+/// (`host_pid_of`) is the host's, and not the answering process's own, and the
+/// answering process was not made before the host. Only that order is read,
+/// never the flag bits or the age.
 ///
-/// A process with no console names the process that made it (flag bit 0
-/// clear). That maker was running when it made the process, so a host made
-/// after the process is not its maker: the pid it names was a maker's that
-/// has gone, and has since passed to the host. Such an answer from a process
-/// made before the host does not keep it, or a host whose program has ended
-/// would be kept whenever Windows gave it a gone maker's pid. Every other
-/// answer that names the host keeps it: one from a process attached to its
-/// console, however long before the host that process was made (a program
-/// can attach to a console after its own start), and a maker's pid from a
-/// process made after the host, at the same time, or at a time that could
-/// not be read. So a host that still has a program is never ended.
+/// A process made before the host never keeps it, whatever it answers:
+///   - Its answer can be a stale pid. The console host a process was attached
+///     to can have gone while the process runs on (measured on a dev PC, build
+///     26320: 3 running processes named, with flag bit 0 set, a console host
+///     pid that no process had), and Windows can then give that pid to a new
+///     host. Windows gives a pid to no process while another has it, so the
+///     host the process named while it ran, which was not this one, had gone
+///     before this one was made; and the process was made before it named
+///     that host: it is older than this host.
+///   - Its answer can be a maker's pid (flag bit 0 clear; a process with no
+///     console names the process that made it, read on the dev PC). That maker
+///     was running when it made the process, so a host made after the process
+///     is not that maker.
+///   - It can have attached to the host's console after its own start, from
+///     outside the terminal. A terminal's program is made after its host (the
+///     pseudoconsole, and with it the host, is made first), and so is
+///     everything the program starts, so none of the terminal's own is older
+///     than its host. Such a process is not one the host was made for, and by
+///     its answer it cannot be told from a stale one (the same pid, the same
+///     flag bit): `end-console-host` is given a time, not the terminal's
+///     program or job.
+///
+/// A process made at the same time as the host (creation times are in clock
+/// ticks, so the order inside one tick is not known), after it, or at a time
+/// that could not be read keeps it. One made after the host named the pid
+/// while the host ran, and the host has run since it was made, so the pid is
+/// the host's: a terminal's program, something it started, or something the
+/// host itself made. So a host that still has a program of its terminal is
+/// never ended.
 pub fn keeps_host(answer: &HostAnswer, host: u32, host_made: u64) -> bool {
     let named = host_pid_of(answer.value);
     if named == 0 || named == answer.pid || named != host {
         return false;
     }
-    let makers_pid = answer.value & ATTACHED_TO_A_CONSOLE == 0;
-    !(makers_pid && answer.made.is_some_and(|made| made < host_made))
+    !answer.made.is_some_and(|made| made < host_made)
 }
 
 /// A mode's answer, or why it has none, as its output and exit status.
