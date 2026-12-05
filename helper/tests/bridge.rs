@@ -8,7 +8,9 @@
 //! than the bridge's queue for standard output holds. A standard error that
 //! cannot be written leaves every exit status as documented.
 //!
-//! On Windows the mode does not run: it exits 1.
+//! On Windows the mode does not run yet: it exits 1. The module below is
+//! built on every system from 2.1.3-beta.30 (plan step L4.3.1), and each of
+//! its tests is ignored on Windows until the bridge runs there (L4.3.2).
 
 use std::process::{Command, Stdio};
 
@@ -31,9 +33,9 @@ fn the_bridge_does_not_run_on_windows_and_exits_1() {
     }
 }
 
-#[cfg(unix)]
-mod on_unix {
+mod every_system {
     use super::{Command, Stdio, HELPER};
+    #[cfg(unix)]
     use aicc_helper::bridge::MAX_QUEUED;
     use aicc_helper::client::{self, Client};
     use aicc_helper::frame::{self, Body, Direction, Frame};
@@ -42,11 +44,15 @@ mod on_unix {
     use aicc_helper::pids;
     use aicc_helper::store::{self, Record};
     use aicc_helper::transport::{self, Listener};
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
     use std::io::{Read, Write};
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(windows)]
+    use std::os::windows::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, ExitStatus};
     use std::sync::mpsc::{self, Receiver};
@@ -66,8 +72,11 @@ mod on_unix {
         ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// A new, empty folder of this test, 0700 whatever the umask (a crate's
-    /// tests share one process and its umask), removed when dropped.
+    /// A new, empty folder of this test, as private as the store wants one,
+    /// removed when dropped. On macOS and Linux that is 0700 whatever the
+    /// umask (a crate's tests share one process and its umask). On Windows
+    /// the store asks only for a folder (`store::prepare`), and one in the
+    /// account's own temporary folder takes that folder's list, the account's.
     struct Folder(PathBuf);
 
     impl Folder {
@@ -75,6 +84,7 @@ mod on_unix {
             let dir = std::env::temp_dir().join(format!("aicc-bridge-test-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("a folder");
+            #[cfg(unix)]
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("the folder's mode");
             Folder(dir)
         }
@@ -365,6 +375,7 @@ mod on_unix {
     }
 
     /// Write `len` bytes to `s`, `block` over and over, then flush.
+    #[cfg(unix)]
     fn send_repeated(s: &mut impl Write, block: &[u8], len: usize) -> std::io::Result<()> {
         let mut left = len;
         while left > 0 {
@@ -382,6 +393,19 @@ mod on_unix {
                 let _ = self.child.wait();
             }
         }
+    }
+
+    /// A path that is not text on this system: bytes that are not UTF-8 on
+    /// macOS and Linux, a lone surrogate (not well-formed UTF-16) on Windows.
+    #[cfg(unix)]
+    fn not_text() -> OsString {
+        OsStr::from_bytes(b"/tmp/\xff").to_os_string()
+    }
+
+    #[cfg(windows)]
+    fn not_text() -> OsString {
+        // `C:\tmp\` and a high surrogate with no low one after it.
+        OsString::from_wide(&[0x43, 0x3a, 0x5c, 0x74, 0x6d, 0x70, 0x5c, 0xd800])
     }
 
     /// `len` bytes holding every byte value, line ends and zeros included.
@@ -403,6 +427,7 @@ mod on_unix {
     /// held, and a second bridge attaches again with the replay. Then the
     /// holder ends the session and closes the connection: the bridge passes
     /// its answer and exits 0.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn the_hello_and_a_term_attach_exchange_pass_through_and_the_session_outlives_the_bridge() {
         let _serial = one_at_a_time();
@@ -464,6 +489,7 @@ mod on_unix {
     /// sends one pattern and reads another to its end, then closes. The
     /// bridge's standard input ends after its pattern, which ends the
     /// stand-in's reading.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn the_bytes_pass_both_ways_exactly_as_they_came() {
         let _serial = one_at_a_time();
@@ -481,6 +507,7 @@ mod on_unix {
     /// exited 1: 10 of 2000 rounds on macOS CI with the read as it was before
     /// `transport::unix::wait_readable`, none of 2000 on Linux. A holder
     /// reads its connection with the same `Stream::read` as the stand-in.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn the_holder_sees_the_end_of_standard_input_however_it_races_the_last_bytes() {
         let _serial = one_at_a_time();
@@ -534,6 +561,7 @@ mod on_unix {
     /// No record, a record whose holder's process is gone, and a record
     /// whose endpoint has nothing on it: each exits 3, and nothing is printed
     /// on standard output.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn no_holder_for_the_session_exits_3() {
         let _serial = one_at_a_time();
@@ -573,11 +601,13 @@ mod on_unix {
 
     /// A command line the bridge does not take exits 2, before it reads a
     /// record or connects, and prints nothing on standard output.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn a_usage_error_exits_2() {
         let _serial = one_at_a_time();
         let store_dir = Folder::new("usage");
         let dir = store_dir.arg();
+        let not_text = not_text();
         let cases: Vec<Vec<&OsStr>> = vec![
             vec![],
             vec![OsStr::new("--store")],
@@ -587,7 +617,7 @@ mod on_unix {
             vec![OsStr::new("--store"), OsStr::new(&dir), OsStr::new("--session"), OsStr::new("bad")],
             vec![OsStr::new("--store"), OsStr::new(&dir), OsStr::new("--store"), OsStr::new(&dir), OsStr::new("--session"), OsStr::new("brdg-0006")],
             vec![OsStr::new("--store"), OsStr::new(&dir), OsStr::new("--session"), OsStr::new("brdg-0006"), OsStr::new("--away"), OsStr::new("5")],
-            vec![OsStr::new("--store"), OsStr::from_bytes(b"/tmp/\xff"), OsStr::new("--session"), OsStr::new("brdg-0006")],
+            vec![OsStr::new("--store"), not_text.as_os_str(), OsStr::new("--session"), OsStr::new("brdg-0006")],
         ];
         for args in cases {
             let out = Command::new(HELPER).arg("bridge").args(&args).stdin(Stdio::null()).output().expect("run the bridge");
@@ -598,6 +628,7 @@ mod on_unix {
 
     /// Standard input ended, and the holder never closes its half: the bridge
     /// gives up after its wait, ends the connection and exits 1.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn a_holder_that_does_not_close_after_standard_input_ends_gets_exit_1() {
         let _serial = one_at_a_time();
@@ -636,6 +667,7 @@ mod on_unix {
     /// dropped and sshd has closed all three pipes: the bridge still exits
     /// with its own status, 3 with no holder and 2 on a usage error, never
     /// 101 from a panic.
+    #[cfg_attr(windows, ignore = "the bridge does not run on Windows until plan step L4.3.2")]
     #[test]
     fn a_closed_standard_error_does_not_change_the_exit_status() {
         let _serial = one_at_a_time();
@@ -656,7 +688,9 @@ mod on_unix {
     /// not taken yet: more than `MAX_QUEUED` passes in all while standard
     /// output keeps reading. A stand-in holder sends five eighths of the
     /// bound, waits until the test has read all of it, sends as much again
-    /// and closes.
+    /// and closes. Behind `cfg(unix)` until the library's bridge module is
+    /// built on Windows (L4.3.2): it reads that module's `MAX_QUEUED`.
+    #[cfg(unix)]
     #[test]
     fn more_than_the_queue_bound_passes_in_all_when_standard_output_is_read() {
         let _serial = one_at_a_time();
@@ -692,7 +726,9 @@ mod on_unix {
 
     /// Standard output that is never read: once more than `MAX_QUEUED` is
     /// waiting for it, the bridge ends the connection and exits 1, saying
-    /// why, though the holder still holds the connection open.
+    /// why, though the holder still holds the connection open. Behind
+    /// `cfg(unix)` until L4.3.2, as the test above, for `MAX_QUEUED`.
+    #[cfg(unix)]
     #[test]
     fn standard_output_not_read_past_the_bound_gets_exit_1() {
         let _serial = one_at_a_time();
