@@ -76,11 +76,12 @@ async function acesBySid(sddlText: string): Promise<string[]> {
   return (await acesBySidAll([sddlText]))[0]
 }
 /** acesBySid for several SDDLs in ONE Windows PowerShell start, in order.
- *  The type's own constructor, not New-Object: a cmdlet from a module Windows
- *  PowerShell loads on first use, and on the windows-11-arm CI runner each
- *  start that loaded one cost about 20 s (from 2.1.3-beta.30, plan step
+ *  The type's own constructor, not New-Object: on the windows-11-arm CI
+ *  runner each start that named a cmdlet by its bare name, which Windows
+ *  PowerShell has to look up, cost about 20 s (from 2.1.3-beta.30, plan step
  *  L10.7: run 47528301969, where round 5 below, one start per folder, ran
- *  past 300 s). SDDL holds no `|`, so it separates them. */
+ *  past 300 s; 2.1 s in run 47530801883). SDDL holds no `|`, so it
+ *  separates them. */
 async function acesBySidAll(sddlTexts: string[]): Promise<string[][]> {
   if (sddlTexts.some((s) => s.includes('|'))) throw new Error('an SDDL with | in it')
   const out = await runWindowsPowerShell([
