@@ -246,9 +246,10 @@ describe('the review round on lane L6', () => {
   })
 
   // The switch's label and a Windows host's Add refusal name the Mac (the lead's call at plan step L7.2, after
-  // round 2 took round 1's change back out as outside lane L6's files).
-  it('names the Mac in the remote switch\'s label and in a Windows host\'s Add refusal, and keeps a Mac out of the logind no-answer sentences', () => {
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (Linux and Mac, preview)')
+  // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30 (planning #491,
+  // screen S1) the switch shows on every system and its label names no host system at all.
+  it('keeps the remote switch\'s label off a Linux-only reading, names the Mac in a Windows host\'s Add refusal, and keeps a Mac out of the logind no-answer sentences', () => {
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
     expect(read('src/main/remote-helper/machines.ts')).toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')

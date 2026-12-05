@@ -283,17 +283,23 @@ describe('the remote sessions switch in Settings', () => {
     expect(REMOTE_SESSIONS_SETTING).toBe('remoteSessionsThroughHelper')
   })
 
-  it('is shown on Windows only, after the agent sessions\' switch, and saves remoteSessionsThroughHelper', () => {
+  // 2.1.3-beta.30 (planning #491, plan step L2.4, screen S1): until then a
+  // Windows gate opened right before it, and its label named the host
+  // systems ("Linux and Mac, preview").
+  it('is shown on every system, after the agent sessions\' switch, with a label that names no system, and saves remoteSessionsThroughHelper', () => {
     const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8').replace(/\r\n/g, '\n')
     const agents = page.indexOf('data-testid="setting-agent-sessions-helper"')
     const remote = page.indexOf('data-testid="setting-remote-sessions-helper"')
     expect(agents).toBeGreaterThan(0)
     expect(remote).toBeGreaterThan(agents)
     expect(page.match(/data-testid="setting-remote-sessions-helper"/g)).toHaveLength(1)
-    // The Windows gate opens right before it, after the agent sessions' label closes.
-    const gate = page.lastIndexOf("{window.electronPlatform === 'win32' && (", remote)
-    expect(gate).toBeGreaterThan(page.indexOf('</label>', agents))
-    expect(page.slice(gate, remote)).toMatch(/^\{window\.electronPlatform === 'win32' && \(\n\s*<label [^>]*$/)
+    // Between the agent sessions' label and this one: its comment, and no gate.
+    const between = page.slice(page.indexOf('</label>', agents) + '</label>'.length, remote)
+    expect(between).not.toMatch(/electronPlatform|&&/)
+    expect(between).toMatch(/^\s*\{\/\*[^]*?\*\/\}\s*<label [^>]*$/)
+    const label = /<span>\s*([^<]+?)\s*<span/.exec(page.slice(remote))?.[1]
+    expect(label).toBe('Remote sessions through the session helper (preview)')
+    expect(label).not.toMatch(/Linux|Mac|Windows/)
     const block = page.slice(remote, page.indexOf('</label>', remote))
     expect(block).toContain('checked={settings.remoteSessionsThroughHelper === true}')
     expect(block).toContain('onChange={(e) => save({ remoteSessionsThroughHelper: e.target.checked })}')
