@@ -73,12 +73,26 @@ function sddl(dir: string, scratch: string): string {
  *  itself parses the SDDL (RawSecurityDescriptor) and each SID is compared
  *  whole, as the product compares them. Sorted. */
 async function acesBySid(sddlText: string): Promise<string[]> {
+  return (await acesBySidAll([sddlText]))[0]
+}
+/** acesBySid for several SDDLs in ONE Windows PowerShell start, in order.
+ *  The type's own constructor, not New-Object: a cmdlet from a module Windows
+ *  PowerShell loads on first use, and on the windows-11-arm CI runner each
+ *  start that loaded one cost about 20 s (from 2.1.3-beta.30, plan step
+ *  L10.7: run 47528301969, where round 5 below, one start per folder, ran
+ *  past 300 s). SDDL holds no `|`, so it separates them. */
+async function acesBySidAll(sddlTexts: string[]): Promise<string[][]> {
+  if (sddlTexts.some((s) => s.includes('|'))) throw new Error('an SDDL with | in it')
   const out = await runWindowsPowerShell([
     "$ErrorActionPreference = 'Stop'",
-    '$d = New-Object Security.AccessControl.RawSecurityDescriptor($env:CCC_T_SDDL)',
-    "@($d.DiscretionaryAcl | ForEach-Object { '{0}|{1}|{2}|{3}' -f [int]$_.AceType, [int]$_.AceFlags, [int]$_.AccessMask, $_.SecurityIdentifier.Value }) -join ','",
-  ].join('\n'), { CCC_T_SDDL: sddlText })
-  return out.trim().split(',').filter(Boolean).sort()
+    "foreach ($s in $env:CCC_T_SDDLS.Split('|')) {",
+    '  $d = [Security.AccessControl.RawSecurityDescriptor]::new($s)',
+    "  '[' + (@($d.DiscretionaryAcl | ForEach-Object { '{0}|{1}|{2}|{3}' -f [int]$_.AceType, [int]$_.AceFlags, [int]$_.AccessMask, $_.SecurityIdentifier.Value }) -join ',') + ']'",
+    '}',
+  ].join('\n'), { CCC_T_SDDLS: sddlTexts.join('|') })
+  const lines = out.split(/\r?\n/).filter((l) => l.startsWith('['))
+  if (lines.length !== sddlTexts.length) throw new Error(`${sddlTexts.length} SDDLs, ${lines.length} reads: ${out}`)
+  return lines.map((l) => l.trim().slice(1, -1).split(',').filter(Boolean).sort())
 }
 /** An allow entry (type 0), inherited by folders and files inside (flags 3),
  *  full control (FA, 0x1F01FF), for `sid`. */
@@ -202,12 +216,14 @@ describe.runIf(IS_WIN)('secureFoldersWindows: the real rights it leaves (P3.10 r
     const dirs = names.map((n) => path.join(top, n))
     const out = await secureFoldersWindows(dirs)
     expect(out.map((r) => [r.dir, r.ok, r.detail])).toEqual(dirs.map((d) => [d, true, 'owner-only']))
-    for (const d of dirs) {
-      expect(fs.statSync(d).isDirectory(), d).toBe(true)
-      const s = sddl(d, scratch)
-      expect(s.startsWith('D:P'), d).toBe(true)
-      expect(await acesBySid(s), `${d}: ${s}`).toEqual([fullFor(user), fullFor(SYSTEM_SID)].sort())
-    }
+    for (const d of dirs) expect(fs.statSync(d).isDirectory(), d).toBe(true)
+    // Every folder's rights read in one Windows PowerShell start (acesBySidAll).
+    const read = dirs.map((d) => sddl(d, scratch))
+    const aces = await acesBySidAll(read)
+    dirs.forEach((d, i) => {
+      expect(read[i].startsWith('D:P'), d).toBe(true)
+      expect(aces[i], `${d}: ${read[i]}`).toEqual([fullFor(user), fullFor(SYSTEM_SID)].sort())
+    })
     const dotted = await secureFoldersWindows([path.join(top, 'sub.')])
     expect(dotted.map((r) => r.ok)).toEqual([false])
     expect(fs.existsSync(path.join(top, 'sub'))).toBe(false)

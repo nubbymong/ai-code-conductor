@@ -89,7 +89,11 @@ describe.runIf(IS_WIN)('Windows, for real: the scripts folders made this user\'s
     execFileSync(ICACLS, [picker, '/grant', '*S-1-1-0:(M)'], { stdio: 'ignore', windowsHide: true, timeout: 30_000 })
     const out = await secureScriptFoldersRule([scripts, path.join(scripts, 'lib')])
     expect(out.map((r) => [r.ok, r.detail])).toEqual([[true, 'owner-only'], [true, 'owner-only']])
-    const sddl = (await runWindowsPowerShell('(Get-Acl -LiteralPath $env:CCC_T_FILE).Sddl', { CCC_T_FILE: picker })).trim()
+    // The file's own rights read with .NET, not Get-Acl: a cmdlet from a module Windows PowerShell loads on first use,
+    // which on the windows-11-arm CI runner made this one read run past the 30 s bound (from 2.1.3-beta.30, plan step
+    // L10.7, run 47524548245).
+    const sddl = (await runWindowsPowerShell("[IO.File]::GetAccessControl($env:CCC_T_FILE).GetSecurityDescriptorSddlForm('All')", { CCC_T_FILE: picker })).trim()
+    expect(sddl).toMatch(/D:[A-Z]*\(/)
     expect(sddl).not.toMatch(/S-1-1-0|;WD\)/)
   }, 120_000)
 
