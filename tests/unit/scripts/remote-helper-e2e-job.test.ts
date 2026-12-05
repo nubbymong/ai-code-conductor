@@ -1674,6 +1674,11 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     // F4: nothing is written before the script's ready line, except in the one round that says so.
     expect(driver).toContain("result.ready = await until(() => text.includes('AICC-READY'), 30_000)")
     expect(driver).toContain("rounds.push(await uploadRound(std, 'lines', small, true))")
+    // F7: a command too long for this client to start ssh.exe with is a
+    // refusal by the client, not an error that loses the shell's answer
+    // (run 47492226127: "spawn ENAMETOOLONG" under every outer shell).
+    expect(driver).toContain("if (err?.code !== 'ENAMETOOLONG') throw err")
+    expect(driver).toContain("by: 'this Windows client'")
     // The second recipe names the account by its own name (an ordered table has no `name`).
     const setup = read(FACTS_SETUP)
     expect(setup).toContain('$psi.UserName = $Account.user')

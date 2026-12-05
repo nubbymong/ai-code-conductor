@@ -762,11 +762,20 @@ function echoRound(std, form, status, data) {
 }
 
 async function f7Shell(std) {
+  // A command this Windows client cannot start ssh.exe with (CreateProcess
+  // takes 32,767 characters; spawn throws ENAMETOOLONG) is refused here, not
+  // by the host: the answer says which side refused (run 47492226127 threw).
   const probe = async (k) => {
     const s = script(["[Console]::Out.WriteLine('AICC-LEN-OK yes')", `# ${'x'.repeat(k)}`])
     const command = wrapper(encode(s.text))
-    const x = await ssh(std, command, { ms: 60_000 })
-    return { ok: field(x.out, 'AICC-LEN-OK')[0] === 'yes', length: command.length, says: shown(Buffer.concat([x.out, x.err]), 160) }
+    let x
+    try {
+      x = await ssh(std, command, { ms: 60_000 })
+    } catch (err) {
+      if (err?.code !== 'ENAMETOOLONG') throw err
+      return { ok: false, length: command.length, by: 'this Windows client', says: 'spawn ENAMETOOLONG' }
+    }
+    return { ok: field(x.out, 'AICC-LEN-OK')[0] === 'yes', length: command.length, by: 'the host', says: shown(Buffer.concat([x.out, x.err]), 160) }
   }
   let lo = 0
   let hi = 16_000
@@ -782,7 +791,7 @@ async function f7Shell(std) {
     else { hi = mid; bad = p }
   }
   const good = await probe(lo)
-  return { longest: good.length, firstRefused: bad.length, refusedSays: bad.says, scriptText: script(["[Console]::Out.WriteLine('AICC-LEN-OK yes')", `# ${'x'.repeat(lo)}`]).text.length }
+  return { longest: good.length, firstRefused: bad.length, refusedBy: bad.by, refusedSays: bad.says, scriptText: script(["[Console]::Out.WriteLine('AICC-LEN-OK yes')", `# ${'x'.repeat(lo)}`]).text.length }
 }
 
 async function perShell() {
@@ -849,7 +858,7 @@ async function measure() {
   const upload = (x) => (x.right ? `right in ${x.ms} ms` : `wrong (${x.ready === false ? 'no ready line; ' : ''}read ${x.lastGot} of ${x.size}${x.stalledAt === undefined ? '' : `, writes stalled at ${x.stalledAt}`}${x.idleEnd ? ', no output for 20 s' : ''})`)
   await each('F4', 'f4', (v) => `${v.outer}: standard input ${v.stdin.reads ? `${v.stdin.fileType}, ${v.stdin.reads}` : 'unread'}; 4 MiB as base64 lines ${upload(v.base64Lines)}; raw bytes ${upload(v.rawBytes)} (a reading); 64 KiB as lines ${upload(v.rounds[0])}, written before the script read ${upload(v.rounds[4])}`)
   await each('F5.1', 'f51', (v) => `${v.outer}: ${v.rounds.map((x) => `form ${x.form} status ${x.status}: ${x.exact ? 'exact' : `not exact (${x.received} bytes back, first mismatch ${x.firstMismatch})`}, one byte back ${x.promptMs === null ? 'never' : `in ${x.promptMs} ms`}, end line ${x.endLine}`).join(', ')}`)
-  await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
+  await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused} by ${v.refusedBy})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
 }
 
 // ---------------------------------------------------------------- facts a job step reads
