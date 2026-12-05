@@ -358,9 +358,12 @@ pub struct HostAnswer {
 }
 
 /// Flag bit 0 of a `ProcessConsoleHostProcess` answer: set when the process
-/// is attached to a console, whose host the answer names; clear for a process
-/// with no console, whose answer names the process that made it (`host_pid_of`).
-/// Read on each CI Windows runner by `helper/tests/console_hosts.rs`.
+/// is attached to a console, whose host the answer names (read on each CI
+/// Windows runner by `helper/tests/console_hosts.rs`); clear for a process
+/// with no console whose answer names the process that made it (read on the
+/// dev PC, `host_pid_of`). A process started with no console of its own
+/// (`DETACHED_PROCESS`) answers 1 on the CI runners: no pid, so it keeps no
+/// host.
 pub const ATTACHED_TO_A_CONSOLE: usize = 1;
 
 /// Whether `answer` keeps the console host `host` (its pid), made at

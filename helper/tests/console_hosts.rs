@@ -660,13 +660,16 @@ fn a_time_that_holds_a_running_terminal_and_an_ended_one_ends_only_the_ended_one
 }
 
 #[test]
-fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_console_names_its_maker_with_it_clear() {
+fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process_names_no_other_host() {
     // What `keeps_host` (consoles.rs) rests on, read on this runner's Windows:
     // a program attached to a console answers its host's pid with flag bit 0
-    // set, so it keeps that host however long before the host it was made;
-    // a process with no console answers with bit 0 clear, naming the process
-    // that made it (or nothing), so its answer keeps a host only when that
-    // host could be its maker.
+    // set, so it keeps that host however long before the host it was made.
+    // A process with no console that names its maker answers with bit 0
+    // clear (read on the dev PC, build 26320, for 228 processes); it cannot
+    // be made here on purpose, so `keeps_host`'s unit tests cover it. A
+    // process started with no console of its own (DETACHED_PROCESS) answered
+    // 1 on the windows-2025 and windows-11-arm runners (CI run 47514845702):
+    // no pid, so it keeps no host.
     let _serial = one_at_a_time();
     let t = terminal(&keeps_running());
     let host = host_made_in(t.from, t.to);
@@ -686,9 +689,8 @@ fn a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_
     // this process; its handle is held, so its pid is its own.
     let run = start_run();
     let value = console_host_answer(run.0.id());
-    assert_eq!(value & 1, 0, "a process with no console (process {}) answered with flag bit 0 set: {value:#x}", run.0.id());
     let me = std::process::id() as usize;
-    assert!(value & !3 == 0 || value & !3 == me, "a process with no console (process {}) named neither nothing nor this process, its maker ({me}): {value:#x}", run.0.id());
+    assert!(value & !3 == 0 || value & !3 == me, "a process with no console (process {}) named neither no process nor this process, its maker ({me}): {value:#x}", run.0.id());
 }
 
 #[test]

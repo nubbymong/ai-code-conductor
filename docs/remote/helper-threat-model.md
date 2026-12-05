@@ -931,8 +931,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `two_ended_terminals_in_one_time_have_both_hosts_ended_by_one_ask_and_a_running_one_keeps_its_host`
   (an ended terminal's host made before the time is kept),
   `a_start_time_it_cannot_take_is_refused` and
-  `a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_process_with_no_console_names_its_maker_with_it_clear`
-  (what the maker's pid rule rests on, read on each CI Windows runner), the
+  `a_terminals_program_names_its_host_with_flag_bit_0_set_and_a_detached_process_names_no_other_host`
+  (that a terminal's program keeps its host under the maker's pid rule, read
+  on each CI Windows runner), the
   bounds and that rule (`keeps_host`) by the unit tests in
   `helper/src/consoles.rs`, and the app's side in
   `tests/unit/main/console-host-end.test.ts`. Its adversarial pass is owed to
