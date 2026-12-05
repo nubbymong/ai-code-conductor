@@ -71,6 +71,31 @@ describe('ssh\'s own password prompt', () => {
     expect(passwordPromptHost("dev@corp@rocky.lan's password: ", 'dev@corp')).toBe('rocky.lan')
   })
 
+  // 2.1.3-beta.30 (plan C14, step L5.7): a user name may hold a space, a
+  // letter outside ASCII and one backslash. ssh prints the prompt in UTF-8
+  // with the name as it was given.
+  it('reads the prompt of a user name with a space, a letter outside ASCII or a backslash, for that name only', () => {
+    const accented = 'aicc-\u00e9l\u00e9ve'
+    const decomposed = 'aicc-e\u0301le\u0301ve'
+    expect(passwordPromptHost("aicc sp@127.0.0.1's password: ", 'aicc sp')).toBe('127.0.0.1')
+    expect(passwordPromptHost(`${accented}@127.0.0.1's password: `, accented)).toBe('127.0.0.1')
+    // A domain account: DOMAIN, one backslash, the name.
+    const corp = (name: string) => `CORP${String.fromCharCode(92)}${name}`
+    expect(corp('dev')).toHaveLength(8)
+    expect(passwordPromptHost(`${corp('dev')}@Build.LAN's password:`, corp('dev'))).toBe('build.lan')
+    expect(passwordPromptHost(`${corp('aicc sp')}@build.lan's password: `, corp('aicc sp'))).toBe('build.lan')
+    // Another name that shares a start, or the same letters in another form, is not this one's prompt.
+    expect(passwordPromptHost("aicc@127.0.0.1's password: ", 'aicc sp')).toBeNull()
+    expect(passwordPromptHost("aicc sp@127.0.0.1's password: ", 'aicc')).toBeNull()
+    expect(passwordPromptHost("sp@127.0.0.1's password: ", 'aicc sp')).toBeNull()
+    expect(passwordPromptHost(`${decomposed}@127.0.0.1's password: `, accented)).toBeNull()
+    expect(passwordPromptHost("dev@build.lan's password: ", corp('dev'))).toBeNull()
+    expect(passwordPromptHost("CORPdev@build.lan's password: ", corp('dev'))).toBeNull()
+    expect(passwordPromptHost(`${corp('dev')}@build.lan's password: `, 'dev')).toBeNull()
+    // The host part still holds no space, quote or @, whatever the name holds.
+    expect(passwordPromptHost("aicc sp@build lan's password: ", 'aicc sp')).toBeNull()
+  })
+
   it('is nothing else: another user, a passphrase, a host key question, a code, keyboard-interactive, more text', () => {
     for (const p of [
       "root@rocky.lan's password: ",

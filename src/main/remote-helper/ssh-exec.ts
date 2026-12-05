@@ -10,12 +10,26 @@
  * never the app's own. A fixed option the local ssh's `ssh -V` does not know
  * is left out (each one names the version that brought it).
  *
- * The command is always `/bin/sh -c '<script>' aicc <values...>`: ssh joins
- * its words into one string the host's login shell parses, so the script text
- * holds no single quote, backslash or line end (scripts.ts checks it), and
- * every value is checked against its own small alphabet before ssh starts.
- * Nothing a host reported is ever put on a command line. Content (the
- * helper's file) goes on standard input.
+ * On a POSIX machine the command is always `/bin/sh -c '<script>' aicc
+ * <values...>`: ssh joins its words into one string the host's login shell
+ * parses, so the script text holds no single quote, backslash or line end
+ * (scripts.ts checks it), and every value is checked against its own small
+ * alphabet before ssh starts. On a Windows machine (2.1.3-beta.30, plan C1,
+ * step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
+ * text under every ssh shell there, with the values checked the same way
+ * and written into the script (scripts-windows.ts); the machine's flavour
+ * picks the table (host-scripts.ts). Either way the command is one argument
+ * of ssh's, and the user name one of its own after `-l`. Nothing a host
+ * reported is ever put on a command line. Content (the helper's file) goes
+ * on standard input.
+ *
+ * A Windows exec's end status comes as the closing step's line on standard
+ * error (`AICC-EXIT <nonce> <status>`), because PowerShell gives a status
+ * other than 0 or 1 back as 1: runScript and openScriptStream read it into
+ * the result's `code` (readExecStatus), so no caller reads it differently.
+ * Standard error is kept for its first 64 KiB and its last 1 KiB, and the
+ * line is looked for in the last first, so a long standard error cannot
+ * hide it.
  *
  * Output is read only from marked lines carrying the exec's own nonce
  * (`AICC-HASH <nonce> ...`, `AICC-RESULT <nonce> ...`); what a host's rc files
@@ -48,7 +62,9 @@ import { spawn as nodeSpawn, execFile } from 'child_process'
 import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
-import { scriptCommand, type ScriptName } from './scripts'
+import type { ScriptName } from './scripts'
+import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
+import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
@@ -59,13 +75,41 @@ export interface SshTarget {
 }
 
 /** Section 2's patterns: a value that breaks its pattern stops before ssh starts. */
-export const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$/
 export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
+
+/**
+ * The user names the session helper takes (2.1.3-beta.30, plan C14, step
+ * L5.7; planning #492), for every machine: the rule runs before the system is
+ * known. Windows account names often hold a letter outside ASCII or a space,
+ * and a domain account is written `DOMAIN\user`. Still a positive list:
+ *   - 1 to USER_MAX characters, counted as code points;
+ *   - the first a letter or decimal digit of any script, or `_`, so never a
+ *     dash;
+ *   - the others letters, decimal digits and combining marks of any script,
+ *     `. _ @ -`, a space, and at most one `\`;
+ *   - a space or `\` never first or last.
+ * Nothing else: no control or format character, no other white space, no
+ * quote, no other punctuation. The name stays one argument of ssh's after
+ * `-l`, with `--` before the host (execArgv; askpass.ts's `ssh -G`), ssh
+ * starts with no shell, and the name is never part of a command sent to a
+ * host nor a value of a script. The old SSH path keeps its own gates.
+ */
+export const USER_RE = /^[\p{L}\p{Nd}_](?:[\p{L}\p{Nd}\p{M}._@ \\-]*[\p{L}\p{Nd}\p{M}._@-])?$/u
+/** The most code points a user name may hold. */
+export const USER_MAX = 64
+
+/** Whether `user` is a user name the session helper takes (USER_RE). */
+export function userNameFits(user: unknown): user is string {
+  return typeof user === 'string' && USER_RE.test(user) && [...user].length <= USER_MAX && user.split('\\').length <= 2
+}
+
+/** targetProblem's words for a user name outside USER_RE: what a name may hold. */
+export const USER_NAME_REFUSED = 'its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, and starts with a letter, a digit or _)'
 
 /** Why this target cannot be handed to ssh, or null when it can. */
 export function targetProblem(t: { host?: unknown; port?: unknown; user?: unknown }): string | null {
   if (typeof t.host !== 'string' || !TARGET_RE.test(t.host)) return 'its host name is not one the session helper takes (letters, digits, dots, dashes, colons)'
-  if (typeof t.user !== 'string' || !USER_RE.test(t.user)) return 'its user name is not one the session helper takes'
+  if (!userNameFits(t.user)) return USER_NAME_REFUSED
   if (!Number.isInteger(t.port) || (t.port as number) < 1 || (t.port as number) > 65535) return 'its port is not 1 to 65535'
   return null
 }
@@ -194,11 +238,25 @@ export function sshEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 /** A new nonce for one exec: 32 lower-case hex. */
 export const newNonce = (): string => randomBytes(16).toString('hex')
 
+/** How a Windows exec's end status was read (plan C1, step L5.7): the
+ *  carrier its outer shell's row names, the status the closing step's line
+ *  gave (null: no line with the exec's nonce), and ssh's own exit status. */
+export interface WindowsStatusReading {
+  readonly carrier: StatusCarrier
+  readonly line: number | null
+  readonly ssh: number | null
+}
+
 /** What one exec gave back. */
 export interface ExecResult {
   /** ssh's exit status (the remote command's, once it ran), or null when it
-   *  was ended by a signal or never started. */
+   *  was ended by a signal or never started. On a Windows machine
+   *  (2.1.3-beta.30), the status readExecStatus read: the closing step's
+   *  line's, where its row reads the line. */
   code: number | null
+  /** 2.1.3-beta.30 (plan C1): a Windows exec's reading of its status (set
+   *  for a script of the Windows table only). Set by the app alone. */
+  windowsStatus?: WindowsStatusReading
   /** The signal that ended ssh on this computer (POSIX), when one did. */
   signal?: string
   stdout: string
@@ -257,8 +315,55 @@ export function notStartedLogLine(host: string, error: string): string {
 
 /** The most standard output a one-shot exec keeps; more ends it. */
 export const EXEC_STDOUT_MAX = 2 * 1024 * 1024
-/** Standard error kept for the log (section 12). */
+/** Standard error kept for the log (section 12): its first 64 KiB. */
 export const STDERR_MAX = 64 * 1024
+/** 2.1.3-beta.30 (plan C1, step L5.7): standard error's last bytes kept as
+ *  well, where a Windows exec's status line is looked for first. */
+export const STDERR_TAIL = 1024
+
+/** Standard error as it comes: its first STDERR_MAX characters (`head`, for
+ *  the log, as before) and its last STDERR_TAIL bytes (`tail`). */
+class StderrKeeper {
+  head = ''
+  private last = Buffer.alloc(0)
+  add(c: Buffer): void {
+    if (this.head.length < STDERR_MAX) this.head += c.toString('utf8').slice(0, STDERR_MAX - this.head.length)
+    this.last = c.length >= STDERR_TAIL ? Buffer.from(c.subarray(c.length - STDERR_TAIL)) : Buffer.concat([this.last, c]).subarray(-STDERR_TAIL)
+  }
+  /** What ended it from this computer's side (a spawn error), as before. */
+  note(text: string): void {
+    this.head += text
+  }
+  get tail(): string {
+    return this.last.toString('utf8')
+  }
+}
+
+/**
+ * An exec's end status as its result says it (plan C1, step L5.7). A POSIX
+ * exec's is ssh's own, untouched. A Windows exec's, where its row reads the
+ * closing step's line (the exec's own nonce, found anywhere in a line of
+ * standard error, its last 1 KiB first, then its first 64 KiB; the last such
+ * line counts):
+ *   - ssh's own 255, an end by force (a signal, no status) and a status
+ *     outside 0 to 255 (ssh ended on this computer) read as they are;
+ *   - otherwise the line's status when it is 0 to 254, and 1 for any other
+ *     status or for no line, never 0: an exec whose closing step did not
+ *     run did not succeed.
+ * Where its row reads ssh's status, ssh's status as it is.
+ */
+export function readExecStatus(
+  status: ScriptStatusReading,
+  ssh: { code: number | null; signal?: string | null },
+  stderrHead: string,
+  stderrTail: string,
+): { code: number | null; windowsStatus?: WindowsStatusReading } {
+  if (status.kind === 'posix') return { code: ssh.code }
+  const line = statusLineOf(stderrTail, status.nonce) ?? statusLineOf(stderrHead, status.nonce)
+  const windowsStatus: WindowsStatusReading = { carrier: status.carrier, line, ssh: ssh.code }
+  if (status.carrier === 'ssh' || ssh.signal || ssh.code === null || ssh.code < 0 || ssh.code > 254) return { code: ssh.code, windowsStatus }
+  return { code: line !== null && line >= 0 && line <= 254 ? line : 1, windowsStatus }
+}
 /** What rc files may print before the first marked line (section 6). */
 export const PREAMBLE_MAX = 64 * 1024
 /** A one-shot exec, from ssh's start (section 10). */
@@ -332,18 +437,29 @@ export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 
  * 255; Windows' -1, from a process ended by force, reads 4294967295 unsigned
  * and is printed signed). Null for a remote command's exit (0 to 255), or none.
  * 2.1.3-beta.18 fix round, item 3: such an end was told as the session
- * helper's on the machine.
+ * helper's on the machine. 2.1.3-beta.30 (plan C1, step L5.7): on a Windows
+ * machine the machine's own shell can end that way too (a crashed program's
+ * status reaches ssh as it is), so such an exit with no status line is
+ * worded as either side's.
  */
-export function localSshEnd(r: Pick<ExecResult, 'code' | 'signal'>): string | null {
+export function localSshEnd(r: Pick<ExecResult, 'code' | 'signal' | 'windowsStatus'>): string | null {
   if (r.signal) return `ssh ended by ${r.signal}`
   if (r.code === null) return null
-  const signed = r.code > 0x7fffffff ? r.code - 0x100000000 : r.code
-  return signed >= 0 && signed <= 255 ? null : `ssh exit ${signed}`
+  const signed = signedCode(r.code)
+  if (signed >= 0 && signed <= 255) return null
+  return eitherSide(r) ? `exit ${signed} from ssh on this computer or the machine's own shell` : `ssh exit ${signed}`
 }
+
+/** An exit status as Windows means it: read unsigned, printed signed. */
+const signedCode = (code: number): number => (code > 0x7fffffff ? code - 0x100000000 : code)
+
+/** A Windows exec that ended with no status line: its exit may be ssh's on
+ *  this computer or the machine's own shell's. */
+const eitherSide = (r: Pick<ExecResult, 'windowsStatus'>): boolean => r.windowsStatus !== undefined && r.windowsStatus.line === null
 
 /** An exec's exit for a message: how ssh ended on this computer
  *  (localSshEnd), or the remote command's exit status. */
-export function exitText(r: Pick<ExecResult, 'code' | 'signal'>): string {
+export function exitText(r: Pick<ExecResult, 'code' | 'signal' | 'windowsStatus'>): string {
   return localSshEnd(r) ?? `exit ${r.code ?? 'unknown'}`
 }
 
@@ -400,17 +516,21 @@ function endNote(lease: SignInLease | null, keyNote: string | null, code: number
  * ends there too (it signed in: a saved password held for it is let go of
  * and its askpass answers nothing more), not when the exec ends, which may
  * be the tab's life later. An exec that ends first is answered as any other.
+ *
+ * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
+ * sh one, as before; host-scripts.ts), and a Windows exec's `code` is its
+ * status line's (readExecStatus).
  */
 export async function runScript(
   runner: SshRunner,
   target: SshTarget,
   script: ScriptName,
   values: readonly string[],
-  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal; openWhen?: (stdout: string) => boolean } = {},
+  opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal; openWhen?: (stdout: string) => boolean; host?: ScriptHost } = {},
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
-  const command = scriptCommand(script, values)
+  const { command, status } = hostScriptCommand(script, values, opts.host)
   const version = await runner.version()
   // The target is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version }, command)
@@ -427,7 +547,7 @@ export async function runScript(
     }
     const out: Buffer[] = []
     let outBytes = 0
-    let err = ''
+    const err = new StderrKeeper()
     let timedOut = false
     let settled = false
     // A password question the user cancels ends this ssh before its askpass
@@ -450,7 +570,7 @@ export async function runScript(
       opts.signal?.removeEventListener('abort', stop)
       // It answered, so it signed in: its sign-in ends now, and not again at its end.
       signedIn = true
-      const note = lease ? lease.end({ code: 0, stderr: err }) : null
+      const note = lease ? lease.end({ code: 0, stderr: err.head }) : null
       const endedP = new Promise<ExecResult>((r) => { ended = r })
       let closing = false
       const open: OpenExec = {
@@ -467,7 +587,7 @@ export async function runScript(
           child.once('close', () => clearTimeout(t))
         },
       }
-      resolve({ code: null, stdout: Buffer.concat(out).toString('utf8'), stderr: err, timedOut: false, open, ...(note ? { signInNote: note } : {}) })
+      resolve({ code: null, stdout: Buffer.concat(out).toString('utf8'), stderr: err.head, timedOut: false, open, ...(note ? { signInNote: note } : {}) })
     }
     child.stdout?.on('data', (c: Buffer) => {
       // Read on after an open exec's answer, and not kept.
@@ -477,11 +597,12 @@ export async function runScript(
       out.push(c)
       if (opts.openWhen && !settled && opts.openWhen(Buffer.concat(out).toString('utf8'))) answerOpen()
     })
-    child.stderr?.on('data', (c: Buffer) => { if (err.length < STDERR_MAX) err += c.toString('utf8').slice(0, STDERR_MAX - err.length) })
+    child.stderr?.on('data', (c: Buffer) => err.add(c))
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
       const end = (stdout: string): ExecResult => {
-        const note = signedIn ? null : endNote(lease, keyNote, code, err)
-        return { code, stdout, stderr: err, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) }
+        const note = signedIn ? null : endNote(lease, keyNote, code, err.head)
+        const read = readExecStatus(status, { code, signal }, err.head, err.tail)
+        return { code: read.code, stdout, stderr: err.head, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) }
       }
       if (ended) {
         const tell = ended
@@ -496,7 +617,7 @@ export async function runScript(
       resolve(end(Buffer.concat(out).toString('utf8')))
     }
     // A spawn that failed (no process id) never started ssh.
-    child.on('error', (e) => { err += e.message; done(null, child.pid === undefined) })
+    child.on('error', (e) => { err.note(e.message); done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
     if (opts.stdin) child.stdin?.end(opts.stdin)
@@ -705,6 +826,10 @@ export class ExecStream extends Duplex {
  * the word it printed, for the caller to say in plain words (this file cannot
  * reach machines.ts's refusalText); it is final, as a hash that failed is: the
  * folder is not as the app left it, which no new try mends.
+ *
+ * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
+ * sh one, as before), and a Windows exec's end status is its status line's
+ * (readExecStatus), so a session that is gone still reads as gone (3).
  */
 export async function openScriptStream(
   runner: SshRunner,
@@ -713,8 +838,9 @@ export async function openScriptStream(
   values: readonly string[],
   nonce: string,
   timeoutMs: number,
+  host?: ScriptHost,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
-  const command = scriptCommand(script, values)
+  const { command, status } = hostScriptCommand(script, values, host)
   const version = await runner.version()
   execArgv(target, { version }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, {})
@@ -727,22 +853,23 @@ export async function openScriptStream(
     // No ssh found, or none that could be spawned: nothing started.
     throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, startError: e instanceof Error ? e.message : String(e) })
   }
-  let err = ''
+  const err = new StderrKeeper()
   // As in runScript: a password question the user cancels ends this ssh first.
   let cancelled = false
   lease?.setAbort?.(() => { cancelled = true; try { child.kill() } catch { /* gone */ } })
-  child.stderr?.on('data', (c: Buffer) => { if (err.length < STDERR_MAX) err += c.toString('utf8').slice(0, STDERR_MAX - err.length) })
+  child.stderr?.on('data', (c: Buffer) => err.add(c))
   const result = new Promise<ExecResult>((resolve) => {
     let done = false
     const settle = (code: number | null, notStarted = false, signal?: string | null) => {
       if (done) return
       done = true
-      const note = endNote(lease, keyNote, code, err)
-      resolve({ code, stdout: '', stderr: err, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}) })
+      const note = endNote(lease, keyNote, code, err.head)
+      const read = readExecStatus(status, { code, signal }, err.head, err.tail)
+      resolve({ code: read.code, stdout: '', stderr: err.head, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.
-    child.on('error', (e) => { err += e.message; settle(null, child.pid === undefined) })
+    child.on('error', (e) => { err.note(e.message); settle(null, child.pid === undefined) })
   })
   return new Promise((resolve, reject) => {
     let settled = false
@@ -772,10 +899,12 @@ export async function openScriptStream(
       }
     })
     // Which side ended: ssh on this computer (killed: the link was cut), or
-    // the helper's launcher on the machine (its exit status).
+    // the helper's launcher on the machine (its exit status). On a Windows
+    // machine an exit outside 0 to 255 with no status line may be either's.
     const endedWords = (r: ExecResult): string => {
       if (r.code === 3) return 'no session helper holds this session on the machine'
       const local = localSshEnd(r)
+      if (local !== null && !r.signal && r.code !== null && eitherSide(r)) return `the ssh link or the machine's own shell ended before the session helper answered (exit ${signedCode(r.code)})`
       return local !== null
         ? `the ssh link on this computer ended before the session helper answered (${local})`
         : `the session helper on the machine ended before it answered (exit ${r.code ?? 'unknown'})`
