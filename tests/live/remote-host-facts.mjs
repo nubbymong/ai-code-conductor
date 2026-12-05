@@ -216,6 +216,19 @@ const ECHO = [
   'process.stdin.resume()',
   '',
 ].join('\n')
+const HASH = [
+  "'use strict'",
+  "// F4's native reader: standard input as base64 lines, each decoded and hashed; the same progress and hash lines as the scripts'.",
+  "const h = require('crypto').createHash('sha256')",
+  'let n = 0',
+  'let next = 262144',
+  "let rest = ''",
+  "const take = (l) => { l = l.trim(); if (!l) return; const b = Buffer.from(l, 'base64'); h.update(b); n += b.length; if (n >= next) { process.stdout.write('AICC-GOT ' + n + '\\n'); next += 262144 } }",
+  "process.stdin.setEncoding('latin1')",
+  "process.stdin.on('data', (d) => { rest += d; const ls = rest.split('\\n'); rest = ls.pop(); for (const l of ls) take(l) })",
+  "process.stdin.on('end', () => { take(rest); process.stdout.write('AICC-HASH ' + n + ' ' + h.digest('hex') + '\\n', () => process.exit(0)) })",
+  '',
+].join('\n')
 
 function prepareBin() {
   mkdirSync(BIN, { recursive: true })
@@ -223,6 +236,7 @@ function prepareBin() {
   copyFileSync(process.execPath, join(BIN, 'node.exe'))
   writeFileSync(join(BIN, 'standin.cjs'), STAND_IN)
   writeFileSync(join(BIN, 'echo.cjs'), ECHO)
+  writeFileSync(join(BIN, 'hash.cjs'), HASH)
   writeAskpass(BIN, join(BIN, 'node.exe'))
   copyFileSync(need('FACTS_HELPER'), join(BIN, 'aicc-helper.exe'))
 }
@@ -230,6 +244,7 @@ const VALUES = () => [
   `$aiccNode = ${psq(join(BIN, 'node.exe'))}`,
   `$aiccStandIn = ${psq(join(BIN, 'standin.cjs'))}`,
   `$aiccEcho = ${psq(join(BIN, 'echo.cjs'))}`,
+  `$aiccHash = ${psq(join(BIN, 'hash.cjs'))}`,
   `$aiccHelper = ${psq(join(BIN, 'aicc-helper.exe'))}`,
 ]
 /** The prompts the askpass stand-in was given, in order. */
@@ -602,7 +617,8 @@ function pattern(size) {
 
 /** F4's reading of the exec's standard input handle: its file type and its
  *  mode bits (FILE_SYNCHRONOUS_IO_ALERT 0x10, _NONALERT 0x20; neither: the
- *  handle is for overlapped reads), which .NET's own reads do not take. */
+ *  handle is for overlapped reads, which .NET's console stream does not
+ *  make: its read is a plain synchronous ReadFile). */
 const STDIN_MODE = [
   "$src = 'using System; using System.Runtime.InteropServices; public static class AiccStdin { [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n); [DllImport(\"kernel32.dll\")] public static extern int GetFileType(IntPtr h); [StructLayout(LayoutKind.Sequential)] public struct Io { public IntPtr Status; public IntPtr Info; } [DllImport(\"ntdll.dll\")] public static extern int NtQueryInformationFile(IntPtr h, out Io io, out int mode, int len, int cls); public static string Read() { IntPtr h = GetStdHandle(-10); Io io; int mode; int st = NtQueryInformationFile(h, out io, out mode, 4, 16); return GetFileType(h) + \" \" + st.ToString(\"x\") + \" \" + mode.ToString(\"x\"); } }'",
   'Add-Type -TypeDefinition $src',
@@ -616,23 +632,63 @@ const readStdinMode = (out) => {
 }
 
 const HASH_LINE = "$null = $h.TransformFinalBlock([Array]::CreateInstance([byte], 0), 0, 0); [Console]::Out.WriteLine('AICC-HASH ' + $n + ' ' + [BitConverter]::ToString($h.Hash).Replace('-', '').ToLowerInvariant())"
-/** The script says it is ready before it reads a byte, then how far it came after each 256 KiB. */
+const HASHER = '$h = [Security.Cryptography.SHA256]::Create(); $n = 0; $next = 262144'
+const READ_LINES = "while ($true) { $l = $r.ReadLine(); if ($null -eq $l) { break }; $l = $l.Trim(); if ($l.Length -eq 0) { continue }; $b = [Convert]::FromBase64String($l); $null = $h.TransformBlock($b, 0, $b.Length, $null, 0); $n += $b.Length; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }"
+const READ_RAW = "while (($k = $in.Read($buf, 0, $buf.Length)) -gt 0) { $null = $h.TransformBlock($buf, 0, $k, $null, 0); $n += $k; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }"
+/** The exec's standard input as a FileStream opened for overlapped reads
+ *  (isAsync): each read then carries its own OVERLAPPED and waits for it,
+ *  which is how a handle opened for overlapped reads must be read. The
+ *  handle comes from mscorlib's own GetStdHandle, reached by reflection:
+ *  .NET calls only, no Add-Type, so the reader stays inside C3's rules. */
+const OVERLAPPED_STDIN = [
+  "$w32 = [Object].Assembly.GetType('Microsoft.Win32.Win32Native')",
+  "$hIn = [IntPtr]$w32.GetMethod('GetStdHandle', [Reflection.BindingFlags]'NonPublic, Static').Invoke($null, [object[]]@([int]-10))",
+  '$in = [IO.FileStream]::new([Microsoft.Win32.SafeHandles.SafeFileHandle]::new($hIn, $false), [IO.FileAccess]::Read, 65536, $true)',
+]
+/** The script says it is ready before it reads a byte, then how far it came
+ *  after each 256 KiB. `lines` and `raw` read through .NET's console stream
+ *  ([Console]::OpenStandardInput), the readers of the first answer;
+ *  `overlapped-lines` and `overlapped-raw` through OVERLAPPED_STDIN; `native`
+ *  leaves its standard input to a Node child (hash.cjs) that reads the lines. */
 const UPLOAD_READERS = {
   lines: [
     "[Console]::Out.WriteLine('AICC-READY lines')",
     '$r = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)',
-    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0; $next = 262144',
-    "while ($true) { $l = $r.ReadLine(); if ($null -eq $l) { break }; $l = $l.Trim(); if ($l.Length -eq 0) { continue }; $b = [Convert]::FromBase64String($l); $null = $h.TransformBlock($b, 0, $b.Length, $null, 0); $n += $b.Length; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }",
+    HASHER,
+    READ_LINES,
     HASH_LINE,
   ],
   raw: [
     "[Console]::Out.WriteLine('AICC-READY raw')",
     '$in = [Console]::OpenStandardInput(); $buf = [Array]::CreateInstance([byte], 65536)',
-    '$h = [Security.Cryptography.SHA256]::Create(); $n = 0; $next = 262144',
-    "while (($k = $in.Read($buf, 0, $buf.Length)) -gt 0) { $null = $h.TransformBlock($buf, 0, $k, $null, 0); $n += $k; if ($n -ge $next) { [Console]::Out.WriteLine('AICC-GOT ' + $n); $next += 262144 } }",
+    HASHER,
+    READ_RAW,
     HASH_LINE,
   ],
+  'overlapped-lines': [
+    ...OVERLAPPED_STDIN,
+    "[Console]::Out.WriteLine('AICC-READY overlapped-lines')",
+    '$r = [IO.StreamReader]::new($in, [Text.Encoding]::ASCII)',
+    HASHER,
+    READ_LINES,
+    HASH_LINE,
+  ],
+  'overlapped-raw': [
+    ...OVERLAPPED_STDIN,
+    "[Console]::Out.WriteLine('AICC-READY overlapped-raw')",
+    '$buf = [Array]::CreateInstance([byte], 65536)',
+    HASHER,
+    READ_RAW,
+    HASH_LINE,
+  ],
+  native: [
+    "[Console]::Out.WriteLine('AICC-READY native')",
+    '& $aiccNode $aiccHash',
+    'Close-Aicc $LASTEXITCODE',
+  ],
 }
+/** Readers whose input is the bytes themselves; the others read base64 lines. */
+const RAW_READERS = ['raw', 'overlapped-raw']
 const base64Lines = (data) => {
   const lines = []
   for (let i = 0; i < data.length; i += 3072) lines.push(data.subarray(i, i + 3072).toString('base64'))
@@ -644,9 +700,9 @@ const base64Lines = (data) => {
  *  ends at the hash line, or when no output came for 20 s, and says how far
  *  the script read (its last AICC-GOT) and whether the writes stalled. */
 function uploadRound(std, reader, data, early) {
-  const input = reader === 'lines' ? base64Lines(data) : data
+  const input = RAW_READERS.includes(reader) ? data : base64Lines(data)
   return new Promise((resolve) => {
-    const s = script(UPLOAD_READERS[reader])
+    const s = script(UPLOAD_READERS[reader], { values: VALUES() })
     const t0 = Date.now()
     const child = sshSpawn(std, wrapper(encode(s.text)))
     const out = []
@@ -699,8 +755,24 @@ async function f4Shell(std, data) {
   for (const reader of ['lines', 'raw']) for (const d of [small, data]) rounds.push(await uploadRound(std, reader, d, false))
   // As the first measuring did it (run 47488515976): 64 KiB of lines written at once, before the script reads.
   rounds.push(await uploadRound(std, 'lines', small, true))
-  const big = (reader) => rounds.find((x) => x.reader === reader && x.size === data.length && !x.early)
-  return { stdin: readStdinMode(mode.out) ?? { none: brief(mode) }, rounds, base64Lines: big('lines'), rawBytes: big('raw') }
+  // The readers the first answer did not try (its review, run 47493358065):
+  // the console stream's plain read is one way to read an overlapped handle
+  // wrongly, and F5.1's Node child read the same handle exactly. So: a .NET
+  // reader made for overlapped reads, and a native child reading the lines.
+  for (const d of [small, data]) rounds.push(await uploadRound(std, 'overlapped-lines', d, false))
+  rounds.push(await uploadRound(std, 'overlapped-raw', data, false))
+  rounds.push(await uploadRound(std, 'native', data, false))
+  const at = (reader, d, early = false) => rounds.find((x) => x.reader === reader && x.size === d.length && x.early === early)
+  return {
+    stdin: readStdinMode(mode.out) ?? { none: brief(mode) },
+    rounds,
+    base64Lines: at('lines', data),
+    rawBytes: at('raw', data),
+    smallLines: at('lines', small),
+    writtenFirst: at('lines', small, true),
+    overlapped: { lines: at('overlapped-lines', data), raw: at('overlapped-raw', data), smallLines: at('overlapped-lines', small) },
+    native: at('native', data),
+  }
 }
 
 /** One bridge-shaped round: warm-up, one byte timed, 4 MiB both ways, then
@@ -855,8 +927,8 @@ async function measure() {
     return { answer: shellAnswer(shells[key], say), detail: { imageDefaultShell, ...shells[key] } }
   })
   await each('F2', 'f2', (v) => `${v.outer}: ${v.verdict}`)
-  const upload = (x) => (x.right ? `right in ${x.ms} ms` : `wrong (${x.ready === false ? 'no ready line; ' : ''}read ${x.lastGot} of ${x.size}${x.stalledAt === undefined ? '' : `, writes stalled at ${x.stalledAt}`}${x.idleEnd ? ', no output for 20 s' : ''})`)
-  await each('F4', 'f4', (v) => `${v.outer}: standard input ${v.stdin.reads ? `${v.stdin.fileType}, ${v.stdin.reads}` : 'unread'}; 4 MiB as base64 lines ${upload(v.base64Lines)}; raw bytes ${upload(v.rawBytes)} (a reading); 64 KiB as lines ${upload(v.rounds[0])}, written before the script read ${upload(v.rounds[4])}`)
+  const upload = (x) => (x.right ? `right in ${x.ms} ms` : `wrong (${x.ready === false ? `no ready line${x.err ? ` ${x.err}` : ''}; ` : ''}read ${x.lastGot} of ${x.size}${x.stalledAt === undefined ? '' : `, writes stalled at ${x.stalledAt}`}${x.idleEnd ? ', no output for 20 s' : ''})`)
+  await each('F4', 'f4', (v) => `${v.outer}: standard input ${v.stdin.reads ? `${v.stdin.fileType}, ${v.stdin.reads}` : 'unread'}; the console stream: 4 MiB as base64 lines ${upload(v.base64Lines)}, raw bytes ${upload(v.rawBytes)} (a reading), 64 KiB as lines ${upload(v.smallLines)}, 64 KiB written before the script read ${upload(v.writtenFirst)}; a FileStream for overlapped reads: 4 MiB as base64 lines ${upload(v.overlapped.lines)}, raw bytes ${upload(v.overlapped.raw)}, 64 KiB as lines ${upload(v.overlapped.smallLines)}; a native child: 4 MiB as base64 lines ${upload(v.native)}`)
   await each('F5.1', 'f51', (v) => `${v.outer}: ${v.rounds.map((x) => `form ${x.form} status ${x.status}: ${x.exact ? 'exact' : `not exact (${x.received} bytes back, first mismatch ${x.firstMismatch})`}, one byte back ${x.promptMs === null ? 'never' : `in ${x.promptMs} ms`}, end line ${x.endLine}`).join(', ')}`)
   await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused} by ${v.refusedBy})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
 }

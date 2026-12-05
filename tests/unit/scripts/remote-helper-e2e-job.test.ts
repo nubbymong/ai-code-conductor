@@ -1684,6 +1684,36 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(setup).toContain('$psi.UserName = $Account.user')
     expect(setup).not.toMatch(/\$Account\.name\b/)
   })
+
+  it('F4 reads the upload three ways: the console stream, a .NET reader made for overlapped reads, and a native child, and its answer names each', () => {
+    // The first answer tried .NET's console stream only, a plain synchronous
+    // read, on a handle F4's own probe reads as overlapped; F5.1's Node child
+    // read the same handle exactly (review of run 47493358065). The fact is
+    // about the reader as much as the transport, so each reader is measured.
+    const driver = read(FACTS_DRIVER)
+    const block = /const UPLOAD_READERS = \{([\s\S]*?)\n\}\n/.exec(driver)?.[1] ?? ''
+    const readers = [...block.matchAll(/^ {2}'?([\w-]+)'?: \[/gm)].map((m) => m[1])
+    expect(readers).toEqual(['lines', 'raw', 'overlapped-lines', 'overlapped-raw', 'native'])
+    const f4 = /async function f4Shell[\s\S]*?\n\}\n/.exec(driver)?.[0] ?? ''
+    for (const r of readers) expect(f4, r).toContain(`'${r}'`)
+    for (const r of ['overlapped-lines', 'overlapped-raw', 'native']) expect(f4, r).toMatch(new RegExp(`uploadRound\\(std, '${r}', (?:d|data), false\\)`))
+    // The overlapped reader: a FileStream with isAsync on the exec's own
+    // standard input, the handle found by .NET calls only (C3: no Add-Type).
+    const overlapped = /const OVERLAPPED_STDIN = \[([\s\S]*?)\n\]/.exec(driver)?.[1] ?? ''
+    expect(overlapped).toContain("GetMethod('GetStdHandle', [Reflection.BindingFlags]'NonPublic, Static').Invoke($null, [object[]]@([int]-10))")
+    expect(overlapped).toContain('[IO.FileStream]::new([Microsoft.Win32.SafeHandles.SafeFileHandle]::new($hIn, $false), [IO.FileAccess]::Read, 65536, $true)')
+    expect(overlapped).not.toMatch(/Add-Type|DllImport/)
+    // The native child is a Node file the bin folder holds, named by a value.
+    expect(driver).toContain("writeFileSync(join(BIN, 'hash.cjs'), HASH)")
+    expect(driver).toContain("`$aiccHash = ${psq(join(BIN, 'hash.cjs'))}`")
+    expect(driver).toContain('const s = script(UPLOAD_READERS[reader], { values: VALUES() })')
+    // Raw bytes for the raw readers, base64 lines for the rest (the native child's included).
+    expect(driver).toContain("const RAW_READERS = ['raw', 'overlapped-raw']")
+    expect(driver).toContain('const input = RAW_READERS.includes(reader) ? data : base64Lines(data)')
+    // The answer names the reader of each round.
+    const answer = /await each\('F4', [\s\S]*?\n/.exec(driver)?.[0] ?? ''
+    for (const part of ['the console stream: 4 MiB as base64 lines ${upload(v.base64Lines)}', '64 KiB written before the script read ${upload(v.writtenFirst)}', 'a FileStream for overlapped reads: 4 MiB as base64 lines ${upload(v.overlapped.lines)}', 'a native child: 4 MiB as base64 lines ${upload(v.native)}']) expect(answer, part).toContain(part)
+  })
 })
 
 // Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
