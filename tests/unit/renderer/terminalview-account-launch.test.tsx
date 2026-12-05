@@ -168,6 +168,8 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise
 let fireExit: ((code: number) => void) | null = null
 /** Main's Plan mode note for a Codex tab on another machine, by the session it was listened for. */
 const planNotes = new Map<string, (why: string) => void>()
+/** Main's usual-path line for an SSH tab (planning #531), by the session it was listened for. */
+const usualNotes = new Map<string, (note: string) => void>()
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
 ;(globalThis as any).window.electronAPI = {
@@ -179,6 +181,7 @@ let sendData: ((data: string) => void) | null = null
     onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { fireExit = cb; return () => { if (fireExit === cb) fireExit = null } }),
     onPlanModeNote: vi.fn((id: string, cb: (why: string) => void) => { planNotes.set(id, cb); return () => { if (planNotes.get(id) === cb) planNotes.delete(id) } }),
+    onUsualPathNote: vi.fn((id: string, cb: (note: string) => void) => { usualNotes.set(id, cb); return () => { if (usualNotes.get(id) === cb) usualNotes.delete(id) } }),
   },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
@@ -545,6 +548,54 @@ describe('a Codex session on another machine', () => {
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
     expect(planNotes.size).toBe(0)
+  })
+})
+
+// 2.1.3-beta.30 (planning #531, the tab half): an SSH tab whose start took
+// the usual SSH path while the session helper switch is on is told why on
+// its own channel (remote-helper/index.ts, before the usual path starts), and
+// the note above its terminal says so, outside its buffer. Listened to from
+// the view's start, before the frames that spawn; no longer once it is gone.
+describe('an SSH tab told it took the usual SSH path', () => {
+  const SSH_TAB = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
+  const LINE = 'Started on the usual SSH path, not through the session helper, because its machine is not added on the Machines page.'
+  const mountView = (props: Record<string, unknown>) => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'box', workingDirectory: '~', color: '#89b4fa', sessionType: props.ssh ? 'ssh' : 'local', model: '' }]
+    act(() => {
+      root.render(React.createElement(TerminalView as any, { key: 'usual-path', sessionId: 's-1', cwd: '~', isActive: true, ...props }))
+    })
+  }
+
+  it("listens from the view's start, before its spawn; main's line shows above the terminal; no listener once the view is gone", async () => {
+    usualNotes.clear()
+    mountView({ ssh: SSH_TAB })
+    // The view's first frame builds its terminal and listens; the frames that spawn come after it.
+    await act(async () => { flushRaf() })
+    expect(usualNotes.has('s-1')).toBe(true)
+    expect(spawn).not.toHaveBeenCalled()
+    expect(switchNote()).toBeNull()
+    await act(async () => { usualNotes.get('s-1')!(LINE) })
+    expect(switchNote()).toBe(LINE)
+    expect(container.querySelectorAll('[data-testid="switch-note"]')).toHaveLength(1)
+    act(() => { root.render(React.createElement('div')) })
+    expect(usualNotes.has('s-1')).toBe(false)
+  })
+
+  it('a Terminal only SSH tab shows it too, as the app shows every note it writes: no control or direction character', async () => {
+    usualNotes.clear()
+    mountView({ ssh: SSH_TAB, shellOnly: true })
+    await settle()
+    await act(async () => { usualNotes.get('s-1')!(`${LINE}‮`) })
+    expect(switchNote()).not.toContain('‮')
+    expect(switchNote()).not.toContain('')
+    expect(switchNote()?.startsWith(LINE)).toBe(true)
+  })
+
+  it('a tab on this computer listens for no such line', async () => {
+    usualNotes.clear()
+    mountView({ cwd: 'C:/proj' })
+    await settle()
+    expect(usualNotes.size).toBe(0)
   })
 })
 

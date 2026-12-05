@@ -72,6 +72,32 @@ export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this 
  *  it); the owner's rule: a fallback says why on the tab or on the card. */
 export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
 
+/** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
+ *  preload drops a longer one). */
+export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
+
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line above an SSH
+ * tab's terminal when its start took the usual SSH path while "Remote
+ * sessions through the session helper" is on (remote-helper/index.ts sends
+ * it on pty:usualPathNote; TerminalView shows it where a Switch account's
+ * note goes). The owner, 5 Dec 2026, on a Claude Code tab that fell back to
+ * tmux with its reason only in the log: "THe ux was prety bad doesnt tell
+ * you what was happening". `why` is the route's reason as its log line says
+ * it (route.ts ROUTE_WHY, or why a launch could not be made, such as a
+ * machine whose Check found no Claude Code). Bounded to
+ * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two.
+ */
+export function usualPathNoteOf(why: string): string {
+  const reason = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
+  const line = `Started on the usual SSH path, not through the session helper, because ${reason}.`
+  if (line.length <= REMOTE_USUAL_PATH_NOTE_MAX) return line
+  let cut = REMOTE_USUAL_PATH_NOTE_MAX - 3
+  const last = line.charCodeAt(cut - 1)
+  if (last >= 0xd800 && last <= 0xdbff) cut -= 1
+  return `${line.slice(0, cut)}...`
+}
+
 /** One added machine, for its card. */
 export interface RemoteMachineView {
   /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
