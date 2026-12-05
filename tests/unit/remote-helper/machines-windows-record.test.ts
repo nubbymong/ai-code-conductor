@@ -94,10 +94,13 @@ describe('a Windows record reads with its own fields', () => {
     expect(one(withField({}, ['path']))!.path).toBe('')
   })
 
-  it('a Windows folder of 260 bytes reads (one over: below)', () => {
+  it('a Windows folder of 260 bytes reads, and one of 261 bytes does not', () => {
     const systemRoot = `C:\\${'w'.repeat(200)}\\${'x'.repeat(56)}`
     expect(Buffer.byteLength(systemRoot)).toBe(260)
     expect(one(withField({ systemRoot }))!.systemRoot).toBe(systemRoot)
+    const over = `${systemRoot}x`
+    expect(Buffer.byteLength(over)).toBe(261)
+    expect(read(withField({ systemRoot: over }))).toEqual([])
   })
 
   it('each outer shell a record may keep reads', () => {
@@ -136,6 +139,9 @@ describe('a Windows record reads with its own fields', () => {
 })
 
 describe('a Windows record that does not hold its own fields, or holds another kind\'s, does not read', () => {
+  /** A POSIX machine's home, shell, CLI and Path: with these, a record naming the Windows system is refused for that
+   *  alone (machines.ts readRecord's pairing rule), and not for a path its POSIX flavour does not take. */
+  const POSIX_PATHS = { home: '/home/dev', shell: '/bin/sh', claudePath: null, path: '/usr/bin' }
   const REFUSED: Array<[string, Record<string, unknown>]> = [
     ['no outer shell', withField({}, ['outerShell'])],
     ['WSL as the outer shell', withField({ outerShell: 'wsl' })],
@@ -147,7 +153,8 @@ describe('a Windows record that does not hold its own fields, or holds another k
     ['a UNC Windows folder', withField({ systemRoot: '\\\\server\\Windows' })],
     ['a Windows folder ending in a separator', withField({ systemRoot: 'C:\\Windows\\' })],
     ['a Windows folder ending in a dot', withField({ systemRoot: 'C:\\Windows.' })],
-    ['a Windows folder over 260 bytes', withField({ systemRoot: `C:\\${'w'.repeat(200)}\\${'x'.repeat(58)}` })],
+    ['a Windows folder of 261 bytes', withField({ systemRoot: `C:\\${'w'.repeat(200)}\\${'x'.repeat(57)}` })],
+    ['a Windows folder of 262 bytes', withField({ systemRoot: `C:\\${'w'.repeat(200)}\\${'x'.repeat(58)}` })],
     ['a Windows folder that is not text', withField({ systemRoot: 7 })],
     ['a flavour this build does not know', withField({ flavour: 'wsl' })],
     ['a flavour in another case', withField({ flavour: 'Windows' })],
@@ -155,8 +162,8 @@ describe('a Windows record that does not hold its own fields, or holds another k
     ['a Windows flavour on a Linux system', withField({ os: 'Linux' })],
     ['a Windows flavour on a Mac', withField({ os: 'Darwin', arch: 'arm64' })],
     ['a Windows flavour with no system (read as Linux)', withField({}, ['os'])],
-    ['a Windows system with no flavour', withField({}, ['flavour', 'outerShell', 'jobReading', 'systemRoot'])],
-    ['a Windows system with the POSIX flavour', withField({ flavour: 'posix' })],
+    ['a Windows system with no flavour', withField(POSIX_PATHS, ['flavour', 'outerShell', 'jobReading', 'systemRoot'])],
+    ['a Windows system with the POSIX flavour', withField({ ...POSIX_PATHS, flavour: 'posix' })],
     ['a POSIX home', withField({ home: '/home/dev' })],
     ['a home ending in a separator', withField({ home: 'C:\\Users\\dev\\' })],
     ['a home under a device name', withField({ home: 'C:\\Users\\CON' })],
@@ -188,10 +195,15 @@ describe('every record of an earlier build reads as it did: no flavour, and no W
     expect(one({ ...rec, flavour: 'posix', outerShell: 'pwsh', systemRoot: '/nope' })).toEqual(plain)
   })
 
-  it('a POSIX record with a Windows home, shell or system does not read, as before', () => {
+  it('a POSIX record with a Windows home or shell does not read, as before', () => {
     expect(read({ ...BETA29_LINUX, home: 'C:\\Users\\dev' })).toEqual([])
     expect(read({ ...BETA29_LINUX, shell: 'C:\\Windows\\System32\\cmd.exe' })).toEqual([])
+  })
+
+  it('NEW in beta.30: a POSIX record that names the Windows system does not read, so it cannot select a Windows row', () => {
     expect(read({ ...BETA29_LINUX, os: 'Windows' })).toEqual([])
+    expect(read({ ...BETA29_LINUX, os: 'Windows', arch: 'AMD64' })).toEqual([])
+    expect(read({ ...BETA29_LINUX, os: 'Windows', flavour: 'posix' })).toEqual([])
   })
 
   it('a record of 2.1.3-beta.29 reads field for field as that build read it', () => {
