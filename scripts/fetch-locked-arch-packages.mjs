@@ -42,7 +42,7 @@
 // printed and nothing of that package is left. Exit 2: the arguments are not
 // ones it takes.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -299,20 +299,6 @@ export async function fetchLocked({ root, os, cpu, fetchBytes = download, log = 
     log(`[fetch-locked] ${named}: fetched ${pkg.resolved}, its SHA-512 is the lock's, put in ${pkg.key} (${files.size} files; ${natives.join(', ')} ${natives.length === 1 ? 'is' : 'are'} ${cpu})`)
   }
   return failed > 0 ? 1 : 0
-}
-
-/** Every file under `dir`, by its path from `dir` with forward slashes (tests and callers that list what was put in place). */
-export function listFiles(dir) {
-  const out = []
-  const walk = (d) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const full = join(d, e.name)
-      if (e.isDirectory()) walk(full)
-      else out.push(relative(dir, full).split(sep).join('/'))
-    }
-  }
-  walk(dir)
-  return out.sort()
 }
 
 async function main(argv = process.argv.slice(2)) {

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
+import { join, relative, resolve, sep } from 'path'
 import { gzipSync } from 'zlib'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
@@ -11,13 +11,30 @@ import {
   REGISTRY,
   fetchLocked,
   integrityOf,
-  listFiles,
   parseArgs,
   registryTarball,
   selectPackages,
   unpackTarball,
   unpackedProblems,
 } from '../../../scripts/fetch-locked-arch-packages.mjs'
+
+/**
+ * Every entry under `dir` that is not a folder (a file, or a link the
+ * script should never have left), by its path from `dir` with forward
+ * slashes: what the script put in place.
+ */
+function listFiles(dir: string): string[] {
+  const out: string[] = []
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const full = join(d, e.name)
+      if (e.isDirectory()) walk(full)
+      else out.push(relative(dir, full).split(sep).join('/'))
+    }
+  }
+  walk(dir)
+  return out.sort()
+}
 
 /**
  * 2.1.3-beta.30 (plan step L10.2, choice C13, planning #530): the x64 build
