@@ -546,6 +546,48 @@ export const SYSTEM_READS: readonly string[] = [
   '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
+/** 2.1.3-beta.30 (plan section 4.3 C4, step L5.2): the probe's two reads that
+ *  tell WSL behind a Windows ssh server from a distribution's own ssh server
+ *  (windows-probe.ts readPosixProbe): the kernel release, the first 256 bytes
+ *  of `uname -r`'s answer as hex (`hx`, SYSTEM_READS), and whether the exec
+ *  has ssh's own connection variable (`yes`, else empty). They only read. */
+export const WSL_READS: readonly string[] = [
+  'r kernel "$(uname -r 2>/dev/null | head -c 256 | hx)"',
+  'r ssh-connection "${SSH_CONNECTION:+yes}"',
+]
+
+/** A CLI name the probe looks up: a fixed word of this file, never a value. */
+const CLI_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/
+
+/**
+ * Where a CLI is on a shell's PATH, past a shell function or an alias of the
+ * same name (2.1.3-beta.30, plan step L5.8; planning #531): an rc file's
+ * `claude() { ... }` or `alias claude=...` made `command -v claude` answer
+ * the name, not a path, so a Check found no Claude Code on a machine that
+ * has it. In a subshell, so nothing of the user's shell changes; `unalias`
+ * and `unset -f` are POSIX, and bash, zsh, dash and the rest of the sh
+ * family take both (each says nothing and goes on when there is none). Its
+ * answer is still read as a path only when it is one (machines.ts hostPath).
+ */
+export function cliLookup(cli: string): string {
+  if (!CLI_NAME_RE.test(cli)) throw new Error('remote-helper: a CLI lookup takes a fixed name')
+  return `(unalias ${cli}; unset -f ${cli}; command -v ${cli}) 2>/dev/null`
+}
+
+/** The probe's read of where `cli` is on the exec's PATH (planning #531). */
+export const cliPathRead = (cli: string): string => `r ${cli} "$( ${cliLookup(cli)})"`
+/** The probe's read of the version of the `cli` that lookup found, when it
+ *  found one. `$W` runs the program, never a function or an alias of the same
+ *  name: `timeout 10`, or `command` where the machine has no timeout. */
+export const cliVersionRead = (cli: string): string => `${cliLookup(cli)} >/dev/null && r ${cli}-version "$($W ${cli} --version </dev/null 2>/dev/null | head -n 1)"`
+/** The same two reads in the login shell's `-il` run, inside its double
+ *  quotes: `${v}` is a `$` the login shell expands, and `$W` is this exec's
+ *  (planning #531: in an interactive shell an alias is in force too, and the
+ *  name after `command` or `timeout 10` is never read as one). */
+export const ilCliReads = (cli: string): string =>
+  'echo AICC-RESULT $N il-' + cli + ' ${v}( ' + cliLookup(cli) + '); ' +
+  'echo AICC-RESULT $N il-' + cli + '-version ${v}( ' + cliLookup(cli) + ' >/dev/null && $W ' + cli + ' --version </dev/null 2>/dev/null | head -n 1)'
+
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
 
 /** The probe's reads for a review on the machine (aicc_planning#446): where
@@ -553,14 +595,15 @@ export const SYSTEM_READS: readonly string[] = [
  *  Codex only the exec finds is the record's, with this version: the path
  *  and the version come from the same lookup, machines.ts), and the exec's
  *  git version. `W` is `timeout 10` where the machine has it, so a
- *  `codex --version` that does not answer cannot hold the probe. Whether
- *  reviews run on a machine is not read there: it is this build's record of
- *  the probes PV1 and PV2 by row (codex-review-remote.ts
+ *  `codex --version` that does not answer cannot hold the probe, else
+ *  `command` (2.1.3-beta.30, planning #531: the program, not a function of
+ *  its name). Whether reviews run on a machine is not read there: it is this
+ *  build's record of the probes PV1 and PV2 by row (codex-review-remote.ts
  *  REMOTE_REVIEW_PROVEN). */
 const REVIEW_PROBE_READS = [
-  'W=; command -v timeout >/dev/null 2>&1 && W="timeout 10"',
-  'r codex "$(command -v codex 2>/dev/null)"',
-  'command -v codex >/dev/null 2>&1 && r codex-version "$($W codex --version </dev/null 2>/dev/null | head -n 1)"',
+  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 10"',
+  cliPathRead('codex'),
+  cliVersionRead('codex'),
   'r git "$(git --version </dev/null 2>/dev/null | head -n 1)"',
 ]
 
@@ -681,7 +724,9 @@ const SPECS = {
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
-   *  its card (SYSTEM_READS). Writes nothing. */
+   *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
+   *  Windows ssh server (WSL_READS). Writes nothing. A Windows machine has
+   *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
     text: join([
@@ -690,6 +735,7 @@ const SPECS = {
       'r os "$(uname -s)"',
       'r arch "$(uname -m)"',
       ...SYSTEM_READS,
+      ...WSL_READS,
       'r home "$HOME"',
       'r user "$(id -un)"',
       'S=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); [ -n "$S" ] || S=${SHELL:-/bin/sh}',
@@ -697,7 +743,9 @@ const SPECS = {
       'r path "$PATH"',
       'r lang "${LANG:-}"',
       ...LOGIND_READS,
-      'r claude "$(command -v claude 2>/dev/null)"',
+      // 2.1.3-beta.30 (planning #531): each CLI is looked up past a shell
+      // function or an alias of its name (cliLookup), here and in the -il run.
+      cliPathRead('claude'),
       // 2.1.3-beta.21 (aicc_planning#446): where `codex` is and its version,
       // by the same lookup (its version only within 10 s where `timeout` is
       // there), and the exec's git, for a review on the machine.
@@ -705,10 +753,10 @@ const SPECS = {
       // 2.1.3-beta.25 plan phase 4, fix round 1: Claude Code's version, by the
       // same lookup and bound, for a Claude review there (its read-only argv
       // needs a Claude Code that knows its flags).
-      'command -v claude >/dev/null 2>&1 && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"',
+      cliVersionRead('claude'),
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
-      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; echo AICC-RESULT $N il-claude ${v}(command -v claude 2>/dev/null); echo AICC-RESULT $N il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1); echo AICC-RESULT $N il-codex ${v}(command -v codex 2>/dev/null); echo AICC-RESULT $N il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version </dev/null 2>/dev/null | head -n 1)" </dev/null 2>/dev/null;; esac',
+      'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; ' + ilCliReads('claude') + '; ' + ilCliReads('codex') + '" </dev/null 2>/dev/null;; esac',
       'r end ok',
     ]),
   },

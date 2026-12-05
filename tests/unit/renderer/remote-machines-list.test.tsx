@@ -166,9 +166,9 @@ describe('each card, as the mockup draws it', () => {
     expect(address('build-box').textContent).toBe('dev@build.lan')
     expect(address('build-box').title).toBe('dev@build.lan:22')
     expect(address('attic-server').textContent).toContain('ops@198.51.100.24:2222')
-    // Planning #518: its board is the next fact on the line, after its address.
+    // 2.1.3-beta.30 (screens S3/S4): the address beside the name; its board the next fact on the system line, after its system.
     expect(address('garage-pi').textContent).toBe('pi@192.0.2.33')
-    expect(address('garage-pi').nextElementSibling).toBe(q('[data-testid="remote-machine-board"]', card('garage-pi')))
+    expect(q('[data-testid="remote-machine-system"]', card('garage-pi'))!.nextElementSibling).toBe(q('[data-testid="remote-machine-board"]', card('garage-pi')))
     expect(q('[data-testid="remote-machine-board"]', card('garage-pi'))?.textContent).toBe('Raspberry Pi 5')
   })
 })

@@ -4,7 +4,8 @@
 // exposed method: it forwards ONLY the payload (never the IpcRendererEvent),
 // and the disposer removes exactly the listener it added, nothing else.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel } from '../../src/shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../src/shared/ipc-channels'
+import { REMOTE_USUAL_PATH_NOTE_MAX } from '../../src/shared/remote-machines'
 
 const el = vi.hoisted(() => {
   const exposed: Record<string, any> = {}
@@ -34,6 +35,7 @@ const api = el.exposed.electronAPI as {
     kill: (sessionId: string, reason?: 'restart') => void
     onHeldTerminalLost: (cb: (sessionId: string) => void) => () => void
     onPlanModeNote: (sessionId: string, cb: (why: string) => void) => () => void
+    onUsualPathNote: (sessionId: string, cb: (note: string) => void) => () => void
   }
 }
 const CH = IPC.WINDOW_MAXIMIZED_CHANGED
@@ -212,5 +214,40 @@ describe("pty.onPlanModeNote -- only a Plan mode reason reaches the tab's callba
     expect(cb).toHaveBeenCalledTimes(4)
     deliver(ptyPlanModeNoteChannel('sess-2'), 'blocked')
     expect(other.mock.calls).toEqual([['blocked']])
+  })
+})
+
+// 2.1.3-beta.30 (planning #531): main says on the tab's own channel why its
+// start took the usual SSH path while the session helper switch is on, and
+// the note above its terminal says so. Only a line of text of 1 to
+// REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback, and only on
+// that session's channel.
+describe("pty.onUsualPathNote -- only a bounded line of text reaches the tab's callback", () => {
+  it('a non-string, an empty string and one over the bound do not; a line within it does, as the payload only, on its own session only; the disposer removes exactly its own listener', () => {
+    const ch = ptyUsualPathNoteChannel('sess-1')
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onUsualPathNote('sess-1', cb)
+    api.pty.onUsualPathNote('sess-2', other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyUsualPathNoteChannel('sess-2'), expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { note: 'x' }, ['x'], '', 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX + 1)]) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    const line = 'This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.'
+    const longest = 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX)
+    deliver(ch, line)
+    deliver(ch, longest)
+    // One argument each: the line, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([[line], [longest]])
+    expect(other).not.toHaveBeenCalled()
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    deliver(ch, line)
+    expect(cb).toHaveBeenCalledTimes(2)
+    deliver(ptyUsualPathNoteChannel('sess-2'), line)
+    expect(other.mock.calls).toEqual([[line]])
   })
 })

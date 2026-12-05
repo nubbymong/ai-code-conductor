@@ -8,7 +8,9 @@
  * checked against its own alphabet, and a value that is off reads as not
  * read (''). Nothing read here is ever run, put on a command line or shown as
  * anything but text. This computer's own Linux release is read the same way
- * (this-computer-system.ts).
+ * (this-computer-system.ts). 2.1.3-beta.30 (plan lane L5, step L5.2): a
+ * Windows machine's name and version are read the same way from the Windows
+ * probe's registry reads (windowsRelease).
  *
  * This file imports nothing of Electron.
  */
@@ -87,11 +89,42 @@ export function macosVersion(v: string | undefined): string {
   return MACOS_VERSION_RE.test(text) ? text : ''
 }
 
+/** The most of a Windows registry value the Windows probe's reads are kept to. */
+export const WINDOWS_TEXT_MAX = 256
+/** A Windows build number. */
+const WINDOWS_BUILD_RE = /^[0-9]{1,6}$/
+/** A Windows feature update's name (`DisplayVersion`: 22H2, 24H2). */
+const WINDOWS_DISPLAY_RE = /^[0-9]{2}H[12]$/
+/** The first Windows 11 build: a client build from it on is Windows 11,
+ *  though its ProductName still says Windows 10. */
+const WINDOWS_11_BUILD = 22000
+
+/** 2.1.3-beta.30 (plan lane L5, step L5.2): a Windows machine's system from
+ *  the Windows probe's registry reads (scripts-windows.ts
+ *  WINDOWS_VERSION_VALUES, each as hex): id `windows`; its name, `Windows 11`
+ *  or `Windows 10` for a client by its build, a server's `Windows Server
+ *  <year>` from its product name; its version, the feature update's name
+ *  (24H2), else its build; and the two together as its long name. A read
+ *  that is off reads as not read (''), as an os-release line does. */
+export function windowsRelease(values: ReadonlyMap<string, string>): HostRelease {
+  const read = (key: string): string => plainText(hexText(values.get(key), WINDOWS_TEXT_MAX) ?? '')
+  const build = WINDOWS_BUILD_RE.test(read('CurrentBuildNumber')) ? read('CurrentBuildNumber') : ''
+  const display = WINDOWS_DISPLAY_RE.test(read('DisplayVersion')) ? read('DisplayVersion') : ''
+  const product = read('ProductName')
+  const server = /^Server/.test(read('InstallationType')) || /^Windows Server /.test(product)
+  const serverName = /^Windows Server [0-9]{4}( R2)?/.exec(product)?.[0] ?? ''
+  const name = server ? serverName : !build ? '' : Number(build) >= WINDOWS_11_BUILD ? 'Windows 11' : 'Windows 10'
+  const version = display || build
+  return { id: 'windows', version, name, pretty: name ? plainText(`${name} ${version}`) : '', rpi: false, board: '' }
+}
+
 /** What a probe that answered read of the machine's system. A probe of an
  *  earlier build (no such lines) reads as nothing read: every field ''. A
  *  Mac's version is sw_vers's (2.1.3-beta.29), as a Mac has no os-release;
- *  any other system's is os-release's. */
+ *  any other system's is os-release's. 2.1.3-beta.30: a Windows machine's is
+ *  its registry's (windowsRelease), from the Windows probe. */
 export function readProbeRelease(values: ReadonlyMap<string, string>): HostRelease {
+  if (values.get('os') === 'Windows') return windowsRelease(values)
   const release = parseOsRelease(hexText(values.get('os-release'), OS_RELEASE_MAX) ?? '')
   const version = values.get('os') === 'Darwin' ? macosVersion(values.get('macos-version')) : release.version
   return { ...release, version, rpi: values.get('rpi-os') === 'yes', board: boardText(hexText(values.get('board'), BOARD_MAX) ?? '') }

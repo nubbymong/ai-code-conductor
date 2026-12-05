@@ -1,0 +1,593 @@
+/**
+ * The Windows table (2.1.3-beta.30, plan lane L5, step L5.1; plan sections
+ * 4.3 C1, C2 and C3; planning #492): the command every outer shell takes, its
+ * fixed first statement and pinned base64 start, the values line and its
+ * allow-lists, the closing step and its status line, the statement order, no
+ * cmdlet named, the length budget, the form table, and the dispatcher that
+ * picks the table by a machine's flavour.
+ *
+ * PURE: texts and functions only; no process starts.
+ */
+import { describe, it, expect } from 'vitest'
+import { createHash } from 'crypto'
+import { NONCE_RE } from '../../../src/main/session-helper/protocol'
+import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand } from '../../../src/main/remote-helper/scripts'
+import {
+  WINDOWS_COMMAND_PREFIX, WINDOWS_FIRST_STATEMENT, WINDOWS_SCRIPT_MAX, WINDOWS_COMMAND_LIMIT, WINDOWS_VALUE_RE,
+  WINDOWS_FORMS, WINDOWS_FORM_UNREAD, WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_OUT_HELPERS, WINDOWS_FIRST_VALUES,
+  windowsForm, buildWindowsScript, encodeWindowsScript, windowsCommandOf, windowsValuesLine, windowsScriptText,
+  windowsScriptCommand, windowsScriptSpec, hasWindowsScript, statusLineOf, type WindowsScriptSpec, type WindowsScriptName,
+  WINDOWS_FORM1_LAUNCH, WINDOWS_FORM2_START, WINDOWS_FORM2_LAUNCH, WINDOWS_LAUNCH_MARK, WINDOWS_ARG_QUOTE, WINDOWS_HELPER_FILES,
+  WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_FOLDER_MAX, WINDOWS_UPLOAD_LINE_BYTES, WINDOWS_IN_USE_WAIT_MS,
+  windowsArgQuote, windowsLaunchHash, windowsLaunchLines, windowsScriptLaunches, windowsUploadLines,
+} from '../../../src/main/remote-helper/scripts-windows'
+import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
+import { WINDOWS_OUTER_SHELLS } from '../../../src/main/remote-helper/host-flavour'
+
+const N = '0123456789abcdef0123456789abcdef'
+const D = 'a'.repeat(32)
+const I = 'b'.repeat(32)
+const OTHER = 'fedcba9876543210fedcba9876543210'
+
+/** A script of the table's shape, for the parts every script shares. */
+const SAMPLE: WindowsScriptSpec = {
+  values: [{ name: 'label', variable: 'L', re: /^[a-z]{1,8}$/ }],
+  body: [...WINDOWS_OUT_HELPERS, "AiccOut 'x' (AiccHex 'y')", 'AiccOut end ok'],
+}
+const sampleText = (values: string[] = [N, D, I, 'abc']): string => buildWindowsScript('sample', SAMPLE, values)
+
+/** The values every table script is given here: the first three, then each
+ *  of its own as the shortest text its pattern takes, found from a list. */
+const decode = (command: string): string => Buffer.from(command.slice(WINDOWS_COMMAND_PREFIX.length), 'base64').toString('utf16le')
+
+/** A script's text with its single-quoted strings emptied (`''` inside one
+ *  is a quote). */
+const bare = (text: string): string => text.replace(/'(?:[^']|'')*'/g, "''")
+
+const KEYWORDS = new Set(['if', 'elseif', 'else', 'foreach', 'function', 'trap', 'try', 'catch', 'finally', 'exit', 'return', 'continue', 'break'])
+
+/** What C3 forbids, as found in a script: a pipeline, the call operator, a
+ *  backtick or a double-quoted string (which runs what `$( )` holds); a
+ *  Verb-Noun name; and a command that is not a keyword or one of the
+ *  script's own `Aicc...` functions (an alias of a cmdlet is one). */
+function callProblems(text: string): string[] {
+  const b = bare(text)
+  const problems: string[] = []
+  if (/[|&`"]/.test(b)) problems.push('a pipeline, a call operator, a backtick or a double-quoted string')
+  for (const m of b.matchAll(/(?<![\w$.:-])([A-Za-z]+-[A-Za-z]+)/g)) problems.push(`a Verb-Noun name: ${m[1]}`)
+  for (const piece of b.split(/[\n;{}(]/)) {
+    const first = /^\s*([A-Za-z][\w-]*)/.exec(piece)?.[1]
+    if (first && !KEYWORDS.has(first.toLowerCase()) && !/^Aicc[A-Z][a-z]+$/.test(first)) problems.push(`a command: ${first}`)
+  }
+  return problems
+}
+
+/** Part 2's sample values: a helper folder, a launch hash, a session, a
+ *  label and a staging key; and the longest each pattern takes. */
+const F = '0.1.0-0123456789ab'
+const H = 'c'.repeat(64)
+const X = 'session-0001'
+const K = 'fedcba9876543210fedcba9876543210'
+const LONG_F = `1.2.3-${'r'.repeat(WINDOWS_FOLDER_MAX - 19)}-abcdefabcdef`
+const LONG_X = `s${'x'.repeat(31)}`
+const LONG_L = `L${'y'.repeat(127)}`
+
+/** Each table script's values: sample ones, and its longest. */
+const VALUES: Record<WindowsScriptName, string[]> = {
+  probe: [N, D, I, 'claude,tool'],
+  install: [N, D, I, '1024', 'aicc-helper.exe', K], commit: [N, D, I, F, K], discard: [N, D, I, K],
+  version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
+  hold: [N, D, I, F, H, X, 'tab-1', 'away'], anchor: [N, D, I, F, H, X, 'tab-1'], bridge: [N, D, I, F, H, X],
+  unsession: [N, D, I, X], sweep: [N, D, I, F],
+}
+const LONGEST: Record<WindowsScriptName, string[]> = {
+  probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
+  install: [N, D, I, '999999999', 'OpenConsole.exe', K], commit: [N, D, I, LONG_F, K], discard: [N, D, I, K],
+  version: [N, D, I, LONG_F, H], selftest: [N, D, I, LONG_F, H], remove: [N, D, I], list: [N, D, I, LONG_F, H],
+  hold: [N, D, I, LONG_F, H, LONG_X, LONG_L, 'until-ended'], anchor: [N, D, I, LONG_F, H, LONG_X, LONG_L], bridge: [N, D, I, LONG_F, H, LONG_X],
+  unsession: [N, D, I, LONG_X], sweep: [N, D, I, LONG_F],
+}
+
+/** Every script text the table makes, with sample values, in both launch forms. */
+const tableTexts = (): Array<[string, string]> => WINDOWS_SCRIPT_NAMES.flatMap((n) => [[n, windowsScriptText(n, VALUES[n])] as [string, string], [`${n} form 2`, windowsScriptText(n, VALUES[n], 2)] as [string, string]])
+/** A table text's script name (its form left off). */
+const nameOf = (label: string): WindowsScriptName => label.split(' ')[0] as WindowsScriptName
+
+describe('the Windows command (C1)', () => {
+  it('is powershell.exe with no profile, no prompt, no input format and the script as base64 of its UTF-16LE text', () => {
+    const command = windowsCommandOf(sampleText())
+    expect(command.startsWith('powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand ')).toBe(true)
+    expect(decode(command)).toBe(sampleText())
+    expect(encodeWindowsScript('AB')).toBe('QQBCAA==')
+  })
+
+  it('holds only letters, digits, + / =, dashes, dots and spaces, so no outer shell reads anything in it', () => {
+    for (const text of [sampleText(), ...tableTexts().map(([, t]) => t)]) expect(windowsCommandOf(text)).toMatch(/^[A-Za-z0-9+/=. -]+$/)
+  })
+
+  it('every script starts with the one fixed statement, so every base64 starts with the same 16 letters, never with /', () => {
+    expect(WINDOWS_FIRST_STATEMENT).toBe("$ErrorActionPreference = 'Stop'")
+    for (const text of [sampleText(), ...tableTexts().map(([, t]) => t)]) {
+      expect(text.split('\n')[0]).toBe(WINDOWS_FIRST_STATEMENT)
+      const b64 = windowsCommandOf(text).slice(WINDOWS_COMMAND_PREFIX.length)
+      expect(b64.slice(0, 16)).toBe('JABFAHIAcgBvAHIA')
+    }
+    for (const n of WINDOWS_SCRIPT_NAMES) expect(windowsScriptCommand(n, VALUES[n]).slice(WINDOWS_COMMAND_PREFIX.length, WINDOWS_COMMAND_PREFIX.length + 16), n).toBe('JABFAHIAcgBvAHIA')
+  })
+})
+
+describe('the values line (C2)', () => {
+  it('holds each value as a single-quoted literal, in order, after the nonce, device id and install id', () => {
+    expect(windowsValuesLine('sample', SAMPLE, [N, D, I, 'abc'])).toBe(`$N = '${N}'; $D = '${D}'; $I = '${I}'; $L = 'abc'`)
+    expect(WINDOWS_FIRST_VALUES.map((v) => v.variable)).toEqual(['N', 'D', 'I'])
+  })
+
+  it('a value that breaks its own pattern, a missing or extra value, is refused before any text is made', () => {
+    expect(() => sampleText(['x'.repeat(32), D, I, 'abc'])).toThrow(/nonce/)
+    expect(() => sampleText([N, '../x', I, 'abc'])).toThrow(/device id/)
+    expect(() => sampleText([N, D, 'Z'.repeat(32), 'abc'])).toThrow(/install id/)
+    expect(() => sampleText([N, D, I, 'ab9'])).toThrow(/label/)
+    expect(() => sampleText([N, D, I])).toThrow(/takes 4 values, not 3/)
+    expect(() => sampleText([N, D, I, 'abc', 'x'])).toThrow(/takes 4 values, not 5/)
+  })
+
+  it('a value its own pattern takes is refused too when it holds a character outside the fixed ASCII set: a quote, a look-alike of one, a space', () => {
+    const open: WindowsScriptSpec = { values: [{ name: 'loose', variable: 'L', re: /^.{1,16}$/su }], body: [] }
+    for (const v of ["a'b", 'a’b', 'aʼb', 'a＇b', 'a`b', 'a b', 'a"b', 'a$b', 'a;b', 'a\nb', 'aéb']) {
+      expect(() => buildWindowsScript('open', open, [N, D, I, v]), JSON.stringify(v)).toThrow(/the loose is not one the session helper takes/)
+    }
+    expect(buildWindowsScript('open', open, [N, D, I, 'a.b_c-,:/'])).toContain("$L = 'a.b_c-,:/'")
+  })
+
+  it('the fixed ASCII set is letters, digits and . _ - , : / alone', () => {
+    const taken: string[] = []
+    for (let c = 0; c < 0x80; c++) if (WINDOWS_VALUE_RE.test(String.fromCharCode(c))) taken.push(String.fromCharCode(c))
+    expect(taken.join('')).toBe(',-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz')
+    expect(WINDOWS_VALUE_RE.test('’')).toBe(false)
+  })
+
+  it('the first values\' patterns admit no character outside that set, whatever is put in a value they take', () => {
+    const samples: Array<[RegExp, string]> = [[NONCE_RE, N], [DID_RE, D], [INSTALL_ID_RE, I]]
+    const odd = [...Array.from({ length: 0x80 }, (_, c) => String.fromCharCode(c)), '‘', '’', '‚', '‛', 'ʼ', '＇', '´', ' ', 'é']
+    for (const [re, good] of samples) {
+      expect(re.test(good)).toBe(true)
+      for (const c of odd) {
+        if (WINDOWS_VALUE_RE.test(c)) continue
+        for (let at = 0; at <= good.length; at++) {
+          expect(re.test(good.slice(0, at) + c + good.slice(at)), `${re} ${JSON.stringify(c)} inserted`).toBe(false)
+          if (at < good.length) expect(re.test(good.slice(0, at) + c + good.slice(at + 1)), `${re} ${JSON.stringify(c)} in place`).toBe(false)
+        }
+      }
+    }
+  })
+})
+
+describe('the statement order, the closing step and the one way out (C1, C3)', () => {
+  const all = (): Array<[string, string]> => [['sample', sampleText()], ...tableTexts()]
+
+  it('stop on error; the closing step\'s two functions; the one trap; progress off; the language check; the encoding; the values line; the body; the closing step last', () => {
+    for (const [name, text] of all()) {
+      const lines = text.split('\n')
+      expect(lines[0], name).toBe(WINDOWS_FIRST_STATEMENT)
+      expect(lines[1].startsWith('function AiccErr([string] $t) { try { '), name).toBe(true)
+      expect(lines[2].startsWith('function AiccEnd([long] $s) { '), name).toBe(true)
+      expect(lines[3], name).toBe("trap { AiccErr ('AICC-TRAP ' + $_); AiccEnd 1 }")
+      expect(lines[4], name).toBe("$ProgressPreference = 'SilentlyContinue'")
+      expect(lines[5].startsWith("if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { "), name).toBe(true)
+      expect(lines[6], name).toBe('try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }')
+      expect(lines[7].startsWith(`$N = '${N}'; $D = '${D}'; $I = '${I}'`), name).toBe(true)
+      expect(lines[lines.length - 1], name).toBe('AiccEnd 0')
+      // Nothing that runs before the language check calls .NET: its refusal must reach the app first (F8).
+      for (const at of [0, 4]) expect(bare(lines[at]), `${name} line ${at}`).not.toContain('::')
+      expect(bare(lines[5]).replace(/\$ExecutionContext\.SessionState\.LanguageMode/g, ''), name).not.toMatch(/::|\.[A-Za-z]+\(/)
+      // Only the trap is a trap.
+      expect(bare(text).match(/\btrap\b/g), name).toHaveLength(1)
+    }
+  })
+
+  it('the language check prints the mode and its refusal as plain strings with the exec\'s nonce, then ends through the closing step with 0', () => {
+    const line = sampleText().split('\n')[5]
+    expect(line).toBe(`if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { 'AICC-RESULT ${N} language ' + $ExecutionContext.SessionState.LanguageMode; 'AICC-RESULT ${N} end refused language-mode'; AiccEnd 0 }`)
+  })
+
+  it('the closing step writes AICC-EXIT, the exec\'s nonce and the status to standard error with .NET inside a try, then exits, with 1 for a status outside 0 to 254', () => {
+    const lines = sampleText().split('\n')
+    expect(lines[1]).toBe('function AiccErr([string] $t) { try { $b = [Text.Encoding]::UTF8.GetBytes($t + [char]10); $w = [Console]::OpenStandardError(); $w.Write($b, 0, $b.Length); $w.Flush() } catch { } }')
+    expect(lines[2]).toBe(`function AiccEnd([long] $s) { AiccErr ('AICC-EXIT ${N} ' + $s); if ($s -lt 0 -or $s -gt 254) { $s = 1 }; exit $s }`)
+  })
+
+  it('a script holds no exit but the closing step\'s, so every path that runs to its end carries the status line', () => {
+    for (const [name, text] of all()) {
+      const exits = text.split('\n').map((l, i) => [i, (bare(l).match(/\bexit\b/gi) ?? []).length] as const).filter(([, c]) => c > 0)
+      expect(exits, name).toEqual([[2, 1]])
+      expect(bare(text), name).not.toMatch(/\breturn\b|\bbreak\b|\bthrow\b/i)
+    }
+  })
+
+  it('the body never sets a value\'s variable again (PowerShell names have no case)', () => {
+    for (const [name, text] of all()) {
+      const body = text.split('\n').slice(8).map(bare).join('\n')
+      const own = name === 'sample' ? SAMPLE.values : windowsScriptSpec(nameOf(name)).values
+      for (const v of ['N', 'D', 'I', ...own.map((x) => x.variable)]) {
+        expect(body, `${name} ${v}`).not.toMatch(new RegExp(`\\$${v}\\s*[-+*/]?=(?!=)`, 'i'))
+        expect(body, `${name} ${v}`).not.toMatch(new RegExp(`foreach\\s*\\(\\s*\\$${v}\\b`, 'i'))
+        expect(body, `${name} ${v}`).not.toMatch(new RegExp(`\\(\\[?[a-z]*\\]?\\s*\\$${v}\\b[^)]*\\)\\s*\\{`, 'i'))
+      }
+    }
+  })
+})
+
+describe('what a script may call (C3)', () => {
+  it('no cmdlet is named, no alias of one, no pipeline, no call operator and no double-quoted string, in any script', () => {
+    // The one call operator: form 1's helper start, a whole line of its own (C1), once for each launch mark.
+    for (const [name, text] of [['sample', sampleText()] as [string, string], ...tableTexts()]) {
+      const lines = text.split('\n')
+      const starts = lines.filter((l) => l === WINDOWS_FORM1_LAUNCH).length
+      const marks = name === 'sample' || name.endsWith('form 2') ? 0 : windowsScriptSpec(nameOf(name)).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length
+      expect(starts, name).toBe(marks)
+      expect(callProblems(lines.filter((l) => l !== WINDOWS_FORM1_LAUNCH).join('\n')), name).toEqual([])
+    }
+  })
+
+  it('the exception for form 1\'s start is that line alone: a call operator anywhere else is still found', () => {
+    expect(callProblems(WINDOWS_FORM1_LAUNCH)).toHaveLength(1)
+    expect(callProblems(`${WINDOWS_FORM1_LAUNCH};& $x`)).toHaveLength(1)
+  })
+
+  it('the rule finds each of those, so it can fail', () => {
+    expect(callProblems("Get-Item 'x'")).toEqual(['a Verb-Noun name: Get-Item', 'a command: Get-Item'])
+    expect(callProblems("echo 'x'")).toEqual(['a command: echo'])
+    expect(callProblems("$x = (iex 'y')")).toEqual(['a command: iex'])
+    expect(callProblems('$x | ForEach-Object { 1 }')[0]).toBe('a pipeline, a call operator, a backtick or a double-quoted string')
+    expect(callProblems('$x = "$(whoami)"')[0]).toBe('a pipeline, a call operator, a backtick or a double-quoted string')
+    expect(callProblems("& 'x.exe'")).toHaveLength(1)
+    expect(callProblems("AiccOut 'a-b' (AiccHex $x)")).toEqual([])
+  })
+})
+
+describe('the length budget (C3, fact F7)', () => {
+  const sized = (chars: number): WindowsScriptSpec => {
+    const base = buildWindowsScript('sized', { values: [], body: ['#'] }, [N, D, I]).length
+    return { values: [], body: [`#${'x'.repeat(chars - base)}`] }
+  }
+
+  it('a script of the budget is taken, and its command is within what cmd.exe took from the host\'s ssh server', () => {
+    const text = buildWindowsScript('sized', sized(WINDOWS_SCRIPT_MAX), [N, D, I])
+    expect(text.length).toBe(WINDOWS_SCRIPT_MAX)
+    expect(windowsCommandOf(text).length).toBe(7812)
+    expect(windowsCommandOf(text).length).toBeLessThanOrEqual(WINDOWS_COMMAND_LIMIT)
+    expect(WINDOWS_COMMAND_LIMIT).toBe(8152)
+  })
+
+  it('one character more is refused, before ssh starts', () => {
+    expect(() => buildWindowsScript('sized', sized(WINDOWS_SCRIPT_MAX + 1), [N, D, I])).toThrow(/2901 characters, over the 2900/)
+  })
+
+  it('every script of the table is within the budget with its longest values, in both launch forms', () => {
+    for (const n of WINDOWS_SCRIPT_NAMES) {
+      expect(LONGEST[n].every((v, i) => [...WINDOWS_FIRST_VALUES, ...windowsScriptSpec(n).values][i].re.test(v)), n).toBe(true)
+      for (const form of [1, 2] as const) expect(windowsScriptText(n, LONGEST[n], form).length, `${n} form ${form}`).toBeLessThanOrEqual(WINDOWS_SCRIPT_MAX)
+    }
+  })
+
+  it('the longest values are the longest their patterns take: one character more is refused', () => {
+    expect(LONG_F).toHaveLength(WINDOWS_FOLDER_MAX)
+    expect(() => windowsScriptText('version', [N, D, I, `1.2.3-${'r'.repeat(WINDOWS_FOLDER_MAX - 18)}-abcdefabcdef`, H])).toThrow(/the helper folder is not one/)
+    expect(() => windowsScriptText('anchor', [N, D, I, F, H, X, `${LONG_L}y`])).toThrow(/the label is not one/)
+    expect(() => windowsScriptText('anchor', [N, D, I, F, H, `${LONG_X}x`, 'tab'])).toThrow(/the session id is not one/)
+    expect(() => windowsScriptText('install', [N, D, I, '1000000000', 'aicc-helper.exe', K])).toThrow(/the size is not one/)
+  })
+})
+
+describe('the status line (C1)', () => {
+  it('counts only the exec\'s own nonce, anywhere in a line, with nothing after its status but white space; the last one counts', () => {
+    const cases: Array<[string, string, number | null]> = [
+      ['alone', `AICC-EXIT ${N} 3\n`, 3],
+      ['alone, CR LF', `AICC-EXIT ${N} 0\r\n`, 0],
+      ['no line end', `AICC-EXIT ${N} 97`, 97],
+      ['behind other words', `powershell.exe : AICC-EXIT ${N} 2\n`, 2],
+      ['after other lines', `some rc text\nAICC-TRAP it failed\nAICC-EXIT ${N} 1\n`, 1],
+      ['a large status, as written', `AICC-EXIT ${N} 70000\n`, 70000],
+      ['a negative one', `AICC-EXIT ${N} -1073741819\n`, -1073741819],
+      ['another exec\'s nonce', `AICC-EXIT ${OTHER} 0\n`, null],
+      ['twice: the last counts', `AICC-EXIT ${N} 3\nAICC-EXIT ${N} 0\n`, 0],
+      ['another nonce after the own one', `AICC-EXIT ${N} 3\nAICC-EXIT ${OTHER} 0\n`, 3],
+      ['words after the status', `AICC-EXIT ${N} 0 and more\n`, null],
+      ['no status', `AICC-EXIT ${N} \n`, null],
+      ['a nonce that is not whole', `AICC-EXIT ${N.slice(1)} 0\n`, null],
+      ['none', 'Permission denied\n', null],
+      ['empty', '', null],
+    ]
+    for (const [what, text, want] of cases) expect(statusLineOf(text, N), what).toBe(want)
+  })
+
+  it('a nonce that is not one reads no line', () => {
+    expect(statusLineOf('AICC-EXIT x 0\n', 'x')).toBeNull()
+  })
+})
+
+describe('the form table (C1, facts F2 and F5.1)', () => {
+  it('every outer shell reads the status line and starts a helper as a plain program statement; a shell not read yet reads the line', () => {
+    expect(Object.keys(WINDOWS_FORMS).sort()).toEqual([...WINDOWS_OUTER_SHELLS].sort())
+    for (const s of WINDOWS_OUTER_SHELLS) expect(windowsForm(s), s).toEqual({ carrier: 'line', form: 1 })
+    expect(windowsForm()).toBe(WINDOWS_FORM_UNREAD)
+    expect(WINDOWS_FORM_UNREAD).toEqual({ carrier: 'line', form: 1 })
+    expect(windowsForm('toString' as never)).toBe(WINDOWS_FORM_UNREAD)
+  })
+})
+
+describe('the table and the sh table', () => {
+  it('every sh script has a Windows entry, or is named with the step that adds it; none is both', () => {
+    const later = Object.keys(WINDOWS_LATER)
+    expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
+    for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^L8\.[123]$/)
+    // Part 2 (L5.3, L5.5) has its entries.
+    for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
+    for (const n of SCRIPT_NAMES) expect(hasWindowsScript(n), n).toBe(WINDOWS_SCRIPT_NAMES.includes(n as never))
+  })
+})
+
+describe('the dispatcher: the table by the machine\'s flavour', () => {
+  it('a machine with no flavour, or a POSIX one, gets the sh command and ssh\'s own status, as before', () => {
+    for (const host of [undefined, {}, { flavour: 'posix' as const }, { flavour: 'posix' as const, outerShell: 'pwsh' as const }]) {
+      expect(hostScriptCommand('probe', [N, D, I], host)).toEqual({ command: scriptCommand('probe', [N, D, I]), status: { kind: 'posix' } })
+    }
+  })
+
+  it('a Windows machine asked for a script its table does not have yet is refused before ssh starts, naming the step', () => {
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) {
+      expect(() => hostScriptCommand(n as never, [N, D, I], { flavour: 'windows' }), n).toThrow(`remote-helper script ${n} has no Windows script in this build (${why})`)
+    }
+  })
+
+  it('a Windows machine gets the Windows command, and the status by its outer shell\'s carrier with the exec\'s nonce', () => {
+    for (const n of WINDOWS_SCRIPT_NAMES) {
+      for (const outerShell of [undefined, ...WINDOWS_OUTER_SHELLS]) {
+        const got = hostScriptCommand(n, VALUES[n], { flavour: 'windows', ...(outerShell ? { outerShell } : {}) })
+        expect(got.command).toBe(windowsScriptCommand(n, VALUES[n], windowsForm(outerShell).form))
+        expect(got.command).toBe(windowsScriptCommand(n, VALUES[n], 1))
+        expect(got.status).toEqual({ kind: 'windows', nonce: N, carrier: 'line' })
+      }
+      expect(() => hostScriptCommand(n, ['x', ...VALUES[n].slice(1)], { flavour: 'windows' })).toThrow(/nonce/)
+    }
+  })
+})
+
+/**
+ * Part 2 (2.1.3-beta.30, steps L5.3 and L5.5; planning #492): the install,
+ * its commit and discard, the launchers (version, selftest, list, hold,
+ * anchor, bridge), unsession, remove and the sweep. Their texts are pinned,
+ * so any change to one is a change seen in review; the local Windows
+ * PowerShell 5.1 run of each (parse, privacy, launch hash, reader, both forms'
+ * starts, the whole flow in a scratch folder) is recorded in the beta.30
+ * CONTEXT.d fragment, and the CI leg (#519) runs them on a Windows host.
+ */
+describe('part 2\'s scripts (L5.3, L5.5)', () => {
+  const sha = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex')
+
+  it('each new script\'s text, in both forms, is the one reviewed', () => {
+    const pinned: Record<string, [string, string]> = {
+      install: ['7291cc429ef8fa8574e944b4c2abf8b04d192d950e716c73407eff76997a574a', '7291cc429ef8fa8574e944b4c2abf8b04d192d950e716c73407eff76997a574a'],
+      commit: ['504d278b7746d0ce94941085d92f0cf2e13a798a10d40692d43efb85e7593054', '504d278b7746d0ce94941085d92f0cf2e13a798a10d40692d43efb85e7593054'],
+      discard: ['08e5fa68cfa375d1a56476f207ea510890239b004ba88cc1a627ba35303fe43e', '08e5fa68cfa375d1a56476f207ea510890239b004ba88cc1a627ba35303fe43e'],
+      version: ['60294c59ddbdad8eb6ad0b89cae38b2e152a1ccc3bf57fae589a680bad192851', '660b4f00056ab8a529bab27f29bb6d051ae7833cd7b1a2405e589fc0d87486f2'],
+      selftest: ['d935c95c7278640309c44e8043e9adadd9872a30d56ce08df77cde60cb488a5d', '37761ab9b66772733612bcdb0b7b23b0ef2b665342ab43522f59e94003ab51fa'],
+      remove: ['386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34', '386e8fa6cd490619e0fb777877ae539a48798134b9298d93e02d0d5e2ec1ce34'],
+      list: ['4b224e9e1b5b0136ef08df606059ac57baf3ab876ae3409bdc81a44cbb5e6483', '42763fea99750d4bb7e880e06bc3279cb3e51d3ff8ab088ccc18dd15fd4c4e9a'],
+      hold: ['9f1d987151332af6d7ef93332b25db14cdcb6655a10bed9473e13db5fe30c642', '043bda71e608957f07e4a3f02a60e520a34fd3f04229e2fef03c7f938c47dd4e'],
+      anchor: ['521991e9f09a4b7ada74fa66c5dd6856f269ba93c649bbd79e4075b6277c6081', 'cd81426b7022983b30bc1d23e525619f1bfab2d16afaeb3d03b5d26bc8b6791d'],
+      bridge: ['4db9aa009f669943b7ed74d3b40108300db34c6bbeee42c626db870a8d528db5', 'bcf467ae0f08b8364a43cfa3e6da06ce14df5d0b470bf5ae477c8775e179dd10'],
+      unsession: ['ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9', 'ca5d6c3167be99f57277b4eb5e7c0456094d9d41b1519fc492432373c04beae9'],
+      sweep: ['0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc', '0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc'],
+    }
+    expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
+    for (const [n, [one, two]] of Object.entries(pinned)) {
+      expect(sha(windowsScriptText(n as WindowsScriptName, VALUES[n as WindowsScriptName], 1)), `${n} form 1`).toBe(one)
+      expect(sha(windowsScriptText(n as WindowsScriptName, VALUES[n as WindowsScriptName], 2)), `${n} form 2`).toBe(two)
+    }
+  })
+
+  it('every launcher checks the folders, hashes the three files and prints the hash line before it starts the helper, and ends with the helper\'s status', () => {
+    const launchers = WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLaunches(n))
+    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'hold', 'list', 'selftest', 'version'])
+    for (const n of launchers) {
+      for (const form of [1, 2] as const) {
+        const lines = windowsScriptText(n, VALUES[n], form).split('\n')
+        const at = (re: RegExp): number => lines.findIndex((l) => re.test(l))
+        const pv = at(/AiccNo 'folder-not-private'/), files = at(/^foreach\(\$t in \$P,/), hashLine = at(/WriteLine\('AICC-HASH '/)
+        const start = at(form === 1 ? /^& \$P \$g;\$c=\$LASTEXITCODE$/ : /^\$c=AiccGo$/)
+        expect(pv, `${n} ${form}`).toBeGreaterThan(7)
+        expect(files, `${n} ${form}`).toBeGreaterThan(pv)
+        expect(hashLine, `${n} ${form}`).toBeGreaterThan(files)
+        expect(start, `${n} ${form}`).toBeGreaterThan(hashLine)
+        // A hash that is not the app's ends with 97 before any start.
+        expect(lines[hashLine], n).toMatch(/if\(\$v -eq 'ok' -and \$y -cne \$H\)\{\$v='mismatch'\}/)
+        expect(lines[hashLine], n).toMatch(/if\(\$v -ne 'ok'\)\{AiccEnd 97\}$/)
+        // The three files, each a plain file (no folder, no reparse point: 16 + 1024).
+        expect(lines[files], n).toContain(String.raw`$P,($q+'conpty\conpty.dll'),($q+'conpty\OpenConsole.exe')`)
+        expect(lines[files], n).toContain('.Attributes -band 1040){$v=\'missing\'}')
+      }
+    }
+  })
+
+  it('the launch hash is the SHA-256 of the three files\' hashes as .NET writes them, joined by commas', () => {
+    const three = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)]
+    const dotNet = (h: string): string => h.toUpperCase().match(/../g)!.join('-')
+    expect(windowsLaunchHash(three)).toBe(createHash('sha256').update(three.map(dotNet).join(','), 'ascii').digest('hex'))
+    expect(windowsLaunchHash(three)).toBe('88581215ee7bbb10de76f0abdcd447c0d673afc61c1401893887de0007921c3d')
+    // A change to any one file changes it; the order counts.
+    expect(windowsLaunchHash(['a'.repeat(64), 'b'.repeat(64), 'd'.repeat(64)])).not.toBe(windowsLaunchHash(three))
+    expect(windowsLaunchHash([three[1], three[0], three[2]])).not.toBe(windowsLaunchHash(three))
+    expect(() => windowsLaunchHash(three.slice(0, 2))).toThrow(/three files/)
+    expect(() => windowsLaunchHash(['A'.repeat(64), ...three.slice(1)])).toThrow(/three files/)
+    expect(WINDOWS_HELPER_FILES).toEqual(['aicc-helper.exe', 'conpty\\conpty.dll', 'conpty\\OpenConsole.exe'])
+  })
+
+  it('form 1 starts the helper with the call operator at each launch mark; form 2 defines its one function once and starts it at each; no form 3', () => {
+    expect(windowsLaunchLines(1, 0)).toEqual([WINDOWS_FORM1_LAUNCH])
+    expect(windowsLaunchLines(1, 1)).toEqual([WINDOWS_FORM1_LAUNCH])
+    expect(windowsLaunchLines(2, 0)).toEqual([WINDOWS_FORM2_START, WINDOWS_FORM2_LAUNCH])
+    expect(windowsLaunchLines(2, 1)).toEqual([WINDOWS_FORM2_LAUNCH])
+    // The anchor starts the helper twice: the hold, then the wait.
+    const two = windowsScriptText('anchor', VALUES.anchor, 2).split('\n')
+    expect(two.filter((l) => l.startsWith('function AiccGo'))).toHaveLength(1)
+    expect(two.filter((l) => l === WINDOWS_FORM2_LAUNCH)).toHaveLength(2)
+    expect(two.findIndex((l) => l.startsWith('function AiccGo'))).toBeLessThan(two.indexOf(WINDOWS_FORM2_LAUNCH))
+    // Form 2 starts it by .NET with no shell and nothing redirected (F2's measured form).
+    expect(WINDOWS_FORM2_START).toContain('[Diagnostics.ProcessStartInfo]::new($P,')
+    expect(WINDOWS_FORM2_START).toContain('$o.UseShellExecute=0;')
+    expect(WINDOWS_FORM2_START).not.toMatch(/Redirect/)
+    expect(WINDOWS_FORM2_START).toContain(`foreach($v in $g){${WINDOWS_ARG_QUOTE}}`)
+  })
+
+  /** The rules a Windows program's runtime splits its command line by
+   *  (CommandLineToArgvW, as the C runtime reads it after the program name). */
+  function splitCommandLine(line: string): string[] {
+    const out: string[] = []
+    let i = 0
+    while (i < line.length) {
+      while (line[i] === ' ' || line[i] === '\t') i++
+      if (i >= line.length) break
+      let arg = ''
+      let quoted = false
+      let any = false
+      while (i < line.length && (quoted || (line[i] !== ' ' && line[i] !== '\t'))) {
+        any = true
+        if (line[i] === '\\') {
+          let n = 0
+          while (line[i] === '\\') { n++; i++ }
+          if (line[i] === '"') { arg += '\\'.repeat(Math.floor(n / 2)); if (n % 2 === 1) { arg += '"'; i++ } } else arg += '\\'.repeat(n)
+        } else if (line[i] === '"') {
+          if (quoted && line[i + 1] === '"') { arg += '"'; i += 2 } else { quoted = !quoted; i++ }
+        } else { arg += line[i]; i++ }
+      }
+      if (any) out.push(arg)
+    }
+    return out
+  }
+
+  it('form 2\'s one quoting rule gives each argument back as it was, by the rules a program splits its command line by', () => {
+    const args = ['hold', 'C:\\Users\\aicc sp\\AppData\\Local\\aicc\\d\\store', 'C:\\Users\\aicc-élève\\AppData\\Local\\aicc\\d\\store', 'C:\\Users\\aicc-prøf\\x\\', 'tr sp\\', 'q"uote', 'b\\"q', 'two\\\\', '', '--label']
+    expect(splitCommandLine(args.map(windowsArgQuote).join(' '))).toEqual(args)
+    // A trailing backslash is doubled (it stands before the closing quote); a quote is escaped.
+    expect(windowsArgQuote('C:\\x\\')).toBe('"C:\\x\\\\"')
+    expect(windowsArgQuote('a"b')).toBe('"a\\"b"')
+    expect(windowsArgQuote('é ø')).toBe('"é ø"')
+  })
+
+  it('the PowerShell quoting text is the app\'s rule: its two replacements, run here, give windowsArgQuote\'s answers', () => {
+    const m = /^'"'\+\(\$v -replace '([^']+)','([^']+)' -replace '([^']+)','([^']+)'\)\+'"'$/.exec(WINDOWS_ARG_QUOTE)
+    expect(m).not.toBeNull()
+    const [, re1, by1, re2, by2] = m!
+    // .NET's and JavaScript's regular expressions read these two the same; so do their `$1` replacements.
+    const ps = (v: string): string => `"${v.replace(new RegExp(re1, 'g'), by1).replace(new RegExp(re2, 'g'), by2)}"`
+    for (const v of ['plain', 'a b', 'tr\\', 'tr sp\\\\', 'q"u"ote', 'b\\"q', '\\\\"', 'é-ø ü', '']) expect(ps(v), v).toBe(windowsArgQuote(v))
+  })
+
+  it('the privacy check reads a folder\'s owner and access list: the account, SYSTEM, the Administrators group, the built-in administrator and CREATOR OWNER only', () => {
+    // The account's own SID is first written LA (`-creplace $u,'LA'`).
+    const priv = (sddl: string): boolean => new RegExp(WINDOWS_PRIVATE_LEFT).test(sddl.replace(new RegExp(WINDOWS_PRIVATE_DROP, 'g'), ''))
+    const yes = ['O:LAD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;LA)', 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICIIO;FA;;;CO)', 'O:SYD:(D;;FA;;;WD)(A;;FA;;;SY)', 'O:LAD:']
+    const no = [
+      'O:LAD:NO_ACCESS_CONTROL', 'O:LAD:AI(A;;FA;;;WD)', 'O:LAD:AI(A;OICIID;0x1301bf;;;S-1-5-21-1-2-3-1002)', 'O:S-1-5-21-1-2-3-1002D:AI(A;;FA;;;LA)',
+      'O:LAD:AI(A;;FA;;;LA0)', 'O:LAD:AI(XA;;FA;;;WD;(@User.x == 1))', 'O:LAD:AI(A;;FA;;;AU)', 'O:LAD:AI(A;;FA;;;BU)', 'O:LAD:AI(A;;FA;;;S-1-1-0)',
+    ]
+    for (const s of yes) expect(priv(s), s).toBe(true)
+    for (const s of no) expect(priv(s), s).toBe(false)
+    // Every script that reads a folder reads it so, with the account's SID written LA first, and a reparse point never.
+    const pv = windowsScriptText('version', VALUES.version).split('\n').find((l) => l.startsWith('function AiccPv'))!
+    expect(pv).toBe(`function AiccPv($p){$o=[IO.DirectoryInfo]$p;($o.Attributes -band 1040) -eq 16 -and ($o.GetAccessControl().GetSecurityDescriptorSddlForm(6) -creplace $u,'LA' -creplace '${WINDOWS_PRIVATE_DROP}') -cmatch '${WINDOWS_PRIVATE_LEFT}'}`)
+  })
+
+  it('the upload: base64 lines of WINDOWS_UPLOAD_LINE_BYTES each, every line ended, the bytes whole again when joined', () => {
+    const bytes = Buffer.from(Array.from({ length: WINDOWS_UPLOAD_LINE_BYTES * 2 + 5 }, (_, i) => i % 251))
+    const text = windowsUploadLines(bytes).toString('ascii')
+    const lines = text.split('\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[3]).toBe('')
+    expect(Buffer.from(lines[0], 'base64')).toHaveLength(WINDOWS_UPLOAD_LINE_BYTES)
+    expect(Buffer.from(lines.join(''), 'base64').equals(bytes)).toBe(true)
+    expect(windowsUploadLines(new Uint8Array(0)).length).toBe(0)
+  })
+
+  it('install reads its file with the overlapped reader (F4), checks its length and reports the written file\'s hash; it makes folders only under a device folder that is this install\'s', () => {
+    const lines = windowsScriptText('install', VALUES.install).split('\n')
+    const reader = lines.findIndex((l) => l.startsWith("$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native')"))
+    expect(reader).toBeGreaterThan(0)
+    // Fix round (review MINOR): no such type, or no such member on it, refuses before anything is read.
+    expect(lines[reader]).toBe("$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if($v){$v=$v.GetMethod('GetStdHandle',40)};if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.Invoke($null,@(-10))")
+    expect(lines[reader + 1]).toBe("try{$r=[IO.FileStream]::new($m,'Read',0,4096,1)}catch{$r=[IO.FileStream]::new($m,'Read',0,4096,0)};$r=[IO.StreamReader]::new($r).ReadToEnd()")
+    // Never the console stream.
+    expect(lines.join('\n')).not.toMatch(/OpenStandardInput|\[Console\]::In/)
+    // The device folder is checked as this install's before anything is made under it.
+    const mine = lines.findIndex((l) => l === "if([IO.Directory]::Exists($A) -and !(AiccMk)){AiccNo 'not-this-install'}")
+    const made = lines.findIndex((l) => l.includes('CreateDirectory') || l.includes('WriteAllText'))
+    expect(mine).toBeGreaterThan(0)
+    expect(made).toBeGreaterThan(mine)
+    expect(made).toBeLessThan(reader)
+    // Fix round (review MINOR): one level at a time, as the sh table's install: each folder, from the aicc
+    // folder down, is made only when missing and checked private before the next is made in it, and the
+    // owner file is written only once its device folder is checked. One line holds every make and write.
+    expect(lines.filter((l) => l.includes('CreateDirectory') || l.includes('WriteAllText'))).toEqual([lines[made]])
+    expect(lines[made]).toBe(String.raw`foreach($v in $B,$A,($A+'\helper'),$G,($G+'\conpty')){try{$q=[IO.Directory]::CreateDirectory($v)}catch{AiccNo 'cannot-make-folder'};if(!(AiccPv $v)){AiccNo 'folder-not-private'};if($v -eq $A -and !(AiccMk)){try{[IO.File]::WriteAllText(($A+'\owner'),'aicc-owner 1 '+$D+' '+$I)}catch{AiccNo 'cannot-make-folder'}}};if(!(AiccMk)){AiccNo 'not-this-install'}`)
+    const make = lines[made].indexOf('CreateDirectory($v)'), check = lines[made].indexOf('AiccPv $v'), owner = lines[made].indexOf('WriteAllText')
+    expect(make).toBeGreaterThan(0)
+    expect(check).toBeGreaterThan(make)
+    expect(owner).toBeGreaterThan(check)
+    expect(lines.join('\n')).toContain("if($j.Length -ne [long]$Z){AiccNo 'short-upload'}")
+    expect(lines[lines.length - 2]).toMatch(/^\[IO\.File\]::WriteAllBytes\(\$t,\$j\);.*AiccOut hash /)
+  })
+
+  it('commit keeps a folder of the same files, waits once for a file in use, and refuses file-in-use after it', () => {
+    const text = windowsScriptText('commit', VALUES.commit)
+    expect(text).toContain("if((AiccHs $Q) -ceq (AiccHs $G)){try{[IO.Directory]::Delete($G,1)}catch{};AiccOut end ok;AiccEnd 0}")
+    expect(text).toContain(`if(!(AiccMv)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccMv)){AiccNo 'file-in-use'}}`)
+    expect(text.match(/Sleep/g)).toHaveLength(1)
+    expect(WINDOWS_IN_USE_WAIT_MS).toBeLessThanOrEqual(5000)
+    // Fix round (review NIT): a helper folder that is not private is refused in those words.
+    expect(text).toContain("if([IO.Directory]::Exists($Q)){if(!(AiccPv $Q)){AiccNo 'folder-not-private'};")
+    expect(text).not.toContain('helper-folder-not-a-folder')
+  })
+
+  // Fix round (review MAJOR): .NET Framework's recursive delete goes on past a file it cannot delete, so
+  // the owner file goes last, after one bounded wait for a file in use; a refused Remove keeps it, and
+  // Remove can be pressed again (the local PowerShell 5.1 run in the lane's fragment ran this).
+  it('remove deletes everything but the owner file first, waits once for a file in use and refuses file-in-use, then the owner file and the folder', () => {
+    const lines = windowsScriptText('remove', VALUES.remove).split('\n')
+    const dl = lines.findIndex((l) => l.startsWith('function AiccDl{'))
+    expect(lines[dl]).toBe(String.raw`function AiccDl{try{foreach($v in [IO.Directory]::GetDirectories($A)){[IO.Directory]::Delete($v,1)};foreach($v in [IO.Directory]::GetFiles($A)){if($v -cne $A+'\owner'){[IO.File]::Delete($v)}};1}catch{0}}`)
+    expect(lines[dl + 1]).toBe(`if(!(AiccDl)){[Threading.Thread]::Sleep(${WINDOWS_IN_USE_WAIT_MS});if(!(AiccDl)){AiccNo 'file-in-use'}}`)
+    expect(lines[dl + 2]).toBe(String.raw`try{[IO.File]::Delete($A+'\owner');[IO.Directory]::Delete($A)}catch{AiccNo 'cannot-remove'};try{[IO.Directory]::Delete($B)}catch{};if([IO.Directory]::Exists($A)){AiccNo 'still-there'};AiccOut end ok`)
+    // The marker is read as this install's before anything goes, and nothing deletes the device folder with what it holds.
+    expect(lines.findIndex((l) => l.includes("AiccNo 'not-this-install'"))).toBeLessThan(dl)
+    expect(lines.join('\n')).not.toContain('Delete($A,1)')
+  })
+
+  it('hold gives its kind as the sh table\'s does; the anchor holds with the away clock, says so, and waits on the helper\'s own reader of its input', () => {
+    const hold = windowsScriptText('hold', VALUES.hold).split('\n')
+    expect(hold).toContain(String.raw`$g='hold','--store',($A+'\store'),'--session',$X,'--label',$L,('--'+$K);if('away' -ceq $K){$g+='${REMOTE_AWAY_SECS}'};$g+='--detach'`)
+    const anchor = windowsScriptText('anchor', VALUES.anchor).split('\n')
+    const held = anchor.findIndex((l) => l.includes(ANCHOR_HELD))
+    expect(anchor[held - 2]).toBe(String.raw`$g='hold','--store',($A+'\store'),'--session',$X,'--label',$L,'--away','${REMOTE_AWAY_SECS}','--detach'`)
+    expect(anchor[held - 1]).toBe(WINDOWS_FORM1_LAUNCH)
+    expect(anchor[held]).toBe(`if($c){AiccEnd $c};$o.WriteLine('AICC-RESULT '+$N+' ${ANCHOR_HELD}');$g='__echo'`)
+    expect(anchor[held + 1]).toBe(WINDOWS_FORM1_LAUNCH)
+    expect(anchor[held + 2]).toBe('AiccEnd 0')
+  })
+
+  it('the sweep removes only earlier helper folders and session folders it reads, named with their sizes, and none while the store holds a record', () => {
+    const text = windowsScriptText('sweep', VALUES.sweep)
+    // Fix round (review MAJOR): a record (`<sid>.json`) or one being written (`<sid>.json.<pid>.tmp`) keeps
+    // them, as the sh sweep counts; the helper's own `.lock`, there for good once a holder ran, does not;
+    // a store that does not read keeps them all.
+    expect(text).toContain(String.raw`$S=$A+'\store';$k=0;if([IO.Directory]::Exists($S)){$k=1;try{$k=[IO.Directory]::GetFiles($S,'*.json*').Length}catch{}}`)
+    expect(text).not.toContain('GetFileSystemEntries')
+    expect(text).toContain("if($t -cne $F -and $t -cmatch '")
+    expect(text).toContain("if($k){$j+=' '+$t}else{$r+=AiccRm $V}")
+    expect(text).toContain("AiccOut 'helpers-removed' $r;AiccOut 'helpers-kept' $j")
+    expect(text).toContain("AiccOut 'sessions-removed' $e;AiccOut 'sessions-kept' $w;AiccOut end ok")
+    // Starts no program: the app runs list first, in its own exec.
+    expect(windowsScriptLaunches('sweep')).toBe(false)
+  })
+})

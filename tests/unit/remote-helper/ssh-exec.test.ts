@@ -30,10 +30,13 @@ beforeEach(() => {
 })
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
-  type SshRunner,
+  USER_BACKSLASH_REFUSED, USER_NAME_REFUSED, USER_MAX, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, userNameFits,
+  type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
+import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
+import type { ScriptStatusReading } from '../../../src/main/remote-helper/host-scripts'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS, scriptCommand, scriptText, holderLabel, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { FakeSsh } from './fake-ssh'
+import { FakeChild, FakeSsh } from './fake-ssh'
 
 const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
 const N = '0'.repeat(32)
@@ -84,7 +87,7 @@ describe('ssh exec: the argv', () => {
 
 describe('ssh exec: values are checked before ssh starts', () => {
   it('a bad host, user or port is refused, and no ssh starts', async () => {
-    for (const bad of [{ ...T, host: '-oProxyCommand=x' }, { ...T, host: 'a b' }, { ...T, host: 'h;rm' }, { ...T, user: 'a b' }, { ...T, user: '-l' }, { ...T, port: 0 }, { ...T, port: 70000 }]) {
+    for (const bad of [{ ...T, host: '-oProxyCommand=x' }, { ...T, host: 'a b' }, { ...T, host: 'h;rm' }, { ...T, user: ' a b' }, { ...T, user: '-l' }, { ...T, port: 0 }, { ...T, port: 70000 }]) {
       expect(targetProblem(bad), JSON.stringify(bad)).not.toBeNull()
       expect(() => execArgv(bad, { version: [9, 6] }, 'C')).toThrow()
       const ssh = new FakeSsh({ answer: () => ({}) })
@@ -501,5 +504,208 @@ describe('ssh exec: the local ssh version', () => {
     expect(await runner.version()).toEqual([9, 6])
     expect(await runner.version()).toEqual([9, 6])
     expect(cp.execFile).toHaveBeenCalledTimes(3)
+  })
+})
+
+// ── 2.1.3-beta.30, plan C14 and C1, step L5.7 (planning #492) ────────────────
+
+// The user names the session helper takes, for every machine: letters and
+// digits of any script, a space and one backslash inside the name. Still a
+// positive list, still never a leading dash, still one argument after -l.
+describe('ssh exec: the user name rule (C14)', () => {
+  const TAKEN = [
+    'dev', 'a', '_svc', 'dev.ops', 'dev@corp', 'dev-01', '9to5', 'aicc-\u00e9l\u00e9ve', 'aicc sp', 'aicc-pr\u00f8f', 'CORP\\dev', 'CORP\\aicc sp',
+    '\u7528\u6237', '\u03a9mega', 'Jose\u0301', '\u0905\u0928\u093f', '\u0663\u0664', 'a b c', 'a'.repeat(USER_MAX), '\u00e9'.repeat(USER_MAX), '\u{20000}'.repeat(USER_MAX),
+    // A dash before a space is ssh's to take (only white space then a dash is not).
+    'dev- ops',
+  ]
+  const REFUSED: Array<[string, unknown]> = [
+    ['empty', ''], ['a leading dash', '-l'], ['an option', '-oProxyCommand=x'], ['a leading space', ' dev'], ['a trailing space', 'dev '],
+    ['a leading backslash', '\\dev'], ['a trailing backslash', 'dev\\'], ['a second backslash', 'A\\B\\c'], ['a tab', 'a\tb'], ['a line end', 'a\nb'],
+    ['a no-break space', 'a\u00a0b'], ['a zero-width space', 'a\u200bb'], ['a direction mark', 'a\u202eb'], ['a NUL', 'a\u0000b'], ['a quote', "a'b"],
+    ['a double quote', 'a"b'], ['a backtick', 'a`b'], ['a quote look-alike', 'a\u2019b'], ['a semicolon', 'a;b'], ['a dollar', 'a$b'], ['a slash', 'a/b'],
+    ['a colon', 'a:b'], ['a percent', 'a%b'], ['an emoji', 'a\u{1F600}b'], ['a combining mark first', '\u0301a'], ['a dot first', '.dev'], ['an @ first', '@dev'],
+    ['65 code points', 'a'.repeat(USER_MAX + 1)], ['65 code points outside the BMP', '\u{20000}'.repeat(USER_MAX + 1)], ['not a string', 42], ['null', null],
+    // The review's NIT: OpenSSH (from 9.6, ssh_valid_ruser) refuses white space then a dash in a command-line user name.
+    ['a dash right after a space', 'a -b'], ['a dash right after a space, behind a backslash', 'CORP\\aicc -sp'],
+  ]
+
+  it('takes letters and digits of any script, combining marks, . _ @ -, and inside the name spaces and one backslash, up to 64 code points', () => {
+    for (const user of TAKEN) {
+      expect(userNameFits(user), JSON.stringify(user)).toBe(true)
+      expect(targetProblem({ ...T, user }), JSON.stringify(user)).toBeNull()
+    }
+  })
+
+  it('refuses anything else, saying what a name may hold', () => {
+    for (const [what, user] of REFUSED) {
+      expect(userNameFits(user), what).toBe(false)
+      expect(targetProblem({ ...T, user }), what).toBe(USER_NAME_REFUSED)
+      expect(() => execArgv({ ...T, user } as never, { version: [9, 6] }, 'C'), what).toThrow(`The machine cannot be reached through the session helper: ${USER_NAME_REFUSED}.`)
+    }
+    expect(USER_NAME_REFUSED).toBe('its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, never a dash right after a space, and starts with a letter, a digit or _)')
+  })
+
+  it('a name that is taken is one argument of its own after -l, with -- and the host after it, whatever system the app runs on', () => {
+    const was = Object.getOwnPropertyDescriptor(process, 'platform')!
+    try {
+      for (const platform of ['win32', 'darwin', 'linux']) {
+        Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+        for (const user of TAKEN) {
+          const a = execArgv({ ...T, user }, { version: [9, 6] }, 'CMD')
+          expect(a.slice(-7), `${platform} ${user}`).toEqual(['-p', '2222', '-l', user, '--', 'rocky.lan', 'CMD'])
+          expect(a.indexOf(user), `${platform} ${user}`).toBe(a.indexOf('-l') + 1)
+          expect(a.filter((x) => x === user), `${platform} ${user}`).toHaveLength(1)
+        }
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', was)
+    }
+  })
+
+  it('an exec to such a name starts ssh with the name as one argument, and the command as one more', async () => {
+    const user = 'CORP\\aicc sp'
+    const ssh = new FakeSsh({ answer: ({ values }) => ({ stdout: `AICC-RESULT ${values[0]} end ok\n` }) })
+    await runScript(ssh, { ...T, user }, 'probe', [N, D, I])
+    const args = ssh.calls[0].args
+    expect(args[args.indexOf('-l') + 1]).toBe(user)
+    expect(args.slice(args.indexOf('--'))).toEqual(['--', 'rocky.lan', scriptCommand('probe', [N, D, I])])
+  })
+})
+
+/** A runner whose one exec writes `stderr` and ends as `end` says. */
+function windowsRunner(stderr: string | Buffer, end: { code: number | null; signal?: string }): SshRunner & { args: string[][] } {
+  const args: string[][] = []
+  const spawn: SpawnFn = (_file, a) => {
+    args.push([...a])
+    const child = new FakeChild(51000 + args.length)
+    setImmediate(() => {
+      child.stderr.write(stderr)
+      child.finish(end.code, end.signal ?? null)
+    })
+    return child as unknown as ChildProcess
+  }
+  return { args, sshPath: () => 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', version: async () => [9, 5], env: () => ({}), spawn }
+}
+
+describe('ssh exec: a Windows exec\'s end status (C1)', () => {
+  const OTHER = 'f'.repeat(32)
+  const line: ScriptStatusReading = { kind: 'windows', nonce: N, carrier: 'line' }
+  const viaSsh: ScriptStatusReading = { kind: 'windows', nonce: N, carrier: 'ssh' }
+  const STDERR: Array<[string, string, number | null]> = [
+    ['the line alone', `AICC-EXIT ${N} 3\n`, 3],
+    ['the line behind other words', `powershell.exe : AICC-EXIT ${N} 3\r\n`, 3],
+    ['with another exec\'s nonce', `AICC-EXIT ${OTHER} 0\n`, null],
+    ['twice: the last counts', `AICC-EXIT ${N} 3\nAICC-EXIT ${N} 0\n`, 0],
+    ['a status outside 0 to 254, as written', `AICC-EXIT ${N} 70000\n`, 70000],
+    ['none', 'some rc file text\n', null],
+  ]
+  const SSH: Array<[string, { code: number | null; signal?: string }]> = [['0', { code: 0 }], ['1', { code: 1 }], ['3', { code: 3 }], ['255', { code: 255 }], ['a forced end', { code: null, signal: 'SIGTERM' }], ['none', { code: null }]]
+
+  it('a row that reads the line: its status for 0 to 254 when ssh gave 0 to 254, else 1, never 0 with no line; ssh\'s own 255 and a forced end as they are', () => {
+    for (const [what, err, got] of STDERR) {
+      for (const [sshWhat, ssh] of SSH) {
+        const r = readExecStatus(line, ssh, err, err)
+        const lineCode = got !== null && got >= 0 && got <= 254 ? got : 1
+        const want = ssh.signal || ssh.code === null || ssh.code === 255 ? ssh.code : lineCode
+        expect(r, `${what}, ssh ${sshWhat}`).toEqual({ code: want, windowsStatus: { carrier: 'line', line: got, ssh: ssh.code } })
+      }
+    }
+  })
+
+  it('a row that reads ssh\'s status: ssh\'s, as it is, whatever the line says', () => {
+    for (const [what, err, got] of STDERR) {
+      for (const [sshWhat, ssh] of SSH) expect(readExecStatus(viaSsh, ssh, err, err), `${what}, ssh ${sshWhat}`).toEqual({ code: ssh.code, windowsStatus: { carrier: 'ssh', line: got, ssh: ssh.code } })
+    }
+  })
+
+  it('a POSIX script\'s status is ssh\'s, untouched, and carries no Windows reading, whatever its standard error says', () => {
+    for (const [, err] of STDERR) for (const [, ssh] of SSH) expect(readExecStatus({ kind: 'posix' }, ssh, err, err)).toEqual({ code: ssh.code })
+  })
+
+  it('the line is looked for in the last 1 KiB first: a line there counts over an older one in the first 64 KiB', () => {
+    expect(readExecStatus(line, { code: 1 }, `AICC-EXIT ${N} 3\n`, `AICC-EXIT ${N} 0\n`).code).toBe(0)
+    expect(readExecStatus(line, { code: 1 }, `AICC-EXIT ${N} 3\n`, 'no line here\n').code).toBe(3)
+  })
+
+  it('runScript on a Windows machine sends the Windows command and reads the line into the code: 3, behind PowerShell\'s 1', async () => {
+    const r1 = windowsRunner(`AICC-EXIT ${N} 3\n`, { code: 1 })
+    const res = await runScript(r1, T, 'probe', [N, D, I, 'claude'], { host: { flavour: 'windows', outerShell: 'powershell' } })
+    expect(r1.args[0][r1.args[0].length - 1]).toBe(windowsScriptCommand('probe', [N, D, I, 'claude']))
+    expect(res).toMatchObject({ code: 3, windowsStatus: { carrier: 'line', line: 3, ssh: 1 } })
+  })
+
+  it('a line behind more than 64 KiB of standard error is still read (the last 1 KiB is kept), and the first 64 KiB are kept for the log as before', async () => {
+    const junk = 'x'.repeat(STDERR_MAX + 5000)
+    const r = await runScript(windowsRunner(`${junk}\nAICC-EXIT ${N} 2\n`, { code: 1 }), T, 'probe', [N, D, I, 'claude'], { host: { flavour: 'windows' } })
+    expect(r.code).toBe(2)
+    expect(r.stderr).toHaveLength(STDERR_MAX)
+    expect(STDERR_TAIL).toBe(1024)
+    // A line beyond 64 KiB that is not in the last 1 KiB either is not seen: no line, so 1.
+    const lost = await runScript(windowsRunner(`${junk}\nAICC-EXIT ${N} 0\n${'y'.repeat(STDERR_TAIL + 10)}`, { code: 0 }), T, 'probe', [N, D, I, 'claude'], { host: { flavour: 'windows' } })
+    expect(lost).toMatchObject({ code: 1, windowsStatus: { line: null, ssh: 0 } })
+  })
+
+  it('no line and ssh 0 reads as 1; a POSIX exec of the same answer keeps ssh\'s 0', async () => {
+    expect((await runScript(windowsRunner('', { code: 0 }), T, 'probe', [N, D, I, 'claude'], { host: { flavour: 'windows' } })).code).toBe(1)
+    const posix = new FakeSsh({ answer: () => ({ stderr: `AICC-EXIT ${N} 3\n`, code: 0 }) })
+    const res = await runScript(posix, T, 'probe', [N, D, I])
+    expect(res.code).toBe(0)
+    expect(res).not.toHaveProperty('windowsStatus')
+  })
+
+  it('a Windows machine asked for a script its table does not have yet is refused before ssh starts', async () => {
+    const r = windowsRunner('', { code: 0 })
+    // Part 2 (L5.3, L5.5) added remove and the rest; the accounts scripts are lane L8's.
+    await expect(runScript(r, T, 'accounts', [N, D, I], { host: { flavour: 'windows' } })).rejects.toThrow(/has no Windows script in this build \(L8\.1\)/)
+    expect(r.args).toHaveLength(0)
+  })
+
+  it('an exit outside 0 to 255 with no status line is worded as either side\'s on a Windows machine; with a line, or on a POSIX one, as before', () => {
+    const none = { carrier: 'line' as const, line: null, ssh: 4294967295 }
+    expect(localSshEnd({ code: 4294967295, windowsStatus: none })).toBe('exit -1 from ssh on this computer or the machine\'s own shell')
+    expect(exitText({ code: 4294967295, windowsStatus: none })).toBe('exit -1 from ssh on this computer or the machine\'s own shell')
+    expect(localSshEnd({ code: 4294967295, windowsStatus: { ...none, line: 0 } })).toBe('ssh exit -1')
+    expect(localSshEnd({ code: 4294967295 })).toBe('ssh exit -1')
+    expect(localSshEnd({ code: null, signal: 'SIGTERM', windowsStatus: none })).toBe('ssh ended by SIGTERM')
+    expect(localSshEnd({ code: 3, windowsStatus: none })).toBeNull()
+  })
+
+  it('openScriptStream on a Windows machine: the line\'s 3 reads as no holder, final; no line and an exit outside 0 to 255, either side\'s', async () => {
+    const values = [N, D, I, 'claude']
+    await expect(openScriptStream(windowsRunner(`AICC-EXIT ${N} 3\n`, { code: 1 }), T, 'probe', values, N, 5000, { flavour: 'windows', outerShell: 'pwsh' })).rejects.toMatchObject({
+      message: 'no session helper holds this session on the machine',
+      final: true,
+    })
+    await expect(openScriptStream(windowsRunner('', { code: 4294967295 }), T, 'probe', values, N, 5000, { flavour: 'windows' })).rejects.toMatchObject({
+      message: 'the ssh link or the machine\'s own shell ended before the session helper answered (exit -1)',
+      final: false,
+    })
+    await expect(openScriptStream(windowsRunner('', { code: 0 }), T, 'probe', values, N, 5000, { flavour: 'windows' })).rejects.toMatchObject({
+      message: 'the session helper on the machine ended before it answered (exit 1)',
+      final: false,
+    })
+  })
+})
+
+// ── 2.1.3-beta.30, plan C14, step L5.7's recheck (part 1's Opus MINOR) ──────
+
+// OpenSSH from 10.6 refuses a backslash in a user name given on its command
+// line. The app refuses such a name for that ssh before it starts, in its own
+// words, where ssh's would read as the machine's; the user@domain form signs in.
+describe('ssh exec: a backslash in a user name and the ssh on this computer', () => {
+  it('is taken by an ssh before 10.6 and refused, before anything starts, by 10.6 and later', () => {
+    const user = 'CORP\\dev'
+    expect(user).toHaveLength(8)
+    expect(execArgv({ ...T, user }, { version: [10, 5] }, 'C').slice(-5)).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
+    expect(execArgv({ ...T, user }, { version: [9, 6] }, 'C')).toContain(user)
+    for (const version of [[10, 6], [10, 7], [11, 0]] as Array<[number, number]>) {
+      expect(() => execArgv({ ...T, user }, { version }, 'C'), String(version)).toThrow(`The machine cannot be reached through the session helper: ${USER_BACKSLASH_REFUSED}.`)
+    }
+    // A version ssh -V did not give is not read as 10.6: ssh says its own words then.
+    expect(execArgv({ ...T, user }, { version: null }, 'C')).toContain(user)
+    // A name with no backslash is untouched by 10.6.
+    expect(execArgv({ ...T, user: 'dev@corp' }, { version: [10, 6] }, 'C')).toContain('dev@corp')
+    expect(USER_BACKSLASH_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too')
   })
 })

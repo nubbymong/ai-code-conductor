@@ -1,0 +1,187 @@
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531, the tab half): an SSH tab
+ * whose start takes the usual SSH path while "Remote sessions through the
+ * session helper" is on says why on the tab, not only in the log.
+ *
+ * The owner, 5 Dec 2026, on a Claude Code tab that quietly fell back to tmux
+ * on a machine whose Check had found no Claude Code: "THe ux was prety bad
+ * doesnt tell you what was happening". Main sends one line on the tab's own
+ * pty:usualPathNote channel, before the usual path starts (remoteHelperPty
+ * answers null, which pty-manager.ts takes as that path, unchanged); the
+ * view shows it above its terminal (TerminalView, terminalview-account-launch
+ * test). Cases: a machine not added; the #531 shape (a checked machine with
+ * no Claude Code found, whose launch cannot be made); a Terminal only tab; the
+ * switch off (no line: the user's own choice); a tab through the helper (no
+ * line); a kept tab that cannot be opened (its note, not this line). And the
+ * line's words: the reason as the log says it, bounded, never cut inside a
+ * character.
+ *
+ * Mutants this must catch: the send removed; sent with the switch off; the
+ * reason left out; no bound.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { PASSWORD_SIGN_IN_ABSENT } from '../../../src/main/remote-helper/askpass'
+import { IPC, ptyUsualPathNoteChannel } from '../../../src/shared/ipc-channels'
+import { REMOTE_USUAL_PATH_NOTE_MAX, usualPathNoteOf } from '../../../src/shared/remote-machines'
+import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { FakeSsh } from './fake-ssh'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+}
+/** A config whose Connection is SSH (not kept by the helper). */
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
+/** The message the Claude Code launch throws on a machine whose Check found none (remote-launch.ts claudeRemoteProgram). */
+const NO_CLAUDE = 'Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'
+
+const provider = {
+  id: DEFAULT_PROVIDER_ID, displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: claudeRemoteLaunch,
+} as unknown as SessionProvider
+
+let sends: Array<[string, unknown]> = []
+let logs: string[] = []
+const win = { webContents: { send: (ch: string, payload: unknown) => { sends.push([ch, payload]) } }, isDestroyed: () => false } as never
+
+function plugIn(switchOn: boolean, machine: RemoteMachineRecord | undefined): FakeSsh {
+  const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  setRemoteHelperDeps({
+    platform: 'win32',
+    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    machines: { findByTarget: () => machine, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    runner: ssh,
+    bundledSha256: () => SHA,
+    systemPrefersDark: () => true,
+    onOutput: () => {},
+    log: (m) => logs.push(m),
+  })
+  return ssh
+}
+
+/** The usual-path lines this tab was sent. */
+const notes = (id: string): unknown[] => sends.filter(([ch]) => ch === ptyUsualPathNoteChannel(id)).map(([, p]) => p)
+
+beforeEach(() => {
+  sends = []
+  logs = []
+  registerProvider(provider)
+})
+afterEach(() => setRemoteHelperDeps(null))
+
+describe('a tab that takes the usual SSH path while the switch is on says why on the tab', () => {
+  it('a machine not added: one line, the log\'s reason, on the tab\'s own channel, and the usual path', () => {
+    const id = 'upn-not-added'
+    forgetRemoteHelperTab(id)
+    const ssh = plugIn(true, undefined)
+    expect(remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.notAdded}`)
+    expect(notes(id)).toEqual([usualPathNoteOf(ROUTE_WHY.notAdded)])
+    expect(notes(id)[0]).toBe(`This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.notAdded}.`)
+    // Its own channel only: no other tab hears it.
+    expect(ptyUsualPathNoteChannel(id)).toBe(`${IPC.PTY_USUAL_PATH_NOTE}:${id}`)
+    expect(sends.filter(([ch]) => ch.startsWith(IPC.PTY_USUAL_PATH_NOTE)).every(([ch]) => ch === ptyUsualPathNoteChannel(id))).toBe(true)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('planning #531\'s shape: a checked machine whose Check found no Claude Code says so on the tab, as its card does', () => {
+    const id = 'upn-no-claude'
+    forgetRemoteHelperTab(id)
+    const ssh = plugIn(true, { ...MACHINE, claudePath: null })
+    expect(remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${NO_CLAUDE}`)
+    expect(notes(id)).toEqual([`This tab took the usual SSH path, not the session helper, because ${NO_CLAUDE}.`])
+    // The only thing this start sends the tab: the usual path's own output follows from pty-manager.
+    expect(sends.map(([ch]) => ch)).toEqual([ptyUsualPathNoteChannel(id)])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a Terminal only tab that takes the usual path says why too', () => {
+    const id = 'upn-shell'
+    forgetRemoteHelperTab(id)
+    plugIn(true, MACHINE)
+    const why = `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`
+    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, password: 'pw' }, shellOnly: true }, 100, 30)).toBeNull()
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${why}`)
+    expect(notes(id)).toEqual([usualPathNoteOf(why)])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('the switch off: the usual path with no line (the user\'s own choice), only the log', () => {
+    const id = 'upn-off'
+    forgetRemoteHelperTab(id)
+    plugIn(false, undefined)
+    expect(remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)).toBeNull()
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.off}`)
+    expect(notes(id)).toEqual([])
+    expect(sends).toEqual([])
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a tab that goes through the helper gets no such line', () => {
+    const id = 'upn-through'
+    forgetRemoteHelperTab(id)
+    plugIn(true, MACHINE)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
+    expect(pty).not.toBeNull()
+    expect(notes(id)).toEqual([])
+    pty?.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a kept tab whose session cannot be opened starts nothing and says so in its own note, not this line', () => {
+    const id = 'upn-kept'
+    forgetRemoteHelperTab(id)
+    plugIn(true, undefined)
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, remoteVia: 'helper' }, 100, 30)
+    expect(pty).not.toBeNull()
+    expect(notes(id)).toEqual([])
+    pty?.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+describe('the line\'s words', () => {
+  it('the reason as the log says it, with one full stop; none given reads as the helper not taking it', () => {
+    expect(usualPathNoteOf('its machine is not added on the Machines page')).toBe('This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.')
+    expect(usualPathNoteOf('  it failed.  ')).toBe('This tab took the usual SSH path, not the session helper, because it failed.')
+    expect(usualPathNoteOf('')).toBe('This tab took the usual SSH path, not the session helper, because the session helper could not take it.')
+  })
+
+  it('reads true for every reason the route gives, one where the usual path then refuses to start the tab too (part 1\'s recheck, NIT)', () => {
+    // The lead says which path the tab took, never that something started.
+    for (const why of Object.values(ROUTE_WHY)) {
+      const line = usualPathNoteOf(why)
+      expect(line.startsWith('This tab took the usual SSH path, not the session helper, because '), why).toBe(true)
+      expect(line, why).not.toMatch(/\bStarted\b/)
+    }
+    expect(usualPathNoteOf(ROUTE_WHY.containerUnread)).toBe('This tab took the usual SSH path, not the session helper, because its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), and the usual SSH path refuses to start it too, saying why in the tab.')
+  })
+
+  it('bounded to REMOTE_USUAL_PATH_NOTE_MAX, never cut inside a character', () => {
+    const long = usualPathNoteOf('x'.repeat(5000))
+    expect(long.length).toBe(REMOTE_USUAL_PATH_NOTE_MAX)
+    expect(long.endsWith('...')).toBe(true)
+    const lead = 'This tab took the usual SSH path, not the session helper, because '.length
+    for (let shift = 0; shift < 2; shift++) {
+      const s = usualPathNoteOf('y'.repeat(shift) + '\u{1F600}'.repeat(2000))
+      expect(s.length, String(shift)).toBeLessThanOrEqual(REMOTE_USUAL_PATH_NOTE_MAX)
+      const body = s.slice(0, -3)
+      // No lone half of a surrogate pair is left at the cut.
+      expect(/[\uD800-\uDBFF]$/.test(body), String(shift)).toBe(false)
+      expect([...body.slice(lead + shift)].every((c) => c === '\u{1F600}'), String(shift)).toBe(true)
+    }
+  })
+})

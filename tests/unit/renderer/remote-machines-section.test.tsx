@@ -231,11 +231,12 @@ describe('Other machines on the Machines page', () => {
     install(state({ machines: [{ ...base, claudeVersion: '2.1.332', codexVersion: '0.157.1' }] }))
     await mount()
     const line = container.querySelector('[data-testid="remote-machine-clis"]') as HTMLElement
-    // Planning #518: each CLI is a fact of its own on the card's facts line,
-    // after the helper's version (the dots between facts are drawn, not text).
+    // Planning #518: each CLI is a fact of its own (the dots between facts are
+    // drawn, not text); 2.1.3-beta.30 (screens S3/S4): first on the line of what
+    // runs there, the helper's version after them.
     expect([...line.querySelectorAll('.machine-fact')].map((f) => f.textContent)).toEqual(['Claude Code 2.1.332', 'Codex 0.157.1'])
     expect(line.title).toBe('As its last Check found them')
-    expect(line.previousElementSibling).toBe(container.querySelector('[data-testid="remote-machine-helper"]'))
+    expect(line.nextElementSibling).toBe(container.querySelector('[data-testid="remote-machine-helper"]'))
     expect([...container.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((t) => /install|update/i.test(t))).toEqual([])
     act(() => root.unmount())
     container.remove()

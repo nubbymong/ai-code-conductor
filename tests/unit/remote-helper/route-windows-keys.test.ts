@@ -87,7 +87,10 @@ describe('lane L1 changes no route: no input gives either Windows reason yet', (
     if (r.via !== 'helper') expect(words.has(r.why), r.why).toBe(false)
   })
 
-  it('a config whose remote OS is Windows still keeps the usual path for the reason it had', () => {
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, remoteOs: 'windows' }, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })).toEqual({ via: 'today', why: ROUTE_WHY.windowsHost })
+  // 2.1.3-beta.30 (plan step L5.6): the record decides, not the config's remote OS.
+  it('a config whose remote OS is Windows goes the way its machine\'s record says', () => {
+    const plain = routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, remoteOs: 'windows' }, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })).toEqual(plain)
+    expect(plain.via).toBe('helper')
   })
 })

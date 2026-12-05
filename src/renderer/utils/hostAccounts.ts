@@ -22,6 +22,7 @@ import type { AccountProfile } from '../../shared/account-types'
 import type { SshConfig } from '../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { TerminalConfig } from '../stores/configStore'
+import { remoteAiccFolder } from '../../shared/remote-machines'
 
 /** The dot beside a line: signed in (`ok`), signed in as someone else
  *  (`warn`), or not signed in or not read (`none`: a hollow dot). */
@@ -491,12 +492,14 @@ function leftSignedInText(machine: string, part: RemovePart): string {
  * there and where to end it, and that the app forgets the machine while its
  * folder in ~/.aicc stays. "Remove anyway" forgets it. Fix round 1: `listing`
  * is one listing, said in Claude Code's words, or each provider's part, each
- * said in its own words, in their order.
+ * said in its own words, in their order. 2.1.3-beta.30: `folder`, where that
+ * folder is on the machine (shared remoteAiccFolder: AppData\Local\aicc on
+ * a Windows one).
  */
-export function removeNotAnsweringText(machine: string, listing: RemoveListing | readonly RemovePart[]): string {
+export function removeNotAnsweringText(machine: string, listing: RemoveListing | readonly RemovePart[], folder = remoteAiccFolder(false)): string {
   const parts: readonly RemovePart[] = 'signedIn' in listing ? [{ listing, words: DEFAULT_HOST_SIGN_IN_WORDS }] : listing
   const head = `${machine} did not answer, so nothing can be signed out there now.`
-  const tail = `The app forgets ${machine}; its folder in ~/.aicc stays.`
+  const tail = `The app forgets ${machine}; its folder in ${folder} stays.`
   return [head, ...parts.map((p) => leftSignedInText(machine, p)).filter(Boolean), tail].join(' ')
 }
 

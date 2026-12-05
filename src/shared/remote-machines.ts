@@ -64,6 +64,52 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
  *  kept (machines.ts views). */
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
 
+/** 2.1.3-beta.30 (plan step L5.8; planning #531): the card's line for a
+ *  machine whose last Check passed but found no Claude Code on the PATH of
+ *  its login shell (another assistant there passed it). Its Claude Code tabs
+ *  do not go through the session helper (a tab takes the usual SSH path, or
+ *  starts nothing and says so on the tab where only the helper may take
+ *  it); the owner's rule: a fallback says why on the tab or on the card. */
+export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+/** 2.1.3-beta.30 (screens S3 and S5): where the app's folder is on a
+ *  machine, in the words its card and its answers use: under the local
+ *  application data folder on a Windows machine, ~/.aicc on any other. */
+export function remoteAiccFolder(windows: boolean): string {
+  return windows ? 'AppData\\Local\\aicc' : '~/.aicc'
+}
+
+/** The same line on a Windows machine, which has no login shell: its probe
+ *  looks on the logon's Path and in the usual install folders. */
+export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+
+/** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
+ *  preload drops a longer one). */
+export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
+
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line above an SSH
+ * tab's terminal when its start took the usual SSH path while "Remote
+ * sessions through the session helper" is on (remote-helper/index.ts sends
+ * it on pty:usualPathNote; TerminalView shows it where a Switch account's
+ * note goes). The owner, 5 Dec 2026, on a Claude Code tab that fell back to
+ * tmux with its reason only in the log: "THe ux was prety bad doesnt tell
+ * you what was happening". `why` is the route's reason as its log line says
+ * it (route.ts ROUTE_WHY, or why a launch could not be made, such as a
+ * machine whose Check found no Claude Code). Bounded to
+ * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two. Its lead
+ * says which path the tab took, never that it started: the usual path
+ * refuses some tabs too (ROUTE_WHY.containerUnread), and says why itself.
+ */
+export function usualPathNoteOf(why: string): string {
+  const reason = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
+  const line = `This tab took the usual SSH path, not the session helper, because ${reason}.`
+  if (line.length <= REMOTE_USUAL_PATH_NOTE_MAX) return line
+  let cut = REMOTE_USUAL_PATH_NOTE_MAX - 3
+  const last = line.charCodeAt(cut - 1)
+  if (last >= 0xd800 && last <= 0xdbff) cut -= 1
+  return `${line.slice(0, cut)}...`
+}
+
 /** One added machine, for its card. */
 export interface RemoteMachineView {
   /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
@@ -115,11 +161,52 @@ export interface RemoteMachineView {
    *  last check did not read logind); absent where they are kept until
    *  ended. */
   persistentNote?: string
+  /** 2.1.3-beta.30 (screen S3): how the card shows persistentNote: `warn`
+   *  for a line that says they are not kept, or keep the usual path; `none`
+   *  (muted) for a Windows machine's line that says they are kept. Present
+   *  whenever persistentNote is. */
+  persistentTone?: 'warn' | 'none'
+  /** 2.1.3-beta.30 (screen S3): the rest of a Windows machine's not-kept
+   *  line (why, and what a tab does next), shown as its tooltip and read by
+   *  a screen reader, never as text on the card; absent on any other line. */
+  persistentMore?: string
+  /** 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell, as its system
+   *  line names it (windowsShellName); absent on any other machine. */
+  shell?: string
+  /** 2.1.3-beta.30 (plan C4): REMOTE_WSL_NOTE, on a WSL distribution added
+   *  through its own ssh server; absent anywhere else. */
+  wslNote?: string
   /** 2.1.3-beta.29 (plan decision D7): REMOTE_NO_CLI_NOTE, on a machine of a
    *  row with no vendor CLI build where its Check found neither CLI; absent
    *  anywhere else. */
   noCliNote?: string
+  /** 2.1.3-beta.30 (planning #531): REMOTE_NO_CLAUDE_NOTE, on a machine of a
+   *  row with a vendor CLI build whose last Check passed and found no Claude
+   *  Code; absent anywhere else. */
+  noClaudeNote?: string
 }
+
+/** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL
+ *  added through its own ssh server. */
+export const REMOTE_WSL_NOTE = 'This is a WSL distribution: its sessions last only while Windows keeps the distribution running.'
+
+/** 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell (its OpenSSH
+ *  DefaultShell, as host-flavour.ts names it), as its card's system line
+ *  says it after "SSH shell". */
+export function windowsShellName(shell: string): string {
+  return shell === 'cmd' ? 'cmd.exe' : shell === 'powershell' ? 'Windows PowerShell' : shell === 'pwsh' ? 'PowerShell 7' : shell === 'git-bash' ? 'Git Bash' : shell
+}
+
+/** 2.1.3-beta.30 (plan C12, screen S4): the question's own lines for a
+ *  Windows machine, under "Install the session helper on <name>?". */
+export const WINDOWS_CONSENT_LEAD: readonly string[] = Object.freeze([
+  'Three files go into a private folder in your account\'s local application data folder there.',
+  'The app puts them there with PowerShell commands.',
+])
+
+/** 2.1.3-beta.30 (screen S4): the system line of the card being added when
+ *  its config's remote OS is set to Windows and no probe has read it yet. */
+export const WINDOWS_REMOTE_OS_SET = 'Remote OS set to Windows'
 
 /** planning #498: the CLIs' versions a machine's last Check found there, one
  *  for each it found, in the card's order (planning #518: each is a fact of
@@ -190,10 +277,24 @@ export interface RemoteMachinesState {
  *  asked. The card of the machine being added asks it ("Install the session
  *  helper on <config's name>?"), with `details` (2.1.3-beta.23) under
  *  Details: what goes there, each file's size, and its SHA-256
- *  (machines.ts consentDetails). */
-export type RemoteConsent =
-  | { ok: true; token: string; target: string; details: string[] }
-  | { ok: false; message: string }
+ *  (machines.ts consentDetails). 2.1.3-beta.30 (plan C12, screen S4): a
+ *  question for a Windows machine says `system` and its own lines (`lead`,
+ *  WINDOWS_CONSENT_LEAD); `systemNote` is the card's system line before any
+ *  probe (WINDOWS_REMOTE_OS_SET); a question asked again, once the machine
+ *  turned out to be the other system, says what the probe read (`seen`) and
+ *  why it is asked again (`again`). */
+export interface RemoteConsentAsk {
+  ok: true
+  token: string
+  target: string
+  details: string[]
+  system?: 'windows'
+  lead?: string[]
+  systemNote?: string
+  seen?: { kind: MachineKind; os: string; arch: string }
+  again?: string
+}
+export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each
  *  account signed in on the machine while it answers, then removes the
@@ -213,6 +314,10 @@ export interface RemoteActionResult {
    *  (nothing was signed out or removed there). The card then asks again in
    *  the not-answering words, with Remove anyway (RemoteRemoveOptions.forget). */
   notAnswering?: true
+  /** 2.1.3-beta.30 (plan C12, screen S4): an Add whose machine is not the
+   *  system its question was for: nothing was sent, and this is the question
+   *  asked again, which the card being added shows in place of the first. */
+  again?: RemoteConsentAsk
 }
 
 /** What main sends the SSH flow overlay when a tab starts through the session

@@ -1,0 +1,540 @@
+/**
+ * 2.1.3-beta.30 (plan lane L5, part 2: steps L5.3, L5.4 and L5.6; plan
+ * sections 4.3 C1, C4, C8, C11 and C12, screens S3 to S5; planning #492):
+ * adding and checking a Windows machine, through a fake ssh that answers
+ * each exec as its script would.
+ *
+ * - C4's order: the sh probe first, unless the question was for a Windows
+ *   machine; no marked answer, or Git Bash's MINGW, runs the Windows probe
+ *   next, which passes its two CLI names (WINDOWS_PROBE_CLIS). WSL behind the
+ *   Windows ssh server is refused; WSL's own ssh server is added as Linux,
+ *   and its card says so. No answer from either says which shell it looked
+ *   for.
+ * - C8: the process's own architecture answer selects its row by equality
+ *   (x64, arm64, and an x64 PowerShell on an arm64 machine, which gets the
+ *   x64 files); each file by its manifest path, whatever its row's order.
+ * - L5.3: three installs, each its file's base64 lines on standard input
+ *   and each checked against its own manifest hash; the first one's nonce is
+ *   the staging key; a mismatch discards; then one commit. The launchers get
+ *   the three files' launch hash, never the helper's alone.
+ * - The record: system, architecture, the home folder (a non-ASCII one, and
+ *   one with a space, read back from the store), the ssh shell, SystemRoot,
+ *   no Path, the three hashes and the job reading.
+ * - C12 and S4: the question is for the system the config names; a machine
+ *   of the other system, either way, is asked again before anything is
+ *   sent, with its own files only, and that answer adds it.
+ * - S5: each refusal in its own short words (an old Windows, a restricted
+ *   language mode, an unknown ssh shell, WSL as the ssh shell, a missing
+ *   variable, a policy that blocks the helper's start).
+ * - L5.6: the route and the card for each job reading (left, stayed, none);
+ *   each ssh shell's start form.
+ *
+ * PURE: no ssh, no PowerShell; the fake decodes each command back to its
+ * script and values.
+ */
+import { describe, it, expect, beforeEach } from 'vitest'
+import { ChildProcess } from 'child_process'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
+import { routeSshTab } from '../../../src/main/remote-helper/route'
+import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { WINDOWS_FORMS, WINDOWS_HELPER_FILES, WINDOWS_SCRIPT_NAMES, hasWindowsScript, WINDOWS_STATUS_MARKER, windowsLaunchHash, windowsScriptCommand, windowsScriptSpec, windowsScriptText, windowsUploadLines, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
+import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
+import { WINDOWS_OUTER_SHELLS, type WindowsOuterShell } from '../../../src/main/remote-helper/host-flavour'
+import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
+import { FakeChild } from './fake-ssh'
+
+const sha = (c: string) => c.repeat(64)
+const POSIX_HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: 'L/aicc-helper', version: '0.1.0', sha256: sha('a'), size: 4096, folder: `0.1.0-${sha('a').slice(0, 12)}` }
+function windowsHelper(id: 'windows-x64' | 'windows-arm64', c: [string, string, string]): BundledHostHelper {
+  return {
+    id, path: `${id}/aicc-helper.exe`, file: `W/${id}/aicc-helper.exe`, version: '0.1.0', sha256: sha(c[0]), size: 3000, folder: `0.1.0-${sha(c[0]).slice(0, 12)}`,
+    extras: [
+      { path: `${id}/conpty/conpty.dll`, file: `W/${id}/conpty/conpty.dll`, sha256: sha(c[1]), size: 2000 },
+      { path: `${id}/conpty/OpenConsole.exe`, file: `W/${id}/conpty/OpenConsole.exe`, sha256: sha(c[2]), size: 1000 },
+    ],
+  }
+}
+const WIN_X64 = windowsHelper('windows-x64', ['1', '2', '3'])
+const WIN_ARM64 = windowsHelper('windows-arm64', ['4', '5', '6'])
+const filesOf = (h: BundledHostHelper) => [{ file: h.file, size: h.size, sha256: h.sha256 }, ...(h.extras ?? [])]
+const launchOf = (h: BundledHostHelper) => windowsLaunchHash(filesOf(h).map((f) => f.sha256))
+/** Each file's bytes: its size, filled with its own byte. */
+const bytesOf = (file: string): Buffer => {
+  const f = [WIN_X64, WIN_ARM64, POSIX_HELPER].flatMap(filesOf).find((x) => x.file === file)!
+  return Buffer.alloc(f.size, file.length % 251)
+}
+
+const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+/** Each file's own name, as the install takes it (its folder is the script's). */
+const PARTS = WINDOWS_HELPER_FILES.map((f) => f.slice(f.lastIndexOf('\\') + 1))
+/** The two CLI names the Windows probe asks for (C4), Claude Code's first; the record keeps the second's path under its name. */
+const [CLAUDE, SECOND] = WINDOWS_PROBE_CLIS.split(',') as [string, string]
+
+/** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
+interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
+/** What one exec prints and how it ends. */
+interface Answer { stdout?: string; stderr?: string; code?: number }
+
+/** The script and values a command runs: an sh one by its text; a Windows
+ *  one by decoding its base64 and finding the table's script whose text, with
+ *  the values its values line holds, is the same text. */
+function readCommand(command: string): Omit<Call, 'stdin'> {
+  const sh = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
+  if (sh) {
+    const names: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'sweep', 'cliread']
+    const script = names.find((n) => scriptText(n) === sh[1])
+    if (!script) throw new Error('an unknown sh script')
+    return { script, values: sh[2].split(' '), windows: false }
+  }
+  const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(command)
+  if (!b64) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
+  const text = Buffer.from(b64[1], 'base64').toString('utf16le')
+  const line = text.split('\n').find((l) => l.startsWith('$N = '))!
+  const values = [...line.matchAll(/\$[A-Z] = '([^']*)'/g)].map((m) => m[1])
+  for (const name of WINDOWS_SCRIPT_NAMES) {
+    if (windowsScriptSpec(name).values.length + 3 !== values.length) continue
+    // Another script with as many values refuses these values: it is not that one.
+    for (const form of [1, 2] as const) {
+      try { if (windowsScriptText(name, values, form) === text) return { script: name, values, windows: true, form } } catch { break }
+    }
+  }
+  throw new Error('an unknown Windows script')
+}
+
+/** A fake ssh: each exec answered by `answer`, a Windows one with its status line on standard error. */
+class Ssh implements SshRunner {
+  readonly calls: Call[] = []
+  private pid = 61000
+  constructor(public answer: (c: Call) => Answer) {}
+  sshPath(): string { return 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }
+  env(): Record<string, string> { return {} }
+  version = async (): Promise<[number, number] | null> => [9, 5]
+  scripts(): string[] { return this.calls.map((c) => `${c.windows ? 'w:' : ''}${c.script}`) }
+  spawn = ((_file: string, args: readonly string[]): ChildProcess => {
+    const child = new FakeChild(this.pid++)
+    const read = readCommand(args[args.length - 1])
+    const chunks: Buffer[] = []
+    child.stdin.on('data', (b: Buffer) => chunks.push(b))
+    child.stdin.on('finish', () => {
+      const call: Call = { ...read, stdin: Buffer.concat(chunks) }
+      this.calls.push(call)
+      setImmediate(() => {
+        const a = this.answer(call)
+        if (a.stdout) child.stdout.write(a.stdout)
+        const status = call.windows ? `${WINDOWS_STATUS_MARKER} ${call.values[0]} ${a.code ?? 0}\n` : ''
+        child.stderr.write(`${a.stderr ?? ''}${status}`)
+        child.finish(a.code ?? 0)
+      })
+    })
+    return child as unknown as ChildProcess
+  }) as SshRunner['spawn']
+}
+
+/** A result block (ssh-exec.ts readScriptResult). */
+function result(nonce: string, lines: Record<string, string>, end = 'ok'): string {
+  return `${Object.entries(lines).map(([k, v]) => `AICC-RESULT ${nonce} ${k} ${v}`).join('\n')}${Object.keys(lines).length ? '\n' : ''}AICC-RESULT ${nonce} end ${end}\n`
+}
+
+/** What the Windows probe reads of a machine (its lines before hex). */
+interface WinMachine {
+  arch: string
+  archMachine: string
+  account: string
+  home: string
+  build: string
+  shell: string
+  missing: string[]
+  clis: Record<string, string>
+  job: 'outside' | 'inside' | ''
+}
+const WIN: WinMachine = {
+  arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
+  clis: { [CLAUDE]: `C:\\Users\\dev\\.local\\bin\\${CLAUDE}.exe`, [SECOND]: `C:\\Users\\dev\\AppData\\Roaming\\npm\\${SECOND}.cmd` }, job: 'outside',
+}
+
+/** A Windows machine's answers, script by script; `over` changes one. */
+function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: Call) => Answer>> = {}): (c: Call) => Answer {
+  return (c) => {
+    const custom = over[c.script]
+    if (custom) return custom(c)
+    const n = c.values[0]
+    // A Windows machine's ssh shell runs no /bin/sh: the sh probe gets no marked answer.
+    if (!c.windows) return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
+    // C8: the process's own answer picks the row (an x64 server on an arm64 machine gets the x64 files).
+    const helper = w.arch === 'ARM64' ? WIN_ARM64 : WIN_X64
+    switch (c.script) {
+      case 'probe': return {
+        stdout: result(n, {
+          os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
+          account: hex(w.account), home: hex(w.home), local: hex(`${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
+          ...Object.fromEntries(c.values[3].split(',').map((name) => [`cli-${name}`, hex(w.clis[name] ?? '')])),
+        }),
+      }
+      case 'install': {
+        const f = filesOf(helper)[PARTS.indexOf(c.values[4])]
+        return { stdout: result(n, { hash: f.sha256 }) }
+      }
+      case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
+      case 'version': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\naicc-helper 0.1.0\n` }
+      case 'selftest': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\nAICC-RESULT ${n} {"ok":true,"helper":"0.1.0","checks":[{"name":"frames","ok":true}]${w.job ? `,"job":"${w.job}"` : ''}}\n` }
+      case 'list': return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
+      case 'sweep': return { stdout: result(n, { 'helpers-removed': '', 'helpers-kept': '', 'sessions-removed': '', 'sessions-kept': '' }) }
+      default: return { code: 1 }
+    }
+  }
+}
+
+/** A Linux machine's answers: the Windows probe finds no PowerShell. */
+function linuxHost(over: Record<string, string> = {}): (c: Call) => Answer {
+  return (c) => {
+    const n = c.values[0]
+    if (c.windows) return { stdout: 'sh: powershell.exe: not found\n', code: 127 }
+    switch (c.script) {
+      case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/bin/claude', ...over }) }
+      case 'install': return { stdout: result(n, { hash: POSIX_HELPER.sha256 }) }
+      case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
+      case 'version': return { stdout: `AICC-HASH ${n} ok ${POSIX_HELPER.sha256}\naicc-helper 0.1.0\n` }
+      case 'selftest': return { stdout: `AICC-HASH ${n} ok ${POSIX_HELPER.sha256}\nAICC-RESULT ${n} {"ok":true,"helper":"0.1.0","checks":[{"name":"frames","ok":true}]}\n` }
+      default: return { code: 1 }
+    }
+  }
+}
+
+function memoryStore(): MachineStore & { value: unknown } {
+  const s = { value: null as unknown, read: () => s.value, write: (v: unknown) => { s.value = JSON.parse(JSON.stringify(v)) } }
+  return s as MachineStore & { value: unknown }
+}
+let logs: string[] = []
+beforeEach(() => { logs = [] })
+function machines(ssh: Ssh, store: MachineStore = memoryStore(), helpers: BundledHostHelper[] = [POSIX_HELPER, WIN_X64, WIN_ARM64]) {
+  return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) } })
+}
+const config = (remoteOs?: string, label = 'render-box') => [{ id: 'cfg', label, sessionType: 'ssh', sshConfig: { host: 'render.lan', port: 22, username: 'dev', ...(remoteOs ? { remoteOs } : {}) } }]
+
+/** prepare, then add; the record added, or the answer. */
+async function addFrom(m: RemoteMachines, remoteOs?: string) {
+  const asked = await m.prepare(config(remoteOs), 'cfg')
+  if (!asked.ok) throw new Error(asked.message)
+  return { asked, done: await m.add(asked.token) }
+}
+
+describe('C4 and C8: which system, and which row', () => {
+  it('a config set to Windows: the Windows probe first, with the CLI names; three installs, one commit, then the launchers with the launch hash; the record', async () => {
+    const ssh = new Ssh(windowsHost())
+    const store = memoryStore()
+    const m = machines(ssh, store)
+    const { asked, done } = await addFrom(m, 'windows')
+    expect(done).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
+    expect(CLAUDE).toBe('claude')
+    expect(WINDOWS_PROBE_CLIS.split(',')).toHaveLength(2)
+    // Each install: its file's name and size, the first one's nonce as the staging key, its bytes as base64 lines.
+    const installs = ssh.calls.filter((c) => c.script === 'install')
+    const staged = installs[0].values[0]
+    installs.forEach((c, i) => {
+      const f = filesOf(WIN_X64)[i]
+      expect(c.values.slice(3)).toEqual([String(f.size), PARTS[i], staged])
+      expect(c.stdin.equals(windowsUploadLines(bytesOf(f.file)))).toBe(true)
+    })
+    const commit = ssh.calls.find((c) => c.script === 'commit')!
+    expect(commit.values.slice(3)).toEqual([WIN_X64.folder, staged])
+    for (const s of ['version', 'selftest'] as const) expect(ssh.calls.find((c) => c.script === s)!.values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64)])
+    // Form 1 under every ssh shell the table measured (fact F5.1).
+    expect(ssh.calls.every((c) => c.form === 1)).toBe(true)
+    const rec = m.list()[0]
+    expect(rec).toMatchObject({
+      flavour: 'windows', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+      outerShell: 'pwsh', systemRoot: 'C:\\Windows', path: '', lang: null, jobReading: 'left', claudePath: WIN.clis[CLAUDE], [SECOND]: { path: WIN.clis[SECOND], version: null },
+      helper: { path: WIN_X64.path, version: '0.1.0', sha256: WIN_X64.sha256, folder: WIN_X64.folder, hashes: filesOf(WIN_X64).map((f) => f.sha256) },
+      check: { ok: true }, release: { id: 'windows', name: 'Windows 11', version: '24H2' },
+    })
+    expect(launchHash(rec)).toBe(launchOf(WIN_X64))
+    // The question named the Windows files only, in the Windows words (S4).
+    expect(asked).toMatchObject({ system: 'windows', lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET })
+    expect((asked as RemoteConsentAsk).details[0]).toBe('The session helper, Windows x86-64 (0.0 MB) or Windows arm64 (0.0 MB), whichever the machine says it is, and its two console files, conpty.dll and OpenConsole.exe.')
+    // Fix round (review NIT): the approved page's two paragraphs.
+    expect((asked as RemoteConsentAsk).details.slice(1, 3)).toEqual(['The folder is under AppData\\Local there.', 'No administrator rights, no service: nothing runs when no session uses it. Remove takes them away.'])
+  })
+
+  // Fix round (review MAJOR): plan C8 picks the row by the process's own answer. An x64 ssh server
+  // on an arm64 machine (under emulation) answers AMD64 for itself and ARM64 for the machine; every
+  // exec there runs under its x64 PowerShell, and it gets the x64 files.
+  it('an arm64 machine takes the arm64 row; an x64 PowerShell on an arm64 machine (AMD64 for itself, ARM64 for the machine) takes the x64 row, by the process\'s answer', async () => {
+    for (const [what, w, helper, arch] of [['arm64', { ...WIN, arch: 'ARM64', archMachine: 'ARM64' }, WIN_ARM64, 'ARM64'], ['x64 on arm64', { ...WIN, arch: 'AMD64', archMachine: 'ARM64' }, WIN_X64, 'AMD64']] as const) {
+      const ssh = new Ssh(windowsHost(w))
+      const m = machines(ssh)
+      const { done } = await addFrom(m, 'windows')
+      expect(done.ok, what).toBe(true)
+      expect(m.list()[0].helper.path, what).toBe(helper.path)
+      expect(m.list()[0].arch, what).toBe(arch)
+      expect(ssh.calls.find((c) => c.script === 'version')!.values[4], what).toBe(launchOf(helper))
+      // The bytes sent are that row's files.
+      ssh.calls.filter((c) => c.script === 'install').forEach((c, i) => expect(c.stdin.equals(windowsUploadLines(bytesOf(filesOf(helper)[i].file))), `${what} ${PARTS[i]}`).toBe(true))
+    }
+    expect(logs).toContain('[remote-helper] render.lan: PowerShell there answers AMD64 for itself and ARM64 for the machine; the AMD64 files go there')
+  })
+
+  // Fix round (review NIT): each file is named, hashed and sent by its manifest path, never by the
+  // order its row's extras were listed in.
+  it('a row whose console files are listed in the other order: each upload still names its own file, and the launch hash keeps the fixed order', async () => {
+    const swapped: BundledHostHelper = { ...WIN_X64, extras: [...WIN_X64.extras!].reverse() }
+    const ssh = new Ssh(windowsHost(WIN, { install: (c) => ({ stdout: result(c.values[0], { hash: filesOf(WIN_X64)[PARTS.indexOf(c.values[4])].sha256 }) }) }))
+    const m = machines(ssh, memoryStore(), [POSIX_HELPER, swapped, WIN_ARM64])
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    const installs = ssh.calls.filter((c) => c.script === 'install')
+    expect(installs.map((c) => c.values[4])).toEqual(PARTS)
+    installs.forEach((c, i) => expect(c.stdin.equals(windowsUploadLines(bytesOf(filesOf(WIN_X64)[i].file))), PARTS[i]).toBe(true))
+    expect(m.list()[0].helper.hashes).toEqual(filesOf(WIN_X64).map((f) => f.sha256))
+    expect(ssh.calls.find((c) => c.script === 'version')!.values[4]).toBe(launchOf(WIN_X64))
+    // The question named the same launch hash for the row (C12).
+    expect(windowsFilesOf(swapped)!.map((f) => f.part)).toEqual(PARTS)
+    // A row missing a file, or with one twice, reads as none.
+    expect(windowsFilesOf({ ...WIN_X64, extras: [WIN_X64.extras![0], WIN_X64.extras![0]] })).toBeNull()
+    expect(windowsFilesOf({ ...WIN_X64, extras: [WIN_X64.extras![0]] })).toBeNull()
+  })
+
+  it('a non-ASCII account and an account with a space: the home folder is kept as it is and reads back from the store', async () => {
+    for (const [account, home] of [['PC\\Zo\u00eb', 'C:\\Users\\Zo\u00eb'], ['PC\\dev user', 'C:\\Users\\dev user']]) {
+      const store = memoryStore()
+      const m = machines(new Ssh(windowsHost({ ...WIN, account, home, clis: { [CLAUDE]: `${home}\\.local\\bin\\${CLAUDE}.exe` } })), store)
+      expect((await addFrom(m, 'windows')).done.ok, account).toBe(true)
+      const again = machines(new Ssh(windowsHost()), store).list()[0]
+      expect(again.home, account).toBe(home)
+      expect(again.claudePath, account).toBe(`${home}\\.local\\bin\\${CLAUDE}.exe`)
+    }
+  })
+
+  it('a Linux question and no answer from either probe: it says it looked for /bin/sh; a Windows question: for PowerShell', async () => {
+    for (const [remoteOs, words, order] of [[undefined, '/bin/sh', ['probe', 'w:probe']], ['windows', 'PowerShell', ['w:probe', 'probe']]] as const) {
+      const ssh = new Ssh(() => ({ stdout: 'nothing here\n' }))
+      const { done } = await addFrom(machines(ssh), remoteOs)
+      expect(done).toEqual({ ok: false, message: `render.lan did not answer the session helper's questions (is ${words} there?).` })
+      expect(ssh.scripts()).toEqual(order)
+    }
+  })
+
+  it('WSL behind the Windows ssh server is refused before anything is sent; WSL through its own ssh server is added as Linux, and its card says so', async () => {
+    const kernel = hex('5.15.167.4-microsoft-standard-WSL2')
+    const fronted = new Ssh(linuxHost({ kernel }))
+    const r1 = await addFrom(machines(fronted))
+    expect(r1.done).toEqual({ ok: false, message: WINDOWS_TEXT.wslFronted })
+    expect(fronted.scripts()).toEqual(['probe'])
+    const own = new Ssh(linuxHost({ kernel, 'ssh-connection': 'yes' }))
+    const m = machines(own)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    expect(m.list()[0]).toMatchObject({ os: 'Linux', wslOwnServer: true })
+    expect(m.views(() => POSIX_HELPER.sha256)[0].wslNote).toBe(REMOTE_WSL_NOTE)
+  })
+})
+
+describe('C12 and S4: the question is for one system, and asked again for the other', () => {
+  it('a Linux question, a Windows machine behind Git Bash (MINGW): nothing is sent; asked again with the Windows files, and that answer adds it', async () => {
+    const ssh = new Ssh(windowsHost(WIN, { probe: (c) => (c.windows ? windowsHost()(c) : { stdout: result(c.values[0], { os: 'MINGW64_NT-10.0-26100', arch: 'x86_64' }) }) }))
+    const m = machines(ssh)
+    const { asked, done } = await addFrom(m)
+    expect(asked).not.toHaveProperty('system')
+    expect((asked as RemoteConsentAsk).details[0]).toMatch(/^One file into ~\/\.aicc in your account there: Linux x86-64/)
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done.ok).toBe(false)
+    expect(done.message).toBe(askAgainText('render-box', 'Windows'))
+    expect(done.message).toBe('render-box is a Windows machine, so different files go there. Nothing was installed yet.')
+    expect(done.again).toMatchObject({
+      ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message,
+      seen: { kind: 'windows', os: 'Windows 11 24H2', arch: 'x86-64' },
+      details: ['The session helper for Windows x86-64 (0.0 MB), and its two console files, conpty.dll and OpenConsole.exe.', 'The folder is under AppData\\Local there.', expect.any(String), `SHA-256 ${WIN_X64.sha256.slice(0, 12)} (Windows x86-64)`],
+    })
+    expect(m.list()).toEqual([])
+    // The question asked again: the Windows probe goes first now, and the machine is added.
+    const second = await m.add(done.again!.token)
+    expect(second.ok).toBe(true)
+    expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    // Its token is used once.
+    expect((await m.add(done.again!.token)).ok).toBe(false)
+  })
+
+  it('a Linux question and a Windows machine whose ssh shell is cmd.exe (no marked sh answer): asked again in the same way', async () => {
+    const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done.again?.system).toBe('windows')
+  })
+
+  it('a Windows question and a Linux machine: the Windows probe finds no PowerShell, the sh probe answers; asked again with the Linux file, and that answer adds it', async () => {
+    const ssh = new Ssh(linuxHost())
+    const m = machines(ssh)
+    const { done } = await addFrom(m, 'windows')
+    expect(ssh.scripts()).toEqual(['w:probe', 'probe'])
+    expect(done.message).toBe('render-box is a Linux machine, so different files go there. Nothing was installed yet.')
+    expect(done.again).toMatchObject({ ok: true, seen: { kind: 'linux', arch: 'x86-64' } })
+    expect(done.again).not.toHaveProperty('system')
+    // Fix round (review MINOR): asked again, its one file is the one for this machine, whatever else the build carries.
+    expect(done.again!.details[0]).toBe('One file into ~/.aicc in your account there: Linux x86-64 (0.0 MB), the one for this machine.')
+    expect((await m.add(done.again!.token)).ok).toBe(true)
+    expect(ssh.scripts().slice(2, 4)).toEqual(['probe', 'install'])
+  })
+})
+
+describe('S5: each refusal in its own words, before anything is sent', () => {
+  const cases: Array<[string, (c: Call) => Answer, string]> = [
+    ['an old Windows', windowsHost({ ...WIN, build: String(WINDOWS_MIN_BUILD - 1) }), WINDOWS_TEXT.oldWindows(WINDOWS_MIN_BUILD - 1)],
+    ['a restricted language mode', windowsHost(WIN, { probe: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} language ConstrainedLanguage\nAICC-RESULT ${c.values[0]} end refused language-mode\n` }) }), WINDOWS_TEXT.language('ConstrainedLanguage')],
+    ['an unknown ssh shell', windowsHost({ ...WIN, shell: 'C:\\tools\\nu.exe' }), WINDOWS_TEXT.unknownShell('C:\\tools\\nu.exe')],
+    ['WSL as the ssh shell', windowsHost({ ...WIN, shell: 'C:\\Windows\\System32\\wsl.exe' }), WINDOWS_TEXT.wslShell('C:\\Windows\\System32\\wsl.exe')],
+    ['a missing variable', windowsHost({ ...WIN, missing: ['LOCALAPPDATA', 'TEMP'] }), WINDOWS_TEXT.missing(['LOCALAPPDATA', 'TEMP'])],
+  ]
+  for (const [what, host, words] of cases) {
+    it(`${what}: "${words.slice(0, 60)}..."`, async () => {
+      const ssh = new Ssh(host)
+      const { done } = await addFrom(machines(ssh), 'windows')
+      expect(done).toEqual({ ok: false, message: words })
+      expect(ssh.scripts()).toEqual(['w:probe'])
+    })
+  }
+
+  it('a policy that blocks a program in local app data: the hash passed, the start threw; the machine is added not checked, with the reason on its card', async () => {
+    const ssh = new Ssh(windowsHost(WIN, { version: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\n`, stderr: 'AICC-TRAP Program \'aicc-helper.exe\' failed to run: This program is blocked by group policy.\r\n', code: 1 }) }))
+    const m = machines(ssh)
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    const detail = m.list()[0].check.detail!
+    expect(detail).toBe(WINDOWS_TEXT.blocked('Program \'aicc-helper.exe\' failed to run: This program is blocked by group policy.'))
+    expect(m.views(() => WIN_X64.sha256)[0].lastCheck.detail).toBe(detail)
+  })
+
+  it('a file whose reported hash is not its manifest\'s: the staging folder is discarded and the Add made nothing', async () => {
+    const ssh = new Ssh(windowsHost(WIN, { install: (c) => ({ stdout: result(c.values[0], { hash: c.values[4] === 'conpty.dll' ? sha('9') : filesOf(WIN_X64)[PARTS.indexOf(c.values[4])].sha256 }) }) }))
+    const { done } = await addFrom(machines(ssh), 'windows')
+    expect(done.ok).toBe(false)
+    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:discard', 'w:remove'])
+    expect(ssh.calls[3].values[3]).toBe(ssh.calls[1].values[0])
+  })
+})
+
+describe('L5.6: the route and the card, by the job reading and the ssh shell', () => {
+  const SHA_ = WIN_X64.sha256
+  const record = (over: Partial<RemoteMachineRecord> = {}): RemoteMachineRecord => ({
+    did: 'd'.repeat(32), host: 'render.lan', port: 22, user: 'dev', label: 'render-box', addedAt: 1, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev',
+    shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: WIN.clis[CLAUDE], path: '', lang: null,
+    helper: { path: WIN_X64.path, version: '0.1.0', sha256: SHA_, folder: WIN_X64.folder, hashes: filesOf(WIN_X64).map((f) => f.sha256) },
+    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'pwsh', systemRoot: 'C:\\Windows', ...over,
+  })
+  const PLAIN = { host: 'render.lan', port: 22, username: 'dev' }
+  const route = (m: RemoteMachineRecord, detachable: boolean) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, detachable }, shellOnly: false, machine: m, bundledSha256: () => SHA_, ...(detachable ? { standing: { marked: false } } : {}) })
+
+  it('left: kept until ended, and the card says so quietly; stayed, or no reading: not kept (no re-attach), each holder from an exec kept open, and the card warns', () => {
+    const left = record({ jobReading: 'left' })
+    expect(logoutCleanUp(left)).toBe('off')
+    expect(route(left, true)).toEqual({ via: 'helper', machine: left, kind: 'until-ended' })
+    expect(persistentNote(left)).toBe(WINDOWS_KEPT_NOTE)
+    for (const m of [record({ jobReading: 'stayed' }), record()]) {
+      expect(logoutCleanUp(m)).toBe('on')
+      expect(route(m, true)).toEqual({ via: 'helper', machine: m, kind: 'away', anchored: true, noReattach: true })
+      expect(route(m, false)).toEqual({ via: 'helper', machine: m, kind: 'away', anchored: true })
+      expect(persistentNote(m)).toBe(WINDOWS_NOT_KEPT_NOTE)
+    }
+    expect(WINDOWS_KEPT_NOTE).toBe('SSH Persistent tabs are kept here after a disconnect, until you end them.')
+    // Fix round (review MAJOR): the line is the short sentence alone; the rest is its title and screen-reader text.
+    expect(WINDOWS_NOT_KEPT_NOTE).toBe('SSH Persistent tabs are not kept here (no re-attach).')
+    expect(WINDOWS_NOT_KEPT_MORE).toBe('This machine ends a session when its connection closes. A tab\'s next start carries on its conversation.')
+    expect(`${WINDOWS_KEPT_NOTE} ${WINDOWS_NOT_KEPT_NOTE} ${WINDOWS_NOT_KEPT_MORE}`).not.toMatch(/logind/)
+  })
+
+  it('the card: its ssh shell by name on its system line, its note with its tone; each shell\'s start form is the form table\'s', () => {
+    const NAMES: Record<WindowsOuterShell, string> = { cmd: 'cmd.exe', powershell: 'Windows PowerShell', pwsh: 'PowerShell 7', 'git-bash': 'Git Bash' }
+    for (const shell of WINDOWS_OUTER_SHELLS) {
+      for (const [job, note, tone] of [['left', WINDOWS_KEPT_NOTE, 'none'], ['stayed', WINDOWS_NOT_KEPT_NOTE, 'warn'], [undefined, WINDOWS_NOT_KEPT_NOTE, 'warn']] as const) {
+        const store = memoryStore()
+        store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ outerShell: shell, ...(job ? { jobReading: job } : {}) })] }
+        const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
+        expect(view).toMatchObject({ kind: 'windows', shell: NAMES[shell], persistentNote: note, persistentTone: tone })
+        // Only the not-kept line carries the rest.
+        if (tone === 'warn') expect(view.persistentMore).toBe(WINDOWS_NOT_KEPT_MORE)
+        else expect(view).not.toHaveProperty('persistentMore')
+      }
+      const values = ['0'.repeat(32), 'd'.repeat(32), 'f'.repeat(32), WIN_X64.folder, launchOf(WIN_X64)]
+      expect(hostScriptCommand('version', values, { flavour: 'windows', outerShell: shell }).command).toBe(windowsScriptCommand('version', values, WINDOWS_FORMS[shell].form))
+    }
+  })
+
+  // Fix round (review MINOR): a Windows card and its answers name no POSIX place.
+  it('a Windows machine\'s words: no Claude Code on its Path or in the usual places; neither CLI the same; its folder in AppData\\Local\\aicc', async () => {
+    const store = memoryStore()
+    store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ claudePath: null })] }
+    const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
+    expect(view.noClaudeNote).toBe(REMOTE_NO_CLAUDE_NOTE_WINDOWS)
+    expect(REMOTE_NO_CLAUDE_NOTE_WINDOWS).toBe('Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.')
+    expect(WINDOWS_NO_CLI_FOUND).toMatch(/ was found on it \(not on its Path or in the usual places\)$/)
+    // A Check that found neither: the Windows words.
+    const none = new Ssh(windowsHost({ ...WIN, clis: {} }))
+    const m = machines(none)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    expect(m.list()[0].check.detail).toBe(WINDOWS_NO_CLI_FOUND)
+    // Forgotten without reaching it: its folder by its Windows name.
+    const forgot = await m.remove(m.list()[0].did, { forget: true })
+    expect(forgot.message).toBe('The app forgot render-box (dev@render.lan:22); its folder in AppData\\Local\\aicc there stays.')
+    expect(aiccFolderOf({ flavour: 'windows' })).toBe(WINDOWS_AICC_FOLDER)
+    expect(aiccFolderOf({})).toBe('~/.aicc')
+  })
+})
+
+describe('Remove on a Windows machine (L5.5)', () => {
+  const removing = async (over: Partial<Record<ScriptName, (c: Call) => Answer>> = {}, signOut?: () => Promise<{ ok: boolean; message: string }>) => {
+    const store = memoryStore()
+    const ssh = new Ssh(windowsHost(WIN, over))
+    const deps = { runner: ssh, store, bundled: async () => ({ ok: true as const, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f: string) => bytesOf(f), inUse: () => 0, log: (l: string) => { logs.push(l) }, ...(signOut ? { signOutAccounts: signOut } : {}) }
+    const m = new RemoteMachines(deps)
+    expect((await addFrom(m, 'windows')).done.ok).toBe(true)
+    return { m, ssh, did: m.list()[0].did }
+  }
+
+  // Fix round (review MAJOR): the script waited once for a file in use there and stopped, keeping the
+  // owner file; the card says so in its own words, and the machine stays on the list for another press.
+  it('a file in use: its own sentence, and the machine stays on the list', async () => {
+    const { m, did } = await removing({ remove: (c) => ({ stdout: result(c.values[0], {}, 'refused file-in-use') }) })
+    const r = await m.remove(did)
+    expect(r).toEqual({ ok: false, message: MACHINE_TEXT.removeInUse('render.lan') })
+    expect(r.message).toBe('Not everything was removed from render.lan: a file in the helper\'s folder there is in use. Close what is using it, or wait a moment, then press Remove again.')
+    expect(m.list().map((x) => x.did)).toEqual([did])
+  })
+
+  // Fix round (review MINOR, the hand-off): the account sign-outs are sh scripts until plan step L8.1
+  // adds the Windows ones, and a Windows ssh server answers none, which stopped every Remove there.
+  it('runs no account sign-out while the Windows table has none, and removes the folder', async () => {
+    let asked = 0
+    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: false, message: 'no answer' } })
+    expect(hasWindowsScript('signout')).toBe(false)
+    const r = await m.remove(did)
+    expect(r.ok).toBe(true)
+    expect(asked).toBe(0)
+    expect(ssh.scripts().slice(-2)).toEqual(['w:list', 'w:remove'])
+    expect(m.list()).toEqual([])
+  })
+})
+
+describe('the small readers', () => {
+  it('the self-test\'s job word: outside is left, inside is stayed, any other or none is no reading', () => {
+    const n = '0'.repeat(32)
+    const line = (job?: string) => `AICC-RESULT ${n} {"ok":true,"checks":[]${job ? `,"job":"${job}"` : ''}}\n`
+    expect(selfTestJob(line('outside'), n)).toBe('left')
+    expect(selfTestJob(line('inside'), n)).toBe('stayed')
+    expect(selfTestJob(line('left'), n)).toBeUndefined()
+    expect(selfTestJob(line(), n)).toBeUndefined()
+    expect(selfTestJob('AICC-RESULT x {', n)).toBeUndefined()
+  })
+
+  it('a record\'s launch hash: a POSIX one\'s helper hash; a Windows one\'s three files\'; a Windows record with no hashes, its helper\'s (so its launchers report a mismatch)', () => {
+    const base = { helper: { path: '', version: '0.1.0', sha256: sha('1'), folder: '' } }
+    expect(launchHash(base)).toBe(sha('1'))
+    expect(launchHash({ ...base, flavour: 'windows', helper: { ...base.helper, hashes: [sha('1'), sha('2'), sha('3')] } })).toBe(launchOf(WIN_X64))
+    expect(launchHash({ ...base, flavour: 'windows' })).toBe(sha('1'))
+  })
+
+  it('every Windows script the provision runs is in the table (no sh script reaches a Windows machine)', () => {
+    const used: WindowsScriptName[] = ['probe', 'install', 'commit', 'discard', 'version', 'selftest', 'list', 'sweep', 'remove']
+    for (const s of used) expect(WINDOWS_SCRIPT_NAMES).toContain(s)
+  })
+})

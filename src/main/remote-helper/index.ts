@@ -60,8 +60,8 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC, ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
-import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { SSH_THROUGH_HELPER, usualPathNoteOf, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
@@ -656,6 +656,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       lastPath.set(sessionId, 'today')
       todayTabs.set(sessionId, options.configId)
     }
+    // 2.1.3-beta.30 (planning #531): with the switch on, the tab says why
+    // above its terminal as well as in the log (sayUsualPath).
+    if (settings?.remoteSessionsThroughHelper === true) sayUsualPath(win, sessionId, why)
     return usual(why)
   }
   /** Where the helper cannot take the tab for `why`: a marked or a
@@ -676,13 +679,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // planning #489: on a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    // 2.1.3-beta.30 (plan step L5.6): a Windows machine has no tmux (the
+    // usual path starts its tabs with none: ssh-tmux.ts), so no session of
+    // its is under tmux there to keep a tab on the usual path for.
+    const noTmux = machine?.flavour === 'windows'
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
-          sessionUnderTmux: lastPath.get(sessionId) === 'today',
+          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
           // planning #489: a restored tab with no mark, not started since (the route reads it with the machine's logind).
-          restoredUnmarked: !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
-          configUnderTmux: !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
+          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
+          configUnderTmux: !noTmux && !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
         }
       : undefined
     route = routeSshTab({
@@ -1194,6 +1201,23 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
 }
 
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
+
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line an SSH tab's
+ * view shows above its terminal when its start takes the usual SSH path while
+ * the session helper switch is on, with the route's reason
+ * (shared/remote-machines.ts usualPathNoteOf), on the tab's own
+ * pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety bad
+ * doesnt tell you what was happening", and the rule from it: a fallback the
+ * app makes for a tab says why on the tab or on the machine's card, not only
+ * in the log. Sent before the usual path starts (pty-manager.ts takes null
+ * as that path, unchanged), so it reaches the view before any of its output;
+ * never while the switch is off, the user's own choice of that path.
+ */
+function sayUsualPath(win: OutputWindow, sessionId: string, why: string): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), usualPathNoteOf(why)) } catch { /* the window is going */ }
+}
 
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
 function sendNotice(win: OutputWindow, n: HostAccountNotice): void {

@@ -38,7 +38,7 @@ import { RemoteMachines, type MachineStore, type RemoteMachineRecord, gitVersion
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { readHostReviewMaterial, runOnHost, hostReviewPaths, parseRunResult, REMOTE_RUN_EXTRA_MS, RUN_INPUT_MAX, RUN_OUTPUT_MAX, RUN_REQUEST_MAX, RUN_STDOUT_MAX, type HostReviewCtx } from '../../../src/main/remote-helper/review'
 import { registerRemoteReviewSession, remoteReviewTarget, forgetRemoteReviewSession, hostFolderIsHomeOrAbove } from '../../../src/main/remote-helper/review-sessions'
-import { scriptText, scriptCommand, RUN_TIMEOUT_RE } from '../../../src/main/remote-helper/scripts'
+import { cliLookup, scriptText, scriptCommand, RUN_TIMEOUT_RE } from '../../../src/main/remote-helper/scripts'
 import { hostRunEnv } from '../../../src/main/remote-helper/session'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { setRemoteHelperDeps, remoteHelperPty, forgetRemoteHelperTab } from '../../../src/main/remote-helper'
@@ -263,14 +263,39 @@ describe('a Check reads Codex, its model list and the git there', () => {
 
   it('the probe reads Codex\'s version only within a bound', () => {
     const t = scriptText('probe')
-    expect(t).toContain('W=; command -v timeout >/dev/null 2>&1 && W="timeout 10"')
-    expect(t).toContain('il-codex-version ${v}(command -v codex >/dev/null 2>&1 && $W codex --version')
+    // 2.1.3-beta.30 (planning #531): `command` where the machine has no
+    // timeout, so the program runs, never a function or alias of its name.
+    expect(t).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 10"')
+    expect(t).toContain('il-codex-version ${v}( (unalias codex; unset -f codex; command -v codex) 2>/dev/null >/dev/null && $W codex --version')
+  })
+
+  // planning #531: a shell function or an alias named codex (or claude) in
+  // an rc file made `command -v` answer the name, not a path, so a Check
+  // found no CLI on a machine that has it. Every lookup is past both now,
+  // in a subshell; the answer is still read as a path only when it is one.
+  it('every CLI lookup of the probe is past a shell function and an alias of its name, here and in the -il run', () => {
+    const t = scriptText('probe')
+    expect(cliLookup('codex')).toBe('(unalias codex; unset -f codex; command -v codex) 2>/dev/null')
+    expect(cliLookup('claude')).toBe('(unalias claude; unset -f claude; command -v claude) 2>/dev/null')
+    for (const cli of ['claude', 'codex']) {
+      const at = cliLookup(cli)
+      expect(t, cli).toContain(`r ${cli} "$( ${at})"`)
+      expect(t, cli).toContain(`il-${cli} \${v}( ${at});`)
+      // Its path and its version each by the lookup, twice per run (the exec's and the -il one's).
+      expect(t.split(at).length - 1, cli).toBe(4)
+      // No bare lookup is left: every `command -v <cli>` is the lookup's own.
+      expect(t.split(`command -v ${cli}`).length - 1, cli).toBe(4)
+      // The version runs the program by `$W` (command or timeout 10), never the bare name first.
+      expect(t, cli).not.toMatch(new RegExp(`[;(&|] *${cli} --version`))
+    }
+    expect(() => cliLookup('a b')).toThrow()
+    expect(() => cliLookup('$(x)')).toThrow()
   })
 
   // Review round 1, F6: the path and the version come from the same lookup.
   it('the probe reads the exec\'s Codex version for every login shell, outside the -il lookup, so a Codex only the exec finds has its version', () => {
     const t = scriptText('probe')
-    const exec = 'command -v codex >/dev/null 2>&1 && r codex-version "$($W codex --version </dev/null 2>/dev/null | head -n 1)"'
+    const exec = '(unalias codex; unset -f codex; command -v codex) 2>/dev/null >/dev/null && r codex-version "$($W codex --version </dev/null 2>/dev/null | head -n 1)"'
     const at = t.indexOf(exec)
     expect(at, 'the exec\'s version read').toBeGreaterThanOrEqual(0)
     // Before the login shell's branch, and only once: not inside it, not left in its `*)` arm.
@@ -355,11 +380,11 @@ describe('a Check reads the version of Claude Code there', () => {
 
   it('the probe reads it within the same bound, once outside the -il lookup and once in it', () => {
     const t = scriptText('probe')
-    const exec = 'command -v claude >/dev/null 2>&1 && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"'
+    const exec = '(unalias claude; unset -f claude; command -v claude) 2>/dev/null >/dev/null && r claude-version "$($W claude --version </dev/null 2>/dev/null | head -n 1)"'
     const branch = t.indexOf('case "${S##*/}" in')
-    expect(t.indexOf(exec)).toBeGreaterThan(t.indexOf('W=; command -v timeout'))
+    expect(t.indexOf(exec)).toBeGreaterThan(t.indexOf('W=command; command -v timeout'))
     expect(t.indexOf(exec)).toBeLessThan(branch)
-    expect(t.slice(branch)).toContain('il-claude-version ${v}(command -v claude >/dev/null 2>&1 && $W claude --version </dev/null 2>/dev/null | head -n 1)')
+    expect(t.slice(branch)).toContain('il-claude-version ${v}( (unalias claude; unset -f claude; command -v claude) 2>/dev/null >/dev/null && $W claude --version </dev/null 2>/dev/null | head -n 1)')
   })
 })
 

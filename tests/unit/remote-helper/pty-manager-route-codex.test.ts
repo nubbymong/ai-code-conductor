@@ -146,7 +146,6 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
     // through (and from planning #488 with a sudo password saved for it too).
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
-    ['a Windows host', { ...SSH_TAB, remoteOs: 'windows' }, true, MACHINE, 'windowsHost'],
     // planning #489: SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
