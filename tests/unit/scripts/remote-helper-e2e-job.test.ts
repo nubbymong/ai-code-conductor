@@ -1956,3 +1956,56 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT])
   })
 })
+
+// Plan 2.1.3-beta.30, step L7.7 (section 5: the test "fails when a host row
+// has no leg"; aicc_planning#519: each new system lands with its own CI leg).
+// Every row of the helper table is the row of exactly one entry of the three
+// Remote helper e2e jobs, and every entry's row is one of the table's. Both
+// Windows entries are pinned one by one above (step L7.2).
+const E2E_JOBS = ['remote-helper-e2e', 'remote-helper-e2e-macos', 'remote-helper-e2e-windows'] as const
+/** Every entry of the three jobs in `jobs`, with the job it is in. */
+const e2eEntries = (jobs: Record<string, Job>): Array<{ job: string; entry: Entry }> =>
+  E2E_JOBS.flatMap((id) => (jobs[id]?.strategy?.matrix?.include ?? []).map((entry) => ({ job: id, entry })))
+/** The ids of the rows of `rows` that no entry of the three jobs names. */
+function rowsWithoutLeg(jobs: Record<string, Job>, rows: readonly HostHelperRow[] = HOST_HELPER_ROWS): string[] {
+  const named = new Set(e2eEntries(jobs).map((x) => x.entry.row))
+  return rows.map((r) => r.id).filter((id) => !named.has(id))
+}
+/** Each entry whose row is not a row of `rows`, as `<job>: <leg> (<row>)`. */
+function legsWithoutRow(jobs: Record<string, Job>, rows: readonly HostHelperRow[] = HOST_HELPER_ROWS): string[] {
+  const ids = new Set(rows.map((r) => r.id))
+  return e2eEntries(jobs).filter((x) => !ids.has(x.entry.row)).map((x) => `${x.job}: ${x.entry.leg} (${x.entry.row})`)
+}
+/** The jobs with the entry of `row` taken out of `job`'s matrix, all else as in ci.yml. */
+const without = (job: string, row: string): Record<string, Job> => {
+  const copy = JSON.parse(JSON.stringify(ci.jobs)) as Record<string, Job>
+  const m = copy[job].strategy!.matrix!
+  m.include = (m.include ?? []).filter((e) => e.row !== row)
+  return copy
+}
+
+describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta.30, step L7.7)', () => {
+  it('names each row of the table in exactly one entry of the three Remote helper e2e jobs, and no entry names a row the table does not have', () => {
+    expect(HOST_HELPER_ROWS.map((r) => r.id)).toEqual(['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'windows-x64', 'windows-arm64'])
+    expect(rowsWithoutLeg(ci.jobs)).toEqual([])
+    expect(legsWithoutRow(ci.jobs)).toEqual([])
+    const rows = e2eEntries(ci.jobs).map((x) => x.entry.row)
+    expect([...rows].sort()).toEqual(HOST_HELPER_ROWS.map((r) => r.id).sort())
+    // Each row in the job of its own system.
+    const jobOf = Object.fromEntries(e2eEntries(ci.jobs).map((x) => [x.entry.row, x.job]))
+    for (const r of HOST_HELPER_ROWS) expect(jobOf[r.id], r.id).toBe({ Linux: 'remote-helper-e2e', Darwin: 'remote-helper-e2e-macos', Windows: 'remote-helper-e2e-windows' }[r.os])
+  })
+
+  it('goes red, naming the row, when an entry is taken out, a job is gone, the table gains a row with no leg, or an entry names a row the table does not have', () => {
+    expect(rowsWithoutLeg(without('remote-helper-e2e-windows', 'windows-arm64'))).toEqual(['windows-arm64'])
+    expect(rowsWithoutLeg(without('remote-helper-e2e', 'linux-arm64'))).toEqual(['linux-arm64'])
+    expect(rowsWithoutLeg(without('remote-helper-e2e-macos', 'darwin-x64'))).toEqual(['darwin-x64'])
+    const noWindowsJob = Object.fromEntries(Object.entries(ci.jobs).filter(([id]) => id !== 'remote-helper-e2e-windows'))
+    expect(rowsWithoutLeg(noWindowsJob)).toEqual(['windows-x64', 'windows-arm64'])
+    const newRow = { ...HOST_HELPER_ROWS[0], id: 'linux-riscv64', arches: ['riscv64'] } as unknown as HostHelperRow
+    expect(rowsWithoutLeg(ci.jobs, [...HOST_HELPER_ROWS, newRow])).toEqual(['linux-riscv64'])
+    const stray = JSON.parse(JSON.stringify(ci.jobs)) as Record<string, Job>
+    stray['remote-helper-e2e'].strategy!.matrix!.include!.push({ ...legs()[0], leg: 'linux-riscv64', row: 'linux-riscv64' })
+    expect(legsWithoutRow(stray)).toEqual(['remote-helper-e2e: linux-riscv64 (linux-riscv64)'])
+  })
+})
