@@ -248,8 +248,12 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], o)
     return { args: plain.calls[0].args, env: plain.calls[0].env }
   }
-  async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok, before: (b: AskpassBroker) => void = () => {}) {
-    const broker = new AskpassBroker({ platform: process.platform, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
+  // Probe P2 is the Windows ssh client's limit (2.1.3-beta.30, planning #491),
+  // so the rule is switched on here (needsAsciiProgram) whatever host runs
+  // this, with that host's own endpoint kind for the leases; a case that
+  // passes false tries the macOS and Linux rule.
+  async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok, before: (b: AskpassBroker) => void = () => {}, needsAsciiProgram = true) {
+    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
     const ssh = new FakeSsh({ answer })
     ssh.version = async () => version
     ssh.signIn = broker
@@ -277,6 +281,19 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     const c = await withBroker(nonAscii, [9, 5], {}, () => ({ code: 255, stderr: 'Permission denied (publickey,password).' }))
     expect(c.call.args).toEqual(later.args)
     expect(sshFailure(c.r)).toBe(ASKPASS_TEXT.notSent(ASKPASS_TEXT.nonAscii))
+  })
+
+  // The counterpart: the ssh of macOS and Linux starts an askpass from any
+  // folder, so the same program is given to it as it is, with the saved
+  // password's argv, and no reason names the folder (this fake ssh never asks
+  // the askpass, so its Permission denied reads as a key sign-in's).
+  it('the same folder name where the ssh client takes a program from any folder (macOS and Linux): the saved password\'s argv, the program as it is, and no plain-ASCII note', async () => {
+    const c = await withBroker(nonAscii, [9, 5], {}, () => ({ code: 255, stderr: 'Permission denied (publickey,password).' }), undefined, false)
+    expect(c.call.env?.SSH_ASKPASS).toBe(nonAscii)
+    for (const o of PASSWORD_OPTIONS) expect(opt(c.call.args, o), o).toBe(true)
+    expect(c.call.args).not.toContain('BatchMode=yes')
+    expect(c.r.signInNote).toBeUndefined()
+    expect(sshFailure(c.r)).toBe(KEY_SIGN_IN_REFUSED)
   })
 
   it('a first connection from a key config takes no saved password: with the user not at the machine, the key argv exactly as before', async () => {
@@ -311,9 +328,13 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
 describe('a key config\'s ssh where the app has a sign-in problem of its own (the real askpass server)', () => {
   const KEY = { id: 'cfg-key', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev' } }
   const denied = () => ({ code: 255, stderr: 'dev@rocky.lan: Permission denied (publickey,password).' })
-  async function keyMachine(version: [number, number], over: { program?: string; exists?: boolean } = {}, o: { firstConnection?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = denied) {
+  const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+  // Probe P2 is the Windows ssh client's limit, so the rule is switched on here
+  // (needsAsciiProgram) whatever host runs this; `over.needsAsciiProgram`
+  // false tries the macOS and Linux rule.
+  async function keyMachine(version: [number, number], over: { program?: string; exists?: boolean; needsAsciiProgram?: boolean } = {}, o: { firstConnection?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = denied) {
     const asked: unknown[] = []
-    const broker = new AskpassBroker({ platform: process.platform, program: () => over.program ?? 'C:\\aicc\\aicc-helper.exe', exists: () => over.exists ?? true, password: (t) => savedPasswordFor([KEY], t, () => null), ask: async (q) => { asked.push(q); return { answer: 'x', keep: false } }, log: () => {} })
+    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram: over.needsAsciiProgram ?? true, program: () => over.program ?? 'C:\\aicc\\aicc-helper.exe', exists: () => over.exists ?? true, password: (t) => savedPasswordFor([KEY], t, () => null), ask: async (q) => { asked.push(q); return { answer: 'x', keep: false } }, log: () => {} })
     const ssh = new FakeSsh({ answer })
     ssh.version = async () => version
     ssh.signIn = broker
@@ -351,9 +372,20 @@ describe('a key config\'s ssh where the app has a sign-in problem of its own (th
   it('no askpass program, or one in a folder outside ASCII with no short name: the same note, with its own reason', async () => {
     const gone = await keyMachine([9, 5], { exists: false })
     expect(sshFailure(gone.r)).toBe(ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.noProgram))
-    const nonAscii = await keyMachine([9, 5], { program: `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe` })
+    const nonAscii = await keyMachine([9, 5], { program: LONG })
     expect(sshFailure(nonAscii.r)).toBe(ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii))
     expect(nonAscii.asked).toEqual([])
+  })
+
+  // The counterpart: on macOS and Linux that folder is no problem of the app's,
+  // so the user's askpass is given to ssh as it is and no note names the folder:
+  // a Permission denied says what a key sign-in's does, press Check.
+  it('the same folder name where the ssh client takes a program from any folder (macOS and Linux): an askpass for what the user types, the program as it is, and no plain-ASCII note', async () => {
+    const r = await keyMachine([9, 5], { program: LONG, needsAsciiProgram: false })
+    expect(r.call.env?.SSH_ASKPASS).toBe(LONG)
+    for (const o of USER_ONLY_OPTIONS) expect(opt(r.call.args, o), o).toBe(true)
+    expect(r.r.signInNote).toBeUndefined()
+    expect(sshFailure(r.r)).toBe(KEY_SIGN_IN_REFUSED)
   })
 })
 
