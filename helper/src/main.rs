@@ -280,15 +280,25 @@ fn cmd_selftest(args: &[String]) -> ExitCode {
         Err(e) => return usage(&e),
     };
     let nonce = a.get("--nonce").map(str::to_string).unwrap_or_else(|| "0".repeat(32));
-    // Before the self-test starts anything: see `end_children_with_this_process`.
-    #[cfg(windows)]
-    end_children_with_selftest();
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return fail(&format!("cannot find this program: {e}")),
     };
+    // The job reading first (plan step L4.4): the self-test's own job, made
+    // next, lets no process leave it, and the reading is of the job the
+    // self-test was started in, as `hold --detach`'s is. Nothing else runs
+    // yet, as `spawn_detached` needs, and the copy it starts has ended
+    // before this goes on. Without a reading the result has no `job`.
+    #[cfg(windows)]
+    let job = selftest::job_reading(&exe).map_err(|e| eprintln!("aicc-helper: note: the self-test has no job reading: {e}")).ok();
+    #[cfg(not(windows))]
+    let job = None;
+    // Before the self-test starts anything else: see
+    // `end_children_with_this_process`.
+    #[cfg(windows)]
+    end_children_with_selftest();
     let checks = selftest::run(&exe);
-    let body = selftest::report(&checks);
+    let body = selftest::report(&checks, job);
     match hello::result_line(&nonce, &body) {
         Ok(line) => println!("{line}"),
         Err(e) => return fail(&format!("{}: {}", e.code, e.why)),
@@ -412,6 +422,8 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     if started.in_starters_job {
         eprintln!("aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does");
     }
+    #[cfg(windows)]
+    let job_line = detach::job_line(started.in_starters_job);
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
@@ -431,6 +443,10 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
+                // The job reading (Windows, plan step L4.4), only once the
+                // holder is ready: a failure's first line stays its reason.
+                #[cfg(windows)]
+                eprintln!("{job_line}");
                 return ExitCode::SUCCESS;
             }
         }

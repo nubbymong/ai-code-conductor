@@ -3,7 +3,10 @@
 //! from section 15, a round trip over the local pipe or socket).
 //!
 //! It prints one `AICC-RESULT <nonce> <json>` line; the exit status is 0 only
-//! when every check passed.
+//! when every check passed. On Windows the result also carries the job
+//! reading (`job`, from 2.1.3-beta.30, plan step L4.4), which is a fact about
+//! the machine and not a check: a holder inside the job it was started in
+//! ends with that job, and runs as well until then.
 
 use crate::client::Client;
 use crate::frame::{self, Body, Direction, Frame};
@@ -190,6 +193,37 @@ fn transport_round_trip() -> Result<(), String> {
     result
 }
 
+/// How long the job reading waits for its copy to exit before it ends it.
+#[cfg(windows)]
+const JOB_COPY_WAIT: Duration = Duration::from_secs(10);
+
+/// The job reading (plan step L4.4), so a Check knows before any session
+/// whether a holder will outlive the job it is started in: one copy of this
+/// program, started with the call `hold --detach` starts a holder with
+/// (`detach::spawn_detached`), in a mode that exits at once (`version`), and
+/// the word for where it ran (`detach::job_word`). The copy is waited for,
+/// at most `JOB_COPY_WAIT`, and ended after that, so it does not outlive the
+/// self-test. Windows only, and called before the self-test puts itself in
+/// its own job, which lets no process leave it (`main.rs`).
+#[cfg(windows)]
+pub fn job_reading(exe: &Path) -> Result<&'static str, String> {
+    let started = crate::detach::spawn_detached(exe, &["version".to_string()], &std::env::temp_dir()).map_err(|e| format!("could not start a copy: {e}"))?;
+    let word = crate::detach::job_word(started.in_starters_job);
+    let mut copy = started.child;
+    let deadline = std::time::Instant::now() + JOB_COPY_WAIT;
+    loop {
+        match copy.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = copy.kill();
+                break;
+            }
+        }
+    }
+    Ok(word)
+}
+
 pub fn run(exe: &Path) -> Vec<Check> {
     vec![
         check("frame-codec", frame_round_trip()),
@@ -200,8 +234,9 @@ pub fn run(exe: &Path) -> Vec<Check> {
     ]
 }
 
-/// The result as the `AICC-RESULT` body.
-pub fn report(checks: &[Check]) -> Value {
+/// The result as the `AICC-RESULT` body; `job`, the job reading
+/// (`job_reading`, Windows), is its last member when there is one.
+pub fn report(checks: &[Check], job: Option<&str>) -> Value {
     let ok = checks.iter().all(|c| c.ok);
     let items: Vec<Value> = checks
         .iter()
@@ -213,13 +248,17 @@ pub fn report(checks: &[Check]) -> Value {
             Value::obj(members)
         })
         .collect();
-    Value::obj(vec![
+    let mut members = vec![
         ("ok", Value::Bool(ok)),
         ("helper", Value::str(env!("CARGO_PKG_VERSION"))),
         ("os", Value::str(std::env::consts::OS)),
         ("arch", Value::str(std::env::consts::ARCH)),
         ("checks", Value::Arr(items)),
-    ])
+    ];
+    if let Some(word) = job {
+        members.push(("job", Value::str(word)));
+    }
+    Value::obj(members)
 }
 
 /// The child the terminal round trip runs: answers each line it is given with
@@ -253,6 +292,18 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert_eq!(text, "aicc-selftest-reply:selftest-ping\r\naicc-selftest-reply:next\r\n");
         assert!(reply_seen(&text));
+    }
+
+    #[test]
+    fn the_job_reading_is_the_last_member_and_only_when_there_is_one() {
+        let checks = [Check { name: "ring", ok: true, detail: String::new() }];
+        let with = report(&checks, Some("inside")).to_json();
+        // `ok` stays first: a reader may look for `{"ok":true,` (the #317 test does).
+        assert!(with.starts_with("{\"ok\":true,"), "{with}");
+        assert!(with.ends_with(",\"job\":\"inside\"}"), "{with}");
+        let without = report(&checks, None);
+        assert!(without.get("job").is_none(), "{}", without.to_json());
+        assert!(without.get("checks").is_some());
     }
 
     #[test]

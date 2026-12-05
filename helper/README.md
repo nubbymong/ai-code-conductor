@@ -45,7 +45,7 @@ build are in `docs/remote/helper-threat-model.md` 3.10.
 | Tool relay | `src/relay.rs` | `mcp`: a session's tool server as its CLI starts one. It carries one JSON-RPC message a line between its standard input and output and the session's holder, which passes them to the attached connection that acked `mcp` (from 2.1.3-beta.10; from 2.1.3-beta.11 a held session's CLI starts it, behind the agent sessions' switch). With a holder that offers `away` (from 2.1.3-beta.12) its stream is kept while the app is away: a call made meanwhile waits up to 30 s, then gets the fixed "updating" answer, and a call the app had when it went is answered at once and never sent again |
 | Bridge | `src/bridge.rs` | macOS and Linux from 2.1.3-beta.17 (remote step 1), Windows from 2.1.3-beta.30. `bridge`: one connection to a session's holder carried over its standard input and output, byte for byte, as the app reaches a holder on another machine through one `ssh -T` exec; what the holder sends is queued for standard output (64 MiB at most) so a slow link never makes the holder wait |
 | Run mode | `src/run.rs` | macOS and Linux only (from 2.1.3-beta.21, protocol section 4, aicc_planning#446). `run --nonce <n> --timeout <30..900>`: one program from the request line on standard input (`argv`, `cwd`, `env`, by `term.launch`'s rules; argv[0] by its absolute path, no shell), the rest of standard input its input (2 MiB at most, refused not cut), in a session of its own; its output copied (4 MiB at most, then cut), its errors (64 KiB at most, the rest dropped); its session ended as a holder ends a tree when it exits, at the timeout, at the cut and when the exec closes; the `AICC-RESULT <nonce> {code, signal, timeout, cut}` line last. A review on a remote session's machine runs Codex through it |
-| Self-test | `src/selftest.rs` | Codec, hello, ring, a terminal round trip and a round trip over the local transport, one `AICC-RESULT` line; it closes its terminal before it moves on, and on Windows it runs in a job object when one can be made, so nothing it starts (its terminal's `conhost.exe` included) outlives it |
+| Self-test | `src/selftest.rs` | Codec, hello, ring, a terminal round trip and a round trip over the local transport, one `AICC-RESULT` line; it closes its terminal before it moves on, and on Windows it runs in a job object when one can be made, so nothing it starts (its terminal's `conhost.exe` included) outlives it. On Windows (from 2.1.3-beta.30) the result also carries the job reading, `"job"`: `inside` or `outside`, for where a holder started as `hold --detach` starts one would run, read before its own job is made |
 | Fake CLI | `src/bin/aicc-fake-cli.rs` | A stand-in provider CLI for tests and probes |
 | Fixtures | `fixtures/*.json` | Frame, hello, limit and local transport vectors read by the Rust tests and by `tests/unit/scripts/helper-fixtures.test.ts` |
 
@@ -88,7 +88,11 @@ attached for the first time, no sooner than the default 120 s after its
 start, and one never launched ends at that time too. It also ends at
 `term.end`, or with the machine. Its record has
 `"away":null` and `"lifetime":"until-ended"` after it, and a clock holder's
-record is as before. `list` prints every session in the store, as protocol
+record is as before. On Windows (from 2.1.3-beta.30) `hold --detach` then
+writes one line on standard error, the job reading: `AICC-JOB inside` when the
+holder runs inside its starter's job and ends when that job does (the note
+before it says why), `AICC-JOB outside` when it left that job or there was
+none. macOS and Linux have no job and write no such line. `list` prints every session in the store, as protocol
 section 15 describes, an until-ended one with its `lifetime`. `field` (macOS
 and Linux, from 2.1.3-beta.19) prints the string at `--key` (object members
 named from the top, separated by dots) of the JSON file `--file` names, a
