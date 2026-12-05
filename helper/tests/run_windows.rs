@@ -319,8 +319,10 @@ fn the_requests_environment_is_laid_over_the_run_modes_own() {
     let out = String::from_utf8_lossy(&out).into_owned();
     let mut lines: Vec<&str> = out.lines().collect();
     lines.sort_by_key(|l| l.to_uppercase());
-    let root = std::env::var("SystemRoot").expect("SystemRoot is set");
-    let want = format!("SystemRoot={root}");
+    // SystemRoot under the spelling this process has it (a runner may hand
+    // it on as SYSTEMROOT), as the program gets the run mode's own names.
+    let (name, root) = std::env::vars().find(|(k, _)| k.eq_ignore_ascii_case("SystemRoot")).expect("SystemRoot is set");
+    let want = format!("{name}={root}");
     // One AICC_RUN_OVER, under the request's spelling and with its value.
     assert_eq!(lines, vec!["AICC_RUN_BASE=base", "AICC_RUN_ONLY=1", "aicc_run_over=request", want.as_str()], "{out:?}");
 }
@@ -535,14 +537,21 @@ fn output_past_the_cap_ends_the_program_and_no_byte_past_it_is_copied() {
 
 #[test]
 fn errors_past_their_cap_are_dropped_and_end_nothing() {
-    // 3000 lines of 34 bytes on standard error: past the 64 KiB cap.
-    let r = run_argv(&[&cmd(), "/d", "/s", "/c", "(for /l %i in (1,1,3000) do @1>&2 echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)& echo done"]);
+    // 200000 bytes of e on standard error, past the 64 KiB cap: a file typed
+    // to it, so the bytes are exactly known (cmd's echo in a loop adds its
+    // own).
+    let dir = scratch("errors");
+    let file = dir.join("e.txt");
+    std::fs::write(&file, vec![b'e'; 200_000]).expect("the file of e");
+    let r = run_argv(&[&cmd(), "/d", "/s", "/c", &format!("type {} 1>&2& echo done", file.display())]);
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(r.code, Some(0), "{}", r.err.len());
     let (out, v) = r.result();
     assert_eq!(String::from_utf8_lossy(&out), "done\r\n");
     assert_eq!((code_of(&v), flag(&v, "cut")), (Some(0), false));
     assert_eq!(r.err.len(), MAX_ERROR_BYTES);
-    assert!(r.err.bytes().all(|b| b == b'e' || b == b'\r' || b == b'\n'));
+    let other: std::collections::BTreeSet<u8> = r.err.bytes().filter(|&b| b != b'e').collect();
+    assert!(other.is_empty(), "bytes other than e: {other:?}");
 }
 
 #[test]
