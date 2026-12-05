@@ -154,8 +154,11 @@ export function filesUnder(dir) {
  * machine type and the rule it met). A .node that is not a Windows file is
  * another platform's prebuild and is never loaded on Windows: it is listed,
  * not checked. A .exe or .dll that is not a Windows file is a problem.
+ * `x86Files` are the paths that are x86 whatever the package: ELEVATE in a
+ * package; an installed app adds its NSIS uninstaller
+ * (scripts/ci/windows-install-check.mjs).
  */
-export function packageMachineProblems(appDir, arch, { files, reader = (rel) => readerFor(join(appDir, rel)) } = {}) {
+export function packageMachineProblems(appDir, arch, { files, reader = (rel) => readerFor(join(appDir, rel)), x86Files = [ELEVATE] } = {}) {
   const problems = []
   const inventory = []
   const own = MACHINE_OF_ARCH[arch]
@@ -169,8 +172,8 @@ export function packageMachineProblems(appDir, arch, { files, reader = (rel) => 
       continue
     }
     const named = archNamedBy(rel)
-    const [want, rule] = rel === ELEVATE
-      ? [MACHINE_OF_ARCH.ia32, 'electron-builder\'s elevate.exe is x86 in every Windows package']
+    const [want, rule] = x86Files.includes(rel)
+      ? [MACHINE_OF_ARCH.ia32, rel === ELEVATE ? 'electron-builder\'s elevate.exe is x86 in every Windows package' : 'an NSIS program, x86 in every Windows install']
       : named ? [MACHINE_OF_ARCH[named], `its path names ${named}`] : [own, `the package is ${arch}`]
     inventory.push({ file: rel, machine: got.machine, rule })
     if (got.machine !== want) problems.push(`${rel} is ${machineName(got.machine)}, not ${machineName(want)} (${rule})`)

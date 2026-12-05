@@ -299,8 +299,9 @@ describe('release.yml: build-windows packages every host row and its manifest', 
 
   it('needs every helper job, beside the gate and the green-run lookup; the macOS and Linux package jobs need them and build-windows too', () => {
     expect(needsOf(win)).toEqual(['gate', 'ci-reuse', ...HELPER_JOBS])
-    // The release job is wired as before.
-    expect(needsOf(release.jobs.release)).toEqual(['build-windows', 'build-macos', 'build-linux'])
+    // The release job is wired as before, and from 2.1.3-beta.30 (plan L10.5)
+    // also waits for the installer to install on x64 and on Windows on Arm.
+    expect(needsOf(release.jobs.release)).toEqual(['build-windows', 'build-macos', 'build-linux', 'install-windows'])
     expect(needsOf(release.jobs['build-macos'])).toEqual(['gate', ...HELPER_JOBS, 'build-windows'])
     expect(needsOf(release.jobs['build-linux'])).toEqual(['gate', 'ci-reuse', ...HELPER_JOBS, 'build-windows'])
   })

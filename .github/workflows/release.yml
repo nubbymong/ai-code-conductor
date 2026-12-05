@@ -958,8 +958,20 @@ jobs:
             # and the same timestamp rule as the installer for all three.
             # Their console files are Microsoft's, checked as that step checks
             # them. Every packaged app folder must hold all of them.
+            # From 2.1.3-beta.30 (plan step L10.5, choice C13) the installer
+            # carries two apps, x64 (win-unpacked) and arm64
+            # (win-arm64-unpacked): both must be here, and after the named
+            # files below, EVERY other program (.exe) in each app folder is
+            # checked too: the app, elevate.exe and node-pty's console hosts,
+            # which electron-builder signs one by one and only warns about when
+            # one fails. node-pty's OpenConsole.exe may keep Microsoft's own
+            # signature. Libraries and native modules are not signed by
+            # electron-builder and are not checked here.
             $unpacked = @(Get-ChildItem -Path dist -Directory -Filter '*unpacked')
             if ($unpacked.Count -eq 0) { throw 'No packaged app under dist/*unpacked' }
+            foreach ($want in @('win-unpacked', 'win-arm64-unpacked')) {
+              if (-not ($unpacked | Where-Object { $_.Name -eq $want })) { throw "No $want under dist: the installer must carry the x64 and the arm64 app" }
+            }
             $ours = @('aicc-helper.exe', 'windows-x64/aicc-helper.exe', 'windows-arm64/aicc-helper.exe')
             $theirs = @('windows-x64/conpty/conpty.dll', 'windows-x64/conpty/OpenConsole.exe', 'windows-arm64/conpty/conpty.dll', 'windows-arm64/conpty/OpenConsole.exe')
             foreach ($dir in $unpacked) {
@@ -981,6 +993,21 @@ jobs:
                 if ($cs.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation, O=Microsoft Corporation, *') { throw "Unexpected signer on ${file}: $($cs.SignerCertificate.Subject)" }
                 if (-not $cs.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
                 Write-Host "Signed by Microsoft: $file"
+              }
+              $named = @($ours + $theirs | ForEach-Object { (Join-Path $dir.FullName "resources/helper/$_").ToLowerInvariant().Replace('/', '\') })
+              $every = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Filter '*.exe' | Where-Object { $named -notcontains $_.FullName.ToLowerInvariant() })
+              if ($every.Count -eq 0) { throw "No other program in $($dir.FullName)" }
+              foreach ($item in $every) {
+                $file = $item.FullName
+                $es = Get-AuthenticodeSignature -LiteralPath $file
+                if ($es.Status -ne 'Valid') { throw "Signature on $file is $($es.Status): $($es.StatusMessage)" }
+                $microsoftConsole = $item.Name -eq 'OpenConsole.exe' -and $file -like '*\node_modules\node-pty\*' -and $es.SignerCertificate.Subject -like 'CN=Microsoft Corporation, O=Microsoft Corporation, *'
+                if (-not $microsoftConsole) {
+                  if ($es.SignerCertificate.Thumbprint -ne $env:SIGN_THUMBPRINT) { throw "Unexpected signer thumbprint $($es.SignerCertificate.Thumbprint) on $file, expected $env:SIGN_THUMBPRINT" }
+                  if ($es.SignerCertificate.Subject -notlike '*CN=Nicholas Moger*') { throw "Unexpected signer on ${file}: $($es.SignerCertificate.Subject)" }
+                }
+                if (-not $es.TimeStamperCertificate) { throw "The signature on $file carries no timestamp" }
+                Write-Host "Signed OK ($(if ($microsoftConsole) { 'Microsoft' } else { 'ours' })): $file"
               }
             }
           } elseif ($env:CHANNEL -ne 'dev') {
@@ -1058,6 +1085,55 @@ jobs:
           name: windows-msix
           path: dist/*.appx
           if-no-files-found: error
+
+  # ── Install the Windows installer, on x64 and on Windows on Arm ──
+  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the one
+  # installer carries an x64 app and an arm64 app. Before anything is
+  # published (`release` needs this job), it is installed silently on an x64
+  # runner and on a Windows on Arm runner, and
+  # scripts/ci/windows-install-check.mjs proves on each: every program,
+  # library and native module of the install is of that runner's machine
+  # type (or the one its path names), the app's helper says its version and
+  # passes its self-test, the installed program runs as that architecture
+  # with a terminal under the console it bundles, a database opened and the
+  # screenshot module loaded, and the app itself starts, says its version and
+  # architecture in app.log and opens its log database. The x64 entry is the
+  # x64 install path, unchanged. It needs no secret and writes nothing.
+  install-windows:
+    name: Install on ${{ matrix.os }} (${{ matrix.arch }})
+    needs: [build-windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the Windows installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: installer
+
+      - name: Install silently and check the install
+        env:
+          INSTALLER: installer/${{ needs.build-windows.outputs.installer }}
+          ARCH: ${{ matrix.arch }}
+        run: node scripts/ci/windows-install-check.mjs install --installer "$env:INSTALLER" --arch "$env:ARCH"
 
   # ── Build macOS app ──
   # From 2.1.3-beta.30 (plan C5) the macOS package carries every host row's
@@ -1439,7 +1515,9 @@ jobs:
   release:
     # dry_run stops here by construction: no tag, no release, no client impact.
     if: ${{ !inputs.dry_run }}
-    needs: [build-windows, build-macos, build-linux]
+    # install-windows (2.1.3-beta.30, plan L10.5): nothing is published until
+    # the installer has installed and started on x64 and on Windows on Arm.
+    needs: [build-windows, build-macos, build-linux, install-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

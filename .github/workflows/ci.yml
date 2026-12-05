@@ -94,6 +94,16 @@ on:
         type: boolean
         required: false
         default: false
+      windows_tests:
+        description: 'Run the Windows unit suite parts and the Windows build and native tests (test-windows-part, test-windows-build) on windows-2025 and windows-11-arm, and their required check, as a ci-run pull request does (plan 2.1.3-beta.30, step L10.7)'
+        type: boolean
+        required: false
+        default: false
+      windows_installer:
+        description: 'Build the release/* test installer (x64 and arm64 apps in one installer) with the helper jobs it needs, install it on windows-2025 and windows-11-arm, and run the update paths from 2.1.3-beta.29 (plan 2.1.3-beta.30, steps L10.5 and L10.6); nothing is published'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -601,6 +611,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -685,6 +696,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -785,6 +797,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: macos-latest
     timeout-minutes: 30
     permissions:
@@ -952,6 +965,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-11-arm
     timeout-minutes: 30
     permissions:
@@ -1003,6 +1017,7 @@ jobs:
       github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -1129,6 +1144,22 @@ jobs:
       - name: Verify the session helper is packaged (release/* branches only)
         run: npm run verify:helper
 
+      # The two-architecture installer's size beside 2.1.3-beta.29's, the last
+      # one-architecture one (plan question Q9: about double is accepted; fact
+      # F23), and each app folder's.
+      - name: Print the installer's size beside 2.1.3-beta.29's
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem dist -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer in dist, found $($exe.Count)" }
+          $old = 197430704
+          Write-Host ('installer size: {0} is {1} bytes; 2.1.3-beta.29 was {2} bytes; {3:N2} times' -f $exe[0].Name, $exe[0].Length, $old, ($exe[0].Length / $old))
+          foreach ($d in @('win-unpacked', 'win-arm64-unpacked')) {
+            $sum = (Get-ChildItem -LiteralPath "dist/$d" -Recurse -File | Measure-Object -Property Length -Sum).Sum
+            Write-Host ('app folder size: {0} is {1} bytes' -f $d, $sum)
+          }
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
@@ -1136,6 +1167,61 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 14
+
+  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the release/*
+  # test installer installed silently on x64 and on Windows on Arm, and checked
+  # as release.yml's install-windows checks a release before it is published
+  # (scripts/ci/windows-install-check.mjs: every file's machine type, the
+  # helper's version and self-test, a terminal under the bundled console, a
+  # database, the screenshot module, and the app's own start). Same condition
+  # as the installer job; a dispatch with `windows_installer` runs it too.
+  release-windows-install:
+    name: Install the test installer on ${{ matrix.os }} (${{ matrix.arch }})
+    needs: [release-windows-installer]
+    if: |
+      startsWith(github.head_ref, 'release/') &&
+      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Download the test installer
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      - name: Install silently and check the install
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
+          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)" }
+          node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The required check `Test (windows-2025)`, for the Windows suite jobs above
   # (`test-windows-part` and `test-windows-build`, not the release/* installer

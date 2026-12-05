@@ -836,6 +836,11 @@ if (!gotTheLock) {
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
       },
     })
+    // 2.1.3-beta.30 (plan step L10.5, planning #530): the one Windows installer
+    // carries an x64 app and an arm64 app, so the app says which build it is
+    // and the architecture it runs as. The release install job reads this
+    // line from app.log on the Windows on Arm runner, and a field log shows it.
+    try { logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
     // Beta builds default to verbose logging (lightweight async DEBUG lines ->
     // app.log) so field issues are captured. NEVER on stable. This enables only
     // the verbose level, NOT the per-event hot-path TRACE logs and NOT the heavy
