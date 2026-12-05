@@ -283,6 +283,12 @@ export const ROUTE_WHY = {
    *  (post-connect-shape.ts cmdCommandTakesTheLine). Named without the
    *  CLI's name: Claude Code's tab and Codex's read it alike. */
   windowsCmdLine: 'its post-connect command holds rem, if or for, or leaves a quote or bracket open, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview',
+  /** 2.1.3-beta.30 (lane L6's fix round, review MAJOR): any tab's
+   *  post-connect command that holds `%`, on a Windows machine whose ssh
+   *  shell is cmd.exe: the helper's cmd.exe wrappers expand the variable
+   *  that carries it once (session.ts CMD_TAKE_COMMAND), so a %NAME% in it
+   *  is not expanded, where the usual path's typed line expands it. */
+  windowsCmdPercent: 'its post-connect command holds %, and on a Windows machine whose ssh shell is cmd.exe the session helper runs it without expanding a %NAME% in it in this preview',
   /** 2.1.3-beta.26 (planning #486; D8, D14): a CLI tab's post-connect command
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
@@ -364,6 +370,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
   windowsPostCommandShell: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart',
   windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
+  windowsCmdPercent: 'write its config\'s post-connect command without %, or remove it, then Restart',
   windowsCmdLine: 'make its config\'s post-connect command one without rem, if or for, with its quotes and brackets closed, or remove it, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -480,6 +487,12 @@ export function routeSshTab(i: RouteInput): Route {
   // that takes the rest of that line with it would leave the CLI unstarted
   // with nothing said: it keeps the usual path.
   if (postCommand && !i.shellOnly && runsIn === 'cmd' && cmdCommandTakesTheLine(own)) return today('windowsCmdLine')
+  // Lane L6's fix round (review MAJOR): both cmd.exe wrappers run the
+  // command as `%AICC_POST_CONNECT%`, which cmd.exe expands once
+  // (session.ts CMD_TAKE_COMMAND), so a %NAME% inside it is never expanded,
+  // where the usual path's typed line expands it: a command that holds `%`
+  // keeps the usual path, for any tab.
+  if (postCommand && runsIn === 'cmd' && own.includes('%')) return today('windowsCmdPercent')
   // planning #488's review: the helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command. A tab with no usual path (Codex,

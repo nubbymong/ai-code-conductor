@@ -790,7 +790,8 @@ export const POST_CONNECT_CLI_WRAPPER = [
  *  post-connect command from POST_CONNECT_ENV and clears that variable,
  *  then runs the command as its line (`%AICC_POST_CONNECT%`, read once:
  *  cmd.exe reads its `&`, `|`, quotes, brackets and carets as it reads a
- *  typed line, and expands no `%NAME%` inside it again). */
+ *  typed line, and expands no `%NAME%` inside it again, so a command that
+ *  holds `%` keeps the usual path: route.ts `windowsCmdPercent`). */
 const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
 
 /**

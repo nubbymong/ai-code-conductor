@@ -300,4 +300,23 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'sudo true', sudoPassword: 'pw' } })).toEqual(helper(POSIX))
   })
+
+  // Lane L6's fix round (review MAJOR): cmd.exe expands the variable that
+  // carries the command once, so a %NAME% inside it is never expanded (run on
+  // a Windows PC's cmd.exe), where the usual path's typed line expands it.
+  it('cmd.exe: any tab\'s command that holds % keeps the usual path; PowerShell\'s and a POSIX machine\'s do not', () => {
+    for (const postCommand of ['set PATH=%PATH%;C:\\tools', 'cd %USERPROFILE%\\src', 'echo 100%']) {
+      expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ shellOnly: true, partner: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsCmdPercent, step: HELPER_ONLY_STEP.windowsCmdPercent })
+      expect(route({ machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS_PS))
+    }
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv/100%' } })).toEqual(helper(POSIX))
+    // A command with no % goes through the helper, as before.
+    expect(route({ ssh: { ...PLAIN, postCommand: 'set X=a & cd /d C:\\work' } })).toEqual(helper(WINDOWS))
+    expect(ROUTE_WHY.windowsCmdPercent).toBe('its post-connect command holds %, and on a Windows machine whose ssh shell is cmd.exe the session helper runs it without expanding a %NAME% in it in this preview')
+    expect(HELPER_ONLY_STEP.windowsCmdPercent).toBe('write its config\'s post-connect command without %, or remove it, then Restart')
+    for (const w of [ROUTE_WHY.windowsCmdPercent, HELPER_ONLY_STEP.windowsCmdPercent]) expect(w).toMatch(/^[\x20-\x7e]+$/)
+  })
 })
