@@ -95,7 +95,12 @@ describe('This computer\'s card', () => {
       return shown.textContent
     })
     const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    expect(facts).toEqual(['Windows 11x86-64', 'Helper 0.4.1', `Self-test passed ${time}`])
+    // 2.1.3-beta.30 (screens S3 and S4 v2, as approved): the architecture is
+    // plain quiet text after a dot, a fact of the line, not a chip.
+    expect(facts).toEqual(['Windows 11', 'x86-64', 'Helper 0.4.1', `Self-test passed ${time}`])
+    const arch = [...line.querySelectorAll('.machine-fact')][1] as HTMLElement
+    expect(arch.getAttribute('class')).toBe('machine-fact')
+    expect(arch.getAttribute('style')).toBeNull()
     expect(q('[data-testid="machines-self-test-result"]')?.title).toBe('Every check passed.')
     expect(q('[data-testid="machines-self-test-result"]')?.textContent).toMatch(/^Self-test passed .+\. Every check passed\.$/)
   })

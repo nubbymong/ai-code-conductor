@@ -7,7 +7,7 @@ import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useLaunchSessionAction } from '../hooks/useLaunchConfig'
 import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
 import {
-  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, ROW_CLASS, RowButton, RowDot, RowState, SessionColumns, SessionRow, SystemFact,
+  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, ROWS_LAST_PAD, ROW_CLASS, RowButton, RowDot, RowState, SessionList, SessionRow, SessionSection, SystemFact,
   machineCardStyle, useRowAccounts, type RowAccount,
 } from './MachineRows'
 import { LineButton, ListHeading, Segmented } from './rows/RowParts'
@@ -161,8 +161,9 @@ function AccountsFold({ summary, rows }: { summary: string; rows: React.ReactNod
 interface KeptLine { account?: RowAccount; facts: string[] }
 
 /** The sessions running on a machine (planning #518, sections 5 to 7):
- *  under "Running on <its name>", as session rows in columns. None: no
- *  heading and no sentence, the card is its head. */
+ *  under "Running on <its name>", as session rows of the shared grid, one
+ *  under another on the text edge (screens S3 and S4 v2). None: no heading
+ *  and no sentence, the card is its head. */
 function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd }: {
   machine: string
   rows: KeptRow[]
@@ -175,9 +176,9 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
   if (rows.length === 0) return null
   const heading = `Running on ${machine}`
   return (
-    <div className="mt-1">
-      <ListHeading level="h3" gutter={CARD_TEXT_EDGE} title={heading} count={rows.length} />
-      <SessionColumns label={heading} testId="remote-kept-sessions">
+    <SessionSection testId="remote-kept-section">
+      <ListHeading level="h3" gutter="" title={heading} count={rows.length} />
+      <SessionList label={heading} testId="remote-kept-sessions">
         {rows.map((r) => {
           const line = lineOf(r)
           const id = r.session.appSessionId
@@ -187,7 +188,6 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
               testId="remote-kept-session"
               idData={{ 'data-sid': r.session.sid }}
               label={r.label}
-              badgeTitle={`Session running on ${machine}`}
               state={{ ...keptState(r), testId: 'remote-kept-state' }}
               account={line.account}
               facts={line.facts}
@@ -219,8 +219,8 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
             />
           )
         })}
-      </SessionColumns>
-    </div>
+      </SessionList>
+    </SessionSection>
   )
 }
 
@@ -395,7 +395,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         </Pill>
       )
   return (
-    <li className={MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="remote-machine" data-did={m.did}>
+    // Screens S3 and S4 v2: a card that ends with its rows keeps 8 px under the last (its 40 px row holds the rest).
+    <li className={`${MACHINE_CARD_CLASS}${kept.length > 0 && !confirming ? ` ${ROWS_LAST_PAD}` : ''}`} style={machineCardStyle()} data-testid="remote-machine" data-did={m.did}>
       <MachineMark kind={m.kind} dim={down} />
       <MachineHead
         name={m.label}
@@ -409,7 +410,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
             <Facts>
               <SystemFact os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" archTestId="remote-machine-arch" />
               {m.board && <Fact data-testid="remote-machine-board">{m.board}</Fact>}
-              {m.shell && <Fact data-testid="remote-machine-shell">SSH shell {m.shell}</Fact>}
+              {m.shell && <Fact title="The shell its ssh server starts" data-testid="remote-machine-shell">SSH shell {m.shell}</Fact>}
               {down && m.lastSeen !== undefined && <Fact data-testid="remote-machine-seen">Last seen {seenText(m.lastSeen, now)}</Fact>}
             </Facts>
             <Facts>
@@ -419,7 +420,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
                 </Fact>
               )}
               {/* Section 9 item 7: its helper's version, as This computer's card says its own. */}
-              <Fact data-testid="remote-machine-helper">
+              <Fact title="The session helper on this machine" data-testid="remote-machine-helper">
                 <span>Helper <span style={down ? undefined : { color: 'var(--text-primary)' }}>{m.helperVersion}</span></span>
               </Fact>
               {state && (

@@ -101,6 +101,14 @@ afterEach(() => {
 })
 
 describe('S3: a Windows machine\'s card', () => {
+/** What is on screen: the text without what only a screen reader hears. */
+const shown = (el: Element | null) => {
+  if (!el) return ''
+  const c = el.cloneNode(true) as HTMLElement
+  c.querySelectorAll('.sr-only').forEach((n) => n.remove())
+  return text(c)
+}
+const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/)
   it('the address beside the name; one system line with the ssh shell; one line of what runs there; the kept line quiet', async () => {
     install(state({ machines: [windowsCard()] }))
     await mount()
@@ -124,7 +132,14 @@ describe('S3: a Windows machine\'s card', () => {
     const note = q('[data-testid="remote-machine-persistent"]', card)!
     expect(note.getAttribute('data-tone')).toBe('none')
     expect(text(note)).toBe(APPROVED.kept)
+    // The architecture is plain quiet text after a dot, a fact of the line: no chip.
+    const arch = q('[data-testid="remote-machine-arch"]', card)!
+    expect(classes(arch)).toEqual(['machine-fact'])
+    expect(arch.getAttribute('style')).toBeNull()
+    expect([...system.children].map(text)).toEqual(['Windows 11 24H2', 'arm64'])
     expect(note.querySelector('svg')).toBeNull()
+    expect(q('[data-testid="remote-machine-shell"]', card)!.title).toBe('The shell its ssh server starts')
+    expect(q('[data-testid="remote-machine-helper"]', card)!.title).toBe('The session helper on this machine')
     // No helper-route line on the card.
     expect(text(card)).not.toMatch(/helper route|through the helper here/i)
   })
