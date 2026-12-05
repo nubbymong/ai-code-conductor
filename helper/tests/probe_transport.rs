@@ -1060,6 +1060,53 @@ fn a_held_program_gets_the_ctrl_c_its_terminal_sends() {
     assert_ne!(field(&exit, "code").as_i64(), Some(0), "the program ran its 60 seconds to the end: {}", exit.to_json());
 }
 
+/// A launch on the holder's own environment (`envBase` and `pathFirst`,
+/// 2.1.3-beta.30 plan step L4.7, ADR-030 D10): a Windows host has no login
+/// shell to build a program's environment, so the holder lays the launch's
+/// variables over its own, which is the ssh logon's. The program gets what
+/// only the holder has (`AICC_HOLDER_ONLY`) and `SystemRoot`, which the
+/// launch does not name; the launch's own variable; a name the launch gives
+/// in another case in place of the holder's; and the launch's folders, in
+/// their order, in front of the holder's own Path.
+#[cfg(windows)]
+#[test]
+fn on_the_holders_own_environment_a_launch_gets_it_with_its_variables_over_it_and_its_folders_first_on_path() {
+    let _serial = one_at_a_time();
+    let store = Store::new("store-own-env");
+    let cmd = cmd_exe();
+    let root = std::env::var("SystemRoot").expect("SystemRoot is set");
+    // The holder's Path is this test's (hold --detach passes its own on);
+    // its first folder, cut short so a long one stays on one screen line.
+    let path = std::env::var("Path").expect("Path is set");
+    let first: String = path.split(';').next().unwrap_or("").chars().take(16).collect();
+    let over = "C:\\aicc-l47-over";
+    let line = format!("{cmd} /d /c echo holder:[%AICC_HOLDER_ONLY%] launch:[%AICC_LAUNCH_VALUE%] over:[%ComSpec%] root:[%SystemRoot%] & echo path:[%Path%]");
+    let launch = |id: u64| {
+        msg(
+            "term.launch",
+            id,
+            vec![
+                ("argv", Value::strs(&[cmd.as_str()])),
+                ("cwd", Value::Str(store.0.to_string_lossy().into_owned())),
+                ("env", Value::Obj(vec![("AICC_LAUNCH_VALUE".to_string(), Value::str("from-the-launch")), ("comspec".to_string(), Value::str(over))])),
+                ("cols", Value::uint(250)),
+                ("rows", Value::uint(24)),
+                ("line", Value::Str(line.clone())),
+                ("envBase", Value::str("own")),
+                ("pathFirst", Value::strs(&["C:\\aicc-l47-a", "C:\\aicc-l47-b"])),
+            ],
+        )
+    };
+    let (code, screen) = run_to_the_end(&store.0, "probe-0031", launch);
+    assert_eq!(code, Some(0), "{screen:?}");
+    assert!(screen.contains("holder:[from-the-holder]"), "the holder's own variable did not reach the program: {screen:?}");
+    assert!(screen.contains("launch:[from-the-launch]"), "the launch's variable did not reach the program: {screen:?}");
+    assert!(screen.contains(&format!("over:[{over}]")), "the launch's ComSpec, named in another case, did not take the holder's place: {screen:?}");
+    assert!(screen.contains(&format!("root:[{root}]")), "the holder's SystemRoot did not reach the program: {screen:?}");
+    let front = format!("path:[C:\\aicc-l47-a;C:\\aicc-l47-b;{first}");
+    assert!(screen.contains(&front), "Path does not start with the launch's folders, then the holder's own ({front:?}): {screen:?}");
+}
+
 /// Remove `path`, a folder or a junction: a junction as a link, never
 /// through to the folder it points at. Gone already is fine.
 #[cfg(windows)]
