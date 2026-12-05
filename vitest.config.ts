@@ -87,9 +87,26 @@ export default defineConfig({
     // naming the module (the app's Microsoft.PowerShell.Utility\New-Object),
     // under 2s. The real-rights tests' own reads no longer do that (run
     // 47530801883: owner-only-folders-real.test.ts 85s there, was 1173s),
-    // but secret-ref-shell-parse.test.ts must: 106s there against 22s on
-    // windows-2025, single cases up to 33s. With 120s every other case passed
-    // there in run 47524548245. The budget measures the runner, not the code.
+    // but other suites must start such lines, and on Windows on Arm these
+    // cases, which set no timeout of their own, took over 30s in run
+    // 47531909140 (the lane's tip; times from its parts' logs):
+    //   secret-ref-shell-parse.test.ts: "an escaped quote elsewhere on the
+    //     line" 31.6s, "a token just outside a closed quote" 30.7s (and "a
+    //     single-quoted token" 29.5s); the file 107s, against 22s on
+    //     windows-2025;
+    //   spawn-claude-launcher-lookup-powershell-2.test.ts: "Windows
+    //     PowerShell 5.1, an exact resume, the lookup setting removed: the
+    //     system node runs" 30.7s;
+    //   spawn-claude-launcher-lookup-powershell-3.test.ts: "Windows
+    //     PowerShell 5.1, the resume list with no node.exe found, the lookup
+    //     setting removed: the system node runs" 30.7s.
+    // Close below 30s there: spawn-claude-launcher-lookup-powershell.test.ts
+    // (26.9s) and -4 (24.3s). Slower cases with a timeout of their own do
+    // not lean on this budget: spawn-claude-user-args-powershell.test.ts
+    // (94.1s; 600s of its own), spawn-claude-picker-node-powershell.test.ts
+    // (32.0s; 180s of its own) and spawn-claude-agents-powershell.test.ts
+    // (180s of its own). Re-read those before narrowing this budget. It
+    // measures the runner, not the code.
     testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,
     alias: {
       // Allow renderer store tests to import from src/renderer
