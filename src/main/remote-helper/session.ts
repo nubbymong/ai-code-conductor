@@ -130,7 +130,7 @@ import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
-import { hostFlavour, hostHelperOs, hostPathIsAbsolute } from './host-flavour'
+import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
@@ -1125,6 +1125,39 @@ export interface RemoteSessionOptions {
    *  CLI is launched again, never shown as it ran. Absent: a session kept
    *  for the tab is attached to, as before. */
   replaceKept?: boolean
+  /** 2.1.3-beta.30 (plan step L6.6): told the job reading of a Windows hold
+   *  that disagrees with the machine's record (jobReadingChange), so the
+   *  record can be corrected. Absent: the tab's note and the log say it. */
+  onJobReading?: (reading: WindowsJobReading) => void
+}
+
+/** 2.1.3-beta.30 (plan step L6.6): the job reading a Windows hold's exec
+ *  wrote on its standard error, from its last `AICC-JOB inside|outside`
+ *  line (helper detach.rs job_line), as a record keeps it: `left` (the
+ *  holder left the ssh logon's job: `outside`) or `stayed` (`inside`).
+ *  Undefined when none came: a hold that failed writes none, and an
+ *  anchored one's may come after its record (its exec stays open). */
+export function holdJobReading(stderr: string): WindowsJobReading | undefined {
+  let reading: WindowsJobReading | undefined
+  for (const line of stderr.split(/\r?\n/)) {
+    if (line === 'AICC-JOB outside') reading = 'left'
+    else if (line === 'AICC-JOB inside') reading = 'stayed'
+  }
+  return reading
+}
+
+/** 2.1.3-beta.30 (plan step L6.6): a Windows hold whose own job reading
+ *  disagrees with the one its machine's record keeps (from its last Check),
+ *  by which the tab's route was chosen (machines.ts logoutCleanUp: a record
+ *  with no reading reads as `stayed`): the reading, and why the start ends.
+ *  Null on a POSIX machine (no job), with no reading, or the same one. */
+export function jobReadingChange(m: Pick<RemoteMachineRecord, 'flavour' | 'host' | 'jobReading'>, stderr: string): { reading: WindowsJobReading; why: string } | null {
+  if (hostFlavour(m) !== 'windows') return null
+  const reading = holdJobReading(stderr)
+  if (reading === undefined || reading === (m.jobReading === 'left' ? 'left' : 'stayed')) return null
+  const now = reading === 'left' ? 'outlives the connection that started it' : 'ends with the connection that started it'
+  const then = m.jobReading === undefined ? 'did not read that' : reading === 'left' ? 'read that it does not' : 'read that it outlives it'
+  return { reading, why: `the session helper on ${m.host} reads that a session there now ${now}, where its last Check ${then}, so the session started for this tab was ended` }
 }
 
 /** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
@@ -1901,6 +1934,19 @@ export class RemoteDriver implements HelperPtyDriver {
       if (untilEnded(held) !== (this.o.kind === 'until-ended')) {
         await this.endHolder(held)
         this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`)
+      }
+      // 2.1.3-beta.30 (plan step L6.6): a Windows hold's own job reading
+      // against the record's, by which this tab's route was chosen. One that
+      // disagrees chose the wrong shape (a session kept that ends with its
+      // exec, or one anchored that needs no anchor): the holder is ended, the
+      // start ends with Press Check (the note's step), and the app is told
+      // the reading, to correct the record.
+      const changed = jobReadingChange(this.o.machine, r.stderr)
+      if (changed) {
+        await this.endHolder(held)
+        this.o.log(`[remote-helper] ${sid}: the job reading of its hold on ${host} is ${changed.reading}, not the record's (${this.o.machine.jobReading ?? 'none'})`)
+        try { this.o.onJobReading?.(changed.reading) } catch { /* the app's own */ }
+        this.failWith(changed.why)
       }
       return { record: held, attach: false }
     }
