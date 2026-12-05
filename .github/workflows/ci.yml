@@ -3417,8 +3417,12 @@ jobs:
       # Persistent tab there is held, not kept. The account gets a new
       # password of the run's, masked, set through chpasswd's standard input
       # and kept in a 0600 file whose path, never the password, the spec is
-      # given; the keyring's own password is made the same way. The
-      # unpackaged app reads the leg's helper, its manifest and its own helper
+      # given; the keyring's own password is made the same way. The keyring
+      # and the D-Bus session get a runtime folder of the run's (0700): the
+      # logind check ended the account's last session, and logind took
+      # /run/user/<uid> away with it, so a keyring there makes no control
+      # socket and Electron falls back to its basic text store (second
+      # dispatch). The unpackaged app reads the leg's helper, its manifest and its own helper
       # (the askpass) beside out/main, where the build step puts them. What it
       # cannot reach: the Windows app machine (its run waits for lane L6), a
       # packaged app (the release dry run), a real Claude Code turn (the
@@ -3474,6 +3478,7 @@ jobs:
           echo "::add-mask::$KP"
           printf '%s' "$KP" > "$D/keyring"
           unset PW KP
+          mkdir -p "$D/xdg"
 
       - name: Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)
         if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
@@ -3485,6 +3490,7 @@ jobs:
           REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
           REMOTE_APP_SECRET_SERVICE: gnome-keyring
           REMOTE_APP_KEYRING_FILE: ${{ runner.temp }}/app-e2e/keyring
+          XDG_RUNTIME_DIR: ${{ runner.temp }}/app-e2e/xdg
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
         run: |
           xvfb-run -a --server-args="-screen 0 1920x1080x24" dbus-run-session -- sh -c 'eval "$(gnome-keyring-daemon --unlock --components=secrets < "$REMOTE_APP_KEYRING_FILE")"; eval "$(gnome-keyring-daemon --start --components=secrets)"; export GNOME_KEYRING_CONTROL; export XDG_CURRENT_DESKTOP=GNOME; exec npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json'
@@ -4080,7 +4086,9 @@ jobs:
       # runs its own), its host key known here (ssh-keyscan). It signs in a
       # throwaway account of the run's (REMOTE_PASSWORD_USER), made here with
       # dscl: the runner's own account holds a secure token, so its password
-      # is not set without the old one (dscl: eDSAuthFailed). That account's
+      # is not set without the old one (dscl: eDSAuthFailed). Its login PATH
+      # gets the fake CLI as claude, as the runner's does, so its Check finds
+      # one (second dispatch: "Neither ... was found"). That account's
       # password is a new random one of the run's, masked, kept in a 0600
       # file whose path, never the password, the check is given, and set with
       # dscl reading its commands from standard input (never an argument),
@@ -4159,6 +4167,11 @@ jobs:
           sudo mkdir -p "/Users/$u"
           sudo chown "$uid:20" "/Users/$u"
           sudo chmod 755 "/Users/$u"
+          node_dir=$(dirname "$(command -v node)")
+          sudo install -d -o "$u" -g staff -m 755 "/Users/$u/aicc-e2e-bin"
+          sudo install -o "$u" -g staff -m 755 helper/target/remote-helper-e2e/aicc-fake-cli "/Users/$u/aicc-e2e-bin/claude"
+          { echo 'if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; elif [ -x /usr/local/bin/brew ]; then eval "$(/usr/local/bin/brew shellenv)"; fi'; printf 'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\n' "$node_dir"; } | sudo tee "/Users/$u/.zprofile" >/dev/null
+          sudo chown "$u:staff" "/Users/$u/.zprofile"
           if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then sudo dseditgroup -o edit -a "$u" -t user com.apple.access_ssh; fi
           sudo dscacheutil -flushcache
           ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q

@@ -2184,7 +2184,11 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       expect(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(`${OUT_DIR}/playwright-app.json`)
     }
     expect(Object.keys(macRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
-    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
+    // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
+    // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
+    expect(linuxRun.env?.XDG_RUNTIME_DIR).toBe('${{ runner.temp }}/app-e2e/xdg')
+    expect(linesOf(step('Give the account a password of the run\'s for the app machine check'))).toContain('mkdir -p "$D/xdg"')
     // On Linux: on a virtual display, in a D-Bus session of its own with a GNOME keyring unlocked from the keyring file (fact F21's recipe), Electron told it is on GNOME.
     const linux = String(linuxRun.run).trim()
     expect(linux.startsWith('xvfb-run -a --server-args="-screen 0 1920x1080x24" dbus-run-session -- sh -c \'')).toBe(true)
@@ -2260,6 +2264,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const l of ['sudo dscl . -create "/Users/$u"', 'sudo dscl . -create "/Users/$u" UniqueID "$uid"', 'sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"', 'sudo chown "$uid:20" "/Users/$u"']) expect(lines, l).toContain(l)
     expect(lines.indexOf('sudo dscl . -create "/Users/$u"')).toBeLessThan(lines.findIndex((l) => l.startsWith('printf \'passwd /Users/%s')))
     expect(lines.join('\n')).not.toMatch(/\$me\b|whoami/)
+    // Its login PATH has the fake CLI as claude, as the runner's has (second dispatch: its Check found no CLI).
+    expect(lines).toContain('sudo install -o "$u" -g staff -m 755 helper/target/remote-helper-e2e/aicc-fake-cli "/Users/$u/aicc-e2e-bin/claude"')
+    expect(lines.some((l) => l.includes('printf \'export PATH="$HOME/aicc-e2e-bin:%s:$PATH"\\n\' "$node_dir"; } | sudo tee "/Users/$u/.zprofile" >/dev/null'))).toBe(true)
+    expect(lines).toContain('sudo chown "$u:staff" "/Users/$u/.zprofile"')
     // The passphrase key, as the Linux step makes it, its alias on this job's key sshd's port.
     const linux = linesOf(step('Provision a password sshd beside it'))
     for (const l of linux.filter((x) => /passphrase/.test(x) && !x.startsWith('printf \'Host aicc-passphrase'))) expect(lines, l).toContain(l)
@@ -2305,7 +2313,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
-      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE'].includes(x))) expect(spec, k).toContain(k)
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
     }
     expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")

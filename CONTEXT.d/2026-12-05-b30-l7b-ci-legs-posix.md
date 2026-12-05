@@ -40,7 +40,11 @@ and CI only: no file under src/ changed. Every job here stays dispatch-only (inp
   a throwaway account the step makes with dscl (REMOTE_PASSWORD_USER): the runner's own
   account holds a secure token, so the first dispatch's dscl could not set its password
   without the old one (eDSAuthFailed). The check reads that account's device folder as that
-  account (sudo -n -H -u), there before Remove and gone after.
+  account (sudo -n -H -u), there before Remove and gone after. Its login PATH gets the fake
+  CLI as claude, as the runner account's does, so its Check finds one. On Linux the keyring
+  and its D-Bus session run with a runtime folder of the run's (XDG_RUNTIME_DIR, 0700): the
+  logind check ends the account's last session and logind takes /run/user/<uid> with it, and
+  the second dispatch's keyring, with no control socket there, left Electron on basic_text.
 - The first dispatch also found the Allow Multi Spawn page (a boot gate shown once to a start
   with saved configs) covering the app, so E1's click never landed; the spec now marks it as
   offered in its seed, and closes the app as every isolated app is closed.
