@@ -6,8 +6,11 @@
  * record before this beta (no flavour) the answer is the Unix rules, as
  * before; a Windows record gets the Windows rules.
  *
- * - The source: no `'unix'` literal is left in src/main/remote-helper but
- *   host-flavour.ts's own, and each of the six places calls hostHelperOs.
+ * - The source: none of the call shapes W7 removed is left in
+ *   src/main/remote-helper (a protocol reader or launch check handed `'unix'`,
+ *   or `os: 'unix'`), and each of the six places calls hostHelperOs. A later
+ *   lane may still compare a record's answer with `'unix'`, or quote the word
+ *   in a comment: only those shapes are refused.
  * - One of them run (kept.ts listKept): a POSIX record reads a listing whose
  *   holders answer on Unix sockets, as before; a Windows record refuses that
  *   listing and reads one whose holders answer on named pipes.
@@ -24,11 +27,46 @@ import { FakeSsh } from './fake-ssh'
 const DIR = resolve(__dirname, '..', '..', '..', 'src', 'main', 'remote-helper')
 const read = (name: string) => readFileSync(join(DIR, name), 'utf8')
 
+/** The lines of `text` that hand the Unix rules to the protocol by name, the shapes W7 removed: a reader or the
+ *  launch check called with `'unix'` as its last argument (`readListing(line, 'unix')`), or `os: 'unix'`. Comment
+ *  lines, and a comparison such as `hostHelperOs(m) === 'unix'`, are not those shapes. */
+function unixByName(text: string): number[] {
+  const hits: number[] = []
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (/^\s*(\/\/|\/\*|\*)/.test(line)) return
+    if (/\b(?:readListing|readRecord|checkLaunch)\(.*,\s*'unix'\s*\)/.test(line) || /\bos:\s*'unix'/.test(line)) hits.push(i + 1)
+  })
+  return hits
+}
+
+describe('unixByName, the shapes the source guard refuses', () => {
+  it('flags each call shape the six places had before this beta', () => {
+    for (const line of [
+      "held = line ? readRecord(JSON.parse(line), 'unix') : null",
+      "const listing = line ? readListing(line, 'unix') : null",
+      "        os: 'unix',",
+      "const problem = checkLaunch(spec, 'unix')",
+      "readListing(line,'unix' )",
+    ]) expect(unixByName(line), line).toEqual([1])
+  })
+
+  it('leaves a comparison with the word, a comment that quotes it, and the answer of hostHelperOs alone', () => {
+    for (const line of [
+      "if (hostHelperOs(m) === 'unix') return",
+      "const rules: 'unix' | 'windows' = hostHelperOs(m)",
+      "  // readListing(line, 'unix') was the call before W7",
+      "   * a Windows record: os: 'unix' is not its protocol",
+      "/* readRecord(x, 'unix') */",
+      "readListing(line, hostHelperOs(m))",
+    ]) expect(unixByName(line), line).toEqual([])
+  })
+})
+
 describe('the protocol\'s rules on a machine come from its record', () => {
-  it('no \'unix\' literal is left in src/main/remote-helper but host-flavour.ts\'s own', () => {
+  it('no reader or launch check in src/main/remote-helper is handed \'unix\' by name any more', () => {
     const found: string[] = []
     for (const f of readdirSync(DIR).filter((n) => n.endsWith('.ts'))) {
-      read(f).split(/\r?\n/).forEach((line, i) => { if (line.includes("'unix'") && f !== 'host-flavour.ts') found.push(`${f}:${i + 1}`) })
+      for (const n of unixByName(read(f))) found.push(`${f}:${n}`)
     }
     expect(found).toEqual([])
     expect(read('host-flavour.ts')).toContain("'unix'")
