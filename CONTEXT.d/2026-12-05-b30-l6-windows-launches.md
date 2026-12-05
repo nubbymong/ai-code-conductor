@@ -177,12 +177,19 @@ Wording check for plan screen S5 (new sentences, none in the approved mockup):
     as a single-quoted literal, with no shell in between;
   - Claude Code's status line and hook commands on a Windows machine (L6.3, hand-off 2):
     `claudeRemoteHookLauncher` picks Git for Windows' bash for a drive path, and
-    `hooks/helper-hook-commands.ts` builds the command text the session's settings carry.
+    `hooks/helper-hook-commands.ts` builds the command text the session's settings carry;
+  - the record's `local` folder (fix round, F10): a value the host reported, now the prefix of
+    the helper, store and session paths in `--settings`, `--mcp-config`, the MCP command and
+    the status line and hook commands. It is read back from the record only as an absolute
+    Windows path (`machines.ts hostPath`), and a path that `helperStatusCommand` cannot give
+    its launcher safely is still refused there (null, so the session keeps the hooks gateway).
   The post-connect command is the user's own and runs by design; what must hold is that
   nothing else on the line is read as a command.
 - Item 1, which table builds an exec's command (hand-off 1): every exec of a tab, the kept
-  list, the host reads and (fix round) the accounts read, the account folder's write and the
-  sign-outs now take the machine's script host (`kept.ts scriptHostOf`) and `launchHash(m)`.
+  list, the host reads and (fix round) the accounts read, the account folder's write, the
+  sign-outs and the Check's model read of the second CLI (`cliread`, refused before any exec on
+  a Windows machine until L8.2) now take the machine's script host (`kept.ts scriptHostOf`)
+  and `launchHash(m)`.
   What must hold: a Windows record never runs the sh text, a script the Windows table lacks is
   refused before any exec, and a POSIX record runs as before. A Windows CLI launch is refused
   before it starts (`windowsStartGap`) while the table lacks `reads` or `files`.
@@ -310,3 +317,7 @@ ADR-009 notes for #320, this round:
   (its wrapper travels in `AICC_POST_CONNECT_WRAPPER`). Attack: the Git Bash reader that keeps
   a command off the helper, MSYS's `//` and `/` rewriting it models, and whether any value
   reaches Git Bash's command line.
+- (6) Items 1 and 2 of the list above each gained one entry for this round's changes: the
+  record's `local` prefix (item 2: a host-reported value, read back strictly with `hostPath`,
+  `helperStatusCommand`'s refusal still applying) and the Check's `cliread` exec (item 1: it
+  takes `scriptHostOf`).
