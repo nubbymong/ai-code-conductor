@@ -551,15 +551,28 @@ export function windowsCommandOpensShell(command: string, shell: WindowsPostConn
  * CLI's start. cmd.exe reads `rem` and a `:` label to the line's end, `if`
  * and `for` take what follows into their own command, a double quote left
  * open quotes the rest, an unclosed bracket groups it, a `)` closing nothing
- * ends the line, and a line ending in `&`, `|` or `^` joins the next part to
- * it. A reading of the text, as the readers above are.
+ * ends the line, a line end ends it, and a line ending in `&`, `|` or `^`
+ * joins the next part to it. Lane L6's fix round (review MINOR): so does a
+ * line cmd.exe refuses whole ("& was unexpected at this time.", run on a
+ * Windows PC's cmd.exe), which starts nothing after it: an empty command
+ * before an `&` or `|` (`cd x & & y`, a leading `&`), and a `<` or `>` with
+ * no file after it (`echo hi >`); `>&1` names a stream, not a file. A
+ * reading of the text, as the readers above are.
  */
 export function cmdCommandTakesTheLine(command: string): boolean {
   let depth = 0
   let quoted = false
   let start = true
   let word = ''
+  // Whether the command since the last `&` or `|` holds anything, and
+  // whether an `&` or `|` waits for a command after it.
+  let content = false
+  let pending = false
   const first = (w: string): boolean => /^(?:rem|if|for)$/i.test(w) || w.startsWith(':')
+  const hold = (): void => {
+    content = true
+    pending = false
+  }
   for (let i = 0; i < command.length; i++) {
     const c = command[i]
     if (quoted) {
@@ -570,16 +583,47 @@ export function cmdCommandTakesTheLine(command: string): boolean {
       if (i + 1 >= command.length) return true
       i++
       if (start) word += command[i]
+      hold()
       continue
     }
     if (c === '"') {
       quoted = true
       if (start && first(word)) return true
       start = false
+      hold()
       continue
     }
     if (c === '\n' || c === '\r') return true
-    if (c === '&' || c === '|' || c === '(' || c === ')') {
+    if (c === '<' || c === '>') {
+      if (start && word !== '') {
+        if (first(word)) return true
+        start = false
+      }
+      let j = i + 1
+      if (c === '>' && command[j] === '>') j++
+      // `>&1`, `<&0`: a stream by its number.
+      if (command[j] === '&' && /[0-9]/.test(command[j + 1] ?? '')) {
+        i = j + 1
+        hold()
+        continue
+      }
+      while (command[j] === ' ' || command[j] === '\t') j++
+      if (j >= command.length || '&|<>)'.includes(command[j])) return true
+      i = j - 1
+      hold()
+      continue
+    }
+    if (c === '&' || c === '|') {
+      if (start && first(word)) return true
+      if (!content) return true
+      if (command[i + 1] === c) i++
+      start = true
+      word = ''
+      content = false
+      pending = true
+      continue
+    }
+    if (c === '(' || c === ')') {
       if (start && first(word)) return true
       if (c === '(') depth++
       if (c === ')' && --depth < 0) return true
@@ -595,8 +639,9 @@ export function cmdCommandTakesTheLine(command: string): boolean {
       continue
     }
     if (start) word += c
+    hold()
   }
   if (quoted || depth !== 0) return true
   if (start && first(word)) return true
-  return /[&|]\s*$/.test(command)
+  return pending
 }

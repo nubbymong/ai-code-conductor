@@ -281,8 +281,10 @@ export const ROUTE_WHY = {
    *  a Windows machine whose ssh shell is cmd.exe, which cmd.exe would let
    *  take the CLI's start, on the same line after it, with it
    *  (post-connect-shape.ts cmdCommandTakesTheLine). Named without the
-   *  CLI's name: Claude Code's tab and Codex's read it alike. */
-  windowsCmdLine: 'its post-connect command holds rem, if or for, or leaves a quote or bracket open, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview',
+   *  CLI's name: Claude Code's tab and Codex's read it alike. Lane L6's
+   *  fix round (review MINOR): its words name everything that reader reads,
+   *  with the lines cmd.exe refuses whole. */
+  windowsCmdLine: 'its post-connect command holds rem, if, for, a label or a line end, leaves a quote, a bracket or the line open, closes a bracket it did not open, or has an empty command or a redirection with no file, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview',
   /** 2.1.3-beta.30 (lane L6's fix round, review MAJOR): any tab's
    *  post-connect command that holds `%`, on a Windows machine whose ssh
    *  shell is cmd.exe: the helper's cmd.exe wrappers expand the variable
@@ -371,7 +373,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   windowsPostCommandShell: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or Windows PowerShell and press Check on the Machines page, then Restart',
   windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
   windowsCmdPercent: 'write its config\'s post-connect command without %, or remove it, then Restart',
-  windowsCmdLine: 'make its config\'s post-connect command one without rem, if or for, with its quotes and brackets closed, or remove it, then Restart',
+  windowsCmdLine: 'make its config\'s post-connect command one line without rem, if, for or a label, with its quotes and brackets closed and each command and redirection whole, or remove it, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',

@@ -274,14 +274,16 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   })
 
   it('cmd.exe: a CLI tab\'s command that would take the CLI\'s start keeps the usual path; a Terminal only tab\'s and PowerShell\'s do not', () => {
-    for (const postCommand of ['rem x', 'if exist venv call venv\\Scripts\\activate.bat', 'echo "open']) {
+    for (const postCommand of ['rem x', 'if exist venv call venv\\Scripts\\activate.bat', 'echo "open', ':label', 'echo a)', 'cd x &', 'echo hi >', 'cd x & & echo b']) {
       expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdLine })
       expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsCmdLine, step: HELPER_ONLY_STEP.windowsCmdLine })
       expect(route({ shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS))
       expect(route({ machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS_PS))
     }
-    expect(ROUTE_WHY.windowsCmdLine).toBe('its post-connect command holds rem, if or for, or leaves a quote or bracket open, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview')
-    expect(HELPER_ONLY_STEP.windowsCmdLine).toBe('make its config\'s post-connect command one without rem, if or for, with its quotes and brackets closed, or remove it, then Restart')
+    // Lane L6's fix round (review MINOR): the words name everything the reader reads.
+    expect(ROUTE_WHY.windowsCmdLine).toBe('its post-connect command holds rem, if, for, a label or a line end, leaves a quote, a bracket or the line open, closes a bracket it did not open, or has an empty command or a redirection with no file, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview')
+    expect(HELPER_ONLY_STEP.windowsCmdLine).toBe('make its config\'s post-connect command one line without rem, if, for or a label, with its quotes and brackets closed and each command and redirection whole, or remove it, then Restart')
+    for (const w of [ROUTE_WHY.windowsCmdLine, HELPER_ONLY_STEP.windowsCmdLine]) expect(w).toMatch(/^[\x20-\x7e]+$/)
   })
 
   it('a saved sudo password with a post-connect command of its own keeps the usual path on a Windows machine, whether or not the command names sudo', () => {

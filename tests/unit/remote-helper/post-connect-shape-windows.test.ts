@@ -92,4 +92,19 @@ describe('cmdCommandTakesTheLine: what cmd.exe would let take the CLI\'s start w
       expect(cmdCommandTakesTheLine(c), JSON.stringify(c)).toBe(false)
     }
   })
+
+  // Lane L6's fix round (review MINOR): a line cmd.exe refuses whole ("&
+  // was unexpected at this time.", run on a Windows PC's cmd.exe through the
+  // app's own CLI line) starts nothing after it.
+  it('takes it: an empty command before an & or |, and a < or > with no file after it', () => {
+    for (const c of ['cd x & & echo b', '& echo b', 'echo a | | echo b', 'cd x &&& y', 'a & ; & b', '( & echo b)', 'echo hi >', 'echo hi > & echo b', 'echo hi 2>', 'echo a <', 'echo a >> ', 'echo a > | more', '(echo a >)', 'echo a > > b', 'rem>nul', 'if>x']) {
+      expect(cmdCommandTakesTheLine(c), JSON.stringify(c)).toBe(true)
+    }
+  })
+
+  it('keeps it: redirections with a file or a stream, a whole && or ||, and an escaped & at the end', () => {
+    for (const c of ['echo ok >nul & echo b', 'echo a 2>&1', 'echo a>x', 'echo a >> "C:\\logs\\a b.txt"', 'dir 2>nul || echo none', 'sort <in.txt', 'echo a 1>&2', 'cd x && echo b', 'echo ^&', 'echo a & (echo b)', 'echo () & echo b']) {
+      expect(cmdCommandTakesTheLine(c), JSON.stringify(c)).toBe(false)
+    }
+  })
 })
