@@ -4552,6 +4552,63 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Step L7.8, for #530's last acceptance line (windows-arm64 only): the
+      # x64 helper built on Windows on Arm, its image an x64 one (the PE
+      # header's machine 0x8664), and its version and self-test run there
+      # under emulation, each to exit 0 (fact F12's third part, now a gate).
+      - name: Build the x64 helper on Windows on Arm and run its version and self-test under emulation
+        if: ${{ !cancelled() && matrix.leg == 'windows-arm64' }}
+        shell: bash
+        working-directory: helper
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --locked --bin aicc-helper --target x86_64-pc-windows-msvc
+          x=target/x86_64-pc-windows-msvc/debug/aicc-helper.exe
+          set +e
+          v=$("$x" version 2>&1); vs=$?
+          t=$("$x" selftest 2>&1); ts=$?
+          set -e
+          X="$x" VS="$vs" V="$v" TS="$ts" T="$t" node -e 'const b=require("fs").readFileSync(process.env.X);const m=b.readUInt16LE(b.readUInt32LE(60)+4);const r={machine:"0x"+m.toString(16),runner:process.env.PROCESSOR_ARCHITECTURE,versionExit:+process.env.VS,version:process.env.V,selftestExit:+process.env.TS,selftest:process.env.T};require("fs").writeFileSync(process.env.REMOTE_HELPER_OUT+"/x64-helper-under-emulation.json",JSON.stringify(r,null,2));console.log(JSON.stringify(r));if(m!==0x8664||r.versionExit!==0||r.selftestExit!==0)process.exit(1)'
+
+      # Step L7.8's second run (windows-arm64 only): x64 Node, under
+      # emulation, as the app side. The app's packages installed under it (its
+      # own platform packages), then the live file's x64 Node round: E1 and
+      # E2 under cmd.exe, then E7, with readings of its own.
+      - name: Set up x64 Node beside the arm64 one (step L7.8)
+        if: ${{ !cancelled() && matrix.leg == 'windows-arm64' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          architecture: x64
+
+      - name: Install the app's packages under x64 Node (step L7.8)
+        if: ${{ !cancelled() && matrix.leg == 'windows-arm64' }}
+        shell: pwsh
+        run: |
+          node -p '"node " + process.version + " " + process.arch'
+          npm ci --ignore-scripts
+
+      - name: Run the Windows host live file's x64 Node round (step L7.8)
+        if: ${{ !cancelled() && matrix.leg == 'windows-arm64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_HELPER_FAKE_CLI_DIR: C:\aicc-e2e\bin
+          REMOTE_WINDOWS_ROUND: x64-node
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host-x64-node.json"
+
+      - name: Fail the x64 Node round when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-arm64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host-x64-node.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       - name: Keep the sshd log beside the readings
         if: always()
         shell: pwsh
@@ -4593,6 +4650,14 @@ jobs:
             if ($r.scenarios) { foreach ($p in $r.scenarios.PSObject.Properties) { $lines += "- $($p.Name) passed in: $($p.Value -join ', ')" } }
             foreach ($n in $r.notRunYet) { $lines += "- $n" }
           } else { $lines += '- no live file readings: the Windows host live file did not run to its end' }
+          $x64 = Join-Path $env:REMOTE_HELPER_OUT 'windows-host-readings-x64-node.json'
+          if (Test-Path -LiteralPath $x64) {
+            $r = Get-Content -Raw -LiteralPath $x64 | ConvertFrom-Json
+            $lines += "- x64 Node round: node $($r.node.version) $($r.node.arch)"
+            if ($r.scenarios) { foreach ($p in $r.scenarios.PSObject.Properties) { $lines += "- x64 Node round: $($p.Name) passed in: $($p.Value -join ', ')" } }
+          }
+          $emu = Join-Path $env:REMOTE_HELPER_OUT 'x64-helper-under-emulation.json'
+          if (Test-Path -LiteralPath $emu) { $lines += "- the x64 helper under emulation: $(Get-Content -Raw -LiteralPath $emu | ConvertFrom-Json | ConvertTo-Json -Compress)" }
           $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload the two programs and the readings

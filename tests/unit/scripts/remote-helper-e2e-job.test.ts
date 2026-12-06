@@ -1856,8 +1856,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(setup.shell).toBe('powershell')
     expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW")
     expect(setup.env).toEqual({ REMOTE_HELPER_OUT: WIN_OUT })
-    // No helper is connected in this part: the one live file is the legs' own (step L7.3).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file'])
+    // The one live file is the legs' own (step L7.3), run again on windows-arm64 under x64 Node (step L7.8).
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', "Run the Windows host live file's x64 Node round (step L7.8)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -1890,6 +1890,36 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     for (const id of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E11', 'E12']) expect(file).toContain(`{ id: '${id}', what: `)
     // The summary names each scenario not run yet, from the file's readings.
     expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings.json'")
+  })
+
+  it('runs step L7.8 on the windows-arm64 entry only: the x64 helper under emulation as a gate, then the live file\'s x64 Node round', () => {
+    const arm = "${{ !cancelled() && matrix.leg == 'windows-arm64' }}"
+    const order = ['Fail the Windows host live file', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', 'Keep the sshd log']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    for (const n of order.slice(1, -1)) expect(winStep(n).if, n).toBe(arm)
+    const emu = winStep('Build the x64 helper on Windows on Arm')
+    expect(emu.shell).toBe('bash')
+    expect(emu['working-directory']).toBe('helper')
+    const run = String(emu.run)
+    expect(run).toContain('set -euo pipefail')
+    expect(run).toContain('cargo build --locked --bin aicc-helper --target x86_64-pc-windows-msvc')
+    // A gate: an image that is not x64, or a version or self-test that does not exit 0, fails the step.
+    expect(run).toContain('if(m!==0x8664||r.versionExit!==0||r.selftestExit!==0)process.exit(1)')
+    expect(run).toContain('x64-helper-under-emulation.json')
+    expect(winStep('Set up x64 Node beside the arm64 one').with).toEqual({ 'node-version': '24', architecture: 'x64' })
+    expect(String(winStep("Install the app's packages under x64 Node").run)).toContain('npm ci --ignore-scripts')
+    const x64 = winStep("Run the Windows host live file's x64 Node round")
+    expect(x64.env).toEqual({ ...winStep('Run the Windows host live file').env, REMOTE_WINDOWS_ROUND: 'x64-node' })
+    expect(String(x64.run)).toContain('tests/live/remote-windows-host.live.ts --retry=0')
+    expect(String(x64.run)).toContain('vitest-windows-host-x64-node.json')
+    expect(winStep('Fail the x64 Node round').env).toEqual({ REPORT: `${WIN_OUT}/vitest-windows-host-x64-node.json` })
+    expect(String(winStep('Fail the x64 Node round').run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    // The file refuses that round anywhere but under x64 Node on the windows-arm64 leg.
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain("const X64_NODE_ROUND = process.env.REMOTE_WINDOWS_ROUND === 'x64-node'")
+    expect(file).toContain("if (X64_NODE_ROUND && (LEG.id !== 'windows-arm64' || process.arch !== 'x64')) throw new Error(")
+    expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings-x64-node.json'")
   })
 
   it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {

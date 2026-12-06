@@ -29,6 +29,9 @@
  *   REMOTE_HELPER_FAKE_CLI_DIR
  *                         the folder the job put the fake CLI in as claude.exe
  *                         (first on each throwaway account's own Path)
+ *   REMOTE_WINDOWS_ROUND  `x64-node` (optional): step L7.8's second run on the
+ *                         windows-arm64 leg, under x64 Node, one round of E1 and
+ *                         E2 under cmd.exe, with readings of its own
  *
  * What it checks:
  *   1. The host is the leg's Windows system: each account the set-up gave a
@@ -87,6 +90,10 @@ const need = (name: string): string => {
 /** The Windows leg of this run (tests/live/host-tools.ts). */
 const LEG = windowsLegOf()
 const TOOLS = windowsTools()
+/** Step L7.8's second run on windows-arm64 (#530's last acceptance line):
+ *  x64 Node, under emulation, as the app side, for one round of E1 and E2
+ *  under cmd.exe (then E7, which leaves the machine as it was). */
+const X64_NODE_ROUND = process.env.REMOTE_WINDOWS_ROUND === 'x64-node'
 
 /** #519's scenarios on a Windows host (plan section 5), and the steps that add each here. */
 const SCENARIOS: ReadonlyArray<{ readonly id: string; readonly what: string }> = [
@@ -163,9 +170,9 @@ const SHELLS: Readonly<Record<ShellId, { readonly name: string; readonly path: s
 }
 /** The rounds of this leg (plan section 5): every outer shell on
  *  windows-x64, cmd.exe and Windows PowerShell on windows-arm64. */
-const ROUND_SHELLS: readonly ShellId[] = LEG.id === 'windows-x64' ? ['cmd', 'powershell', 'pwsh', 'git-bash'] : ['cmd', 'powershell']
+const ROUND_SHELLS: readonly ShellId[] = X64_NODE_ROUND ? ['cmd'] : LEG.id === 'windows-x64' ? ['cmd', 'powershell', 'pwsh', 'git-bash'] : ['cmd', 'powershell']
 /** The accounts of fact F16 and the administrator: windows-x64 only (plan section 5). */
-const ROUND_ACCOUNTS: readonly string[] = LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile'] : []
+const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile'] : []
 
 const REG = `${SYSTEM_ROOT}\\System32\\reg.exe`
 const OPENSSH_KEY = 'HKLM\\SOFTWARE\\OpenSSH'
@@ -662,6 +669,8 @@ const psLiteral = (s: string): string => `'${s.split("'").join("''")}'`
 
 beforeAll(async () => {
   if (process.platform !== 'win32') throw new Error('this check runs on a Windows runner only: its host is the runner itself')
+  note('node', { version: process.version, arch: process.arch, round: X64_NODE_ROUND ? 'x64-node' : 'native' })
+  if (X64_NODE_ROUND && (LEG.id !== 'windows-arm64' || process.arch !== 'x64')) throw new Error(`the x64 Node round runs on the windows-arm64 leg under x64 Node only (here: ${LEG.id}, ${process.arch})`)
   hosts = JSON.parse(fs.readFileSync(need('REMOTE_HELPER_HOSTS'), 'utf8')) as HostsFile
   const never = checkTarget(String(hosts.host), { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
@@ -706,7 +715,7 @@ afterAll(() => {
   note('logs', logs)
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
-    fs.writeFileSync(path.join(OUT, 'windows-host-readings.json'), JSON.stringify(readings, null, 2))
+    fs.writeFileSync(path.join(OUT, X64_NODE_ROUND ? 'windows-host-readings-x64-node.json' : 'windows-host-readings.json'), JSON.stringify(readings, null, 2))
   }
 })
 
@@ -781,7 +790,7 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
     for (const shell of ROUND_SHELLS) {
       describe(`4. a round under ${SHELLS[shell].name} as the machine's ssh shell (plan step L7.4)`, () => {
         let r: Round | undefined
-        const name = `std-${shell}`
+        const name = `${X64_NODE_ROUND ? 'x64node' : 'std'}-${shell}`
         const round = (): Round => {
           if (!r) throw new Error(`the ${name} round has no machine: its Add did not pass`)
           return r
@@ -791,6 +800,12 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           r = await addOn(name, account('standard'), shell)
           ran('E1', name)
         }, 300_000)
+        if (X64_NODE_ROUND) {
+          it(`E2 a Claude Code tab on the fake CLI under ${SHELLS[shell].name}, the app side x64 Node under emulation`, async () => {
+            await cliTabOn(round(), false)
+            ran('E2', name)
+          }, 300_000)
+        } else {
         it(`E5 the post-connect wrapper of ${SHELLS[shell].name}, run in it: the command first, Ctrl-C leaves the shell, exit 3 ends the tab`, async () => {
           await wrappersOn(round(), shell)
         }, 420_000)
@@ -805,6 +820,7 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it(`E4 and E12 an SSH Persistent tab under ${SHELLS[shell].name}: kept through a quit, then ended on the machine and read as gone`, async () => {
           await keptTabOn(round())
         }, 300_000)
+        }
         it(`E7 Remove under ${SHELLS[shell].name}: nothing of it is left there`, async () => {
           await removeOn(round())
           r = undefined
