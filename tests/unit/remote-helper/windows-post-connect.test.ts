@@ -111,7 +111,10 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
     expect(spec.argv).toEqual([CMD])
     // Lane L7 part 2f: the folder is in AICC_SESSION_FOLDER (CMD_FOLDER_ENV), never on the line.
-    expect(spec.line).toBe(`"${CMD}" /v:off /s /k "set "AICC_POST_CONNECT=" & set "AICC_SESSION_FOLDER=" & (call ) & %AICC_POST_CONNECT% & if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" & "${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) else (${noFolder})"`)
+    // Its fix round (the independent review): the CLI starts only when `cd /d` went there (`&&`); a
+    // folder that is there but cannot be entered (no right to it, a network path cmd.exe will not make
+    // current) says why instead (`||`), where before the CLI started in the home folder.
+    expect(spec.line).toBe(`"${CMD}" /v:off /s /k "set "AICC_POST_CONNECT=" & set "AICC_SESSION_FOLDER=" & (call ) & %AICC_POST_CONNECT% & if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder})"`)
     expect(CMD_FOLDER_ENV).toBe('AICC_SESSION_FOLDER')
     expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
     expect(spec.line).not.toContain('my work')
@@ -213,7 +216,8 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
       'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
       'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
       'if ($aicc_failed) { Write-Host \'\'; Write-Host \'[The post-connect command failed, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the command can fail for a harmless reason, end it with ; $null in the config\'\'s After connecting, run, and Claude Code starts anyway.]\' }',
-      'elseif (-not (Test-Path -LiteralPath \'C:\\Users\\ops\\o\'\'k (x86)\' -PathType Container)) { Write-Host \'\'; Write-Host \'[The session\'\'s folder could not be opened, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\' }',
+      // Lane L7 part 2f's fix round: a folder that is there but cannot be entered is refused as one that is not there.
+      'elseif (-not (Test-Path -LiteralPath \'C:\\Users\\ops\\o\'\'k (x86)\' -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(\'C:\\Users\\ops\\o\'\'k (x86)\'); $true } catch { $false })) { Write-Host \'\'; Write-Host \'[The session\'\'s folder could not be opened, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\' }',
       `else { Set-Location -LiteralPath 'C:\\Users\\ops\\o''k (x86)'; Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue; & '${EXE}' 'it''s' 'a\u2019\u2019b' 'a^b' 'c&d' 'e!f' '(g)' '50x'; exit $LASTEXITCODE }`,
       'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue',
     ])

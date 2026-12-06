@@ -10,7 +10,8 @@
  * - The sh family (POST_CONNECT_CLI_WRAPPER, a CLI tab with a post-connect
  *   command): the folder is the wrapper's argument, `cd -- "$aicc_dir"`.
  *   Every sh-family shell at hand runs it, started as the launch starts it
- *   but for `-il` (as post-connect-sh.test.ts does). Skipped on Windows.
+ *   but for `-il` (as post-connect-sh.test.ts does). Registered on a POSIX
+ *   system only.
  * - cmd.exe (windowsCmdCliLine): the launch's exact line, as the holder
  *   starts it, the folder in AICC_SESSION_FOLDER (CMD_FOLDER_ENV) and never
  *   on the line; an .exe and a command file (an npm shim).
@@ -22,6 +23,14 @@
  * The CLI is this Node, running a script that writes its working folder to a
  * file the test names (AICC_E2E_OUT); the test compares that file's text
  * with the folder it made. Windows legs only for the Windows shells.
+ *
+ * Lane L7 part 2f's fix round (the independent review): each system's block
+ * is registered on that system only, so a run on one has no skipped row
+ * (scripts/ci/vitest-ran.mjs counts one as not passed): the Linux and Mac
+ * legs of the remote helper e2e jobs run this file for the sh family, which
+ * no dispatch ran before (the `test` job does not start on one). And a
+ * folder that is there but cannot be entered starts no CLI on cmd.exe and
+ * the two PowerShells, and says why.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -79,7 +88,7 @@ function readOut(): string {
   try { return fs.readFileSync(out, 'utf8') } catch { return '(the CLI wrote nothing)' } finally { fs.rmSync(out, { force: true }) }
 }
 
-describe.skipIf(!POSIX)('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {
+if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {
   it('has a shell to run it in', () => {
     expect(SHELLS).toContain('/bin/sh')
   })
@@ -99,7 +108,7 @@ describe.skipIf(!POSIX)('the session\'s folder through the sh family\'s wrapper,
   }
 })
 
-describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {
+if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {
   /** A Windows record whose home is the test's folder, its ssh shell `outer`. */
   const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh'): RemoteMachineRecord => ({
     ...POSIX_RECORD, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: base, logind: undefined,
@@ -156,4 +165,40 @@ describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a
     expect(readOut()).toBe('(the CLI wrote nothing)')
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
   }, 120_000)
+
+  // Lane L7 part 2f's fix round (the independent review): a folder that is there but cannot be
+  // entered. Its access list denies everyone the right to go in (traverse, icacls `X`), so
+  // `if exist` and Test-Path see it and `cd /d` fails. Before the fix, cmd.exe's line went on
+  // to start the CLI in the home folder (its `cd /d ... &`), and PowerShell's Set-Location took
+  // the folder, so the CLI's start failed there with no line that says why. The fixture is
+  // checked first: the folder is seen, and plain cmd.exe cannot enter it.
+  describe('a folder that is there but cannot be entered', () => {
+    const CMD = path.join(SYSTEM_ROOT, 'System32', 'cmd.exe')
+    /** cmd.exe's own reading of one line, as `/d /s /c "<line>"`. */
+    const cmdSays = (line: string) => spawnSync(CMD, [`/d /s /c "${line}"`], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true, argv0: `"${CMD}"`, timeout: 30_000 })
+    let shut = ''
+    beforeAll(() => {
+      shut = path.join(base, "no entry Sean's")
+      fs.mkdirSync(shut)
+      const deny = spawnSync('icacls', [shut, '/deny', '*S-1-1-0:(X)'], { encoding: 'utf8', windowsHide: true })
+      expect(deny.status, `${deny.stdout}${deny.stderr}`).toBe(0)
+    })
+    // The deny goes before the outer cleanup removes the folder.
+    afterAll(() => { if (shut) spawnSync('icacls', [shut, '/remove:d', '*S-1-1-0'], { windowsHide: true }) })
+
+    it('the fixture: cmd.exe sees the folder there, and cannot make it its current one', () => {
+      expect(cmdSays(`if exist "${shut}\\" (echo there) else (echo not there)`).stdout.trim()).toBe('there')
+      const cd = cmdSays(`cd /d "${shut}\\"`)
+      expect(cd.status, `${cd.stdout}${cd.stderr}`).not.toBe(0)
+    })
+
+    for (const [outer, present] of shells) {
+      it.skipIf(!present)(`${outer}: starts no CLI there, and says why`, () => {
+        const spec = remoteLaunchSpec(windowsRecord(outer), { program: process.execPath, args: [script], env: {} }, {}, shut.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+        const r = start(spec)
+        expect(readOut(), `${r.stdout}${r.stderr}`).toBe('(the CLI wrote nothing)')
+        expect(r.stdout, r.stderr).toContain("[The session's folder could not be opened, so Claude Code was not started.")
+      }, 120_000)
+    }
+  })
 })

@@ -963,6 +963,12 @@ const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to 
  * names CMD_FOLDER_ENV, which the launch's `env` carries, so a folder with
  * `%` or any other character Windows allows in a path starts there; only a
  * `"` (Windows forbids it) or a control character in it is refused.
+ * Lane L7 part 2f's fix round (the independent review): the CLI starts only
+ * when `cd /d` went there (`&&`); a folder that is there but cannot be
+ * entered (one the account has no right to enter, or a network path, which
+ * cmd.exe will not make its current folder) gives the folder's line and a
+ * plain shell (`||`), as the sh wrapper does (`cd -- "$aicc_dir" ||`).
+ * Before, the CLI started in the home folder, the launch's own, unsaid.
  * A command that takes the rest of the line with it
  * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
  * route keeps it on the usual path (route.ts `windowsCmdLine`).
@@ -975,7 +981,7 @@ export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: 
   const cmd = windowsCmdExe(m)
   const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
   const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
-  const start = `cd /d "%${CMD_FOLDER_ENV}%\\" & "${program}"${windowsLineArgs(args)} & exit`
+  const start = `cd /d "%${CMD_FOLDER_ENV}%\\" && ("${program}"${windowsLineArgs(args)} & exit) || (${noFolder})`
   const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
   return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
 }
@@ -1032,6 +1038,13 @@ export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Express
  * review MAJOR). It starts as cmd.exe with windowsProgramStart's exact line,
  * through .NET (powershellShimStart), so every value is in double quotes on
  * that line, as for a shim started by the holder (step L6.2).
+ *
+ * Lane L7 part 2f's fix round (the independent review): a folder that is
+ * there but cannot be entered (one the account has no right to enter) is
+ * refused as one that is not there, by making it the process's current
+ * folder first ([IO.Directory]::SetCurrentDirectory, what the CLI's start
+ * needs of it); Set-Location alone takes such a folder, and the CLI's start
+ * then failed with no line that says why.
  */
 export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
   const shim = windowsProgramIsShim(m, program)
@@ -1053,7 +1066,7 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
     'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
-    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container)) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
+    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
   ].join('\n')
