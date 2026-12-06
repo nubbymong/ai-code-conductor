@@ -264,7 +264,11 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
 
     it('a session folder on a share, with and without a trailing backslash, reads no cwd or checkout file; the home reads still run (lane L7 part 2b, from L8 part 1)', async () => {
       const lines = (folder: string): string => [folder, 'home AppData', 'cwd .claude/settings.local.json', 'checkout .claude/settings.json', `home ${homeName}/none.json`, ''].join('\n')
-      // A share that is not there: nothing of it is looked at.
+      // A share that is not there. These two rows prove only that the reads
+      // end with no error and status 0: with no such share, a read that did
+      // look at it would find nothing either (lane L7 part 2b's fix round,
+      // review NIT 10). That a share's files are not read is proved by the
+      // machine's own administrative share below, whose files are there.
       for (const share of ['\\\\server\\share\\proj', '\\\\server\\share\\proj\\']) {
         const n = nonce()
         const r = await loaded('reads', n, lines(share))
