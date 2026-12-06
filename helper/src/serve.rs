@@ -233,6 +233,14 @@ pub const APP_CAP: &str = "app";
 /// and an ack of it changes nothing.
 #[cfg(target_os = "linux")]
 pub const WAYLAND_CAP: &str = crate::wayland::CAP;
+/// The capability that says the holder puts a picture `file.put` stored on
+/// its window station's clipboard, where its CLI reads it (from
+/// 2.1.3-beta.30, Windows only; plan step L4.6, ADR-032 R1 and PR4;
+/// `hostclip.rs`). An app reads it from the hello and takes a tab's image
+/// paste only from a holder that offers it; it need not ack it, and an ack
+/// of it changes nothing.
+#[cfg(windows)]
+pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
 /// The capability that allows the session's sudo asks (from 2.1.3-beta.26,
 /// planning #488; `sudo.rs`): `sudo.ask` from a connection that acked it
 /// without `local` (the asker mode's), passed to the connection attached to
@@ -257,9 +265,14 @@ pub const SUDO_CAP: &str = sudo::CAP;
 /// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
 /// it takes `wayland` in a launch (`WAYLAND_CAP`). From 2.1.3-beta.26 it
 /// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
+/// From 2.1.3-beta.30, on Windows only, it offers `clipboard` where Linux
+/// offers `wayland`, before `sudo`: it puts a stored picture on its window
+/// station's clipboard (`CLIPBOARD_CAP`).
 #[cfg(target_os = "linux")]
 pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP];
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP];
+#[cfg(not(any(target_os = "linux", windows)))]
 pub const HOLDER_CAPS: [&str; 11] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
@@ -3372,8 +3385,9 @@ mod tests {
         #[cfg(windows)]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], "clipboard");
+            assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
             assert_eq!(HOLDER_CAPS.len(), 12);
+            assert_eq!(CLIPBOARD_CAP, "clipboard");
             assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
         }
         #[cfg(not(windows))]

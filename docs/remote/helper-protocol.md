@@ -1616,13 +1616,18 @@ from 2.1.3-beta.21 and
 `["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
 from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
-and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below),
+and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
+(and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
+`wayland`, before `sudo`),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
 `wayland` is only offered too, by a holder on Linux: it says the holder takes
 `wayland` in a launch (below, and the data-control socket at the end of this
-section), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+section), and an ack of it allows nothing more. `clipboard` is only offered
+too, by a holder on Windows: it says the holder puts a picture `file.put`
+stored on its clipboard (section 15, `file.put`), and an ack of it allows
+nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -2443,7 +2448,10 @@ sends `file.put`.
   `file.stored`, still within 10 s of the last chunk. When the clipboard
   write fails or runs out of time it is `io` with `re`, its text naming the
   clipboard and why, and the picture stays stored (a later `file.put`
-  replaces it as usual).
+  replaces it as usual). A holder that does this offers `clipboard` in its
+  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2); the
+  app takes a Windows tab's image paste only from one that offers it, and
+  for any other says why image paste is not available in that tab.
 - **What it is not.** The reply carries no path, and nothing is pasted or
   typed from it: the app then sends the CLI's own paste key as typed input on
   channel 1 (ADR-032 decision 3), and the CLI reads the picture through the
