@@ -180,7 +180,7 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     const fieldOnly = plan
     const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, fieldOnly, remoteSessionId('win-field'))
     expect(got.account).toEqual({ notShown: 'not-read' })
-    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8\.2\)\)/)
+    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8 part 2\)\)/)
     expect(ssh.calls).toEqual([])
   })
 })

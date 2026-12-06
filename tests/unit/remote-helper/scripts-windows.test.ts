@@ -335,7 +335,9 @@ describe('the table and the sh table', () => {
     const later = Object.keys(WINDOWS_LATER)
     expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^L8\.[123]$/)
+    // A plan step, or (field's: no plan step names the helper's HOME read) the lane's part 2.
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^L8(\.[123]| part 2)$/)
+    expect(WINDOWS_LATER.field).toBe('L8 part 2')
     // Part 2 (L5.3, L5.5) has its entries.
     for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     for (const n of SCRIPT_NAMES) expect(hasWindowsScript(n), n).toBe(WINDOWS_SCRIPT_NAMES.includes(n as never))

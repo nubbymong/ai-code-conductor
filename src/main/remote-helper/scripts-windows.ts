@@ -1261,15 +1261,18 @@ export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
 
 /** The sh scripts the Windows table does not have yet, each with the plan
  *  step that adds it (2.1.3-beta.30: lane L8; lane L5's part 2 added steps
- *  L5.3's and L5.5's). A Windows machine asked for one is refused before ssh
+ *  L5.3's and L5.5's), or the part of lane L8 that takes it up when no plan
+ *  step names it. A Windows machine asked for one is refused before ssh
  *  starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
   accounts: 'L8.1',
   account: 'L8.1',
   signout: 'L8.1',
   // The helper's field mode reads HOME, which a Windows logon may not set: a
-  // helper step comes first (lane L8 part 1's open points).
-  field: 'L8.2',
+  // helper step comes first. No plan step names it (L8.2, which part 1
+  // delivered, does not), so lane L8's part 2 takes it up (part 1's open
+  // points).
+  field: 'L8 part 2',
   standin: 'L8.3',
   wlsock: 'L8.3',
 })
