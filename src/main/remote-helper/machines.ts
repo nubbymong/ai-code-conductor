@@ -540,10 +540,12 @@ export const WINDOWS_PROBE_CLIS = 'claude,codex,git'
  *  POSIX probe's own command (scripts.ts: `git --version`), kept whole as
  *  that line is, so this folder names no lone flag (the guard in
  *  remote-launch.test.ts): the words after the path the probe found, and
- *  the variable that names the fresh, empty folder the read runs in (git
- *  takes its own config from there, so the account's is not read). */
+ *  the variable `cliread` names its fresh, empty folder by. `git --version`
+ *  reads no config; XDG_CONFIG_HOME is a config folder git reads only for a
+ *  command that does, so pointing it there changes nothing else, and no
+ *  profile-home variable is named (the WP1 guard in managed-launch.test.ts). */
 const GIT_VERSION_COMMAND = 'git --version'
-export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(GIT_VERSION_COMMAND.split(' ').slice(1)), configVariable: 'HOME' })
+export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(GIT_VERSION_COMMAND.split(' ').slice(1)), configVariable: 'XDG_CONFIG_HOME' })
 
 /** The first Windows build the session helper runs on: Windows 10 version
  *  1809 and Windows Server 2019, the first with the pseudo console and an

@@ -791,13 +791,13 @@ describe('the Windows Check finds git and reads its version (lane L8 part 2, ite
     return { ssh, rec: m.list()[0] }
   }
 
-  it('git found by the probe: its version from `git --version`, through cliread in a fresh folder named by HOME, with the record\'s launch hash', async () => {
+  it('git found by the probe: its version from `git --version`, through cliread in a fresh folder named by XDG_CONFIG_HOME, never a profile-home variable, with the record\'s launch hash', async () => {
     const { ssh, rec } = await check(read('git version 2.47.1.windows.2'))
     expect(rec.git).toBe('2.47.1')
     expect(ssh.calls[0].values[3].split(',')).toContain(GIT)
     const reads = ssh.calls.filter((x) => x.script === 'cliread')
     expect(reads).toHaveLength(1)
-    expect(reads[0].values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'HOME'])
+    expect(reads[0].values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'XDG_CONFIG_HOME'])
     expect(argvOf(reads[0])).toEqual([GIT_EXE, '--version'])
   })
 
