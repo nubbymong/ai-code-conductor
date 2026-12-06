@@ -323,6 +323,14 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
     // A Mac leg reads as its own row too: the host reader takes every row (plan step L5.7).
     expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
+    // A Windows leg has no rc file: none is asked for in CI, and one given is
+    // not read (lane L7 part 2b's fix round; run 47617824338 stopped the
+    // restart and password checks here on both Windows legs).
+    for (const [row, arch] of [['windows-x64', 'AMD64'], ['windows-arm64', 'ARM64']]) {
+      const win = legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: row, REMOTE_HELPER_ARCH: arch })
+      expect([win.row.id, win.os, win.arch, win.rcFile]).toEqual([row, 'Windows', arch, ''])
+      expect(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: row, REMOTE_HELPER_ARCH: arch, REMOTE_HELPER_RC_FILE: '~/.bashrc' }).rcFile).toBe('')
+    }
   })
 
   // legOf's two-answer rule (tests/live/host-tools.ts): a row that takes two `uname -m` answers is read only when the

@@ -62,7 +62,11 @@ export function legOf(env: NodeJS.ProcessEnv = process.env): Leg {
   if (!row) throw new Error(`REMOTE_HELPER_ROW is ${JSON.stringify(id)}, which is no row of the helper table`)
   const arch = given('REMOTE_HELPER_ARCH', row.arches.length === 1 ? row.arches[0] : null)
   if (!row.arches.includes(arch)) throw new Error(`REMOTE_HELPER_ARCH is ${JSON.stringify(arch)}, which the ${row.id} row does not take (${row.arches.join(', ')})`)
-  return Object.freeze({ row, os: row.os, arch, rcFile: given('REMOTE_HELPER_RC_FILE', '~/.bashrc') })
+  // A Windows leg has no rc file (its accounts' variables are set by the
+  // job's accounts step): nothing is asked for, and its rcFile is empty
+  // (lane L7 part 2b's fix round, run 47617824338: the restart and password
+  // checks stopped here on both Windows legs).
+  return Object.freeze({ row, os: row.os, arch, rcFile: row.os === 'Windows' ? '' : given('REMOTE_HELPER_RC_FILE', '~/.bashrc') })
 }
 
 /** The Rust target the leg's helper is built for: given by the leg, never derived. */
@@ -520,7 +524,10 @@ const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
   ],
   readTree: (out) => hexRows(out, 'AICC-TREE').map(([p, parent, name]) => Object.freeze({ pid: Number(p), parent: Number(parent), name })),
   controlWith: (word) => [
-    `$cw = ${psq(wqlWord(word))}; $cs = [Diagnostics.ProcessStartInfo]::new([IO.Path]::Combine([Environment]::GetFolderPath('System'), 'cmd.exe'), '/d /c "rem ' + $cw + ' & ping -n 30 127.0.0.1 > nul"')`,
+    // The word last, after `rem`: cmd.exe reads all of a `rem` line as the
+    // comment, `&` too, so a `rem` first ran nothing and the control's
+    // cmd.exe had ended before the read (run 47617824338).
+    `$cw = ${psq(wqlWord(word))}; $cs = [Diagnostics.ProcessStartInfo]::new([IO.Path]::Combine([Environment]::GetFolderPath('System'), 'cmd.exe'), '/d /c "ping -n 30 127.0.0.1 > nul & rem ' + $cw + '"')`,
     '$cs.UseShellExecute = $false; $cs.CreateNoWindow = $true; $ctl = [Diagnostics.Process]::Start($cs); [Threading.Thread]::Sleep(1000)',
     `[Console]::Out.WriteLine('AICC-CONTROL ' + ${hexOf('([string]$ctl.Id)')})`,
     ...WINDOWS_PROCESSES_WITH(word),
@@ -546,7 +553,11 @@ const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
   },
   exchange: (program, args, line, want, ms) => [
     ...startOf(program, args),
-    `$q.StandardInput.WriteLine(${psq(line)}); $q.StandardInput.Flush(); $e = $q.StandardError.ReadToEndAsync()`,
+    // The line as UTF-8 bytes and `\n`, on the pipe itself: Windows
+    // PowerShell's writer for a child's input puts a byte order mark first
+    // when the console's code page is UTF-8, and the tool relay drops a line
+    // that is not JSON (run 47617824338: no answer to the call).
+    `$b = [Convert]::FromBase64String(${psq(Buffer.from(`${line}\n`, 'utf8').toString('base64'))}); $q.StandardInput.BaseStream.Write($b, 0, $b.Length); $q.StandardInput.BaseStream.Flush(); $e = $q.StandardError.ReadToEndAsync()`,
     `$until = [DateTime]::UtcNow.AddMilliseconds(${msOf(ms)}); $want = ${psq(want)}; $got = $false`,
     `while (-not $got -and [DateTime]::UtcNow -lt $until) { $t = $q.StandardOutput.ReadLineAsync(); $left = [int]($until - [DateTime]::UtcNow).TotalMilliseconds; if ($left -lt 1) { $left = 1 }; if (-not $t.Wait($left)) { break }; $l = $t.Result; if ($null -eq $l) { break }; [Console]::Out.WriteLine('AICC-XLINE ' + ${hexOf('$l')}); if ($l.Contains($want)) { $got = $true } }`,
     "$q.StandardInput.Close(); if ($q.WaitForExit(15000)) { $q.WaitForExit(); $code = [string]$q.ExitCode } else { try { $q.Kill() } catch { }; $code = '' }",

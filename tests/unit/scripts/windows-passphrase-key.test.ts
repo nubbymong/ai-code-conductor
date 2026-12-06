@@ -6,6 +6,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createPublicKey, generateKeyPairSync } from 'crypto'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { ALIAS, aliasBlock, opensshEcdsaLine } from '../../live/windows-passphrase-key.mjs'
 
 const unwire = (b: Buffer): Buffer[] => {
@@ -39,5 +41,14 @@ describe('windows-passphrase-key.mjs', () => {
     expect(aliasBlock('aicc-std', 22, 'D:\\a\\_temp\\aicc-secrets\\passphrase-key')).toBe(`\n# tests/live/windows-passphrase-key.mjs\nHost ${ALIAS}\n  HostName 127.0.0.1\n  Port 22\n  User "aicc-std"\n  IdentityFile "D:/a/_temp/aicc-secrets/passphrase-key"\n  IdentitiesOnly yes\n  IdentityAgent none\n`)
     expect(ALIAS).toBe('aicc-passphrase')
     expect(() => aliasBlock('aicc-std', 22, 'C:\\a"b')).toThrow(/cannot go in an ssh config/)
+  })
+
+  // The Windows runners check this file out with CRLF line ends, and Vite's
+  // shebang rule (/^#!.*\n/) does not take a CRLF first line: a `#!` line
+  // made it "Invalid or unexpected token" there (run 47617824338; the
+  // .gitattributes note on scripts/**/*.mjs).
+  it('starts with no #! line, so it loads under a CRLF checkout', () => {
+    const text = readFileSync(join(__dirname, '../../live/windows-passphrase-key.mjs'), 'utf8')
+    expect(text.startsWith('#!')).toBe(false)
   })
 })

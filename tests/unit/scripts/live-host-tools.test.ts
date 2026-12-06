@@ -172,6 +172,22 @@ describe('windowsTools: PowerShell texts that call .NET only, and their readers'
     // The control reads with processesWith's own text.
     const control = t.controlWith('aicc-e2e-x')
     for (const line of t.processesWith('aicc-e2e-x')) expect(control).toContain(line)
+    // Its cmd.exe waits first and holds the word in a `rem` after: a `rem`
+    // first comments out the `&` and the wait, and cmd.exe ends at once
+    // (run 47617824338).
+    expect(control[0]).toContain(`'/d /c "ping -n 30 127.0.0.1 > nul & rem ' + $cw + '"'`)
+    expect(control[0]).not.toMatch(/\/c "rem /)
+  })
+
+  it('give a tool relay its line as UTF-8 bytes and a line feed on the pipe itself, never through the text writer, which puts a byte order mark first under a UTF-8 console', () => {
+    const call = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"e2e_echo","arguments":{"word":"Zoë"}}}'
+    const body = t.exchange('C:\h.exe', ['mcp'], call, '"id":1', 30_000)
+    expect(body.join('\n')).not.toMatch(/StandardInput\.Write(?:Line)?\(/)
+    const sent = /\$b = \[Convert\]::FromBase64String\('([A-Za-z0-9+/=]+)'\); \$q\.StandardInput\.BaseStream\.Write\(\$b, 0, \$b\.Length\); \$q\.StandardInput\.BaseStream\.Flush\(\)/.exec(body.join('\n'))
+    expect(sent).not.toBeNull()
+    const bytes = Buffer.from(sent![1], 'base64')
+    expect(bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false)
+    expect(bytes.toString('utf8')).toBe(`${call}\n`)
   })
 
   it('give a program its arguments as Windows reads a command line back, and refuse a time out of range', () => {

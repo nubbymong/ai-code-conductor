@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * The Windows host leg's key with a passphrase, for the password sign-in
  * check's passphrase case (plan 2.1.3-beta.30, step L7.9, E10; lane L7 part
