@@ -46,13 +46,22 @@
 //! - A string value must be 1 to `MAX_VALUE_BYTES` (1 KiB) of UTF-8 with no
 //!   control character.
 //!
-//! Nothing is written, run or sent, and the file is read once. On Windows the
-//! mode prints nothing: the machines it serves are macOS and Linux.
+//! Nothing is written, run or sent, and the file is read once.
+//!
+//! On Windows (from 2.1.3-beta.30, step L4.11 of the helper lane, carried in
+//! lane L8 part 2: a Windows machine's accounts, plan step L8.1) the home
+//! folder is the account's profile folder (`USERPROFILE`, a drive path), the
+//! file's path is relative to it (names joined by `/` as the app writes
+//! them, or by `\`) or absolute inside it, and every part is a plain Windows
+//! name (`path_under_windows`). The file is opened as Claude Code opens it,
+//! a link followed, and must be a regular file of at most `MAX_FILE_BYTES`,
+//! looked at by its name and again once opened. Its owner is not read: a
+//! file there takes its folder's rules, as the picture folder's do
+//! (`paste.rs`), and the app's script checks each account folder it names
+//! private first (src/main/remote-helper/scripts-windows.ts, `accounts`).
 
 use crate::json::Value;
-use std::path::PathBuf;
-#[cfg(unix)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The largest file read: 5 MiB.
 pub const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -126,8 +135,9 @@ pub fn run(file: &str, key: &str) -> Option<String> {
     }
     #[cfg(not(unix))]
     {
-        let _ = (file, key);
-        None
+        let home = std::env::var("USERPROFILE").ok()?;
+        let path = path_under_windows(&home, file)?;
+        value_at(&read_doc_windows(&path)?, key)
     }
 }
 
@@ -146,8 +156,9 @@ pub fn run_keys(file: &str, keys: &[&str]) -> Option<String> {
     }
     #[cfg(not(unix))]
     {
-        let _ = (file, keys);
-        None
+        let home = std::env::var("USERPROFILE").ok()?;
+        let path = path_under_windows(&home, file)?;
+        Some(object_of(&read_doc_windows(&path)?, keys).to_json())
     }
 }
 
@@ -167,11 +178,56 @@ pub fn path_under(home: &str, file: &str) -> Option<PathBuf> {
 }
 
 /// On Windows (2.1.3-beta.30, step L4.11, carried in lane L8 part 2): the
-/// file `file` names under the profile folder `home`, or None. Red step:
-/// not read yet.
+/// file `file` names under the profile folder `home`, or None when it is not
+/// a path under it. `home` is a drive path (`C:\Users\u`, a trailing `\`
+/// dropped), never a drive's root or a share; `file` is relative to it, its
+/// names joined by `/` (as the app writes them) or `\`, or absolute inside
+/// it (`home`, `\`, then the names). Every part of either is a plain Windows
+/// name (`plain_windows_name`). The path is joined with `\`. Pure, so its
+/// tests run on every system.
 pub fn path_under_windows(home: &str, file: &str) -> Option<PathBuf> {
-    let _ = (home, file);
-    None
+    let home = home.trim_end_matches('\\');
+    let b = home.as_bytes();
+    if b.len() < 4 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' || !home[3..].split('\\').all(plain_windows_name) {
+        return None;
+    }
+    // A drive letter and a colon: an absolute path, which must be inside home.
+    let rel = if file.as_bytes().get(1) == Some(&b':') { file.strip_prefix(home)?.strip_prefix('\\')? } else { file };
+    let parts: Vec<&str> = rel.split(|c| c == '/' || c == '\\').collect();
+    if !parts.iter().all(|p| plain_windows_name(p)) {
+        return None;
+    }
+    Some(PathBuf::from(format!("{home}\\{}", parts.join("\\"))))
+}
+
+/// One name of a Windows path the field mode takes: not empty, `.` or `..`;
+/// no character Windows reads as part of another path or a stream (`/ \ :
+/// * ? " < > |`) and no control character; not ending in a dot or a space
+/// (Windows drops them, so the name would read as another one); and not a
+/// device's name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, CONIN$,
+/// CONOUT$, with or without an extension), which Windows opens as the device
+/// in any folder.
+fn plain_windows_name(p: &str) -> bool {
+    !p.is_empty()
+        && p != "."
+        && p != ".."
+        && !p.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        && !p.ends_with('.')
+        && !p.ends_with(' ')
+        && !is_device_name(p)
+}
+
+/// The name, before its first dot (and any spaces before that dot), is a
+/// Windows device's: COM and LPT take a digit or a superscript 1, 2 or 3.
+fn is_device_name(p: &str) -> bool {
+    let base = p.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_lowercase();
+    let numbered = |prefix: &str| {
+        base.strip_prefix(prefix).is_some_and(|n| {
+            let mut c = n.chars();
+            matches!((c.next(), c.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
+        })
+    };
+    matches!(base.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$") || numbered("com") || numbered("lpt")
 }
 
 /// One or more parts separated by single slashes, none of them empty, `.`
@@ -289,6 +345,31 @@ fn read_doc(path: &Path, me: u32) -> Option<Value> {
     crate::json::parse(&bytes).ok()
 }
 
+/// The JSON document at `path` on Windows (step L4.11): by its name first, a
+/// link followed, a regular file of at most `MAX_FILE_BYTES`; then the file
+/// opened, which must still be a regular file within the bound, read once
+/// with one byte more than the bound so a file that grew is not cut but
+/// refused. Its owner is not read (the module comment says why).
+#[cfg(not(unix))]
+fn read_doc_windows(path: &Path) -> Option<Value> {
+    use std::io::Read;
+    let named = std::fs::metadata(path).ok()?;
+    if !named.is_file() || named.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let md = file.metadata().ok()?;
+    if !md.is_file() || md.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return None;
+    }
+    crate::json::parse(&bytes).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,6 +450,9 @@ mod tests {
             (r"C:\Users\u", "sub/com1.txt"),
             (r"C:\Users\u", "LPT9"),
             (r"C:\Users\u", "conin$"),
+            (r"C:\Users\u", "COM\u{b9}"),
+            (r"C:\Users\u", "lpt\u{b2}.txt"),
+            (r"C:\Users\u", "aux .json"),
             (r"C:\", ".claude.json"),
             ("C:", ".claude.json"),
             ("", ".claude.json"),

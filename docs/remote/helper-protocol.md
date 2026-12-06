@@ -121,7 +121,12 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and the helper itself never prints a token: it refuses any key with a part
   named `accessToken` or `refreshToken`, in any case, whatever the list
   says. A key off the list is a command line the mode does not take: exit 2,
-  nothing read.
+  nothing read. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
+  is the profile folder (`USERPROFILE`, a drive path), every part of the
+  path a plain Windows name (no stream, device name or trailing dot), and
+  the file must be a regular file of at most 5 MiB, a link followed; its
+  owner is not read there, and the app's `accounts` script checks each
+  account folder it names private first.
 - **Session id (`sid`)**, chosen by the app: `^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$`.
   Every socket bind and connect happens after a `chdir` into the session
   folder, by the name `s`, so a long home never meets the path limit.
