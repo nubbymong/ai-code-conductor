@@ -1776,6 +1776,24 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.30 (plan section 7, L9; planning #492, #530): adding a Windows machine.
+    id: 'tip.remote-add-windows',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 22,
+    variants: {
+      primary: {
+        shortText: 'Add a Windows machine on the Machines page',
+        title: 'Add a Windows Machine',
+        body: 'With **Remote sessions through the session helper** on (a preview, **off by default**), the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later. Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it with its **Remote OS** set to Windows that signs in with a key or with the password saved in it, then press **Add a machine**. Three files go into a private folder in your local application data there, put there with PowerShell commands, so nothing is typed into its shell, and Git for Windows is not needed.\n\nIts card shows the Windows mark, its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and whether SSH Persistent tabs are kept there. To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock the Windows data protection the sign-in is kept with. Code reviews are not available on a Windows machine yet (see Known issues in the Feature Guide).',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- Other machines, a Windows machine\'s card',
+      },
+    },
+  },
+
+  {
     // planning #498: Restart Claude Code (or Codex) on its machine, from a tab through the helper.
     id: 'tip.restart-on-machine',
     category: 'sessions',

@@ -355,6 +355,23 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   })
 })
 
+// The surface sweep: adding a Windows machine is a step a user would not find
+// alone (its OpenSSH server, its Remote OS, the password for an account), so a
+// tip says how, as tip.remote-add-mac does for a Mac.
+describe('a tip says how to add a Windows machine', () => {
+  it('on every system, pointing at the Machines page, with what it needs and what is not there yet', () => {
+    const t = tip('tip.remote-add-windows')
+    expect(t.platforms).toBeUndefined()
+    expect(t.variants.primary.actionTarget).toBe('machines')
+    expect(t.variants.primary.shortText.length).toBeLessThan(60)
+    const b = flat(t.variants.primary.body)
+    expect(b).toContain('the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later')
+    expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it with its **Remote OS** set to Windows')
+    expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key')
+    expect(b).toContain('Code reviews are not available on a Windows machine yet')
+  })
+})
+
 // Item F: README's remote section and its downloads say what beta.30 ships, and
 // the release workflow's installer name is the one README gives.
 describe('README: a Windows machine, the preview on every system, and one Windows installer for x64 and Arm64', () => {
