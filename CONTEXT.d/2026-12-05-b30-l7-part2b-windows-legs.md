@@ -1,127 +1,161 @@
 ## 2026-12-05 -- beta.30 lane L7 part 2b: the Windows legs' rounds through the app's own code
 
-Plan 2.1.3-beta.30 (approved v1), steps L7.4 and L7.8 (aicc_planning#492, #519, #530), and
-lane L8 part 1's share-path hand-off. Tests and CI only: no file under src/ changed. Built in
-the order E, A, then C; D and B are open (below).
+Plan 2.1.3-beta.30 (approved v1), steps L7.4, L7.5.2, L7.5.3, L7.8 and L7.9 (aicc_planning#492,
+#519, #530), and lane L8 part 1's share-path hand-off. Tests and CI only: no file under src/ or
+helper/ changed. Built in the order E, A, C, then (the fix round of the independent review)
+B and D's E10; L7.6 is not built (below).
 
 ### What each leg runs
 
 - `remote-helper-e2e-windows` (input `remote_helper_e2e`, dispatch-only), against the runner's
-  own sshd on 127.0.0.1. tests/live/remote-windows-host.live.ts now drives the app's own
-  remote-helper code under Node (RemoteMachines prepare/add/check/remove, routeSshTab,
-  RemoteHelperPty, listKept) over real ssh with the job's helper build. The bundle is the
-  helper plus node-pty's two console files for the leg's architecture, and its manifest is
-  written inside the file by scripts/write-helper-manifest.mjs and read by readBundledHostHelper.
-- One round per outer ssh shell. The file switches HKLM\SOFTWARE\OpenSSH DefaultShell before
-  each round and puts the value it found back afterwards. Each round runs as the standard
-  account. On windows-x64: cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash. On
-  windows-arm64: cmd.exe and Windows PowerShell. Each round runs:
-  - E1: Add and Check. The record names the shell, and the three files on the machine match
-    the bundle's hashes.
-  - E5: the round's post-connect wrapper, run in its own shell.
-  - E6: a partner terminal.
-  - E2 and E3: a tab on the fake CLI; its link's ssh is killed and the tab re-attaches.
-  - E4: a persistent tab is let go, listed, and attached again from a new list over the same
-    store, with the replay.
-  - E12: the holder's process tree is ended on the machine. The tab reads "is over" at its
-    first try, and the link is not tried again.
-  - E7: Remove. The device folder is gone and no process names the machine.
-- On windows-x64, the administrator and the three F16 accounts each run E1, E2 and E7 under
-  cmd.exe.
-- On windows-arm64 only (step L7.8):
-  - The x64 helper is built on Windows on Arm. A gate checks that its image is x64 (PE
-    machine 0x8664) and that its version and self-test exit 0 under emulation.
-  - x64 Node is installed, then the live file runs again as its x64 Node round
-    (`REMOTE_WINDOWS_ROUND=x64-node`): E1 and E2 under cmd.exe, then E7.
-- The Windows unit parts (input `windows_tests`) run the new share rows in
+  own sshd on localhost, 120 minutes at most (the reason is beside `timeout-minutes` in ci.yml).
+- tests/live/remote-windows-host.live.ts drives the app's own remote-helper code under Node
+  (RemoteMachines prepare/add/check/remove, routeSshTab, RemoteHelperPty, listKept) over real
+  ssh with the job's helper build. One round per outer ssh shell: the file switches
+  HKLM\SOFTWARE\OpenSSH DefaultShell before each round and puts the value it found back.
+- tests/live/remote-restart.live.ts in its Windows shape (step L7.5.2): its CLI is a .cmd
+  wrapper of real Claude Code 2.1.332 that logs each start; the CLI is found under the holder
+  by its parent process; the model stand-in's address is the account's own variable, which
+  the check forwards to the stand-in's port. Then fact F11: the second real CLI's version and
+  first screen through the helper, by its absolute path.
+- The same check again with Git for Windows hidden (fact F10, its own run, last): a step
+  renames the Git folder, the check starts real Claude Code once and records what it does,
+  and a step that always runs puts Git back.
+- tests/live/remote-password.live.ts on windows-x64 (E10, step L7.9): the set-up's
+  password-only port, the app's Windows helper as the askpass program, a key with a
+  passphrase made by tests/live/windows-passphrase-key.mjs, and a saved password for the
+  non-ASCII-name and the space-name accounts.
+- On windows-arm64 also: the x64 helper built on Windows on Arm and its gate (PE machine
+  0x8664, version and self-test exit 0 under emulation), and the live file's x64 Node round.
+- The Windows unit parts (input `windows_tests`) run the share rows of
   tests/unit/remote-helper/windows-scripts-real-ps.test.ts (HOST QUARANTINE).
+
+### The matrix: leg x shell x account x scenario
+
+The standard account, one round per outer shell. P: passed in run 47619818077 (head
+788bfb1ce) with no fault set in that cell. M: a fault set on purpose went red where it
+should (named below). O: open (below). F: the final run's (its result is in the lane's
+return); for E5, its run with no fault.
+
+| Scenario | x64 cmd.exe | x64 Windows PowerShell | x64 PowerShell 7 | x64 Git Bash | arm64 cmd.exe | arm64 Windows PowerShell |
+|---|---|---|---|---|---|---|
+| E1 Add and Check | P | P | P | P | P | P |
+| E5 the post-connect wrapper | M, F | M, F | M, F | M, F | M, F | M, F |
+| E6 a partner terminal | P | P | P | P | P | P |
+| E2 and E3 a CLI tab, its link dropped and back | P | P | P | P | P | P |
+| E4 and E12 kept through a quit, then ended there | P | P | P | P | P | P |
+| E8 status line and hook event | P | P | P | P | P | P |
+| E8 plan C11's names | F | F | F | F | F | F |
+| E8 a tool call | O | O | O | O | O | O |
+| E11 scrollback, bundled console | F | F | F | F | F | F |
+| a project folder: in the profile, at a drive root | P | P | P | P | P | P |
+| E7 Remove | P | P | P | P | P | P |
+
+Other accounts and runs, each under the machine's ssh shell:
+
+| Leg | Account or round | Scenarios | Result |
+|---|---|---|---|
+| windows-x64 | the runner's own administrator account | E1 (its Check now asserted), E2, E7 | P |
+| windows-x64 | a name with a letter outside ASCII | E1, E2, E7 | P |
+| windows-x64 | a name with a space | E1, E2, E7 | P |
+| windows-x64 | an ASCII name, its profile folder outside ASCII | E1, E2, E7 | P |
+| windows-arm64 | x64 Node as the app side, the standard account | E1, E2, E7 | P (6 of 6) |
+| windows-arm64 | the x64 helper under emulation | version, self-test | P (0x8664, both exit 0) |
+| both | the standard account, real Claude Code | E9; F11 (x64), F11 readings (arm64, fact F12) | F |
+| windows-x64 | Git for Windows hidden, the standard account | F10 | F |
+| windows-x64 | the standard account by password; a key with a passphrase; the non-ASCII-name and space-name accounts by a saved password | E10 | F |
+
+The administrator account's Check was not proved before this fix round: the builder's accounts
+step skipped that account, so its Check found no CLI and the test did not assert it.
 
 ### Runs
 
-- 47609565352, head 269a29df6: windows-arm64 green (15 of 15). On windows-x64, 30 of 31
-  passed. The failure was the administrator's round: the accounts step gives the model
-  stand-in's variable to the throwaway accounts only, and the test assumed it for the
-  administrator too. That is a test fault, fixed in e9c49a32c.
-- 47610741213, head 6baf6b3f4: the mutation run, red on purpose. It was undone by 60bbb6ff2.
-  - Ten faults, one per round, each failed for its own reason: the wrapper kept its variable;
-    a partner opened in home; exit 4; the link was not dropped; the link ended in place of the
-    holder; no Ctrl-C; a let-go that ends the session; Git Bash `cmd /c`; the device folder
-    left after Remove; a console file that is not the bundle's.
-  - windows-x64 had 10 failed and 21 passed; windows-arm64 had 5 failed and 10 passed. Every
-    test that carried no fault passed.
-  - The share rows went red under the widened rule's expectation, on windows-2025 and
-    windows-11-arm.
-  - The same run also turned tests/unit/meta/test-temp-folders.test.ts red, because the
-    bundle folder was never removed. That is fixed in dc7848be4.
-- 47611928203, head dc7848be4: the aggregate run on the final tip. Its result is in the lane's
-  return; it is the first run of the x64 Node round and the emulation gate.
-
-### What is proved
-
-- On both Windows images, the session helper's whole path works under every outer shell a
-  round ran: Add, Check, tabs, re-attach, a kept session through a let-go, a session ended on
-  the machine, and Remove.
-- The same holds as an administrator, as a user whose name has a letter outside ASCII, as a
-  user whose name has a space, and as a user whose profile folder is outside ASCII.
-- Each wrapper runs the command first and then the shell:
-  - The variable the command set is kept, and the wrapper's own variable is gone.
-  - The command is on no process's command line (WMI read as the administrator).
-  - Ctrl-C ends the command's program and leaves the tab at its shell.
-  - `exit 3` ends the tab with 3.
-  - Under Git Bash the shell afterwards is `$BASH -i`: interactive and not a login shell.
-- Every record read `jobReading: left` (logoutCleanUp off). A persistent tab routes
-  until-ended, not anchored.
-- A reads script given a session folder on a share reads no cwd or checkout file, and its home
-  reads still run. This was checked for `\\server\share\proj` with and without a trailing
-  backslash, and for the runner's own administrative share of a folder that the drive path
-  does read.
+- 47613067048, head 6a2c16c63 (the builder's tip): windows-x64 31 of 31, windows-arm64 15 of
+  15, the x64 Node round 6 of 6; the gate read PE machine 0x8664, and the x64 helper's version
+  and self-test exited 0 under emulation.
+- 47617824338, head f6c0e74b1: the fix round's first mutation run, red on purpose.
+  - child-not-holder (E12, cmd.exe, both legs) went red at the tab-ended text: the tab never
+    read "is over" while the holder ran on.
+  - link-tried (E12) passed and was taken out: killing the tab's link as the holder goes is
+    not a fault. The first try reads the holder gone, a final error, and breaks before the
+    retry's log line (src/main/remote-helper/session.ts:1210 and 2177-2182).
+  - bundled-as-system (E11) passed: a machine-wide OpenConsole count found one under the
+    system console too. E11 now reads OpenConsole in the tree of the tab's own holder.
+  - Test faults it found, each fixed with a unit row shown red without its fix: E5's control
+    ran `rem` first, which comments out the rest of the line, so its cmd.exe had ended
+    before the read; the restart and password checks asked a Windows leg for an rc file; a
+    `#!` line in windows-passphrase-key.mjs did not load under the Windows runners' CRLF
+    checkout; the password check imported machines.ts twice; the tool relay's line went
+    through the text writer, which puts a byte order mark first under a UTF-8 console.
+- 47619818077, head 788bfb1ce: the second mutation run, red on purpose.
+  - wrapper-keeps-variable went red in every round at E5's read-back of the shell after
+    the command, after E5's control found its cmd.exe by the word (windows-x64: all four
+    shells; windows-arm64: cmd.exe and Windows PowerShell).
+  - Every cell marked P above passed; the x64 Node round passed 6 of 6.
+  - Test faults it found: the restart and password checks' configs named no remote OS, so
+    Add offered them the POSIX helpers only (plan C12); E11's record path had lost its
+    backslashes. Both fixed; the first is pinned in the job test.
+- The run on the lane's final tip: its result is in the lane's return.
 
 ### What is not proved, and why
 
-- E8 (status line, hook, tool call, environment names) and E11 (scrollback under each
-  console): not built in this part. They stay in the readings' notRunYet list.
-- Item D, E10 and L7.6 on windows-x64, is not built:
-  - E10 needs remote-password.live.ts ported to a Windows app side (its host actions are
-    POSIX: sudo, ssh-keyscan, an ssh config alias).
-  - L7.6 needs remote-app-machine.spec.ts ported (its process and folder reads are ps and sudo
-    based) and Playwright's Electron on the Windows runner.
-  - E10's saved-password case for the non-ASCII and space names waits for the same port.
-- Item B is not built:
-  - L7.5.2: the restart check's Windows host actions and its .cmd wrapper.
-  - L7.5.3: E9 with real Claude Code, the second real CLI's first screen, F10 and F11.
-  - E2, E8 and E9 for Windows CLI tabs after L8.2.
-- The x64 Node round and the emulation gate have no mutation run on CI:
-  - The round's E1 and E2 run the same code that the mutation run turned red in the native
-    rounds.
-  - The gate was shown red locally, under an arm64 image and under a non-zero version or
-    self-test exit.
-  - The new job pins were shown red under five mutants of ci.yml.
-- L8 part 1 NIT 1 (a project under a drive root reads as `mode`): no run here used a project
-  at a drive root, so nothing was read about it.
+The runner cannot run it:
 
-### Readings
+- F11 on windows-arm64. Part 1's F12 (2026-12-05-b30-l7-ci-legs.md) shows that Claude Code
+  2.1.332 installs and answers on both images, and says nothing of the second real CLI on
+  Windows on Arm. Its version and first screen there are readings, not assertions.
+- E10 on windows-arm64: the plan runs it on windows-x64 only.
 
-- Git Bash: `cmd //c echo T9 /x` printed `T9 X:/`. `//c` reached cmd.exe as /c, and the `/x`
-  value reached it as a drive path. This is Git Bash's own argument conversion, the same as
-  for a command typed into it. The app's reader (windowsCommandOpensShell) says no shell opens
-  for that command, which matches.
-- The administrator account (the runner's own) has no Claude Code on its Path. Its record's
-  Check therefore says no CLI, which is expected: the job installs Claude Code in a prefix of
-  its own.
+Not built:
+
+- L7.6: tests/e2e/remote-app-machine.spec.ts ported to Windows (its process and folder reads
+  are ps and sudo based), Playwright's Electron steps and `npm run build` in the Windows job.
+  Left for size and run time: the job is at 120 minutes already.
+- E8 and E9 for real Windows CLI tabs after L8.2. E9 runs in the restart check; E8 runs on
+  the fake CLI only.
+
+Open:
+
+- E8's tool call: in runs 47617824338 and 47619818077 the relay started as Claude Code starts
+  it (the session's mcp.json, no shell) got no answer within 30 s, in every round of both
+  legs, and exited 0 when its input ended. The status line and the hook event of the same tab
+  reached this side. E8's reading now keeps the streams served for the tab and the app side's
+  log lines for it. Not yet shown to be a product fault or a test fault.
+- E11 under the system console: a reading (kept lines, the holder tree's console), not an
+  assertion. The bundled-as-system fault runs the bundled case exactly as that reading does,
+  so the reading's OpenConsole count is what the fault would meet.
+- A project at a drive root: read as `mode` (L8 part 1 NIT 1). Its `.claude/settings.json`
+  and `.claude/settings.local.json` were skipped with that reason on every round, while the
+  one in the profile was read.
+
+### The mutation switch
+
+`MUTANTS` in tests/live/remote-windows-host.live.ts names each fault as `<fault>@<round>`. It is
+empty except in a mutation run's own commit (f6c0e74b1 and 788bfb1ce here), each undone by
+the next commit.
 
 ### Product findings
 
-None. Every failure in these runs was a test assumption or a deliberate mutant.
+None shown. E8's tool call is open (above).
 
 ### ADR-009 notes for #320
 
 - Tests and CI only. No IPC, preload, MCP, PTY argv, credential or updater code is touched.
-- What the live file changes on a machine, and how it is restored:
-  - It switches the runner's OpenSSH DefaultShell (HKLM) and puts the value it found back
-    after the rounds.
-  - It writes the runner account's own ssh config, naming one throwaway key at a time, and
-    puts back what was there.
-  - It refuses any host but 127.0.0.1 (checkTarget), so it acts only on the GitHub runner.
-- The share rows read only the test's own temporary folder through `\\localhost\<drive>$`.
-- The mutation switch (MUTANTS) is a constant in the test file, empty except in the mutation
-  run's own commit.
+- What the job changes on the runner, and how it is put back:
+  - The live file switches OpenSSH's DefaultShell (HKLM) and puts the value it found back.
+  - The live file and the restart check write the runner account's own ssh config, naming
+    one throwaway key, and put back what was there.
+  - The passphrase step adds one public key to the standard throwaway account's key file in
+    the machine's ssh data folder, and an alias to the runner account's ssh config. Its
+    passphrase is random for the run, masked in the log, kept in the set-up's secrets
+    folder (the runner account and SYSTEM only), and never in an argument.
+  - The password check hands each password to the app's askpass server, never in an
+    argument, a log or a reading.
+  - The F10 steps rename the Git for Windows folder and a step that always runs puts it back.
+  - The accounts step now gives the administrator account the fake CLI's folder and the model
+    stand-in's variable, as it gives the throwaway accounts.
+- The restart check's forwarder listens on loopback only and connects to the stand-in on
+  loopback.
+- Every live file refuses a host other than the runner's own (checkTarget).
+- The share rows read only the test's own temporary folder through the runner's
+  administrative share of its drive.
