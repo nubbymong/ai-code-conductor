@@ -13,3 +13,20 @@
  * caches) are deliberately NOT here: they stay private per account.
  */
 export const SHARED_DIR_NAMES = ['projects', 'memory', 'agents', 'skills', 'commands', 'plugins'] as const
+
+/**
+ * 2.1.3-beta.30 (lane L8 part 2): `path` as a path under a machine's home
+ * folder `home`, its names joined by `/` as the session helper's field mode
+ * and host reads take it on any machine; null when it is not under it. A
+ * Windows machine's (`windows`) paths are joined by `\`, its home folder the
+ * profile folder its probe read (an account's folder there:
+ * remote-helper/host-accounts.ts accountFolder). A trailing separator is
+ * dropped from either.
+ */
+export function underHostHome(home: string, path: string, windows: boolean): string | null {
+  const trail = windows ? /\\+$/ : /\/+$/
+  const base = `${home.replace(trail, '')}${windows ? '\\' : '/'}`
+  if (!path.startsWith(base) || path.length <= base.length) return null
+  const rel = path.slice(base.length).replace(trail, '')
+  return windows ? rel.split('\\').join('/') : rel
+}

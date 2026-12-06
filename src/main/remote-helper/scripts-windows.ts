@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -261,7 +261,15 @@ const LOADED_TEXT_RE = /^[\n\x20-\x7e]*$/
 export function windowsLoadedText(script: string, spec: WindowsScriptSpec, values: readonly string[]): string {
   if (!spec.loaded) throw new Error(`remote-helper Windows script ${script} is not a loaded one`)
   const own = valueAssignments(script, spec, values).slice(WINDOWS_FIRST_VALUES.length)
-  const text = [...(own.length > 0 ? [own.join('; ')] : []), ...spec.body].join('\n')
+  // 2.1.3-beta.30 (lane L8 part 2): a loaded text that starts the helper
+  // starts it in form 1, every row's form (C1), whatever the command's row:
+  // the text is the loader's to run, and its hash (`J`) pins one text. Its
+  // fix round (review NIT): scripts-windows.test.ts fails if a row of
+  // WINDOWS_FORMS (or WINDOWS_FORM_UNREAD) is not form 1, so a row moved to
+  // form 2 brings this line with it.
+  let launches = 0
+  const body = spec.body.flatMap((line) => (line === WINDOWS_LAUNCH_MARK ? windowsLaunchLines(1, launches++) : [line]))
+  const text = [...(own.length > 0 ? [own.join('; ')] : []), ...body].join('\n')
   if (!LOADED_TEXT_RE.test(text)) throw new Error(`remote-helper Windows script ${script} holds a character outside printable ASCII`)
   return text
 }
@@ -836,6 +844,64 @@ export const WINDOWS_CLI_READ_SECS = 30
 export const WINDOWS_FILES_LAYOUT_MAX = 160
 export const WINDOWS_FILES_LAYOUT_RE = new RegExp(`^(?=.{1,${WINDOWS_FILES_LAYOUT_MAX}}$)${FILES_LAYOUT_RE.source.slice(1)}`)
 
+/** The field read's file and key as the Windows `field` script takes them:
+ *  the sh table's (scripts.ts FIELD_FILE_RE, FIELD_KEY_RE) in at most
+ *  WINDOWS_FIELD_FILE_MAX and WINDOWS_FIELD_KEY_MAX characters, for the
+ *  budget. An account folder's file is under 160 (`.aicc/accounts/<id>/` and
+ *  the CLI's file name), and the providers' keys are under 40. */
+export const WINDOWS_FIELD_FILE_MAX = 180
+export const WINDOWS_FIELD_KEY_MAX = 96
+export const WINDOWS_FIELD_FILE_RE = new RegExp(`^(?=.{1,${WINDOWS_FIELD_FILE_MAX}}$)${FIELD_FILE_RE.source.slice(1)}`)
+export const WINDOWS_FIELD_KEY_RE = new RegExp(`^(?=.{1,${WINDOWS_FIELD_KEY_MAX}}$)${FIELD_KEY_RE.source.slice(1)}`)
+
+/** `account`'s settings copy's bytes on a Windows machine (a loaded script
+ *  reads no other standard input, C3): base64url with no padding, or `-`
+ *  for none. At most the copy's own bound (host-accounts.ts settingsInput:
+ *  twice HOST_READ_MAX bytes). */
+export const WINDOWS_SETTINGS_BYTES_RE = new RegExp(`^(-|[A-Za-z0-9_-]{2,${Math.ceil((HOST_READ_MAX * 2 * 4) / 3)}})$`)
+
+/** `account`'s settings file name: a plain name that does not start with a
+ *  dot, as the sh table's `account` refuses one (bad-settings-name). */
+const SETTINGS_NAME_RE = /^(?!\.)[A-Za-z0-9._-]{1,128}$/
+
+/** The sign-out's wait for the CLI's own sign-out on a Windows machine, as
+ *  the sh table's `timeout 60`: past it the CLI and what it started end
+ *  (taskkill /T), and the status is 124. */
+export const WINDOWS_SIGN_OUT_MS = 60_000
+
+/** `$ac`, the accounts folder on a Windows machine: `.aicc\accounts` in the
+ *  profile folder (read as W_HOME reads it), the sh table's
+ *  `~/.aicc/accounts`, so the helper's field mode reads an account's files
+ *  by the same path relative to the profile folder
+ *  (`.aicc/accounts/<id>/<file>`). Not by `$h`: a variable's name is read
+ *  with no case, so `$h` is the launch hash `$H`, which `accounts` checks
+ *  again before each start (W_REHASH). */
+const W_ACCOUNTS = String.raw`$ac=[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile).TrimEnd('\')+'\.aicc\accounts'`
+
+/**
+ * `AiccMr <folder>`: the text of the account folder's marker (the sh table's
+ * ACCOUNT_MARK reads it), or '' when the folder is not a private real folder
+ * of the account's (AiccPv), or the marker is not a regular file (no folder,
+ * no link) of at most 200 bytes, or does not read. Its line end is dropped,
+ * as the sh table's `$(head -c 200 ...)` drops it.
+ */
+const W_MARKER = String.raw`function AiccMr($q){$mf=$q+'\.aicc-account';$at=[int]([IO.FileInfo]$mf).Attributes;$mt='';if((AiccPv $q) -and $at -ne -1 -and !($at -band 1040) -and ([IO.FileInfo]$mf).Length -le 200){try{$mt=[IO.File]::ReadAllText($mf).TrimEnd([char]10,[char]13)}catch{}};$mt}`
+
+/** An account folder's name: ACCOUNT_PROFILE_RE, as -cmatch reads it. */
+const W_PROFILE = `'${ACCOUNT_PROFILE_RE.source}'`
+
+/**
+ * A start after the first in one exec (plan section 13: the three files are
+ * hashed before every start): the launcher's hash again, ending 97 before
+ * the start when it is not `H`. The hash line was printed once, by the
+ * first (W_LAUNCH). `$c` is made again: a start leaves its status there.
+ */
+const W_REHASH: readonly string[] = [
+  "$v='ok';$y=@();$c=[Security.Cryptography.SHA256]::Create()",
+  W_LAUNCH[2],
+  `$y=(${hexOf("[byte[]][char[]]($y -join ',')")} -replace '-').ToLower();if($v -ne 'ok' -or $y -cne $H){AiccEnd 97}`,
+]
+
 
 const WINDOWS_SPECS = {
   /**
@@ -1254,6 +1320,185 @@ const WINDOWS_SPECS = {
       String.raw`}finally{try{[IO.Directory]::Delete($tf,1)}catch{}}`,
     ],
   },
+  /**
+   * Lane L8 part 2 (2.1.3-beta.30, its open point G1, with the helper's step
+   * L4.11): `aicc-helper field --file <E> --key <Z>`, the sh table's `field`,
+   * through the launcher. The helper reads the file under the profile folder
+   * (helper/src/field.rs path_under_windows, from the logon's USERPROFILE),
+   * `E` relative to it with `/` between names as the provider package writes
+   * it, and prints the string or nothing. Writes nothing.
+   */
+  field: {
+    values: [W_FOLDER, W_HASHES, { name: 'field file', variable: 'E', re: WINDOWS_FIELD_FILE_RE }, { name: 'field key', variable: 'Z', re: WINDOWS_FIELD_KEY_RE }],
+    body: [...W_BASE, ...W_LAUNCH, "$g='field','--file',$E,'--key',$Z", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /**
+   * Plan step L8.1: every sign-in on the machine in one exec, the sh table's
+   * `accounts`, through the launcher. LOADED (C3): its values and its reads
+   * are more than the budget. The machine's own (`E`, its identity file,
+   * and `X`, its credentials file, under the profile folder), then each
+   * account folder in `.aicc\accounts\` of the profile folder (W_ACCOUNTS)
+   * that holds the app's marker (`K` and `L`, the file names in it). Each
+   * file is read by the helper's field mode with its keys (`Z`, the
+   * identity's; `ZC`, the credentials'), never by the script: after a line
+   * `AICC-FIELD <N> <own or profile id> <id or cr>`, the helper's one JSON
+   * object, or nothing. The three files are hashed again before each start
+   * after the first (W_REHASH). A folder whose marker names another install
+   * is not read (`AICC-FIELD <N> <profile id> elsewhere`); one with the
+   * marker of the builds before the install id was in it is read, after
+   * `AICC-FIELD <N> <profile id> old`. The accounts folder, when it is there,
+   * must be a private real folder of the account's
+   * (`accounts-folder-not-private`), as each account folder must be to be
+   * read (AiccMr). Writes nothing.
+   */
+  accounts: {
+    loaded: true,
+    values: [
+      W_FOLDER, W_HASHES,
+      { name: 'own identity file', variable: 'E', re: FIELD_FILE_RE }, { name: 'own credentials file', variable: 'X', re: FIELD_FILE_RE },
+      { name: 'identity file name', variable: 'K', re: PLAIN_NAME_RE }, { name: 'credentials file name', variable: 'L', re: PLAIN_NAME_RE },
+      { name: 'identity keys', variable: 'Z', re: FIELD_KEYS_RE }, { name: 'credentials keys', variable: 'ZC', re: FIELD_KEYS_RE },
+    ],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      ...W_LAUNCH,
+      W_ACCOUNTS,
+      W_MARKER,
+      "$rd=@(('own id '+$E+' '+$Z),('own cr '+$X+' '+$ZC))",
+      `if([int]([IO.FileInfo]$ac).Attributes -ne -1){if(!(AiccPv $ac)){AiccNo 'accounts-folder-not-private'};foreach($qa in [IO.Directory]::GetDirectories($ac)){$tn=[IO.Path]::GetFileName($qa);if($tn -cmatch ${W_PROFILE}){$mk=AiccMr $qa;$xk='aicc-account 1 '+$tn;if($mk -ceq $xk+' '+$I -or $mk -ceq $xk){if($mk -ceq $xk){$o.WriteLine('AICC-FIELD '+$N+' '+$tn+' old')};$rd+=($tn+' id .aicc/accounts/'+$tn+'/'+$K+' '+$Z),($tn+' cr .aicc/accounts/'+$tn+'/'+$L+' '+$ZC)}elseif($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){$o.WriteLine('AICC-FIELD '+$N+' '+$tn+' elsewhere')}}}}`,
+      "foreach($re in $rd){$sp=$re.Split(' ');$o.WriteLine('AICC-FIELD '+$N+' '+$sp[0]+' '+$sp[1])",
+      ...W_REHASH,
+      "$g='field','--file',$sp[2],'--keys',$sp[3]",
+      WINDOWS_LAUNCH_MARK,
+      '}',
+      'AiccOut end ok',
+    ],
+  },
+  /**
+   * Plan step L8.1: one account's folder, the sh table's `account`:
+   * `.aicc\accounts\<K>\` in the profile folder (W_ACCOUNTS), made at its
+   * sign-in (`make`, the mode `MD`), brought up to date at a launch on it (`refresh`, which
+   * makes nothing: a folder that is not there answers `gone`), or adopted
+   * (`adopt`: only its marker is rewritten). LOADED (C3). The marker rules
+   * are the sh table's (AiccMr; AiccMw writes this install's by a staging
+   * file moved over it). Its links: each folder of `L` is a junction to the
+   * same name in the CLI's own folder `RF` of the profile folder (made there
+   * when missing, as the CLI makes it), by cmd.exe's own `mklink /J` from
+   * SystemRoot, started with no shell of the account's (AiccJn); a profile
+   * folder whose path holds `%` is refused (`home-not-plain`), as cmd.exe
+   * would read it as a variable. A junction there already whose folder is
+   * there is kept: .NET Framework reads no junction's target, so one is
+   * replaced only when it leads nowhere; an empty real folder in its place
+   * goes, and anything else is left and reported (`own <name>`). Each file
+   * of `E` (the provider's shared instructions: Claude Code's CLAUDE.md, the
+   * second CLI's AGENTS.md) is a COPY of the same name in `RF`, written by a
+   * staging file moved over it, with the SHA-256 of its bytes recorded
+   * beside it (`.aicc-copy.<name>`, AiccHb). At each `make` and `refresh`
+   * (each launch on the account) a copy whose shared file changed is written
+   * again, one with no shared file left goes (as the sh table's link then
+   * leads nowhere), and a file there whose bytes are neither the record's
+   * nor the shared file's is the account's own: left and reported (`own
+   * <name>`), as anything else in its place is. A link there that leads to a
+   * file is kept, as a junction is; one that leads nowhere is removed as a
+   * link. A shared file that cannot be read, a copy that cannot be written
+   * and its record that cannot be written each refuse (`cannot-copy`); a link
+   * that cannot be made refuses (`cannot-link`), as the sh table's does. Why
+   * a copy, not a link: a symbolic link to a file needs an administrator or
+   * developer mode; a hard link needs neither, but needs the shared file to
+   * be there already and on the same volume, and once an editor saves that
+   * file by moving a new one over it the link keeps the old text, and .NET
+   * Framework cannot tell such a link from the account's own file. This
+   * computer's own Windows accounts get a copy too (account-profiles.ts
+   * writeUserScopeClaudeMd writes each profile's CLAUDE.md at each start).
+   * The difference from a POSIX machine: what the account's CLI writes into
+   * its copy stays the account's (that copy is its own from then on),
+   * where on a POSIX machine a write in place goes through the link to the
+   * shared file. The shared folder must be the account's (or the
+   * Administrators group's, fact F9). Its settings copy `FN`: `Z` is `keep` (left), `0`
+   * (removed) or its size, whose bytes are `X` (base64url, checked against
+   * the size: `short-upload`), written to a staging file moved over it (a
+   * link there is removed first, never written through). Its sign-in files
+   * are the CLI's own, never written.
+   */
+  account: {
+    loaded: true,
+    values: [
+      { name: 'profile id', variable: 'K', re: ACCOUNT_PROFILE_RE }, { name: 'mode', variable: 'MD', re: /^(make|refresh|adopt)$/ },
+      { name: 'home config folder', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'linked folders', variable: 'L', re: PLAIN_NAMES_RE },
+      { name: 'linked files', variable: 'E', re: PLAIN_NAMES_RE }, { name: 'settings file name', variable: 'FN', re: SETTINGS_NAME_RE },
+      { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
+    ],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      W_HOME,
+      W_ACCOUNTS,
+      W_MARKER,
+      String.raw`function AiccMw($q){$mf=$q+'\.aicc-account';$mw=$mf+'.'+$N;$ok=1;try{[IO.File]::WriteAllText($mw,'aicc-account 1 '+$K+' '+$I);if([IO.File]::Exists($mf)){[IO.File]::Replace($mw,$mf,[NullString]::Value)}else{[IO.File]::Move($mw,$mf)}}catch{$ok=0;try{[IO.File]::Delete($mw)}catch{}};$ok}`,
+      String.raw`function AiccJn($jl,$jt){$ok=0;$si=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\cmd.exe','/d /v:off /c mklink /J "'+$jl+'" "'+$jt+'"');$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$px=$null;try{$px=[Diagnostics.Process]::Start($si)}catch{};if($px){$px.StandardInput.Close();$z1=$px.StandardError.ReadToEndAsync();$z2=$px.StandardOutput.ReadToEnd();$px.WaitForExit();$at=[int]([IO.FileInfo]$jl).Attributes;$ok=$px.ExitCode -eq 0 -and $at -ne -1 -and ($at -band 1040) -eq 1040};$ok}`,
+      String.raw`if($h -match '%'){AiccNo 'home-not-plain'};$qa=$ac+'\'+$K;$G=$h+'\'+$RF;$xk='aicc-account 1 '+$K`,
+      "if([int]([IO.FileInfo]$ac).Attributes -eq -1){if($MD -cne 'make'){AiccOut gone yes;AiccOut end ok;AiccEnd 0};try{$z1=[IO.Directory]::CreateDirectory($ac)}catch{AiccNo 'cannot-make-accounts-folder'}};if(!(AiccPv $ac)){AiccNo 'accounts-folder-not-private'}",
+      "if([int]([IO.FileInfo]$qa).Attributes -ne -1){$mk=AiccMr $qa;if($mk -ceq $xk+' '+$I){}elseif($mk -ceq $xk){if(!(AiccMw $qa)){AiccNo 'cannot-write-marker'};AiccOut adopted old}elseif($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){if($MD -cne 'adopt'){AiccNo 'account-folder-elsewhere'};if(!(AiccMw $qa)){AiccNo 'cannot-write-marker'};AiccOut adopted elsewhere}else{AiccNo 'account-folder-not-the-apps'}}else{if($MD -cne 'make'){AiccOut gone yes;AiccOut end ok;AiccEnd 0};try{$z1=[IO.Directory]::CreateDirectory($qa)}catch{AiccNo 'cannot-make-account-folder'};if(!(AiccPv $qa)){AiccNo 'account-folder-not-private'};if(!(AiccMw $qa)){AiccNo 'cannot-write-marker'}}",
+      "if($MD -ceq 'adopt'){AiccOut end ok;AiccEnd 0}",
+      "if([int]([IO.FileInfo]$G).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($G)}catch{AiccNo 'cannot-make-shared-folder'}};if(![IO.Directory]::Exists($G)){AiccNo 'shared-folder-not-a-folder'};try{$gw=[IO.Directory]::GetAccessControl($G,4).GetOwner([Security.Principal.SecurityIdentifier]).Value}catch{$gw=''};if($gw -ne $u.Value -and $gw -ne 'S-1-5-32-544'){AiccNo 'shared-folder-not-yours'}",
+      String.raw`foreach($nm in $L.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;if([int]([IO.FileInfo]$tg).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($tg)}catch{AiccNo 'cannot-make-shared-folder'}};$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;if($at -ne -1 -and ($at -band 1024)){if([IO.Directory]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){AiccOut own $nm;$mn=0};if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}}`,
+      String.raw`function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}`,
+      String.raw`foreach($nm in $E.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;$rc=$qa+'\.aicc-copy.'+$nm;$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;$rh='';$hs='';$th='';$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-copy'};$th=AiccHb $bt};if($at -ne -1 -and ($at -band 1024)){if([IO.File]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){$ra=[int]([IO.FileInfo]$rc).Attributes;if($ra -ne -1 -and !($ra -band 1040)){try{$rh=[IO.File]::ReadAllText($rc)}catch{}};try{$hs=AiccHb ([IO.File]::ReadAllBytes($ln))}catch{$hs='-'};if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}};if($mn){$hv=[IO.File]::Exists($ln);if($ty){if(!$hv -or $hs -cne $th){$sw=$rc+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-copy'}};if($rh -cne $th){$ra=[int]([IO.FileInfo]$rc).Attributes;try{if($ra -ne -1 -and ($ra -band 1024)){[IO.File]::Delete($rc)};[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-copy'}}}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}catch{AiccNo 'cannot-relink'}}}}`,
+      String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
+      String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}else{try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}}`,
+      'AiccOut end ok',
+    ],
+  },
+  /**
+   * Plan step L8.1: Sign out, the sh table's `signout`. LOADED (C3). `KD` is
+   * the kind: `folder` (the account `L`'s folder), `own` (the machine's own
+   * sign-in, the config variable `E` unset, nothing removed: `logout <exit
+   * status>`) or `list` (Remove: each profile id `L` names, commas between,
+   * and then each folder left there named `left`, `old` or `elsewhere`). The
+   * CLI `X` with the words `WD` runs with `E` set to the account's folder,
+   * found as the probe finds it (the first `<X>.exe` or `<X>.cmd` in a drive
+   * folder of the logon's Path, then `.local\bin` of the profile folder and
+   * `npm` of the roaming application data folder; 127 for none) and started
+   * with no shell of the account's: an `.exe` itself, a `.cmd` by cmd.exe
+   * from SystemRoot with its path quoted (126 for a path holding `" % & ^`
+   * or a control character, which cmd.exe, or a command file re-reading its
+   * own line, would act on: the set the host launch refuses, session.ts
+   * WINDOWS_CMD_ACTS_ON; and 126 for a start that fails). Its standard
+   * input is closed and its output read and dropped; past
+   * WINDOWS_SIGN_OUT_MS it and what it started end (taskkill /T, 124). An
+   * exit status outside 0 to 255 reads 1. Then the folder goes, and only it,
+   * whatever the sign-out answered (`out <P> <exit status>`, then `removed
+   * <P>`): its junctions first, each removed as a link (never what it leads
+   * to), then the folder. With the device folder gone, `list` signs nothing
+   * out (`device gone`).
+   */
+  signout: {
+    loaded: true,
+    values: [
+      { name: 'kind', variable: 'KD', re: /^(folder|own|list)$/ }, { name: 'profile ids', variable: 'L', re: ACCOUNT_IDS_RE },
+      { name: 'config variable', variable: 'E', re: CONFIG_VAR_RE }, { name: 'program', variable: 'X', re: CLI_WORD_RE },
+      { name: 'words', variable: 'WD', re: CLI_WORDS_RE },
+    ],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      "if($KD -ceq 'list' -and [int]([IO.FileInfo]$A).Attributes -eq -1){AiccOut device gone;AiccOut end ok;AiccEnd 0}",
+      W_EXISTING,
+      W_HOME,
+      W_ACCOUNTS,
+      W_MARKER,
+      String.raw`$cf='';foreach($p in ([string]$env:Path).Split(';')+($h+'\.local\bin'),($env:APPDATA+'\npm')){foreach($xe in '.exe','.cmd'){$q=$p.TrimEnd('\')+'\'+$X+$xe;if(!$cf -and $p -like '?:\*' -and [IO.File]::Exists($q)){$cf=$q}}}`,
+      String.raw`function AiccLo{$ec=127;if($cf){$ec=126;$ar=$WD.Replace(',',' ');$si=$null;if($cf -like '*.cmd'){if($cf -notmatch '[%"&^\x00-\x1f\x7f]'){$si=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\cmd.exe','/d /v:off /s /c ""'+$cf+'" '+$ar+'"')}}else{$si=[Diagnostics.ProcessStartInfo]::new($cf,$ar)};if($si){$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$px=$null;try{$px=[Diagnostics.Process]::Start($si)}catch{};if($px){$px.StandardInput.Close();$z1=$px.StandardOutput.ReadToEndAsync();$z2=$px.StandardError.ReadToEndAsync();if($px.WaitForExit(` + String.raw`${WINDOWS_SIGN_OUT_MS})){$ec=$px.ExitCode;if($ec -lt 0 -or $ec -gt 255){$ec=1}}else{try{$tk=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\taskkill.exe','/T /F /PID '+$px.Id);$tk.UseShellExecute=0;$tk.CreateNoWindow=1;$z3=[Diagnostics.Process]::Start($tk).WaitForExit(10000)}catch{};$ec=124}}}};$ec}`,
+      "if($KD -ceq 'own'){[Environment]::SetEnvironmentVariable($E,$null);AiccOut logout (AiccLo);AiccOut end ok;AiccEnd 0}",
+      "if([int]([IO.FileInfo]$ac).Attributes -eq -1){if($KD -ceq 'folder'){AiccOut gone yes};AiccOut end ok;AiccEnd 0};if(!(AiccPv $ac)){AiccNo 'accounts-folder-not-private'}",
+      String.raw`if($KD -ceq 'folder'){if($L -cnotmatch ` + W_PROFILE + String.raw`){AiccNo 'bad-profile'};$qa=$ac+'\'+$L;if([int]([IO.FileInfo]$qa).Attributes -eq -1){AiccOut gone yes;AiccOut end ok;AiccEnd 0};$mk=AiccMr $qa;$xk='aicc-account 1 '+$L;if(!($mk -ceq $xk+' '+$I -or $mk -ceq $xk)){if($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){AiccNo 'account-folder-elsewhere'};AiccNo 'account-folder-not-the-apps'}}`,
+      String.raw`foreach($pd in $L.Split(',')){if($pd -cmatch ` + W_PROFILE + String.raw`){$qa=$ac+'\'+$pd;$mk=AiccMr $qa;$xk='aicc-account 1 '+$pd;if($mk -ceq $xk+' '+$I -or $mk -ceq $xk){[Environment]::SetEnvironmentVariable($E,$qa);AiccOut out ($pd+' '+(AiccLo));foreach($jd in [IO.Directory]::GetDirectories($qa)){if([int]([IO.FileInfo]$jd).Attributes -band 1024){try{[IO.Directory]::Delete($jd)}catch{AiccNo 'cannot-remove'}}};try{[IO.Directory]::Delete($qa,1)}catch{AiccNo 'cannot-remove'};if([int]([IO.FileInfo]$qa).Attributes -ne -1){AiccNo 'still-there'};AiccOut removed $pd}}}`,
+      String.raw`if($KD -ceq 'list'){foreach($qa in [IO.Directory]::GetDirectories($ac)){$tn=[IO.Path]::GetFileName($qa);if($tn -cmatch ` + W_PROFILE + String.raw`){$mk=AiccMr $qa;$xk='aicc-account 1 '+$tn;if($mk -ceq $xk+' '+$I){AiccOut left $tn}elseif($mk -ceq $xk){AiccOut old $tn}elseif($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){AiccOut elsewhere $tn}}}}`,
+      'AiccOut end ok',
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
@@ -1265,16 +1510,12 @@ export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
  *  step names it. A Windows machine asked for one is refused before ssh
  *  starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
-  accounts: 'L8.1',
-  account: 'L8.1',
-  signout: 'L8.1',
-  // The helper's field mode reads HOME, which a Windows logon may not set: a
-  // helper step comes first. No plan step names it (L8.2, which part 1
-  // delivered, does not), so lane L8's part 2 takes it up (part 1's open
-  // points).
-  field: 'L8 part 2',
-  standin: 'L8.3',
-  wlsock: 'L8.3',
+  // Lane L8 part 2 added accounts, account and signout (step L8.1) and field
+  // (its open point G1, with the helper's step L4.11). Its step L8.3 needs
+  // neither paste stand-in script: a Windows machine's holder puts each
+  // picture on that machine's clipboard (hostclip.rs), where both CLIs read it.
+  standin: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
+  wlsock: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
 })
 
 /** Every script the Windows table has, in its order. */

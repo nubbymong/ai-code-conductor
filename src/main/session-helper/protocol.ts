@@ -492,6 +492,14 @@ export const APP_CAP = 'app'
  *  for it. A holder from before it refuses the field (`bad-field`), so the
  *  app sends it only to a holder that offers this. */
 export const WAYLAND_CAP = 'wayland'
+/** 2.1.3-beta.30 (lane L8 part 2, step L8.3; helper/src/serve.rs
+ *  CLIPBOARD_CAP, plan step L4.6; docs/remote/helper-protocol.md section 15,
+ *  `file.put` on a Windows host): the capability whose offer says a holder on
+ *  Windows puts a picture `file.put` stored on its window station's
+ *  clipboard, where its CLI reads it. Only offered; the app acks nothing for
+ *  it, and takes a Windows tab's image paste only from a holder that offers
+ *  it (remote-helper/session.ts). */
+export const CLIPBOARD_CAP = 'clipboard'
 /** What `term.launched` says of the socket a launch asked for: `ok`, or why
  *  there is none (the program still started, without `WAYLAND_DISPLAY`). */
 export const WAYLAND_ANSWERS = ['ok', 'path-too-long', 'not-private', 'in-the-way', 'io'] as const

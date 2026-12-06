@@ -7,8 +7,9 @@
  * index.ts starts a tab in three places (the CLI, the plain terminal and the
  * sign-in). Lane L6 wrote this while the CLI start on a Windows machine was
  * still refused before any hold (windowsStartGap); lane L8 part 1 lifted
- * that (the Windows `files` and `reads` scripts), and the sign-in there is
- * still refused (windowsAccountsLater). A start that built RemoteHelperPty
+ * that (the Windows `files` and `reads` scripts), and lane L8 part 2 lifted
+ * the sign-in's refusal there (the Windows account scripts), so all three
+ * starts reach a Windows machine. A start that built RemoteHelperPty
  * itself, with no `onJobReading`, would run a hold whose reading nobody
  * takes, and a flow test sees only the starts it drives. This test pins the
  * shape instead: index.ts names the class

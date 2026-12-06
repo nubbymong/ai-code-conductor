@@ -41,7 +41,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
-import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
 import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
@@ -475,6 +475,18 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     expect(signIn.imagePasteKey).toBeUndefined()
   })
 
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
+  // reads a pasted picture from that machine's clipboard, where the holder
+  // puts it, so the app presses its Windows key there, Alt+V, never Ctrl+V.
+  it('on a Windows machine its key is Codex\'s Windows one, Alt+V; the launch still names neither variable the holder sets', () => {
+    resources()
+    const windows: RemoteLaunchMachine = { ...MACHINE, home: 'C:\\Users\\dev', flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' } }
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), windows, HELPER, [])
+    expect(l.imagePasteKey).toEqual({ bytes: '\u001bv', chord: 'alt+v', from: 'default' })
+    expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
+    expect(codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+  })
+
   it('the account field is the email claim of the sign-in Codex runs on there: the account folder\'s auth.json, or the machine\'s own; none for a sign-in tab or a folder outside the home folder', () => {
     expect(codexRemoteLaunch.accountField).toBe(codexAccountField)
     expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }), MACHINE)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
@@ -483,6 +495,17 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: '/srv/other/acct-00000000000000a1' }), MACHINE)).toBeNull()
     // The field mode reads that claim of a Codex sign-in, never a token.
     expect(CODEX_REMOTE_ACCOUNTS.keys.identity).toBe('tokens.id_token.email')
+  })
+
+  it('on a Windows machine (lane L8 part 2) the account folder is a drive path under the profile folder: its home variable, its field and its weekly bars\' account', () => {
+    const win = { ...MACHINE, home: 'C:\\Users\\ops', flavour: 'windows' as const }
+    const folder = 'C:\\Users\\ops\\.aicc\\accounts\\acct-00000000000000a1'
+    expect(codexHomeEnv({ configDir: folder })).toEqual({ CODEX_HOME: folder })
+    for (const bad of ['ops\\.aicc', 'C:relative', '\\\\files.lan\\share', `C:\\x\u0007`]) expect(() => codexHomeEnv({ configDir: bad }), bad).toThrow(/cannot be named/)
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: folder }), win)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: 'D:\\other\\acct-00000000000000a1' }), win)).toBeNull()
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: folder }))?.account).toBe('acct-00000000000000a1')
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: `${folder}\\` }))?.account).toBe('acct-00000000000000a1')
   })
 
   it('the weekly bars\' source names the tab\'s account by its folder there, one source per account; none on the machine\'s own sign-in or for a sign-in tab', () => {

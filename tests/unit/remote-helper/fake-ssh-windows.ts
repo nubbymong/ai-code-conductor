@@ -45,19 +45,29 @@ export function readWindowsCommand(command: string): { script: ScriptName; value
  * Lane L8 part 1's fix round: a loaded script's exec read back from its
  * loader's text and its standard input (its own text as base64 lines,
  * C3): the text must hash to the loader's `J`, and the loader must be the one
- * the table makes for its script with the text's input value (`Q`). Its
- * script, the sh table's values (the nonce, the device id and the install
- * id), and the input the sh script would take on standard input (`Q`
- * decoded). Throws for any other.
+ * the table makes for its script with the text's own values (its first
+ * line). Its script, the sh table's values and the bytes the sh script would
+ * take on standard input: for the host reads, the nonce, the device id and
+ * the install id, and their input value (`Q`) decoded; lane L8 part 2's
+ * account scripts, those and their own values, `account`'s settings bytes
+ * (its last value, `X`: base64url, `-` for none) as its input. Throws for
+ * any other.
  */
 export function readLoadedScript(loader: string, values: readonly string[], form: 1 | 2, stdin: Buffer): { script: WindowsScriptName; values: string[]; input: Buffer; text: string } {
   const text = Buffer.from(stdin.toString('ascii').replace(/\n/g, ''), 'base64').toString('ascii')
   if (createHash('sha256').update(text, 'ascii').digest('hex') !== values[3]) throw new Error('a loaded text whose hash is not its loader\'s')
-  const q = /^\$Q = '([^']*)'/.exec(text)?.[1]
-  if (q === undefined) throw new Error('a loaded text with no input value')
+  const own = [...(text.split('\n')[0] ?? '').matchAll(/\$[A-Z]+ = '([^']*)'/g)].map((m) => m[1])
+  if (own.length === 0) throw new Error('a loaded text with no values')
   const head = values.slice(0, 3)
   for (const name of WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLoaded(n))) {
-    if (windowsScriptText(name, [...head, q], form) === loader) return { script: name, values: head, input: Buffer.from(q, 'base64url'), text }
+    if (windowsScriptSpec(name).values.length !== own.length) continue
+    let made: string
+    try { made = windowsScriptText(name, [...head, ...own], form) } catch { continue }
+    if (made !== loader) continue
+    const vars = windowsScriptSpec(name).values.map((v) => v.variable)
+    if (vars.length === 1 && vars[0] === 'Q') return { script: name, values: head, input: Buffer.from(own[0], 'base64url'), text }
+    if (name === 'account') return { script: name, values: [...head, ...own.slice(0, -1)], input: own[own.length - 1] === '-' ? Buffer.alloc(0) : Buffer.from(own[own.length - 1], 'base64url'), text }
+    return { script: name, values: [...head, ...own], input: Buffer.alloc(0), text }
   }
   throw new Error('an unknown loaded script')
 }

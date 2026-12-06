@@ -142,6 +142,17 @@ describe('which saved password a machine gets', () => {
     expect(savedPasswordFor([ssh('e')], T, load)).toEqual({ problem: ASKPASS_TEXT.unreadable })
     expect(savedPasswordFor([ssh('missing'), ssh('a')], T, load)).toEqual({ password: 'one' })
   })
+
+  // 2.1.3-beta.30 (lane L8 part 2, item E): the credential store's own read
+  // (readCredential) tells none saved from a store that does not read.
+  it('a read that says none is saved is none saved, not unreadable; one that failed stays unreadable, and comes first', () => {
+    const read = (id: string) => (id === 'a' ? { password: 'one' } : id === 'gone' ? { missing: true as const } : { failed: true as const })
+    expect(savedPasswordFor([ssh('gone')], T, read)).toEqual({ problem: ASKPASS_TEXT.notSaved })
+    expect(savedPasswordFor([ssh('bad')], T, read)).toEqual({ problem: ASKPASS_TEXT.unreadable })
+    expect(savedPasswordFor([ssh('gone'), ssh('bad')], T, read)).toEqual({ problem: ASKPASS_TEXT.unreadable })
+    expect(savedPasswordFor([ssh('gone'), ssh('a')], T, read)).toEqual({ password: 'one' })
+    expect(savedPasswordFor([ssh('a')], T, () => ({ password: '' }))).toEqual({ problem: ASKPASS_TEXT.unreadable })
+  })
 })
 
 describe('the askpass server: what it releases', () => {

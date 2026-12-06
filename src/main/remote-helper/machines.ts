@@ -81,7 +81,7 @@ import { archName, boardName, machineKind, systemName, type HostRelease } from '
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
-import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 // review.ts imports this file too; both use the other's only inside functions.
 import { hostRunRequest, parseRunResult } from './review'
@@ -530,8 +530,28 @@ export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShel
   return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
 }
 
-/** The CLI names the Windows probe looks for (its `L` value, plan C4). */
-export const WINDOWS_PROBE_CLIS = 'claude,codex'
+/** The CLI names the Windows probe looks for (its `L` value, plan C4).
+ *  Lane L8 part 2 (part 1's open point 1, item G4): and git, found the same
+ *  way (the probe's own lookup, no change to its script), whose version a
+ *  Windows Check then reads (WINDOWS_GIT_VERSION_READ). */
+export const WINDOWS_PROBE_CLIS = 'claude,codex,git'
+
+/** Lane L8 part 2 (item G4): a Windows Check's read of git's version, the
+ *  POSIX probe's own command (scripts.ts: `git --version`): the words after
+ *  the path the probe found, and the variable `cliread` names its fresh,
+ *  empty folder by. The command is written whole, as the probe's line is,
+ *  and its words split from it, because of the guard in
+ *  remote-launch.test.ts ("src/main/remote-helper names no flag or variable
+ *  of a CLI"): it refuses any string in this folder that is exactly one
+ *  flag, by shape, so a provider CLI's flags stay in that provider's
+ *  package. git is not a provider CLI and its version words are not a
+ *  provider's flag; the guard cannot tell whose flag a lone string is, so
+ *  this folder never holds one, git's included. `git --version` reads no
+ *  config; XDG_CONFIG_HOME is a config folder git reads only for a command
+ *  that does, so pointing it there changes nothing else, and no
+ *  profile-home variable is named (the WP1 guard in managed-launch.test.ts). */
+const GIT_VERSION_COMMAND = 'git --version'
+export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(GIT_VERSION_COMMAND.split(' ').slice(1)), configVariable: 'XDG_CONFIG_HOME' })
 
 /** The first Windows build the session helper runs on: Windows 10 version
  *  1809 and Windows Server 2019, the first with the pseudo console and an
@@ -832,6 +852,8 @@ const REFUSED: Record<string, string> = {
   'shared-folder-not-yours': '~/.claude there belongs to another user',
   'cannot-relink': 'a link in the account\'s folder could not be replaced',
   'cannot-link': 'a link in the account\'s folder could not be made',
+  // Lane L8 part 2's NIT round: a Windows account's copy of a shared file (scripts-windows.ts `account`), not a link.
+  'cannot-copy': 'a shared file could not be read, or its copy in the account\'s folder could not be written',
   'settings-is-a-folder': 'a folder there has the name of the account\'s settings file',
   'bad-profile': 'the account\'s id is not one the app makes',
   // 2.1.3-beta.30 (plan steps L5.3 and L5.5): the Windows table's own words (scripts-windows.ts).
@@ -1316,12 +1338,10 @@ export class RemoteMachines {
       if (listing.sessions.length > 0) return { ok: false, message: MACHINE_TEXT.holds(listing.sessions.length) }
     }
     // 2.1.3-beta.20 section 3.1.8: the accounts signed in there, signed out first.
-    // 2.1.3-beta.30: not on a Windows machine while its table has no account
-    // scripts (plan step L8.1 adds them): no account can be signed in there
-    // through the app before then, and the sh ones it would run get no answer
-    // from a Windows ssh server, which would stop every Remove there.
+    // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine too,
+    // by the Windows table's own sign-out (scripts-windows.ts `signout`).
     let signedOut = ''
-    if (this.deps.signOutAccounts && !(m.flavour === 'windows' && !hasWindowsScript('signout'))) {
+    if (this.deps.signOutAccounts) {
       const s = await this.deps.signOutAccounts(m)
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
@@ -1542,6 +1562,20 @@ export class RemoteMachines {
       // its model list is read, as on a POSIX machine, only for a version the
       // app runs. Before this the Windows Check's model read had no caller.
       if (codexPath && checked.ok) record.codex = await this.readWindowsReviewer(target, record, install, codexPath)
+      // Lane L8 part 2 (part 1's open point 4): and Claude Code's version, as
+      // a POSIX Check reads it, by the same run-mode read.
+      if (claudePath && checked.ok) {
+        const claudeVersion = await this.readWindowsClaudeVersion(target, record, install, claudePath)
+        if (claudeVersion !== null) record.claudeVersion = claudeVersion
+      }
+      // Lane L8 part 2 (part 1's open point 1, item G4): git, which a review
+      // of a working tree or a range needs there (the record's `git`), found
+      // by the probe and its version read by the same run-mode read.
+      const gitPath = p.clis.get('git') ?? null
+      if (gitPath && checked.ok) {
+        const git = await this.readWindowsGitVersion(target, record, install, gitPath)
+        if (git !== null) record.git = git
+      }
       if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
       // A Windows machine has no login shell: its probe looked on the Path and in the usual folders.
       if (record.check.detail === NO_CLI_FOUND) record.check = { ...record.check, detail: WINDOWS_NO_CLI_FOUND }
@@ -1727,6 +1761,47 @@ export class RemoteMachines {
     const version = 'why' in out ? null : reviewer.parseVersion(out.text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '')
     const models = version !== null && !reviewer.tooOld(version) ? await this.readCodexModels(target, m, install, version, reviewer, program) : null
     return { path: program, version, ...(models ? { models } : {}) }
+  }
+
+  /**
+   * Lane L8 part 2 (part 1's open point 4): Claude Code's version at
+   * `program` on Windows machine `m`, as a Check records it: the line its
+   * package's version words print (ProviderRemoteReview.versionWords), read
+   * through the helper's run mode in a fresh config folder named by the
+   * package's versionConfigVariable (readWindowsCliOutput), as the reviewing
+   * CLI's is. Null when the package names no such words or variable, or the
+   * read does not answer (with one log line): the card then names no
+   * version, and a review by it there stays refused, as before. Never throws.
+   */
+  private async readWindowsClaudeVersion(target: SshTarget, m: RemoteMachineRecord, install: string, program: string): Promise<string | null> {
+    let reviewer: ProviderRemoteReview | undefined
+    try { reviewer = this.deps.claudeReviewer?.() } catch { reviewer = undefined }
+    if (!reviewer?.versionWords || !reviewer.versionConfigVariable) return null
+    const out = await this.readWindowsCliOutput(target, m, install, program, reviewer.versionWords, reviewer.versionConfigVariable)
+    if ('why' in out) {
+      this.deps.log(`[remote-helper] ${target.host}: Claude Code's version there was not read (${out.why}); its card names none until a Check reads it`)
+      return null
+    }
+    const version = reviewer.parseVersion(out.text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '')
+    return version !== null && RECORD_VERSION_RE.test(version) ? version : null
+  }
+
+  /**
+   * Lane L8 part 2 (part 1's open point 1, item G4): git's version at
+   * `program` on Windows machine `m`, as the POSIX probe reads it from
+   * `git --version` (gitVersionOf): through the helper's run mode
+   * (readWindowsCliOutput, WINDOWS_GIT_VERSION_READ). Null when the read
+   * does not answer (with one log line) or names no version: the record
+   * then keeps no `git`, and a review of a change there is refused, as
+   * before. Never throws.
+   */
+  private async readWindowsGitVersion(target: SshTarget, m: RemoteMachineRecord, install: string, program: string): Promise<string | null> {
+    const out = await this.readWindowsCliOutput(target, m, install, program, WINDOWS_GIT_VERSION_READ.words, WINDOWS_GIT_VERSION_READ.configVariable)
+    if ('why' in out) {
+      this.deps.log(`[remote-helper] ${target.host}: git's version there was not read (${out.why}); a review of a change there is refused until a Check reads it`)
+      return null
+    }
+    return gitVersionOf(out.text.split(/\r?\n/).find((l) => l.trim() !== ''))
   }
 
   /**

@@ -282,6 +282,11 @@ export const ASKPASS_TEXT = {
   oldSsh: (v: [number, number]) => `the ssh on this computer (OpenSSH ${v[0]}.${v[1]}) is older than 8.4, which a password sign-in through the session helper needs`,
   differ: 'two or more of its saved configs for that machine keep different passwords, so none is used; make them the same, or remove the wrong one',
   unreadable: 'its saved password could not be read on this computer (the credential store did not open it); save it again in the config',
+  /** 2.1.3-beta.30 (lane L8 part 2, item E): its config says it keeps a
+   *  password and this computer's credential store has none for it (a config
+   *  copied or restored without its password, or one whose save did not
+   *  finish): none saved, not unreadable. */
+  notSaved: 'no password is saved for it on this computer; save one in the config',
   tooLong: 'its saved password is longer than 1024 bytes or holds a line break, which ssh\'s password prompt cannot take',
   refusedBefore: 'the machine refused that password at an earlier try this run, so the app does not send it again by itself; correct it in the config, or press Check on the Machines page to try it again',
   /** A Permission denied on an ssh that signed in by key because its machine's saved password could not be used. */
@@ -990,23 +995,35 @@ export function sshNames(execFileFn: SshGExec, sshPath: () => string, env: () =>
   return sshConfigReader(execFileFn, sshPath, env).names
 }
 
+/** What `load` gives for a config: the password, or (as loadCredential)
+ *  null when it did not read; or (2.1.3-beta.30, lane L8 part 2, item E, the
+ *  credential store's readCredential) which of the two it was: none saved
+ *  (`missing`) or a store that could not be read (`failed`). */
+export type SavedPasswordRead = string | null | { password: string } | { missing: true } | { failed: true }
+
 /** The configs' saved password for a target: each SSH config whose host,
  *  port and user are the target's and that keeps a password (`hasPassword`),
  *  read by `load` (the credential store) by its id. One password among them:
- *  it; none kept: key sign-in; different ones: none, and why. */
-export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => string | null): SavedPassword {
+ *  it; none kept: key sign-in; different ones: none, and why. A config whose
+ *  password is not saved on this computer says so (`notSaved`), and only a
+ *  read that failed says it could not be read (`unreadable`), which comes
+ *  first when both are found. */
+export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
   if (!Array.isArray(configs)) return { none: true }
   const found = new Set<string>()
   let unreadable = false
+  let notSaved = false
   for (const c of configs as Array<{ id?: unknown; sessionType?: unknown; sshConfig?: { host?: unknown; port?: unknown; username?: unknown; hasPassword?: unknown } }>) {
     const s = c && c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || typeof c.id !== 'string' || s.hasPassword !== true) continue
     if (s.host !== target.host || (s.port ?? 22) !== target.port || s.username !== target.user) continue
-    const p = load(c.id)
+    const read = load(c.id)
+    const p = typeof read === 'string' ? read : read !== null && typeof read === 'object' && 'password' in read ? read.password : null
     if (typeof p === 'string' && p !== '') found.add(p)
+    else if (read !== null && typeof read === 'object' && 'missing' in read) notSaved = true
     else unreadable = true
   }
   if (found.size > 1) return { problem: ASKPASS_TEXT.differ }
   if (found.size === 1) return { password: [...found][0] }
-  return unreadable ? { problem: ASKPASS_TEXT.unreadable } : { none: true }
+  return unreadable ? { problem: ASKPASS_TEXT.unreadable } : notSaved ? { problem: ASKPASS_TEXT.notSaved } : { none: true }
 }

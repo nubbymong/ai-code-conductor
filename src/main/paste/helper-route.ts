@@ -82,7 +82,9 @@ import { fromDoor } from './door-result'
 /** What the route needs of the tab (the remote helper's RemoteTabPaste). */
 export interface HelperTabPaste {
   /** The clipboard stand-in, or (2.1.3-beta.25 plan phase 5) the session's
-   *  data-control socket, serves the tab's CLI on its machine. */
+   *  data-control socket, or (2.1.3-beta.30, lane L8 part 2) a Windows
+   *  machine's own clipboard, where its holder puts the picture, serves the
+   *  tab's CLI on its machine. */
   readonly standIn: boolean
   /** 2.1.3-beta.25 plan phase 5: it is the data-control socket (Codex), which
    *  serves a PNG only, one client at a time. */
@@ -131,6 +133,14 @@ export const HELPER_NOT_SENT_NOTE = 'The picture could not be sent to the sessio
 export const HELPER_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but the session did not show it. Press Alt+V in the session to paste it.'
 export const HELPER_NO_KEY_NOTE = 'The picture was sent to the session\'s machine. Press Claude Code\'s image paste key in the session to paste it.'
 export const HELPER_BUSY_NOTE = 'The session was busy, so nothing was pasted. Press Alt+V in the session to try again.'
+/** 2.1.3-beta.30 (lane L8 part 2, step L8.3): a Windows machine's holder
+ *  stored the picture but could not put it on that machine's clipboard,
+ *  where the CLI reads it (its `io` refusal names the clipboard,
+ *  helper/src/paste.rs), so no key was typed. */
+export const HELPER_NO_CLIPBOARD_NOTE = 'The picture was sent to the session\'s machine, but it could not be put on that machine\'s clipboard, so nothing was pasted.'
+/** The words of that refusal (helper/src/paste.rs, `file.stored`'s `io` on a
+ *  Windows host). Only read to pick the note above; never shown. */
+const NO_CLIPBOARD_RE = /could not be put on this machine's clipboard/
 /** 2.1.3-beta.25 plan phase 5: a Codex session's placeholder did not show within
  *  the door's wait (CLIPBOARD_PLACEHOLDER_WAIT_MS, 10 s): the socket was held
  *  by a command Codex runs, or Codex was not ready to take the key. */
@@ -184,6 +194,9 @@ function refused(err: unknown): { result: PasteKeyResult; code: string } {
     case 'unknown-type': return { result: notPasted('not-available'), code }
     case 'too-large': return { result: noteOf('too-large', HELPER_TOO_LARGE_NOTE), code }
     case 'busy': return { result: noteOf('busy', HELPER_BUSY_NOTE), code }
+    case 'io':
+      if (err instanceof Error && NO_CLIPBOARD_RE.test(err.message)) return { result: noteOf('not-written', HELPER_NO_CLIPBOARD_NOTE), code: 'io-clipboard' }
+      return { result: noteOf('not-written', HELPER_NOT_SENT_NOTE), code }
     default: return { result: noteOf('not-written', HELPER_NOT_SENT_NOTE), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
   }
 }

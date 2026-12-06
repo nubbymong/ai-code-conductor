@@ -10,6 +10,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { NONCE_RE } from '../../../src/main/session-helper/protocol'
 import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import {
@@ -45,6 +47,10 @@ const decode = (command: string): string => Buffer.from(command.slice(WINDOWS_CO
  *  is a quote). */
 const bare = (text: string): string => text.replace(/'(?:[^']|'')*'/g, "''")
 
+/** Every function's parameter names in a text, lower case (PowerShell names have no case). */
+const paramsOf = (text: string): string[] =>
+  [...text.matchAll(/function\s+[\w-]+\s*\(([^)]*)\)/gi)].flatMap((m) => m[1].split(',').map((p) => p.replace(/^\s*(\[[^\]]*\])?\s*\$/, '').trim().toLowerCase()).filter((p) => p !== ''))
+
 const KEYWORDS = new Set(['if', 'elseif', 'else', 'foreach', 'while', 'function', 'trap', 'try', 'catch', 'finally', 'exit', 'return', 'continue', 'break'])
 
 /** What C3 forbids, as found in a script: a pipeline, the call operator, a
@@ -75,6 +81,8 @@ const LONG_L = `L${'y'.repeat(127)}`
 /** The host reads' input as the sh table takes it, as a loaded script's value (`Q`). */
 const READS_INPUT = 'C:\\work\\proj\nhome .claude/settings.json\ncwd .claude/settings.local.json\ncheckout .claude/settings.json\n'
 const READS_Q = windowsInputValue(READS_INPUT)
+/** The account read's own values after the helper folder and launch hash, as Claude Code's package names them. */
+const ACCOUNTS_OWN = ['.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'claudeAiOauth.subscriptionType,claudeAiOauth.rateLimitTier,claudeAiOauth.expiresAt']
 /** A review's read of named files, as review.ts readHostReviewMaterial asks for it. */
 const REVIEW_Q = windowsInputValue('C:\\work\\proj\npaths\nsrc/a.ts\nREADME.md\n')
 
@@ -88,6 +96,11 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
   // Lane L8 part 1's fix round: a loaded script's one value, its input (C3).
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
+  // Lane L8 part 2: the field read (G1) and the account scripts (L8.1), these three loaded.
+  field: [N, D, I, F, H, '.aicc/accounts/p1/.claude.json', 'oauthAccount.emailAddress'],
+  accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
+  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'eyJhIjoxfQo'],
+  signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -100,6 +113,11 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
   // A loaded script's command is its loader, the same length for any input.
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
+  // The longest field file and key the Windows `field` takes (WINDOWS_FIELD_FILE_MAX, WINDOWS_FIELD_KEY_MAX).
+  field: [N, D, I, LONG_F, H, `a${'f'.repeat(89)}/b${'f'.repeat(88)}`, `a${'k'.repeat(47)}.b${'k'.repeat(46)}`],
+  accounts: [N, D, I, LONG_F, H, ...ACCOUNTS_OWN],
+  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', '-'],
+  signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -237,7 +255,8 @@ describe('what a script may call (C3)', () => {
     for (const [name, text] of [['sample', sampleText()] as [string, string], ...tableTexts()]) {
       const lines = text.split('\n')
       const starts = lines.filter((l) => l === WINDOWS_FORM1_LAUNCH).length
-      const marks = name === 'sample' || name.endsWith('form 2') ? 0 : windowsScriptSpec(nameOf(name)).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length
+      // A loaded script's command is the loader, which starts nothing (its text's starts are looked at in the loaded tests).
+      const marks = name === 'sample' || name.endsWith('form 2') || windowsScriptLoaded(nameOf(name)) ? 0 : windowsScriptSpec(nameOf(name)).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length
       expect(starts, name).toBe(marks)
       expect(callProblems(lines.filter((l) => l !== WINDOWS_FORM1_LAUNCH).join('\n')), name).toEqual([])
     }
@@ -335,9 +354,11 @@ describe('the table and the sh table', () => {
     const later = Object.keys(WINDOWS_LATER)
     expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
-    // A plan step, or (field's: no plan step names the helper's HOME read) the lane's part 2.
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toMatch(/^L8(\.[123]| part 2)$/)
-    expect(WINDOWS_LATER.field).toBe('L8 part 2')
+    // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
+    // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
+    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
     for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     for (const n of SCRIPT_NAMES) expect(hasWindowsScript(n), n).toBe(WINDOWS_SCRIPT_NAMES.includes(n as never))
@@ -405,6 +426,13 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       reads: ['adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453', 'adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453'],
       // Its fix round (review MAJOR 2): a review's read, loaded too.
       reviewread: ['0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd', '0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd'],
+      // Lane L8 part 2: the field read (part 1's open point G1) and the account scripts (step L8.1), these three loaded.
+      field: ['929aa3587761a23db8bc57e2cdc68c436a1e5d7328ca9e22aebe287a11182950', '5fb55de0be2f9fe86924a078a6d1bfe2d774d22a35b5636ca52e1c26e296f5dd'],
+      accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
+      // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it; its NIT round: a copy that fails refuses as `cannot-copy`.
+      account: ['22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a', '22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a'],
+      // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
+      signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -414,8 +442,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
   })
 
   it('every launcher checks the folders, hashes the three files and prints the hash line before it starts the helper, and ends with the helper\'s status', () => {
-    const launchers = WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLaunches(n))
-    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'cliread', 'hold', 'list', 'run', 'selftest', 'version'])
+    // A loaded script that starts the helper (lane L8 part 2: accounts) is looked at with the loaded ones.
+    const launchers = WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLaunches(n) && !windowsScriptLoaded(n))
+    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'cliread', 'field', 'hold', 'list', 'run', 'selftest', 'version'])
     for (const n of launchers) {
       for (const form of [1, 2] as const) {
         const lines = windowsScriptText(n, VALUES[n], form).split('\n')
@@ -725,9 +754,53 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
   const textOf = (n: WindowsScriptName): string => windowsLoadedText(n, windowsScriptSpec(n), VALUES[n])
   const sha256 = (t: string): string => createHash('sha256').update(t, 'ascii').digest('hex')
 
-  it('the host reads are loaded; a script that starts the helper on the exec\'s standard input never is', () => {
+  it('the host reads are loaded; a loaded script starts the helper only in a mode that reads no standard input (the loader has read it)', () => {
     expect(loaded()).toContain('reads')
-    for (const n of loaded()) expect(windowsScriptLaunches(n), n).toBe(false)
+    // Lane L8 part 2: the account read starts the field mode, which reads its file and never its standard input.
+    expect(loaded().filter((n) => windowsScriptLaunches(n))).toEqual(['accounts'])
+    for (const n of loaded().filter((x) => windowsScriptLaunches(x))) {
+      const args = windowsScriptSpec(n).body.filter((l) => l.startsWith('$g='))
+      expect(args.length, n).toBeGreaterThan(0)
+      for (const a of args) expect(a, n).toMatch(/^\$g='field',/)
+    }
+  })
+
+  // Lane L8 part 2's fix round (review NIT): a loaded text starts the helper
+  // in form 1 whatever the machine's row (windowsLoadedText: its hash `J`
+  // pins one text), which is right only while every row of the form table is
+  // form 1. A row moved to form 2 must take the loaded texts with it.
+  it('a loaded text that starts the helper does so in form 1, and every row of the form table is form 1, so no machine\'s row disagrees with it', () => {
+    const launching = loaded().filter((n) => windowsScriptLaunches(n))
+    expect(launching.length).toBeGreaterThan(0)
+    for (const n of launching) {
+      const lines = textOf(n).split('\n')
+      expect(lines.filter((l) => l === WINDOWS_FORM1_LAUNCH).length, n).toBe(windowsScriptSpec(n).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length)
+      expect(lines, n).not.toContain(WINDOWS_FORM2_START)
+      expect(lines, n).not.toContain(WINDOWS_FORM2_LAUNCH)
+    }
+    for (const [shell, row] of Object.entries(WINDOWS_FORMS)) expect(row.form, `${shell}: a loaded text starts the helper in form 1 (windowsLoadedText); a form 2 row needs it in form 2`).toBe(1)
+    expect(WINDOWS_FORM_UNREAD.form).toBe(1)
+  })
+
+  it('a loaded script that starts the helper checks the folders, hashes the three files and prints the hash line before its first start, and hashes them again before each start after it', () => {
+    for (const n of loaded().filter((x) => windowsScriptLaunches(x))) {
+      const lines = textOf(n).split('\n')
+      const at = (re: RegExp, from = 0): number => lines.findIndex((l, i) => i >= from && re.test(l))
+      const pv = at(/AiccNo 'folder-not-private'/), files = at(/^foreach\(\$t in \$P,/), hashLine = at(/WriteLine\('AICC-HASH '/)
+      const starts = lines.flatMap((l, i) => (l === WINDOWS_FORM1_LAUNCH ? [i] : []))
+      expect(pv, n).toBeGreaterThan(0)
+      expect(files, n).toBeGreaterThan(pv)
+      expect(hashLine, n).toBeGreaterThan(files)
+      expect(starts.length, n).toBe(windowsScriptSpec(n).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length)
+      expect(starts[0], n).toBeGreaterThan(hashLine)
+      // Each start is in the loop over the reads, after the three files are hashed again and compared with H (97 on any change).
+      for (const st of starts) {
+        const again = lines.slice(0, st).map((l, i) => [l, i] as const).filter(([l]) => /\$y -cne \$H\)\{AiccEnd 97\}$/.test(l)).pop()
+        expect(again, `${n} ${st}`).toBeDefined()
+        expect(lines.slice(again![1] - 2, again![1] + 1).join('\n'), n).toMatch(/^\$v='ok';\$y=@\(\);\$c=\[Security\.Cryptography\.SHA256\]::Create\(\)\nforeach\(\$t in \$P,/)
+        expect(lines[st - 1], n).toMatch(/^\$g='field',/)
+      }
+    }
   })
 
   it('the loader reads the text with the stdin reader, refuses one whose hash is not J before any of it runs, then runs it in its own scope; the closing step after', () => {
@@ -770,19 +843,27 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
   it('the loaded text keeps every rule of a script: no cmdlet, pipeline, call operator or double-quoted string; no exit, return, break, throw or trap of its own; no value variable set again; printable ASCII', () => {
     for (const n of loaded()) {
       const text = textOf(n)
-      expect(callProblems(text), n).toEqual([])
+      // Form 1's start, a whole line of its own, is the one call operator (as in a command's text).
+      expect(callProblems(text.split('\n').filter((l) => l !== WINDOWS_FORM1_LAUNCH).join('\n')), n).toEqual([])
       expect(bare(text), n).not.toMatch(/\bexit\b|\breturn\b|\bbreak\b|\bthrow\b|\btrap\b/i)
       expect(text, n).toMatch(/^[\n\x20-\x7e]*$/)
-      expect(text.split('\n')[0], n).toMatch(/^\$Q = '[A-Za-z0-9_-]+'$/)
+      // Its first line is its own values (the host reads': Q alone), each a single-quoted literal its pattern took.
+      const own = windowsScriptSpec(n).values.map((x) => x.variable)
+      expect(text.split('\n')[0], n).toMatch(new RegExp(`^${own.map((v) => `\\$${v} = '[A-Za-z0-9._,:/-]*'`).join('; ')}$`))
+      if (n === 'reads' || n === 'reviewread') expect(text.split('\n')[0], n).toMatch(/^\$Q = '[A-Za-z0-9_-]+'$/)
       // It ends with its answer's last line, or that and the finally that removes its own folder.
       expect(text, n).toMatch(/\nAiccOut end ok(\n\}finally\{try\{\[IO\.Directory\]::Delete\(\$\w+,1\)\}catch\{\}\})?$/)
       const body = text.split('\n').slice(1).map(bare).join('\n')
-      for (const v of ['N', 'D', 'I', 'J', 'Q']) {
+      // Its own values (the host reads': Q; lane L8 part 2's account scripts have their own, and no Q).
+      for (const v of ['N', 'D', 'I', 'J', ...windowsScriptSpec(n).values.map((x) => x.variable)]) {
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`\\$${v}\\s*[-+*/]?=(?!=)`, 'i'))
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`foreach\\s*\\(\\s*\\$${v}\\b`, 'i'))
-        expect(body, `${n} ${v}`).not.toMatch(new RegExp(`\\(\\[?[a-z]*\\]?\\s*\\$${v}\\b[^)]*\\)\\s*\\{`, 'i'))
+        // No function takes one as a parameter, in any place of its list (an `if` whose condition starts with a value reads it: lane L8 part 2's account scripts test their mode first).
+        expect(paramsOf(body), `${n} ${v}`).not.toContain(v.toLowerCase())
       }
     }
+    // The parameter rule can fail: a value's name anywhere in a function's list, in any case, with a type or without.
+    expect(paramsOf("function AiccX($a,[string]$Md){1}\nif($MD -ceq 'x'){1}")).toEqual(['a', 'md'])
   })
 
   // PowerShell names ignore case, so a script-scope `$a` is the device folder
@@ -823,11 +904,17 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
   it('no script-scope statement of the loaded text sets the preamble\'s names (A, B, u, h, w, o, tf) under another spelling, and no foreach takes one', () => {
     for (const n of loaded()) {
       const text = textOf(n)
-      expect(scopeProblems(text, SCOPE_NAMES), n).toEqual([])
-      // The rule looks at something: each the text sets itself is set at script scope, as spelled (`o` is the loader's writer, not set here).
-      const scope = scriptScopeOf(text)
+      // A name the text uses as the preamble spells it (lane L8 part 2: the account read has no `$h`, and its launch hash is `$H`).
+      const used = SCOPE_NAMES.filter((v) => new RegExp(`\\$${v}(?!\\w)`).test(text))
+      expect(scopeProblems(text, used), n).toEqual([])
+    }
+    // The rule looks at something: each the host reads set themselves is set at script scope, as spelled (`o` is the loader's writer, not set here).
+    for (const n of ['reads', 'reviewread'] as const) {
+      const scope = scriptScopeOf(textOf(n))
       for (const name of SCOPE_NAMES.filter((v) => v !== 'o' && (v !== 'tf' || n === 'reviewread'))) expect(scope, `${n} ${name}`).toMatch(new RegExp(`\\$${name}\\s*[-+*/]?=(?!=)`))
     }
+    // And the account read's `$H` would be found had it a `$h`.
+    expect(scopeProblems(`${textOf('accounts')}\n$h=1`, SCOPE_NAMES.filter((v) => v === 'h'))).toEqual(['$H sets $h'])
   })
 
   it('the rule finds each of those, so it can fail: a lower-case $a, a foreach over $o; a function\'s own names are left alone', () => {
@@ -910,5 +997,60 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     expect(text).toContain("AiccPx ($env:SystemRoot+'\\System32\\fsutil.exe') ('hardlink list '+(AiccQt $p))")
     for (const name of ['CON', 'nul', 'Com1.txt', 'LPT9', 'conin$', 'aux.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(true)
     for (const name of ['console', 'nul2', 'con-x', 'a.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(false)
+  })
+})
+
+// Lane L8 part 2's fix round (review MAJOR): the Windows `account` gives the
+// account's folder each shared file (Claude Code's CLAUDE.md, the second
+// CLI's AGENTS.md) as a copy, as the sh table's gives it a link; it never
+// leaves one out with a `nolink` line. The real-PowerShell test runs it
+// (windows-scripts-real-ps.test.ts, CI's Windows legs); this reads the text.
+describe('lane L8 part 2\'s account scripts: what the texts do', () => {
+  const textOf = (n: WindowsScriptName): string => windowsLoadedText(n, windowsScriptSpec(n), VALUES[n])
+
+  it('account: each file of E is a copy of the shared one, read whole, written by a staging file moved over it, its hash recorded beside it; one the account changed is its own; none is left out', () => {
+    const lines = textOf('account').split('\n')
+    const files = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
+    expect(files).toHaveLength(1)
+    const f = files[0]
+    expect(lines.join('\n')).not.toMatch(/nolink/)
+    // The shared file, by its name in the CLI's own folder; read whole, a read that fails refused as a copy that cannot be made.
+    expect(f).toContain("$tg=$G+'\\'+$nm;$ln=$qa+'\\'+$nm;$rc=$qa+'\\.aicc-copy.'+$nm")
+    expect(f).toContain("$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-copy'};$th=AiccHb $bt}")
+    // Written by a staging file moved over the copy (a Replace when there is one), then the hash recorded; never written through a link.
+    expect(f).toContain('[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}')
+    expect(f).toContain("[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-copy'}")
+    expect(f).toContain("[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-copy'}")
+    // NIT round: those three (the shared file's read, the copy's write, its record's write) are the copy's refusals, `cannot-copy`; the junction's make is the only `cannot-link` (the sh table's word for its link).
+    expect(f.match(/AiccNo 'cannot-copy'/g)).toHaveLength(3)
+    expect(f).not.toMatch(/cannot-link/)
+    expect(lines.join('\n').match(/AiccNo 'cannot-link'/g)).toHaveLength(1)
+    expect(lines.find((l) => l.startsWith("foreach($nm in $L.Split(','))"))).toContain("if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}")
+    // Ours only when its bytes are the record's or the shared file's; anything else is the account's own, named and left.
+    expect(f).toContain("if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}")
+    // With no shared file the copy and its record go, as the sh table's link then leads nowhere.
+    expect(f).toContain('}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}')
+    expect(lines).toContain("function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}")
+    // No file link is made: no hard link and no symbolic link, by any program.
+    expect(lines.join('\n')).not.toMatch(/mklink \/[HD]|CreateHardLink|SymbolicLink/i)
+  })
+
+  // Review MINOR: the sign-out refused only `%` and `"` in a `.cmd` path, a
+  // narrower set than the host launch's, so it ran a shim the app itself does
+  // not launch (an `&` in a profile folder's name splits npm's shim's
+  // unquoted `SET dp0=%~dp0` line).
+  it('signout: a .cmd CLI starts through cmd.exe only when its path holds none of the characters the host launch refuses; any of them gives 126', () => {
+    const text = textOf('signout')
+    const m = /if\(\$cf -like '\*\.cmd'\)\{if\(\$cf -notmatch '([^']+)'\)\{\$si=/.exec(text)
+    expect(m, 'the .cmd test').not.toBeNull()
+    const refused = new RegExp(m![1])
+    // The host launch's set, read from session.ts (WINDOWS_CMD_ACTS_ON), and the sign-out's: the same for every character.
+    const session = readFileSync(resolve(__dirname, '../../../src/main/remote-helper/session.ts'), 'utf8')
+    const launch = new RegExp(/const WINDOWS_CMD_ACTS_ON = \/(.+)\/\r?\n/.exec(session)![1])
+    for (let c = 0; c < 256; c++) expect(refused.test(String.fromCharCode(c)), `character ${c}`).toBe(launch.test(String.fromCharCode(c)))
+    for (const ch of ['"', '%', '&', '^', '\u0001', '\u007f']) expect(refused.test(`C:\\Users\\a${ch}b\\AppData\\Roaming\\npm\\claude.cmd`), JSON.stringify(ch)).toBe(true)
+    for (const ok of ['C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd', 'C:\\Program Files (x86)\\x\\claude.cmd', 'C:\\Users\\o\'b!c\\npm\\claude.cmd']) expect(refused.test(ok), ok).toBe(false)
+    // A refused path starts nothing: the status stays 126, set before the test, and only the start info built inside it starts.
+    expect(text).toContain("{$ec=126;$ar=$WD.Replace(',',' ');$si=$null;if($cf -like '*.cmd'){if($cf -notmatch")
   })
 })

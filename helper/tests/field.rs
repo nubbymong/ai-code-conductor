@@ -4,7 +4,9 @@
 //! at the key of a JSON file in the home folder it is given (`HOME`) and one
 //! line end, or nothing at all, and exit 0 whatever the file holds; exit 2 on
 //! a command line it does not take. Nothing ever goes to standard error on
-//! exit 0. On Windows it prints nothing. From 2.1.3-beta.20 (section 3.1.2)
+//! exit 0. On Windows (from 2.1.3-beta.30, step L4.11, carried in lane L8
+//! part 2) the home folder is the profile folder (`USERPROFILE`). From
+//! 2.1.3-beta.20 (section 3.1.2)
 //! `--keys` prints one JSON object of several keys of the file, and every key
 //! must be on the field mode's list: a sign-in's secrets never are.
 
@@ -60,13 +62,18 @@ impl Drop for Folder {
 
 type Ran = (Option<i32>, String, String);
 
-/// Run the field mode on `args`, with `HOME` set to `home` (unset for None),
-/// and give up after 10 s: its exit code, standard output and error.
+/// The variable that names the home folder to the field mode: `HOME`, and
+/// on Windows the profile folder's `USERPROFILE`.
+const HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// Run the field mode on `args`, with the home folder (HOME_VAR) set to
+/// `home` (unset for None), and `HOME` unset on Windows, and give up after
+/// 10 s: its exit code, standard output and error.
 fn field(home: Option<&str>, args: &[&str]) -> Ran {
     let mut command = Command::new(HELPER);
-    command.arg("field").args(args).env_remove("HOME").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.arg("field").args(args).env_remove("HOME").env_remove(HOME_VAR).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(home) = home {
-        command.env("HOME", home);
+        command.env(HOME_VAR, home);
     }
     let mut child = command.spawn().expect("run the field mode");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -292,11 +299,40 @@ fn a_command_line_it_does_not_take_exits_2_and_prints_nothing_on_standard_output
     }
 }
 
+/// On Windows (step L4.11): the profile folder is the home folder. A path
+/// relative to it (`/` or `\` between names, as the app writes them) or
+/// absolute inside it is read; a link is followed as Claude Code follows it;
+/// a missing or relative profile folder, a path outside it, a stream name
+/// (`:`), a folder, a missing file, a file over 5 MiB and a file that is not
+/// JSON print nothing and exit 0.
 #[cfg(windows)]
 #[test]
-fn on_windows_the_field_mode_prints_nothing_and_exits_0() {
+fn on_windows_the_field_mode_reads_from_the_profile_folder() {
     let home = Folder::new("windows");
+    let h = home.0.to_str().expect("a Unicode path").to_string();
     home.file(".claude.json", ACCOUNT);
-    nothing(field(Some(home.0.to_str().expect("a Unicode path")), &["--file", ".claude.json", "--key", KEY]), "Windows");
-    nothing(field(Some(home.0.to_str().expect("a Unicode path")), &["--file", ".claude.json", "--keys", KEY]), "Windows, several keys");
+    let at = |file: &str| field(Some(&h), &["--file", file, "--key", KEY]);
+    let read = |ran: Ran, what: &str| assert_eq!(ran, (Some(0), "a@b.c\n".to_string(), String::new()), "{what}");
+    read(at(".claude.json"), "a path relative to the profile folder");
+    read(at(&format!(r"{h}\.claude.json")), "an absolute path inside the profile folder");
+    fs::create_dir_all(home.0.join(".aicc").join("accounts").join("a1")).expect("a folder");
+    home.file(".aicc/accounts/a1/.claude.json", ACCOUNT);
+    read(at(".aicc/accounts/a1/.claude.json"), "a file in a folder, with /");
+    read(at(r".aicc\accounts\a1\.claude.json"), r"a file in a folder, with \");
+    let keys = field(Some(&h), &["--file", ".claude.json", "--keys", KEY]);
+    assert_eq!(keys, (Some(0), "{\"oauthAccount.emailAddress\":\"a@b.c\"}\n".to_string(), String::new()), "several keys");
+    nothing(field(None, &["--file", ".claude.json", "--key", KEY]), "no profile folder");
+    nothing(field(Some(r"relative\home"), &["--file", ".claude.json", "--key", KEY]), "a profile folder that is not a drive path");
+    nothing(at("../x.json"), "a path outside the profile folder");
+    nothing(at(".claude.json:x"), "a stream name");
+    nothing(at(".aicc"), "a folder");
+    nothing(at("missing.json"), "a file that is not there");
+    home.file("text.json", b"not JSON");
+    nothing(at("text.json"), "a file that is not JSON");
+    home.file("big.json", &vec![b' '; 5 * 1024 * 1024 + 1]);
+    nothing(at("big.json"), "a file over 5 MiB");
+    // A link to the file is followed, where this account may make one.
+    if std::os::windows::fs::symlink_file(home.0.join(".claude.json"), home.0.join("link.json")).is_ok() {
+        read(at("link.json"), "a link");
+    }
 }
