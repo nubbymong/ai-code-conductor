@@ -48,7 +48,8 @@ describe('setup script plumbing', () => {
   // to a 0600 sidecar and only the PATH rides the command line.
   it('POSIX statusLine command carries CCC_STATUS_URL_FILE, never the URL, when the tunnel is on', () => {
     const script = generateRemoteSetupScript('abc123', null, { remoteMcpPort: 45111, includeConductorMcp: true }, 'nonceA1', '~')
-    expect(script).toContain("CCC_STATUS_URL_FILE='+urlPath")
+    // Lane L7 part 2g (item B): the path is one single-quoted word (shq).
+    expect(script).toContain("CCC_STATUS_URL_FILE='+shq(urlPath)")
     // The URL itself is only ever WRITTEN to the sidecar.
     expect(script).toContain(`fs.writeFileSync(urlPath,"http://127.0.0.1:45111/status?cccSessionId=abc123&token=`)
     expect(script).toContain("{mode:0o600,flag:'wx'}")
@@ -59,7 +60,7 @@ describe('setup script plumbing', () => {
     const script = generateRemoteSetupScript('abc123', null, { remoteMcpPort: 0, includeConductorMcp: false }, 'nonceA1', '~')
     // The shim SOURCE always mentions CCC_STATUS_URL_FILE (it reads the env var);
     // what must be absent is the command-line ASSIGNMENT that would arm tier 0.
-    expect(script).not.toContain("CCC_STATUS_URL_FILE='+urlPath")
+    expect(script).not.toContain("CCC_STATUS_URL_FILE='")
     expect(script).not.toContain("CCC_STATUS_URL=\\'")
     // A stale sidecar from a previous connect is swept, never left readable.
     expect(script).toContain('try{fs.rmSync(urlPath,{force:true})}catch{}')
