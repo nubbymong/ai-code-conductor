@@ -727,8 +727,7 @@ async function closeTab(page: Page, label: string, kept: boolean): Promise<void>
 
 /** Wait until no session holder of the machine `did` runs (its tabs closed); what is left, if any. */
 async function holdersGone(did: string, ms: number): Promise<string[]> {
-  const store = IS_WIN ? `\\aicc\\${did}\\store` : `.aicc/${did}/store`
-  const held = () => processes().filter((p) => p.args.includes(store) && / hold /.test(p.args)).map((p) => p.args.replace(machineHome, '~').slice(0, 300))
+  const held = () => heldOf(did).map((p) => p.args.replace(machineHome, '~').slice(0, 300))
   const until = Date.now() + ms
   while (Date.now() < until && held().length > 0) await sleep(1000)
   return held()
@@ -746,6 +745,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   test.beforeAll(async () => {
     test.setTimeout(120_000)
     if (IS_WIN) {
+/** The session holders of the machine `did` running on this runner: a `hold` of its store (E4 reads one live, so E7's "none left" is a read that can find one). */
+const heldOf = (did: string) => {
+  const store = IS_WIN ? `\\aicc\\${did}\\store` : `.aicc/${did}/store`
+  return processes().filter((p) => p.args.includes(store) && / hold /.test(p.args))
+}
+
       // The set-up's hosts file: the standard account is the machine's, by its key here and by its password on the password-only port.
       const win = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as WindowsHosts
       const std = (win.accounts ?? []).find((a) => a.role === 'standard')
@@ -961,6 +966,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     test.setTimeout(300_000)
     const page = pageOf()
     const did = run.did!
+    // The control of E7's two "none left" reads: while this holder runs, each finds it (a read of an
+    // absence that cannot find a live holder, as when the command line names the folder in another form, would pass for nothing).
+    const seenBy = { heldOf: heldOf(run.did!).map((p) => p.pid), helperProcessesOf: helperProcessesOf(run.did!).map((p) => p.pid) }
+    const blind = Object.entries(seenBy).filter(([, pids]) => !holders.every((h) => pids.includes(h.pid))).map(([name]) => name)
+    note('E4-holder-seen-by', { holder: holders.map((p) => p.pid), ...seenBy })
+    expect(blind, `E7's reads of what is left do not find the kept session's holder, which runs now (${blind.join(', ')}); its command line: ${holders[0]?.args.replace(machineHome, '~').slice(0, 300)}`).toEqual([])
     await openSession(page, KEY.label)
     await closeTab(page, KEY.label, true)
     // Every session of the machine ends with its tab (a partner the quit left ends on its away clock).

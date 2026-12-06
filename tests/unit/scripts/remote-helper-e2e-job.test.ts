@@ -2587,6 +2587,40 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const live = read('tests/live/remote-password.live.ts')
     expect(live).not.toContain('the static Linux helper')
     expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
+  // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no
+  // holder left, no helper process left), so each of its two reads is first shown finding a live
+  // holder, in E4, where the kept session's holder runs after the quit. The Windows patterns were new
+  // in part 2e and no assertion showed them matching a process.
+  it('the spec: E7\'s two "none left" reads (the machine\'s holders, any process of its folder) are the ones E4 shows finding the kept session\'s holder while it runs, so a pattern that matches no live process turns E4 red, not E7 green', () => {
+    const spec = read(APP_SPEC)
+    // The two reads, in the command line's own forms: `.aicc/<device>` on POSIX; on Windows the folder in backslashes.
+    expect(spec).toContain('const heldOf = (did: string) => {')
+    expect(spec).toContain('  const store = IS_WIN ? `\\\\aicc\\\\${did}\\\\store` : `.aicc/${did}/store`')
+    expect(spec).toContain('  return processes().filter((p) => p.args.includes(store) && / hold /.test(p.args))')
+    expect(spec).toContain('const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(IS_WIN ? `\\\\aicc\\\\${did}\\\\` : `.aicc/${did}`))')
+    // E7's wait (holdersGone, also the password case's) reads through heldOf, not a copy of its pattern.
+    expect(spec).toContain("  const held = () => heldOf(did).map((p) => p.args.replace(machineHome, '~').slice(0, 300))")
+    expect(spec.match(/\.includes\(store\)/g)).toHaveLength(1)
+    const e4 = spec.slice(spec.indexOf("test('E4: "), spec.indexOf("test('E7: "))
+    const e7 = spec.slice(spec.indexOf("test('E7: "), spec.indexOf('  if (SAVED_PASSWORD_CASE) {\n    test('))
+    expect(e4.length).toBeGreaterThan(0)
+    expect(e7.length).toBeGreaterThan(0)
+    // E4: after the quit and the holder found by its session id, before the app starts again, both reads see that same process.
+    const found = e4.indexOf("expect(holders.length, 'the kept session\\'s holder is not running on the machine after the quit').toBe(1)")
+    const control = e4.indexOf('const seenBy = { heldOf: heldOf(run.did!).map((p) => p.pid), helperProcessesOf: helperProcessesOf(run.did!).map((p) => p.pid) }')
+    expect(found).toBeGreaterThan(0)
+    expect(control).toBeGreaterThan(found)
+    expect(control).toBeLessThan(e4.indexOf("live = await relaunch('2')"))
+    expect(e4).toContain('const blind = Object.entries(seenBy).filter(([, pids]) => !holders.every((h) => pids.includes(h.pid))).map(([name]) => name)')
+    expect(e4).toContain("note('E4-holder-seen-by', { holder: holders.map((p) => p.pid), ...seenBy })")
+    expect(e4).toMatch(/expect\(blind, `E7's reads of what is left do not find the kept session's holder[^`]*`\)\.toEqual\(\[\]\)/)
+    // E7 reads through those same two, and judges them to be empty.
+    expect(e7).toContain('const held = await holdersGone(did, 180_000)')
+    expect(e7).toContain("expect(held, 'a session holder of the machine still runs after its tabs were closed').toEqual([])")
+    expect(e7).toContain('helperProcessesOf(did).length > 0')
+    expect(e7).toContain("expect(left, 'a helper process of the machine is still running').toEqual([])")
+  })
+
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
   })
 
