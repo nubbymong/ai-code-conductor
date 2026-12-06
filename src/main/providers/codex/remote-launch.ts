@@ -73,7 +73,7 @@
 //
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
-import { helperHookCommandFromEnv, hookCommandReadsInPowerShell, hostHookLauncher } from '../../hooks/helper-hook-commands'
+import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
 import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
@@ -175,16 +175,21 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
  *  Windows machine's drive path takes the `git-bash` form, which PowerShell
  *  reads alike, and PowerShell is where Codex runs a hook command on Windows
  *  (hooks.ts); before, the /bin/sh form was asked for everywhere, and it
- *  takes no drive path. Throws when that path cannot be put in a hook command
- *  safely, and on Windows when the only form it has is Git Bash's alone (a
- *  quote mark or a bracket in it), which PowerShell would not run. */
+ *  takes no drive path. Lane L7 part 2f (the owner's rule of 6 Dec 2026: any
+ *  legal Windows account name works end to end): on Windows the form is
+ *  PowerShell's (helperHookCommandForPowerShell), so a profile folder with an
+ *  apostrophe is taken, its quote mark escaped with no double quote, which
+ *  the cmd.exe line of an npm shim and the TOML file both take; for any
+ *  other path it is the `git-bash` form, character for character. Throws
+ *  when that path cannot be put in a hook command safely, and on Windows
+ *  when it holds a bracket, which PowerShell reads as a wildcard. */
 export function codexRemoteHookCommand(helper: RemoteHelperCommands): string {
   const launcher = hostHookLauncher(helper.helperPath)
-  const hook = helperHookCommandFromEnv(helper.helperPath, launcher)
-  if (hook === null) throw new Error('the session helper\'s path on the host cannot be put in a hook command safely')
-  if (launcher === 'git-bash' && !hookCommandReadsInPowerShell(hook, launcher)) {
-    throw new Error('the session helper\'s path on the host holds a quote mark or a bracket, which PowerShell, where Codex runs its hooks on Windows, does not read as Git Bash does, so it cannot be put in a hook command there')
+  const hook = launcher === 'git-bash' ? helperHookCommandForPowerShell(helper.helperPath) : helperHookCommandFromEnv(helper.helperPath, launcher)
+  if (hook === null && launcher === 'git-bash' && /[[\]]/.test(helper.helperPath)) {
+    throw new Error('the session helper\'s path on the host holds a bracket, which PowerShell, where Codex runs its hooks on Windows, reads as a wildcard, so it cannot be put in a hook command there')
   }
+  if (hook === null) throw new Error('the session helper\'s path on the host cannot be put in a hook command safely')
   return hook
 }
 

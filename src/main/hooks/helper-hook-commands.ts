@@ -69,10 +69,13 @@ function shellWord(s: string): string {
 
 /** A character Git Bash and PowerShell each read as itself outside quotes. */
 const BARE_CHAR_RE = /^[A-Za-z0-9._/:-]$/
-/** What the two shells cannot be given alike: a quote mark (PowerShell also
- *  ends a single-quoted string at U+2018 to U+201B), and a bracket (PowerShell
- *  reads a program's path with one as a wildcard pattern). */
-const ONE_SHELL_ONLY_RE = /['\u2018-\u201b[\]]/
+/** A character PowerShell reads as a single quote mark: `'` and U+2018 to
+ *  U+201B. Neither shell gives one a meaning inside double quotes. */
+const SINGLE_QUOTE_MARK_RE = /^['\u2018-\u201b]$/
+/** What the two shells cannot be given alike: a bracket (PowerShell reads a
+ *  program's path with one as a wildcard pattern). A Windows user name
+ *  cannot hold one, so a profile folder made for one does not either. */
+const ONE_SHELL_ONLY_RE = /[[\]]/
 
 /**
  * Lane L7 part 2b's second fix round (fact F10, run 47622189604): Claude Code
@@ -85,15 +88,27 @@ const ONE_SHELL_ONLY_RE = /['\u2018-\u201b[\]]/
  * shell gives a quoted character a meaning, and each joins the parts into
  * one word. Null when the path holds what ONE_SHELL_ONLY_RE names: then the
  * Git Bash word (shellWord), as before.
+ *
+ * Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
+ * name works end to end; Sean O'Brien's profile folder holds an apostrophe):
+ * a quote mark PowerShell reads as a single quote (SINGLE_QUOTE_MARK_RE) is
+ * given by `mark`: by default in double quotes (`"'"`), which Git Bash and
+ * PowerShell each read as that one character, inside the word. Claude Code
+ * starts Git Bash with the command as one argument (`bash.exe -c <command>`),
+ * which Node quotes for the Windows command line, a double quote included
+ * (the real-shell rows and the live job run it).
  */
-function bothShellsWord(p: string): string | null {
+function bothShellsWord(p: string, mark: (q: string) => string = (q) => `"${q}"`): string | null {
   if (ONE_SHELL_ONLY_RE.test(p)) return null
   let word = ''
   let quoted = ''
   for (const ch of p) {
-    if (!BARE_CHAR_RE.test(ch)) { quoted += ch; continue }
-    if (quoted) { word += `'${quoted}'`; quoted = '' }
-    word += ch
+    if (SINGLE_QUOTE_MARK_RE.test(ch) || BARE_CHAR_RE.test(ch)) {
+      if (quoted) { word += `'${quoted}'`; quoted = '' }
+      word += SINGLE_QUOTE_MARK_RE.test(ch) ? mark(ch) : ch
+      continue
+    }
+    quoted += ch
   }
   return quoted ? `${word}'${quoted}'` : word
 }
@@ -101,7 +116,7 @@ function bothShellsWord(p: string): string | null {
 /** The launcher paths as the command's words: for Git Bash, each in the form
  *  PowerShell reads alike when every one has it; else each as shellWord. */
 function commandWords(paths: readonly string[], launcher: HookLauncher): string[] {
-  const both = launcher === 'git-bash' ? paths.map(bothShellsWord) : []
+  const both = launcher === 'git-bash' ? paths.map((p) => bothShellsWord(p)) : []
   return both.length > 0 && both.every((w): w is string => w !== null) ? both : paths.map(shellWord)
 }
 
@@ -164,6 +179,26 @@ function helperModeCommand(target: HelperHookTarget, mode: 'hook' | 'status'): s
 export function helperHookCommandFromEnv(helperPath: string, launcher: HookLauncher): string | null {
   const exe = launcherPath(helperPath, launcher)
   return exe === null ? null : `${commandWords([exe], launcher)[0]} hook`
+}
+
+/**
+ * Lane L7 part 2f (the owner's rule of 6 Dec 2026): the hook mode by a
+ * Windows helper's drive path alone, for PowerShell, where Codex runs a hook
+ * command on Windows (providers/codex/hooks.ts): helperHookCommandFromEnv's
+ * `git-bash` form, but a quote mark PowerShell reads as a single quote given
+ * with PowerShell's escape (`` `' ``), not in double quotes, so the command
+ * holds no double quote and Codex's carriers take it as they are (the `-c`
+ * value on cmd.exe's line for its npm shim, which refuses `"` and `%`, and a
+ * TOML literal string). For a path with no quote mark it is that `git-bash`
+ * form, character for character. Git Bash does not read a path's escaped
+ * quote mark alike; Codex does not run its hooks there. Null for a path that
+ * is not a drive path, or holds a control character, a double quote or a
+ * bracket.
+ */
+export function helperHookCommandForPowerShell(helperPath: string): string | null {
+  const exe = launcherPath(helperPath, 'git-bash')
+  const word = exe === null ? null : bothShellsWord(exe, (q) => `\`${q}`)
+  return word === null ? null : `${word} hook`
 }
 
 /** How long Claude Code may give the hook mode, in seconds. The hook mode

@@ -33,7 +33,7 @@ import {
   switchHooksToHelper,
   type HelperHookTarget,
 } from '../../../src/main/hooks/session-hooks-writer'
-import { helperHookCommandFromEnv } from '../../../src/main/hooks/helper-hook-commands'
+import { helperHookCommandForPowerShell, helperHookCommandFromEnv } from '../../../src/main/hooks/helper-hook-commands'
 
 const SID = 'ag0123456789abcdef0123456789abcd'
 const APP_ID = 'abcdef0123456789abcdef01'
@@ -69,6 +69,11 @@ const win2: HelperHookTarget = {
   launcher: 'git-bash',
 }
 const WIN2_HOME_WORD = "C:/Users/Zo'ë 'Brien' $'x' %'y'% & ^'z' ('1') {'2'} @'a' #'b' `'c' ~'d' !'e"
+// Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
+// name works end to end): WIN_HOME, an apostrophe in it, as both shells read
+// it: the apostrophe in double quotes, the other runs single-quoted.
+const WIN_HOME_WORD = "C:/Users/Zo'ë 'O\"'\"Brien' $'x' %'y'% & ^'z"
+const WIN_TAIL_WORD = "/AppData/Local/AI' 'Code' 'Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe"
 
 describe('the hook mode command on Windows, read alike by Git Bash and PowerShell (fact F10)', () => {
   it('each path from its drive letter, only the characters outside letters, digits and ._/:- single-quoted', () => {
@@ -105,29 +110,50 @@ describe('the hook mode command on Windows, read alike by Git Bash and PowerShel
     expect(cmd).not.toContain('\\')
   })
 
-  it('a path with an apostrophe, a character PowerShell reads as one, or a bracket keeps the Git Bash form of before', () => {
-    // No quoting both shells share holds an apostrophe without a double
-    // quote, which would end Claude Code's own quoting of the command for
-    // bash.exe; PowerShell reads each of U+2018 to U+201B as one, and a
-    // bracket in a program's path as a wildcard. Such a path keeps the form
-    // Git Bash reads, as before this change.
-    for (const ch of ["'", '\u2018', '\u2019', '\u201a', '\u201b', '[', ']']) {
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name works end to end): an apostrophe, and each of U+2018 to
+  // U+201B (PowerShell reads each as one), is given in double quotes, which
+  // Git Bash and PowerShell each read as that one character. Before, such a
+  // path kept the Git Bash form alone, a ParserError in PowerShell (where
+  // Claude Code runs a hook when Git for Windows is not there). A bracket
+  // still keeps the Git Bash form: PowerShell reads one in a program's path
+  // as a wildcard, and a Windows user name cannot hold one.
+  it('a path with an apostrophe or a character PowerShell reads as one takes the form both shells read, the mark in double quotes; a bracket keeps the Git Bash form of before', () => {
+    const storeWord = `${WIN2_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/store`
+    for (const ch of ["'", '\u2018', '\u2019', '\u201a', '\u201b']) {
       const t: HelperHookTarget = { ...win2, helperPath: `C:\\Users\\a${ch}b\\aicc-helper.exe` }
-      expect(helperHookCommand(t), JSON.stringify(ch)).toBe(`'C:/Users/a${ch === "'" ? "'\\''" : ch}b/aicc-helper.exe' hook --store '${win2.store.replace(/\\/g, '/')}' --session ${SID}`)
+      expect(helperHookCommand(t), JSON.stringify(ch)).toBe(`C:/Users/a"${ch}"b/aicc-helper.exe hook --store ${storeWord} --session ${SID}`)
+    }
+    for (const ch of ['[', ']']) {
+      const t: HelperHookTarget = { ...win2, helperPath: `C:\\Users\\a${ch}b\\aicc-helper.exe` }
+      expect(helperHookCommand(t), JSON.stringify(ch)).toBe(`'C:/Users/a${ch}b/aicc-helper.exe' hook --store '${win2.store.replace(/\\/g, '/')}' --session ${SID}`)
     }
   })
 
   it('the hook mode by the helper\'s path alone, too', () => {
     expect(helperHookCommandFromEnv(win2.helperPath, 'git-bash')).toBe(`${WIN2_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe hook`)
-    expect(helperHookCommandFromEnv(WIN_EXE, 'git-bash')).toBe("'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe' hook")
+    expect(helperHookCommandFromEnv(WIN_EXE, 'git-bash')).toBe(`${WIN_HOME_WORD}${WIN_TAIL_WORD} hook`)
+  })
+
+  // Lane L7 part 2f: the second CLI runs its hooks on Windows in PowerShell, and
+  // carries the command on cmd.exe's line (which refuses a double quote) and
+  // in a TOML file: the PowerShell form escapes the mark with a backtick.
+  it('the hook mode for PowerShell alone (the second CLI): the mark escaped with a backtick, no double quote; any other path the git-bash form', () => {
+    expect(helperHookCommandForPowerShell(WIN_EXE)).toBe("C:/Users/Zo'ë 'O`'Brien' $'x' %'y'% & ^'z" + `${WIN_TAIL_WORD} hook`)
+    expect(helperHookCommandForPowerShell(WIN_EXE)).not.toContain('"')
+    for (const ch of ['\u2018', '\u2019', '\u201a', '\u201b']) expect(helperHookCommandForPowerShell(`C:\\Users\\a${ch}b\\aicc-helper.exe`)).toBe(`C:/Users/a\`${ch}b/aicc-helper.exe hook`)
+    expect(helperHookCommandForPowerShell(win2.helperPath)).toBe(helperHookCommandFromEnv(win2.helperPath, 'git-bash'))
+    for (const p of ['C:\\Users\\a[1]\\aicc-helper.exe', 'C:\\Users\\a"b\\aicc-helper.exe', 'C:\\Users\\a\tb\\aicc-helper.exe', '\\\\server\\share\\aicc-helper.exe', '/home/dev/aicc-helper']) {
+      expect(helperHookCommandForPowerShell(p), JSON.stringify(p)).toBeNull()
+    }
   })
 })
 
 describe('the hook mode command, quoted for the launcher', () => {
-  it('Git Bash (Windows), a profile folder with an apostrophe: forward slashes, each path one single-quoted word, an apostrophe closed, escaped and opened again', () => {
+  it('Git Bash and PowerShell (Windows), a profile folder with an apostrophe (lane L7 part 2f): forward slashes, each path from its drive letter, the apostrophe in double quotes, the other runs single-quoted', () => {
     expect(helperHookCommand(win)).toBe(
-      "'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe'" +
-      " hook --store 'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/store'" +
+      `${WIN_HOME_WORD}${WIN_TAIL_WORD}` +
+      ` hook --store ${WIN_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/store` +
       ` --session ${SID}`,
     )
   })
@@ -140,10 +166,17 @@ describe('the hook mode command, quoted for the launcher', () => {
     )
   })
 
-  it('on Windows no double quote, and no backslash but the one that escapes an apostrophe: Claude Code\'s own quoting of the command for bash.exe cannot change it', () => {
+  // Lane L7 part 2f: a double quote now stands around a quote mark alone.
+  // Claude Code starts Git Bash with the command as one argument, which Node
+  // quotes for the Windows command line (a double quote as \", which bash.exe
+  // reads back); the real-shell rows (windows-scripts-real-ps.test.ts) start
+  // it so, and the live job runs Claude Code's hooks as an account whose
+  // profile folder holds an apostrophe.
+  it('on Windows no backslash, and a double quote only around a quote mark; none for a path without one', () => {
     const cmd = helperHookCommand(win)!
-    expect(cmd).not.toContain('"')
-    expect(cmd.replace(/'\\''/g, '')).not.toContain('\\')
+    expect(cmd).not.toContain('\\')
+    expect(cmd.replace(/"'"/g, '')).not.toContain('"')
+    expect(helperHookCommand(win2)!).not.toContain('"')
   })
 
   it('a path the launcher cannot take safely gives no command (the session keeps its gateway hooks)', () => {

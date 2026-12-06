@@ -33,7 +33,7 @@ import {
   windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
-import { helperHookCommand, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
+import { helperHookCommand, helperHookCommandForPowerShell, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
 
 const WIN = process.platform === 'win32'
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -627,6 +627,9 @@ describe.skipIf(!WIN)('the session helper\'s hook and status commands under Powe
   let root = ''
   let exe = ''
   let store = ''
+  // Lane L7 part 2f: a second copy in a folder whose name holds an apostrophe and a curly one.
+  let exe2 = ''
+  let store2 = ''
   const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
   const PWSH = path.join(programFiles, 'PowerShell', '7', 'pwsh.exe')
   const GIT_BASH = path.join(programFiles, 'Git', 'bin', 'bash.exe')
@@ -638,6 +641,11 @@ describe.skipIf(!WIN)('the session helper\'s hook and status commands under Powe
     store = path.join(weird, 'store')
     fs.mkdirSync(store, { recursive: true })
     fs.copyFileSync(process.execPath, exe)
+    const apostrophe = path.join(root, "Sean O'Brien Zo\u00eb \u2019s $HOME %PATH% & (1)", 'helper')
+    exe2 = path.join(apostrophe, 'aicc-helper.exe')
+    store2 = path.join(apostrophe, 'store')
+    fs.mkdirSync(store2, { recursive: true })
+    fs.copyFileSync(process.execPath, exe2)
     const says = "let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { input += c }); process.stdin.on('end', () => { process.stdout.write(JSON.stringify({ program: process.execPath, mode: require('path').basename(process.argv[1]), words: process.argv.slice(2), input })) })\n"
     write(path.join(root, 'hook'), says)
     write(path.join(root, 'status'), says)
@@ -681,6 +689,45 @@ describe.skipIf(!WIN)('the session helper\'s hook and status commands under Powe
       }
     }, 180_000)
   }
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name works end to end; Sean O'Brien's profile folder): a helper
+  // in a folder whose name holds an apostrophe and a curly one. Claude Code's
+  // form gives each mark in double quotes, which Git Bash (started as Claude
+  // Code starts it, the command one argument Node quotes) and each PowerShell
+  // read alike; before, such a path kept the Git Bash form alone, a
+  // ParserError in PowerShell. The second CLI's form escapes each mark with a backtick
+  // (no double quote, for its cmd.exe line and TOML), for PowerShell alone.
+  for (const mode of ['hook', 'status'] as const) {
+    it(`an apostrophe in the helper's folder (lane L7 part 2f), the ${mode} mode's command: each shell runs the helper with exactly ${mode} --store <store> --session <sid>`, () => {
+      const target: HelperHookTarget = { helperPath: exe2, store: store2, sid: SID, launcher: 'git-bash' }
+      const command = mode === 'hook' ? helperHookCommand(target) : helperStatusCommand(target)
+      expect(command).toContain(`"'"`)
+      expect(command).toMatch(/^[A-Za-z]:\//)
+      for (const shell of shells()) {
+        const r = run(shell, command!)
+        expect(r.code, r.said).toBe(0)
+        expect(r.got?.mode, r.said).toBe(mode)
+        expect(r.got?.words, r.said).toEqual(['--store', store2.replace(/\\/g, '/'), '--session', SID])
+        expect(r.got?.input, r.said).toBe(PAYLOAD)
+        expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe2).toLowerCase())
+      }
+    }, 180_000)
+  }
+
+  it('an apostrophe in the helper\'s folder (lane L7 part 2f): the second CLI\'s PowerShell form runs the helper with exactly hook under each PowerShell, and holds no double quote', () => {
+    const command = helperHookCommandForPowerShell(exe2)!
+    expect(command).not.toBeNull()
+    expect(command).not.toContain('"')
+    for (const shell of [POWERSHELL, PWSH]) {
+      const r = run(shell, command)
+      expect(r.code, r.said).toBe(0)
+      expect(r.got?.mode, r.said).toBe('hook')
+      expect(r.got?.words, r.said).toEqual([])
+      expect(r.got?.input, r.said).toBe(PAYLOAD)
+      expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe2).toLowerCase())
+    }
+  }, 120_000)
 
   it('the control: PowerShell\'s call operator form passes the payload on to the program', () => {
     const q = (s: string): string => `'${s.replace(/'/g, "''")}'`

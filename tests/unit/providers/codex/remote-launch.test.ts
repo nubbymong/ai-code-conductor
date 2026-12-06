@@ -311,12 +311,40 @@ describe('a Windows machine: the hook command in the form of the launcher Claude
     })
   }
 
-  it('a profile folder with a quote mark or a bracket: refused, saying why, as PowerShell would not read the only form it has', () => {
-    for (const home of ['C:\\Users\\o\'k', 'C:\\Users\\ok[1]']) {
-      const m: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local`, codex: { path: AN_EXE, version: '0.157.1' } }
-      expect(() => codexRemoteLaunch.launch(winOpts(), m, remoteHelperCommands(m, SID), []), home)
-        .toThrow(new Error('the session helper\'s path on the host holds a quote mark or a bracket, which PowerShell, where Codex runs its hooks on Windows, does not read as Git Bash does, so it cannot be put in a hook command there'))
-    }
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name works end to end): a profile folder with an apostrophe (Sean
+  // O'Brien's) is taken. The hook command is PowerShell's form
+  // (helperHookCommandForPowerShell: the mark escaped with a backtick, no
+  // double quote), and the relay's helper path a TOML multi-line literal
+  // string, so the npm shim's cmd.exe line carries both, as an .exe's
+  // argument list does. Before, the launch was refused.
+  for (const [home, exe] of [
+    ["C:\\Users\\Sean O'Brien", `C:/Users/Sean' 'O\`'Brien/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ["C:\\Users\\aicc O'Brien", `C:/Users/aicc' 'O\`'Brien/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+  ] as const) {
+    it(`a profile folder with an apostrophe (${home}): the hook command in PowerShell's form and the relay's path in TOML multi-line literal strings; the npm shim's line and an .exe each carry them`, () => {
+      const named: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local` }
+      const helper = remoteHelperCommands(named, SID)
+      const shimLaunch = codexRemoteLaunch.launch(winOpts(), named, helper, [])
+      expect(shimLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'''${exe} hook'''`)))
+      expect(shimLaunch.args).toContain(`mcp_servers.conductor.command='''${helper.helperPath}'''`)
+      // eslint-disable-next-line no-control-regex
+      for (const a of shimLaunch.args) expect(a, a).not.toMatch(/["%\x00-\x1f\x7f]/)
+      const shim = remoteLaunchSpec(named, shimLaunch, {}, '~', 120, 40, helper.folder)
+      expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+      expect(checkLaunch(shim, 'windows')).toBeNull()
+      const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
+      const direct = remoteLaunchSpec(asExe, codexRemoteLaunch.launch(winOpts(), asExe, helper, []), {}, '~', 120, 40, helper.folder)
+      expect(checkLaunch(direct, 'windows')).toBeNull()
+      expect(JSON.parse(shimLaunch.files[0].content).hook).toBe(`${exe} hook`)
+    })
+  }
+
+  it('a profile folder with a bracket: refused, saying why, as PowerShell reads one in a program\'s path as a wildcard', () => {
+    const home = 'C:\\Users\\ok[1]'
+    const m: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local`, codex: { path: AN_EXE, version: '0.157.1' } }
+    expect(() => codexRemoteLaunch.launch(winOpts(), m, remoteHelperCommands(m, SID), []), home)
+      .toThrow(new Error('the session helper\'s path on the host holds a bracket, which PowerShell, where Codex runs its hooks on Windows, reads as a wildcard, so it cannot be put in a hook command there'))
   })
 })
 
