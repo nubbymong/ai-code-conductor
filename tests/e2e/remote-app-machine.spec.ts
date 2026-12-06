@@ -264,9 +264,40 @@ function encodedScript(args: string): string {
   return b64 ? Buffer.from(b64, 'base64').toString('utf16le') : ''
 }
 
-/** The ssh this computer runs for a helper session's bridge: a child of the app's main process (on Windows, the C1 wrapper's bridge script for that session). */
+/** Windows: whether a command line is an ssh's (the program's own name, with or without its path or quotes). */
+const isSshLine = (args: string): boolean => /(^|[\\/"\s])ssh(\.exe)?("|\s|$)/i.test(args)
+/** Windows: what a C1 script names of itself: its helper mode (`$g='<mode>'`) and its session value (`$X = '<id>'`). */
+function scriptNames(args: string): { mode: string | null; session: string | null } {
+  const text = encodedScript(args)
+  return { mode: /\$g='([a-z-]+)'/.exec(text)?.[1] ?? null, session: /\$X = '([^']+)'/.exec(text)?.[1] ?? null }
+}
+/** Windows: the last bridge search's reading (every ssh on this computer, how far under the app's main process, what its script names). */
+let bridgeReading: unknown = null
+
+/** The ssh this computer runs for a helper session's bridge: a child of the app's main process (on Windows, under it, the C1 wrapper's bridge script for that session). */
 function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args: string }> {
-  if (IS_WIN) return processes().filter((p) => p.ppid === appPid && /(^|[\\/"\s])ssh(\.exe)?"?\s/i.test(p.args) && encodedScript(p.args).includes("$g='bridge'") && encodedScript(p.args).includes(`'${helperSid}'`))
+  if (IS_WIN) {
+    const all = processes()
+    const parent = new Map(all.map((p) => [p.pid, p.ppid]))
+    /** How many steps up from `pid` the app's main process is (1: its child), looking 4 up; 0 for none. */
+    const under = (pid: number): number => {
+      let at = pid
+      for (let step = 1; step <= 4; step++) {
+        const up = parent.get(at)
+        if (up === undefined || up === 0) return 0
+        if (up === appPid) return step
+        at = up
+      }
+      return 0
+    }
+    const found = all.filter((p) => under(p.pid) > 0 && isSshLine(p.args) && scriptNames(p.args).mode === 'bridge' && scriptNames(p.args).session === helperSid)
+    bridgeReading = {
+      appPid,
+      found: found.map((p) => ({ pid: p.pid, under: under(p.pid) })),
+      ssh: all.filter((p) => isSshLine(p.args)).map((p) => ({ pid: p.pid, ppid: p.ppid, under: under(p.pid), ...scriptNames(p.args), args: p.args.replace(/-EncodedCommand\s+"?[A-Za-z0-9+/=]+/, '-EncodedCommand <script>').slice(0, 240) })),
+    }
+    return found
+  }
   return processes().filter((p) => p.ppid === appPid && /(^|\/)ssh\s/.test(p.args) && p.args.includes(' bridge --store ') && p.args.trimEnd().endsWith(` ${helperSid}`))
 }
 
@@ -809,7 +840,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await type(page, id, 'env AICC_RC_MARK\r')
       await shows(page, id, 'env AICC_RC_MARK=from-rc', 'E2-rc')
     }
-    expect(bridgeSsh(appPid(), route.helperSid), 'no bridge ssh of this tab runs on this computer').toHaveLength(1)
+    const bridges = bridgeSsh(appPid(), route.helperSid)
+    // Windows: every ssh on this computer as the search read it (how far under the app, what its script names).
+    if (IS_WIN) note('E2-bridge', bridgeReading)
+    expect(bridges, `no bridge ssh of this tab runs on this computer${IS_WIN ? `; the ssh programs here: ${JSON.stringify(bridgeReading)}` : ''}`).toHaveLength(1)
   })
 
   test('E6: its partner terminal is a login shell on the machine, through the session helper, in the session\'s folder', async () => {
