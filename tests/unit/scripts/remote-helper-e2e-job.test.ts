@@ -1949,6 +1949,12 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(codex.env).toEqual({ CODEX_VERSION: '0.157.1', PREFIX: 'C:\\aicc-e2e\\codex', NPM_CACHE: '${{ runner.temp }}/npm-rh-codex-cache' })
     expect(String(codex.run)).toContain('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
     expect(win.steps.indexOf(codex)).toBeLessThan(win.steps.indexOf(winStep('Put the fake CLI and the stand-in Codex')))
+    // Each check's saved configs name the remote OS on a Windows leg: Add
+    // offers a config only the helpers of the system it names (plan C12;
+    // run 47619818077 stopped both checks at Add).
+    const windowsConfig = "...(WINDOWS ? { remoteOs: 'windows' } : {})"
+    expect(read('tests/live/remote-restart.live.ts').split(windowsConfig).length - 1).toBe(1)
+    expect(read('tests/live/remote-password.live.ts').split(windowsConfig).length - 1).toBe(2)
     // The model stand-in's address the accounts step sets is the one the check forwards (plan C11).
     const check = read('tests/live/remote-restart.live.ts')
     const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]

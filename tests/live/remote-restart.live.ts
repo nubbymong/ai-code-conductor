@@ -503,7 +503,9 @@ afterAll(async () => {
 
 describe('Restart Claude Code on its machine, keeping the conversation (planning #498)', () => {
   it(WINDOWS ? '1. Add and Check: the card\'s versions recorded, and an SSH Persistent tab there is kept until it is ended' : '1. Add and Check: the card names the Codex version found there, and an SSH Persistent tab there is kept until it is ended', async () => {
-    const configs = [{ id: 'e2e-restart', label: 'Restart e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user } }]
+    // On a Windows leg the config names its remote OS (plan C12): Add offers
+    // a config only the helpers of the system it names (run 47619818077).
+    const configs = [{ id: 'e2e-restart', label: 'Restart e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, ...(WINDOWS ? { remoteOs: 'windows' } : {}) } }]
     const q = await machines.prepare(configs, 'e2e-restart')
     if (!q.ok) throw new Error(q.message)
     const r = await machines.add(q.token)

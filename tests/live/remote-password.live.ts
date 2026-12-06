@@ -186,7 +186,9 @@ async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void
 }
 
 /** The saved config the Add list and the password sign-in read (its password in the "credential store" here: `saved`). */
-const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true } }]
+// On a Windows leg the config names its remote OS (plan C12): Add offers a
+// config only the helpers of the system it names (run 47619818077).
+const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true, ...(WINDOWS ? { remoteOs: 'windows' } : {}) } }]
 
 const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
 
@@ -528,7 +530,7 @@ describe('password sign-in through the session helper (planning #487)', () => {
   for (const role of SAVED_ROLES) {
     it(`a saved password for the ${role} account: Add, Check and Remove sign in by it, at ssh's own prompt for that user`, async () => {
       const o = others.get(role)!
-      const configs = [{ id: `cfg-e2e-password-${role}`, label: `Password e2e ${role}`, sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: o.user, hasPassword: true } }]
+      const configs = [{ id: `cfg-e2e-password-${role}`, label: `Password e2e ${role}`, sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: o.user, hasPassword: true, ...(WINDOWS ? { remoteOs: 'windows' } : {}) } }]
       const own = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 0, log })
       const before = ends.length
       const q = await own.prepare(configs, configs[0].id)
