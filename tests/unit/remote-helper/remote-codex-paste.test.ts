@@ -397,13 +397,14 @@ describe('an attach to a session kept for a Codex tab reads whether its socket i
 // launch's `wayland` ask read as the paste's), never through a socket and
 // never by a typed path. windows-paste-tab.test.ts covers a Claude Code tab
 // there; this is the second CLI's own launch, with its own paste fields
-// (`wayland`, its Windows key). One change to it: its launch on a Windows
-// machine stops today at its hook command and its store variable, which
-// take POSIX paths only (codexRemoteHookCommand, launcher 'sh';
-// codexRemoteEnv; lane L6's open point "its launch there has not been
-// reviewed"), so here it builds its words from POSIX stand-ins for the
-// helper's path and its store. Everything the paste reads is the launch's
-// own.
+// (`wayland`, its Windows key). Its launch is the app's own, unchanged:
+// since lane L7 part 2b's third fix round (plan step L6.3) its hook command
+// and its store variable take the Windows helper's drive paths
+// (codexRemoteHookCommand with the launcher hostHookLauncher picks,
+// codexRemoteEnv), so the launch here carries the machine's own helper path
+// and store (lane L7 part 2e, item H: before, this file gave it POSIX
+// stand-ins, from when that launch stopped at its hook command).
+// Everything the paste reads is the launch's own.
 describe('a Codex tab on a Windows machine reads its pictures from that machine\'s clipboard', () => {
   const WINDOWS: RemoteMachineRecord = {
     did: '0123456789abcdef0123456789abcdef', host: 'win.lan', port: 22, user: 'ops', label: 'Win', addedAt: 1,
@@ -420,9 +421,11 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
   const ESC_V = String.fromCharCode(0x1b) + 'v'
   let winSsh: FakeWindowsSsh
 
+  /** The machine's helper and store, as remoteHelperCommands names them there (drive paths). */
+  const WIN_DEVICE = `C:\\Users\\ops\\AppData\\Local\\aicc\\${WINDOWS.did}`
+  const WIN_HELPER = `${WIN_DEVICE}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`
+
   beforeEach(() => {
-    const launch: typeof codexRemoteLaunch.launch = (o, m, helper, reads) => codexRemoteLaunch.launch(o, m, { ...helper, helperPath: '/stand-in/aicc-helper', store: '/stand-in/store' }, reads)
-    registerProvider({ ...provider, remoteLaunch: { ...codexRemoteLaunch, launch } } as unknown as SessionProvider)
     winSsh = new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
     setRemoteHelperDeps({
       platform: 'win32',
@@ -475,6 +478,13 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(winSsh.windows.every((w) => w)).toBe(true)
     expect(launchOf(holder)).not.toHaveProperty('wayland')
+    // The app's own launch, with the machine's drive paths: the helper by
+    // its path in each hook entry, the store as its hook mode's variable.
+    const launched = holder.launch as { argv: string[]; env: Record<string, string> }
+    expect(launched.argv[0]).toBe(WINDOWS.codex!.path)
+    expect(launched.argv.find((a) => a.startsWith('hooks.SessionStart='))).toContain(`command='${WIN_HELPER.split('\\').join('/')} hook',`)
+    expect(Object.values(launched.env)).toContain(`${WIN_DEVICE}\\store`)
+    expect(JSON.stringify(launched)).not.toContain('/stand-in/')
     expect(holder.attached!.ackedCaps).not.toContain('clipboard')
     const tab = remoteTabPaste(id)!
     expect(tab).toMatchObject({ standIn: true, key: { bytes: ESC_V, chord: 'alt+v', from: 'default' } })
