@@ -147,7 +147,7 @@ const ran = (id: string, round: string) => { (passed[id] ??= []).push(round) }
  *  2b): `<fault>@<round>`, each a wrong behaviour of the product or the
  *  machine made here, in that round only. Empty in every run but the
  *  mutation run's own commit; the readings name the set. */
-const MUTANTS: ReadonlySet<string> = new Set<string>([])
+const MUTANTS: ReadonlySet<string> = new Set<string>(['wrapper-keeps-variable@std-cmd', 'wrapper-keeps-variable@std-powershell', 'wrapper-keeps-variable@std-pwsh', 'wrapper-keeps-variable@std-git-bash', 'child-not-holder@std-cmd', 'link-tried@std-powershell', 'bundled-as-system@std-pwsh'])
 const mutant = (fault: string, round: string): boolean => MUTANTS.has(`${fault}@${round}`)
 readings.mutants = [...MUTANTS]
 
