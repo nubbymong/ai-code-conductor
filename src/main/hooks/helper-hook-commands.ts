@@ -71,7 +71,7 @@ function shellWord(s: string): string {
 const BARE_CHAR_RE = /^[A-Za-z0-9._/:-]$/
 /** A character PowerShell reads as a single quote mark: `'` and U+2018 to
  *  U+201B. Neither shell gives one a meaning inside double quotes. */
-const SINGLE_QUOTE_MARK_RE = /^[']$/
+const SINGLE_QUOTE_MARK_RE = /^['\u2018-\u201b]$/
 /** What the two shells cannot be given alike: a bracket (PowerShell reads a
  *  program's path with one as a wildcard pattern). A Windows user name
  *  cannot hold one, so a profile folder made for one does not either. */

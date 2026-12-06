@@ -175,7 +175,7 @@ let FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
  *  a mutation run's own commit, undone by the next. `folder-elsewhere`: on
  *  Windows the configs name the account's profile folder in place of the
  *  run's folder with a space, so E2 must see its tab start somewhere else. */
-const MUTANTS: ReadonlySet<string> = new Set<string>(['folder-elsewhere'])
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
 const remoteFolder = (): string => IS_WIN ? (MUTANTS.has('folder-elsewhere') ? machineHome : FOLDER).split('\\').join('/') : FOLDER
 const PC_MARK = `pc-${RUN}`
 /** Windows: the System32 programs this file runs (the runner's own). */
