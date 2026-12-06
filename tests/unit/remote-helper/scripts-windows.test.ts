@@ -386,8 +386,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       sweep: ['0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc', '0d039f205fcffc5df8256aba52074a73b596840ff9a7af8205ca6dc3f0187dfc'],
       // Lane L8 part 1 (step L8.2).
       run: ['d2f3cc1f187ab8973a0ddb1bdf29869589a6982cacb855972bd961fb19dd25fc', '67c181f07fbde9897da9b66acb691c182f967bb21db2aee85500a1e98aefb622'],
-      cliread: ['6e8167c5bd087ab7c01b9ded42c69d42601d517bdffee5da1e04e0b3ec413693', 'd40cc2ad14f211ea5deab1fc34a2db68aa5e63194165fcdf4f47d981365c7491'],
-      files: ['950ddaf01bec8f2ccf147be5e447117020017545327159d5179b5b168ce4ebd1', '950ddaf01bec8f2ccf147be5e447117020017545327159d5179b5b168ce4ebd1'],
+      // Its fix round: cliread's folder goes on every path (review MINOR 6), files replaces in one step (review NIT 7).
+      cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
+      files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -627,14 +628,38 @@ describe('lane L8 part 1\'s scripts (L8.2)', () => {
     expect(folder).toBeGreaterThan(hashLine)
     expect(lines[folder]).toContain('if([IO.Directory]::Exists($T)){AiccNo busy}')
     expect(lines[folder]).toContain("if(!(AiccPv $T)){AiccNo 'folder-not-private'}")
-    expect(lines[folder]).toMatch(/\[Environment\]::SetEnvironmentVariable\(\$E,\$T\+'\\home'\)$/)
+    expect(lines[folder]).toContain(String.raw`$y=$T+'\home';`)
+    expect(lines[folder]).toMatch(/\[Environment\]::SetEnvironmentVariable\(\$E,\$y\)$/)
     expect(WINDOWS_CLI_READ_SECS).toBe(30)
-    expect(lines[folder + 1]).toBe("$g='run','--nonce',$N,'--timeout','30'")
+    expect(lines[folder + 1]).toBe("$g='run','--nonce',$N,'--timeout',30")
     expect(lines[folder + 2]).toBe(WINDOWS_FORM1_LAUNCH)
-    expect(lines[folder + 3]).toBe('try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c')
+    expect(lines[folder + 3]).toBe('}finally{try{$z.Parent.Delete(1)}catch{}};AiccEnd $c')
     // The config variable is a name, never a path or a value with a quote.
     for (const bad of ['tool_home', 'TOOL HOME', "C'X", 'C:\\X', '']) expect(() => windowsScriptText('cliread', [N, D, I, F, H, bad]), bad).toThrow(/config variable/)
   })
+
+  // Lane L8 part 1's fix round (review MINOR 6): the sh table's cliread
+  // removes its folder on every exit (`trap cl EXIT`); the Windows one did
+  // only on its normal path, so a refusal or the error trap left `cli-<N>`.
+  it('cliread removes its folder on every path once it is made: a refusal, the error trap and the helper\'s end all leave through one finally', () => {
+    for (const form of [1, 2] as const) {
+      const text = windowsScriptText('cliread', VALUES.cliread, form)
+      const lines = text.split('\n')
+      const folder = lines.findIndex((l) => l.startsWith(String.raw`$T=$A+'\cli-'+$N;`))
+      const at = (s: string): number => lines[folder].indexOf(s)
+      // Its own folder only: a busy one (another read's) is refused before the try, and left.
+      expect(at('{AiccNo busy}'), `form ${form}`).toBeGreaterThan(-1)
+      expect(at('try{'), `form ${form}`).toBeGreaterThan(at('{AiccNo busy}'))
+      expect(at('CreateDirectory'), `form ${form}`).toBeGreaterThan(at('try{'))
+      expect(at("AiccNo 'folder-not-private'"), `form ${form}`).toBeGreaterThan(at('try{'))
+      const end = lines.indexOf('}finally{try{$z.Parent.Delete(1)}catch{}};AiccEnd $c')
+      expect(end, `form ${form}`).toBeGreaterThan(lines.indexOf(form === 1 ? WINDOWS_FORM1_LAUNCH : WINDOWS_FORM2_LAUNCH))
+      // One removal, and no other finally between the try and its own.
+      expect(text.match(/Delete\(/g), `form ${form}`).toHaveLength(1)
+      expect(bare(lines.slice(folder, end).join('\n')), `form ${form}`).not.toContain('finally')
+    }
+  })
+
   it('files makes and checks the session folders before it reads, decodes the whole upload and checks its length before it writes, then writes each file to a staging name and moves it over its own', () => {
     const lines = windowsScriptText('files', VALUES.files).split('\n')
     const at = (re: RegExp): number => lines.findIndex((l) => re.test(l))
@@ -649,6 +674,12 @@ describe('lane L8 part 1\'s scripts (L8.2)', () => {
     expect(lines[length]).toContain('[Convert]::FromBase64String($r)')
     expect(lines[write]).toContain(String.raw`$y=$Q+'\.'+$m+'.'+$N`)
     expect(lines[write]).toContain("if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'}")
+    // Lane L8 part 1's fix round (review NIT 7): a file there already is
+    // replaced in one step, never deleted first, and a file that is not
+    // placed takes its staging file with it before the refusal.
+    expect(lines[write]).toContain('if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}')
+    expect(lines[write]).toContain("catch{[IO.File]::Delete($y);AiccNo 'cannot-place'}")
+    expect(lines[write]).not.toContain('[IO.File]::Delete($t)')
     expect(lines.at(-2)).toBe("$o.WriteLine('AICC-RESULT '+$N+' end ok')")
     // No clipboard stand-in on Windows (step L8.3): the script takes none.
     expect(windowsScriptSpec('files').values.map((v) => v.variable)).toEqual(['X', 'L'])

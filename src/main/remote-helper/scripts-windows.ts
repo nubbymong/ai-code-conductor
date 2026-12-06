@@ -825,10 +825,15 @@ const WINDOWS_SPECS = {
     body: [
       ...W_BASE,
       ...W_LAUNCH,
-      String.raw`$T=$A+'\cli-'+$N;if([IO.Directory]::Exists($T)){AiccNo busy};$z=[IO.Directory]::CreateDirectory($T+'\home');if(!(AiccPv $T)){AiccNo 'folder-not-private'};[Environment]::SetEnvironmentVariable($E,$T+'\home')`,
-      `$g='run','--nonce',$N,'--timeout','${WINDOWS_CLI_READ_SECS}'`,
+      // Lane L8 part 1's fix round (review MINOR 6): the folder goes on every
+      // path once it is made, as the sh table's `trap cl EXIT` removes it: a
+      // refusal and the error trap end inside the try, and PowerShell runs
+      // its finally on the way out (an exec killed from outside runs none,
+      // on either table). `$z` is the folder's `home`, whose parent is it.
+      String.raw`$T=$A+'\cli-'+$N;if([IO.Directory]::Exists($T)){AiccNo busy};$y=$T+'\home';try{$z=[IO.Directory]::CreateDirectory($y);if(!(AiccPv $T)){AiccNo 'folder-not-private'};[Environment]::SetEnvironmentVariable($E,$y)`,
+      `$g='run','--nonce',$N,'--timeout',${WINDOWS_CLI_READ_SECS}`,
       WINDOWS_LAUNCH_MARK,
-      'try{[IO.Directory]::Delete($T,1)}catch{};AiccEnd $c',
+      '}finally{try{$z.Parent.Delete(1)}catch{}};AiccEnd $c',
     ],
   },
   /**
@@ -852,7 +857,10 @@ const WINDOWS_SPECS = {
       String.raw`$S=$A+'\sessions';$Q=$S+'\'+$X;foreach($v in $S,$Q){try{$z=[IO.Directory]::CreateDirectory($v)}catch{AiccNo 'cannot-make-session-folder'};if(!(AiccPv $v)){AiccNo 'session-folder-not-private'}}`,
       ...W_READER,
       "try{$j=[Convert]::FromBase64String($r)}catch{$j=@()};$p=0;foreach($e in $L.Split(',')){$p+=[long]$e.Split(':')[1]};if($j.Length -ne $p){AiccNo 'short-upload'}",
-      String.raw`$p=0;foreach($e in $L.Split(',')){$m,$s=$e.Split(':');$s=[int]$s;$t=$Q+'\'+$m;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};$y=$Q+'\.'+$m+'.'+$N;$w=[IO.File]::Create($y);$w.Write($j,$p,$s);$w.Close();try{if([IO.File]::Exists($t)){[IO.File]::Delete($t)};[IO.File]::Move($y,$t)}catch{AiccNo 'cannot-place'};$p+=$s}`,
+      // Lane L8 part 1's fix round (review NIT 7): a file there already is
+      // replaced in one step (ReplaceFile), never deleted first; a file that
+      // is not placed leaves no staging file behind.
+      String.raw`$p=0;foreach($e in $L.Split(',')){$m,$s=$e.Split(':');$t=$Q+'\'+$m;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};$y=$Q+'\.'+$m+'.'+$N;$w=[IO.File]::Create($y);$w.Write($j,$p,$s);$w.Close();try{if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}}catch{[IO.File]::Delete($y);AiccNo 'cannot-place'};$p+=$s}`,
       "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
     ],
   },
