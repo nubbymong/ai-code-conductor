@@ -43,7 +43,8 @@
 // claude-json-mode line in conductor-shim.log.
 import { describe, it, expect } from 'vitest'
 import * as nodePath from 'path'
-import { generateRemoteSetupScript, generateWindowsRemoteSetupScript } from '../../../../src/main/providers/claude/ssh-shim'
+import { SETUP_SHELL_WORD_JS, WINDOWS_STATUS_PATH_RE, generateRemoteSetupScript, generateWindowsRemoteSetupScript, posixStatusLineCommandJs } from '../../../../src/main/providers/claude/ssh-shim'
+import { remoteFolderProblem } from '../../../../src/shared/remote-names'
 
 const NONCE = 'userSettingsNonce1'
 const SID = 'sid-us'
@@ -980,5 +981,56 @@ describe('~/.claude.json on a POSIX host is made owner-only on every connect', (
     expect(r.chmods.filter((x) => x.path === wcj)).toEqual([])
     expect(r.modes.get(wcj)).toBe(0o666)
     expect(w.script()).not.toContain('claude-json-mode')
+  })
+})
+
+// Lane L7 part 2g (item B: every place the remote home folder, which an
+// account's name gives, is written into a shell line): the status line
+// command the real generated setup writes, for a home whose name holds a
+// space, an apostrophe and what a shell acts on. On a POSIX host the shim's
+// path is one single-quoted word (before, it went bare and a space split
+// it); on a Windows host the home's paths are held to the folder rule's set
+// (WINDOWS_STATUS_PATH_RE), and a home outside it gets no status line, with
+// a line in the shim's log.
+describe('the status line command and the remote home (lane L7 part 2g)', () => {
+  const statusOf = (f: Flavour, r: Run): string | undefined => (JSON.parse(r.files.get(f.path.join(f.home, '.claude', `settings-${SID}.json`))!.toString('utf8')) as { statusLine?: { command?: string } }).statusLine?.command
+  const word = (p: string): string => `'${p.split("'").join("'\\''")}'`
+
+  it.each(['/home/remote-user', "/home/Zo\u00eb O'Brien", '/home/a $b `c` & d; (e) "f" \\g'])('a POSIX host, home %j: the shim\'s path is one single-quoted word', (home) => {
+    const f: Flavour = { ...FLAVOURS[0], home }
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBe(`CLAUDE_MULTI_SESSION_ID=${SID} CCC_TMUX_BIN= node ${word(`${home}/.claude/conductor-ssh-statusline.js`)}`)
+    expect(r.printed).toContain(`setup ok ${NONCE} `)
+  })
+
+  it('a POSIX host: the URL file\'s path is one single-quoted word too (the expression the script holds)', () => {
+    const home = "/home/Zo\u00eb O'Brien $x"
+    const command = new Function('tmuxPath', 'urlPath', 'shimPath', `${SETUP_SHELL_WORD_JS};return ${posixStatusLineCommandJs('s1', true)}`) as (t: string, u: string, s: string) => string
+    expect(command('/usr/bin/tmux', `${home}/.claude/ccc-status-s1.url`, `${home}/.claude/conductor-ssh-statusline.js`))
+      .toBe(`CLAUDE_MULTI_SESSION_ID=s1 CCC_TMUX_BIN=/usr/bin/tmux CCC_STATUS_URL_FILE=${word(`${home}/.claude/ccc-status-s1.url`)} node ${word(`${home}/.claude/conductor-ssh-statusline.js`)}`)
+    expect(generateRemoteSetupScript(SID, null, { includeConductorMcp: false }, NONCE, '~')).toContain(`command:${posixStatusLineCommandJs(SID, false)}`)
+  })
+
+  it.each(['C:\\Users\\remote-user', "C:\\Users\\Zo\u00eb O'Brien", 'C:\\Users\\aicc sp', 'C:\\Users\\Jean-Luc_2.0~x'])('a Windows host, home %j (the folder rule\'s set): the status line is written', (home) => {
+    const f: Flavour = { ...FLAVOURS[1], home }
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBe(`node ${JSON.stringify(`${home}\\.claude\\conductor-ssh-statusline.js`)} ${SID}`)
+    expect(r.traces.join('')).not.toContain('status-path-refused')
+  })
+
+  it.each(['C:\\Users\\a$b', 'C:\\Users\\a`b', 'C:\\Users\\a&b', 'C:\\Users\\a(1)', 'C:\\Users\\a%b%', 'C:\\Users\\a\u2019b', 'C:\\Users\\a!b'])('a Windows host, home %j (outside it): no status line, and the shim\'s log says why', (home) => {
+    const f: Flavour = { ...FLAVOURS[1], home }
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBeUndefined()
+    expect(r.traces.join('')).toContain(`status-path-refused sid=${SID}`)
+    expect(r.printed).toContain(`setup ok ${NONCE} `)
+  })
+
+  it('the Windows paths\' set is the folder rule\'s on a Windows machine, character for character', () => {
+    for (let c = 0; c < 0x3100; c++) {
+      if (c === 0x20 || (c >= 0xd800 && c <= 0xdfff)) continue
+      const p = `C:\\Users\\a${String.fromCharCode(c)}b`
+      expect(WINDOWS_STATUS_PATH_RE.test(p), `U+${c.toString(16)}`).toBe(remoteFolderProblem(p, true) === null)
+    }
   })
 })

@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present; on Windows cmd.exe, powershell.exe and pwsh.exe, and node) in temporary folders whose names hold spaces, quotes and the characters shells act on. [CI] only -- never run on the owner's machine.
+// HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present; on Windows cmd.exe, powershell.exe and pwsh.exe, and node; a stand-in node script on POSIX) in temporary folders whose names hold spaces, quotes and the characters shells act on. [CI] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: every
  * launch, hook, helper path and session field works with any legal Windows
@@ -49,6 +49,7 @@ import * as path from 'path'
 import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { remoteFolderProblem } from '../../../src/shared/remote-names'
+import { SETUP_SHELL_WORD_JS, posixStatusLineCommandJs } from '../../../src/main/providers/claude/ssh-shim'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -237,4 +238,35 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
       }, 120_000)
     }
   })
+})
+
+// Lane L7 part 2g (items B and F): the usual SSH path's own shell lines, on the real sh family.
+// Item B: the status line command the remote setup writes (posixStatusLineCommandJs), whose
+// paths are under the remote home: each a single-quoted word, so the shim and its URL file reach
+// `node` byte for byte, whatever the home holds. A stand-in `node` first on PATH writes its first
+// argument and the two variables the command sets.
+if (POSIX) describe('the usual SSH path\'s lines on the real sh family (lane L7 part 2g)', () => {
+  let bin = ''
+  beforeAll(() => {
+    bin = path.join(base, 'usual-bin')
+    fs.mkdirSync(bin)
+    const node = path.join(bin, 'node')
+    fs.writeFileSync(node, '#!/bin/sh\nif [ -n "$AICC_NODE_OUT" ]; then printf \'%s\\n%s\\n%s\' "$1" "$CCC_STATUS_URL_FILE" "$CLAUDE_MULTI_SESSION_ID" > "$AICC_NODE_OUT"; else cat > /dev/null; fi\n')
+    fs.chmodSync(node, 0o755)
+  })
+
+  const statusCommand = new Function('tmuxPath', 'urlPath', 'shimPath', `${SETUP_SHELL_WORD_JS};return ${posixStatusLineCommandJs('s1', true)}`) as (t: string, u: string, s: string) => string
+
+  for (const sh of SHELLS) {
+    for (const name of [HOSTILE, ...POSIX_ONLY, ...TAKEN]) {
+      it(`${sh}: the status line command under a home named ${JSON.stringify(name)} gives node the shim's path byte for byte`, () => {
+        const home = path.join(base, name)
+        const shim = path.join(home, '.claude', 'conductor-ssh-statusline.js')
+        const url = path.join(home, '.claude', 'ccc-status-s1.url')
+        const r = spawnSync(sh, ['-c', statusCommand('', url, shim)], { cwd: base, env: { PATH: `${bin}:/usr/bin:/bin`, AICC_NODE_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
+        expect(readOut(), `${r.stdout}${r.stderr}`).toBe(`${shim}\n${url}\ns1`)
+        expect(r.status).toBe(0)
+      }, 60_000)
+    }
+  }
 })

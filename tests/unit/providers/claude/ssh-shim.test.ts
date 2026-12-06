@@ -418,16 +418,17 @@ describe('buildTmuxBinPatchCommand (#242 finding F3)', () => {
     const script = generateRemoteSetupScript('sid-x', null, undefined, NONCE)
     // The command as the emitted script builds it, with the two remote-side
     // consts resolved the way the remote node would resolve them.
+    // Lane L7 part 2g (item B): the two paths under the remote home are single-quoted words (shq).
     const built = script
-      .match(/command:'([^']*)'\+tmuxPath\+' CCC_STATUS_URL_FILE='\+urlPath\+' node '\+shimPath/)
+      .match(/command:'([^']*)'\+tmuxPath\+' CCC_STATUS_URL_FILE='\+shq\(urlPath\)\+' node '\+shq\(shimPath\)/)
     expect(built).not.toBeNull()
-    const command = `${built![1]}` + '' + ` CCC_STATUS_URL_FILE=/home/u/.claude/ccc-status-sid-x.url node /home/u/.claude/conductor-ssh-statusline.js`
+    const command = `${built![1]}` + '' + ` CCC_STATUS_URL_FILE='/home/u/.claude/ccc-status-sid-x.url' node '/home/u/.claude/conductor-ssh-statusline.js'`
     // Empty tmux bin (the tier-1/2 miss that makes this patch run at all).
     expect(command).toContain('CCC_TMUX_BIN= CCC_STATUS_URL_FILE=')
     const patched = command.replace(/CCC_TMUX_BIN=\S*/, 'CCC_TMUX_BIN=/home/u/.claude/bin/tmux')
     expect(patched).toContain('CCC_TMUX_BIN=/home/u/.claude/bin/tmux')
-    expect(patched).toContain('CCC_STATUS_URL_FILE=/home/u/.claude/ccc-status-sid-x.url')
-    expect(patched).toContain(' node /home/u/.claude/conductor-ssh-statusline.js')
+    expect(patched).toContain("CCC_STATUS_URL_FILE='/home/u/.claude/ccc-status-sid-x.url'")
+    expect(patched).toContain(" node '/home/u/.claude/conductor-ssh-statusline.js'")
   })
 })
 

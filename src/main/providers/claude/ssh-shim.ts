@@ -430,6 +430,47 @@ function userSettingsJs(safeSid: string): { read: string; tidy: string } {
 }
 
 /**
+ * Lane L7 part 2g (item B: every place the remote home folder, which an
+ * account's name gives, is written into a shell line): the remote setup
+ * script's own JS for one word of a POSIX shell, single-quoted, a single
+ * quote in it closed, given escaped and opened again (`'\''`), so the shell
+ * gives nothing in it a meaning: a space, an apostrophe, `$`, a backtick,
+ * `&`, `;` and letters outside ASCII included. Defined first in the
+ * script (generateRemoteSetupScript), so the status line command can quote
+ * the home's paths with it (posixStatusLineCommandJs).
+ */
+export const SETUP_SHELL_WORD_JS = `const shq=function(p){return "'"+String(p).split("'").join("'\\\\''")+"'"}`
+
+/**
+ * Lane L7 part 2g (item B): the JS expression, in the remote setup script,
+ * of the POSIX status line command, which Claude Code runs through a shell.
+ * The shim's path and the URL file's path are under the remote home, so
+ * each is one single-quoted word (SETUP_SHELL_WORD_JS's `shq`); before this
+ * lane they went bare, and a home with a space split the command. The tmux
+ * path keeps its own bare form: the script keeps it only when it is made of
+ * `[A-Za-z0-9_./-]` (buildTmuxBinPatchCommand rewrites that token in place).
+ * Proved byte for byte on real /bin/sh, bash, dash and zsh
+ * (tests/unit/remote-helper/session-folder-real-shell.test.ts).
+ */
+export function posixStatusLineCommandJs(safeSid: string, withUrl: boolean): string {
+  return `'CLAUDE_MULTI_SESSION_ID=${safeSid} CCC_TMUX_BIN='+tmuxPath${withUrl ? `+' CCC_STATUS_URL_FILE='+shq(urlPath)` : ''}+' node '+shq(shimPath)`
+}
+
+/**
+ * Lane L7 part 2g (item B): what the Windows status line command's paths may
+ * hold. The command (`node "<shim>" <sid> "<url file>"`, JSON-quoted) is run
+ * by Git Bash, or by PowerShell when Git for Windows is not there; either
+ * gives `$` and a backtick a meaning inside double quotes, and PowerShell
+ * reads a curly quote as a quote. So the paths are held to the folder rule's
+ * set (shared/remote-names.ts remoteFolderProblem on a Windows machine):
+ * letters of any script, digits, a space, an apostrophe, `. _ - ~ / \` and
+ * a drive letter's colon at the start. A home outside it gets no status
+ * line, and the shim's log says why (`status-path-refused`), where before
+ * the command broke.
+ */
+export const WINDOWS_STATUS_PATH_RE = /^(?:[A-Za-z]:)?[\p{L}\p{M}\p{N} '._~/\\-]+$/u
+
+/**
  * Generate a single node script that handles ALL remote setup:
  * - Writes the SSH statusline shim to ~/.claude/conductor-ssh-statusline.js
  * - Configures statusline in settings.json to invoke the shim
@@ -587,12 +628,11 @@ export function generateRemoteSetupScript(
       statusUrl = ''
     }
     // `urlPath` is a REMOTE-side const (declared in `lines` below), concatenated
-    // into the emitted command exactly as `tmuxPath` and `shimPath` are — the
-    // remote home directory is not knowable here. Placed AFTER the CCC_TMUX_BIN
+    // into the emitted command as `tmuxPath` and `shimPath` are — the remote
+    // home directory is not knowable here. Placed AFTER the CCC_TMUX_BIN
     // assignment so buildTmuxBinPatchCommand's `/CCC_TMUX_BIN=\S*/` rewrite still
     // matches a bounded token (`\S*` stops at the space before this one).
-    const statusUrlEnv = statusUrl ? `+' CCC_STATUS_URL_FILE='+urlPath` : ''
-    sesCfgParts.push(`statusLine:{type:'command',command:'CLAUDE_MULTI_SESSION_ID=${safeSid} CCC_TMUX_BIN='+tmuxPath${statusUrlEnv}+' node '+shimPath}`)
+    sesCfgParts.push(`statusLine:{type:'command',command:${posixStatusLineCommandJs(safeSid, statusUrl !== '')}}`)
   }
   if (hooksLiteral) sesCfgParts.push(`hooks:${hooksLiteral}`)
 
@@ -762,6 +802,8 @@ export function generateRemoteSetupScript(
     // writes below (GHSA-phr3-g5qh-q4v5).
     `try{fs.chmodSync(claudeDir,0o700)}catch{}`,
     `const shimPath=path.join(claudeDir,'conductor-ssh-statusline.js')`,
+    // Lane L7 part 2g (item B): `shq`, for the status line command's paths.
+    SETUP_SHELL_WORD_JS,
     // Unlink-then-exclusive-create, matching the two writes below.
     //
     // The chmod above closes this for a link planted AFTER we harden the
@@ -1607,7 +1649,10 @@ export function generateWindowsRemoteSetupScript(
     // runtime on the remote so its backslashes are quoted for both the JSON
     // settings file and cmd.exe, exactly as `shimPath` already is.
     const statusUrlArg = statusUrl ? `+' '+JSON.stringify(urlPath)` : ''
-    sesCfgParts.push(`statusLine:{type:'command',command:'node '+JSON.stringify(shimPath)+' ${safeSid}'${statusUrlArg}}`)
+    // Lane L7 part 2g (item B): only when the home's paths hold what Git Bash
+    // and PowerShell each read alike inside double quotes (`stOk`, below;
+    // WINDOWS_STATUS_PATH_RE).
+    sesCfgParts.push(`...(stOk?{statusLine:{type:'command',command:'node '+JSON.stringify(shimPath)+' ${safeSid}'${statusUrlArg}}}:{})`)
   }
 
   const userSettings = userSettingsJs(safeSid)
@@ -1630,6 +1675,10 @@ export function generateWindowsRemoteSetupScript(
     statusUrl
       ? `try{fs.rmSync(urlPath,{force:true})}catch{}try{fs.writeFileSync(urlPath,${JSON.stringify(statusUrl)},{flag:'wx'})}catch{}`
       : `try{fs.rmSync(urlPath,{force:true})}catch{}`,
+    // Lane L7 part 2g (item B): a home outside the folder rule's set gets no
+    // status line, and the shim's log says why.
+    `const stOk=[shimPath,urlPath].every(function(p){return ${WINDOWS_STATUS_PATH_RE}.test(p)})`,
+    `if(!stOk){try{fs.appendFileSync(path.join(claudeDir,'conductor-shim.log'),new Date().toISOString()+' status-path-refused sid=${safeSid}'+String.fromCharCode(10))}catch{}}`,
     `const sesPath=path.join(claudeDir,'settings-${safeSid}.json')`,
     `const sesCfg=Object.assign({},sBase,{${sesCfgParts.join(',')}})`,
     `try{fs.rmSync(sesPath,{force:true})}catch{}try{fs.writeFileSync(sesPath,JSON.stringify(sesCfg,null,2),{flag:'wx'})}catch{}`,
