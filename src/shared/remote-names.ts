@@ -117,6 +117,12 @@ export function remoteFolderProblem(folder: unknown, windowsHost: boolean): stri
   if (FOLDER_NEVER_RE.test(folder)) return 'it holds a control character (a line end, a tab, NUL or the like)'
   if (windowsHost) {
     if (WINDOWS_PATH_FORBIDDEN_RE.test(folder)) return 'it holds a character Windows forbids in a path (< > " | ? *)'
+    // Lane L7 part 2f's fix round (the independent review's NIT): `C:` alone
+    // and the drive-relative `C:work` name no folder from the drive's root;
+    // the launch would join them under the home and refuse them there
+    // (remote-helper/session.ts sessionFolderOn), so Save and the door
+    // refuse them first.
+    if (/^[A-Za-z]:(?![\\/])/.test(folder)) return 'it names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)'
     if (folder.indexOf(':', /^[A-Za-z]:/.test(folder) ? 2 : 0) !== -1) return 'it holds a colon other than the one after a drive letter'
   }
   return null

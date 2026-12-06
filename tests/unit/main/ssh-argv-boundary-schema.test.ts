@@ -107,7 +107,7 @@ describe('sshSchema: any legal Windows account name and folder (lane L7 part 2f)
   })
 
   it.each([
-    ['<', 'C:/a<b'], ['>', 'C:/a>b'], ['"', 'C:/a"b'], ['|', 'C:/a|b'], ['?', 'C:/a?b'], ['*', 'C:/a*b'], ['a second colon', 'C:/a:b'], ['a colon not after a drive letter', 'ab:c'],
+    ['<', 'C:/a<b'], ['>', 'C:/a>b'], ['"', 'C:/a"b'], ['|', 'C:/a|b'], ['?', 'C:/a?b'], ['*', 'C:/a*b'], ['a second colon', 'C:/a:b'], ['a colon not after a drive letter', 'ab:c'], ['a drive without its root', 'C:work'], ['a drive alone', 'C:'],
   ])('refuses %s in a remote path on a machine named Windows, and takes it on any other', (_what, remotePath) => {
     const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, remotePath, remoteOs: 'windows' } })
     expect(r.success).toBe(false)

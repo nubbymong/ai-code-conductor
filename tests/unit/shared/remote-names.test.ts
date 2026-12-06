@@ -79,9 +79,19 @@ describe('remoteFolderProblem: any folder a machine may hold', () => {
   })
 
   it.each([
-    'C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/x", 'D:\\a $b %c% !d ^e &f (g) {h} `i` ;j \'k\'', '\\\\server\\share', '~/My Work', 'C:',
+    'C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/x", 'D:\\a $b %c% !d ^e &f (g) {h} `i` ;j \'k\'', '\\\\server\\share', '~/My Work', 'C:/', 'C:\\', 'relative folder',
   ])('takes %j on a Windows machine', (folder) => {
     expect(remoteFolderProblem(folder, true)).toBeNull()
+  })
+
+  // Lane L7 part 2f's fix round (the independent review's NIT): a drive
+  // letter with no \ or / after its colon (`C:` alone, the drive-relative
+  // `C:work`) names no folder from the drive's root; the launch joined it
+  // under the home and refused it there (session.ts sessionFolderOn), so
+  // Save and the door took a folder that could never start.
+  it.each(['C:', 'c:', 'C:work', 'D:My Work'])('refuses the drive without its root %j on a Windows machine, and takes it on any other', (folder) => {
+    expect(remoteFolderProblem(folder, true)).toBe('it names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)')
+    expect(remoteFolderProblem(folder, false)).toBeNull()
   })
 
   it.each([
