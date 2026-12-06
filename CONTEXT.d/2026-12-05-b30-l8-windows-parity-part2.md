@@ -204,8 +204,10 @@ below was run and the file restored byte for byte.
   only; open point 6), so the cases give those two POSIX stand-ins.
 - MINOR 4: open point 5 below.
 - NIT 1 (90b3af04b): a loaded text starts the helper in form 1 whatever the machine's row;
-  a unit row now fails if any row of the form table is not form 1. Red 2 of 60 with the
-  `pwsh` row set to form 2.
+  a unit row now checks each loaded text's starts are form 1's and fails, naming
+  windowsLoadedText, if any row of the form table is not form 1. Red 3 of 60 with the `pwsh`
+  row set to form 2: the new row and the two that already pin each row's form, which said
+  nothing of the loaded texts.
 - NITs 2, 3, 4 (7a8edb178): `clipStandInFolder`'s doc comment is back on it; two stale
   comments that still said the Windows accounts were refused are corrected; the git version
   read's comment names the scope of the guard its split answers to (any lone flag in
