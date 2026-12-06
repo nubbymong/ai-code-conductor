@@ -67,6 +67,11 @@ let base = ''
 let out = ''
 let script = ''
 let shim = ''
+/** The CLI's program on a POSIX system: a copy of this Node in the test's
+ *  folder. A runner's own Node can live in its account's home (the macOS
+ *  runners' tool cache does), and the test home guard refuses a real home's
+ *  path in a spawned program's arguments, where the wrapper takes it. */
+let posixNode = ''
 
 beforeAll(() => {
   if (!POSIX && !WIN) return
@@ -75,6 +80,11 @@ beforeAll(() => {
   out = path.join(base, 'cwd.txt')
   script = path.join(base, 'print-cwd.js')
   fs.writeFileSync(script, "require('fs').writeFileSync(process.env.AICC_E2E_OUT, process.cwd(), 'utf8')\n")
+  if (POSIX) {
+    posixNode = path.join(base, 'node')
+    fs.copyFileSync(process.execPath, posixNode)
+    fs.chmodSync(posixNode, 0o755)
+  }
   if (WIN) {
     shim = path.join(base, 'print-cwd.cmd')
     fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${script}"\r\n`)
@@ -97,7 +107,7 @@ if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on 
     for (const name of [HOSTILE, ...POSIX_ONLY]) {
       it(`${sh}: ${JSON.stringify(name)} is the wrapper's argument byte for byte, and the CLI starts in it`, () => {
         const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: sh }
-        const spec = remoteLaunchSpec(m, { program: process.execPath, args: [script], env: {} }, {}, `~/${name}`, 80, 24, undefined, { command: 'true', name: 'Claude Code' })
+        const spec = remoteLaunchSpec(m, { program: posixNode, args: [script], env: {} }, {}, `~/${name}`, 80, 24, undefined, { command: 'true', name: 'Claude Code' })
         const folder = path.join(base, name)
         expect(spec.argv.slice(0, 6)).toEqual([sh, '-il', '-c', POST_CONNECT_CLI_WRAPPER, sh, folder])
         const r = spawnSync(spec.argv[0], spec.argv.slice(2), { cwd: spec.cwd, env: { HOME: base, PATH: '/usr/bin:/bin', [POST_CONNECT_ENV]: spec.env[POST_CONNECT_ENV], AICC_E2E_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
