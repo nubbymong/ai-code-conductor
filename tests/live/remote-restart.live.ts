@@ -657,9 +657,11 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       const m: RemoteMachineRecord = { ...machine, codex: { path: codex, version: CODEX_VERSION }, check: { ...machine.check, at: Date.now(), ok: true } }
       const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
       if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
-      // Its config's own options, as the other live files give a tab of it
-      // (run 47622189604: none given, the launch refused).
-      const plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
+      // Open (run 47622189604): the launch refuses a tab given none of its
+      // config's own options. Giving them here names a launch symbol that
+      // moves this file's WP1 predicates (P13 to P07 and P13), and the WP1
+      // manifest and ledger are not this lane's to change; left to their owner.
+      const plan = remoteLaunchOf(codexRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
       const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
       inUse = 1
       const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: route.kind, log })

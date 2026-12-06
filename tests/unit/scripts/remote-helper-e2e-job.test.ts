@@ -1958,11 +1958,9 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // The model stand-in's address the accounts step sets is the one the check forwards (plan C11).
     const check = read('tests/live/remote-restart.live.ts')
     // Run 47622189604: on a Windows leg the resumed launch's id is on the
-    // .cmd CLI's exact line, not in argv; F11's tab gets its config's own
-    // options; the unknown-key case names an alias of 127.0.0.1, as
-    // `localhost` reaches ::1 first there.
+    // .cmd CLI's exact line, not in argv; the unknown-key case names an
+    // alias of 127.0.0.1, as `localhost` reaches ::1 first there.
     expect(check).toContain('expect(line).toContain(`"--resume" "${conversation}"`)')
-    expect(check).toContain("codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }")
     expect(read('tests/live/remote-password.live.ts')).toContain("const unknown = WINDOWS ? UNKNOWN_KEY_ALIAS : 'localhost'")
     const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
     expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
