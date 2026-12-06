@@ -1458,8 +1458,10 @@ const WINDOWS_SPECS = {
    * folder of the logon's Path, then `.local\bin` of the profile folder and
    * `npm` of the roaming application data folder; 127 for none) and started
    * with no shell of the account's: an `.exe` itself, a `.cmd` by cmd.exe
-   * from SystemRoot with its path quoted (126 for a path holding `%` or a
-   * quote, which cmd.exe would read, or a start that fails). Its standard
+   * from SystemRoot with its path quoted (126 for a path holding `" % & ^`
+   * or a control character, which cmd.exe, or a command file re-reading its
+   * own line, would act on: the set the host launch refuses, session.ts
+   * WINDOWS_CMD_ACTS_ON; and 126 for a start that fails). Its standard
    * input is closed and its output read and dropped; past
    * WINDOWS_SIGN_OUT_MS it and what it started end (taskkill /T, 124). An
    * exit status outside 0 to 255 reads 1. Then the folder goes, and only it,
@@ -1484,7 +1486,7 @@ const WINDOWS_SPECS = {
       W_ACCOUNTS,
       W_MARKER,
       String.raw`$cf='';foreach($p in ([string]$env:Path).Split(';')+($h+'\.local\bin'),($env:APPDATA+'\npm')){foreach($xe in '.exe','.cmd'){$q=$p.TrimEnd('\')+'\'+$X+$xe;if(!$cf -and $p -like '?:\*' -and [IO.File]::Exists($q)){$cf=$q}}}`,
-      String.raw`function AiccLo{$ec=127;if($cf){$ec=126;$ar=$WD.Replace(',',' ');$si=$null;if($cf -like '*.cmd'){if($cf -notmatch '[%"]'){$si=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\cmd.exe','/d /v:off /s /c ""'+$cf+'" '+$ar+'"')}}else{$si=[Diagnostics.ProcessStartInfo]::new($cf,$ar)};if($si){$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$px=$null;try{$px=[Diagnostics.Process]::Start($si)}catch{};if($px){$px.StandardInput.Close();$z1=$px.StandardOutput.ReadToEndAsync();$z2=$px.StandardError.ReadToEndAsync();if($px.WaitForExit(` + String.raw`${WINDOWS_SIGN_OUT_MS})){$ec=$px.ExitCode;if($ec -lt 0 -or $ec -gt 255){$ec=1}}else{try{$tk=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\taskkill.exe','/T /F /PID '+$px.Id);$tk.UseShellExecute=0;$tk.CreateNoWindow=1;$z3=[Diagnostics.Process]::Start($tk).WaitForExit(10000)}catch{};$ec=124}}}};$ec}`,
+      String.raw`function AiccLo{$ec=127;if($cf){$ec=126;$ar=$WD.Replace(',',' ');$si=$null;if($cf -like '*.cmd'){if($cf -notmatch '[%"&^\x00-\x1f\x7f]'){$si=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\cmd.exe','/d /v:off /s /c ""'+$cf+'" '+$ar+'"')}}else{$si=[Diagnostics.ProcessStartInfo]::new($cf,$ar)};if($si){$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$px=$null;try{$px=[Diagnostics.Process]::Start($si)}catch{};if($px){$px.StandardInput.Close();$z1=$px.StandardOutput.ReadToEndAsync();$z2=$px.StandardError.ReadToEndAsync();if($px.WaitForExit(` + String.raw`${WINDOWS_SIGN_OUT_MS})){$ec=$px.ExitCode;if($ec -lt 0 -or $ec -gt 255){$ec=1}}else{try{$tk=[Diagnostics.ProcessStartInfo]::new($env:SystemRoot+'\System32\taskkill.exe','/T /F /PID '+$px.Id);$tk.UseShellExecute=0;$tk.CreateNoWindow=1;$z3=[Diagnostics.Process]::Start($tk).WaitForExit(10000)}catch{};$ec=124}}}};$ec}`,
       "if($KD -ceq 'own'){[Environment]::SetEnvironmentVariable($E,$null);AiccOut logout (AiccLo);AiccOut end ok;AiccEnd 0}",
       "if([int]([IO.FileInfo]$ac).Attributes -eq -1){if($KD -ceq 'folder'){AiccOut gone yes};AiccOut end ok;AiccEnd 0};if(!(AiccPv $ac)){AiccNo 'accounts-folder-not-private'}",
       String.raw`if($KD -ceq 'folder'){if($L -cnotmatch ` + W_PROFILE + String.raw`){AiccNo 'bad-profile'};$qa=$ac+'\'+$L;if([int]([IO.FileInfo]$qa).Attributes -eq -1){AiccOut gone yes;AiccOut end ok;AiccEnd 0};$mk=AiccMr $qa;$xk='aicc-account 1 '+$L;if(!($mk -ceq $xk+' '+$I -or $mk -ceq $xk)){if($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){AiccNo 'account-folder-elsewhere'};AiccNo 'account-folder-not-the-apps'}}`,

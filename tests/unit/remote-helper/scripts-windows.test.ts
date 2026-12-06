@@ -10,6 +10,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { NONCE_RE } from '../../../src/main/session-helper/protocol'
 import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import {
@@ -429,7 +431,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
       // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it.
       account: ['dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16', 'dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16'],
-      signout: ['a464044a3199b349cb3e04020872ec980f6612b16f10ea90b3220ffa7be55409', 'a464044a3199b349cb3e04020872ec980f6612b16f10ea90b3220ffa7be55409'],
+      // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
+      signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -1007,5 +1010,24 @@ describe('lane L8 part 2\'s account scripts: what the texts do', () => {
     expect(lines).toContain("function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}")
     // No file link is made: no hard link and no symbolic link, by any program.
     expect(lines.join('\n')).not.toMatch(/mklink \/[HD]|CreateHardLink|SymbolicLink/i)
+  })
+
+  // Review MINOR: the sign-out refused only `%` and `"` in a `.cmd` path, a
+  // narrower set than the host launch's, so it ran a shim the app itself does
+  // not launch (an `&` in a profile folder's name splits npm's shim's
+  // unquoted `SET dp0=%~dp0` line).
+  it('signout: a .cmd CLI starts through cmd.exe only when its path holds none of the characters the host launch refuses; any of them gives 126', () => {
+    const text = textOf('signout')
+    const m = /if\(\$cf -like '\*\.cmd'\)\{if\(\$cf -notmatch '([^']+)'\)\{\$si=/.exec(text)
+    expect(m, 'the .cmd test').not.toBeNull()
+    const refused = new RegExp(m![1])
+    // The host launch's set, read from session.ts (WINDOWS_CMD_ACTS_ON), and the sign-out's: the same for every character.
+    const session = readFileSync(resolve(__dirname, '../../../src/main/remote-helper/session.ts'), 'utf8')
+    const launch = new RegExp(/const WINDOWS_CMD_ACTS_ON = \/(.+)\/\r?\n/.exec(session)![1])
+    for (let c = 0; c < 256; c++) expect(refused.test(String.fromCharCode(c)), `character ${c}`).toBe(launch.test(String.fromCharCode(c)))
+    for (const ch of ['"', '%', '&', '^', '\u0001', '\u007f']) expect(refused.test(`C:\\Users\\a${ch}b\\AppData\\Roaming\\npm\\claude.cmd`), JSON.stringify(ch)).toBe(true)
+    for (const ok of ['C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd', 'C:\\Program Files (x86)\\x\\claude.cmd', 'C:\\Users\\o\'b!c\\npm\\claude.cmd']) expect(refused.test(ok), ok).toBe(false)
+    // A refused path starts nothing: the status stays 126, set before the test, and only the start info built inside it starts.
+    expect(text).toContain("{$ec=126;$ar=$WD.Replace(',',' ');$si=$null;if($cf -like '*.cmd'){if($cf -notmatch")
   })
 })
