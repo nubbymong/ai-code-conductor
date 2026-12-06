@@ -204,7 +204,7 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       'Git for Windows is not needed there',
       'a cmd.exe post-connect command that holds %',
       'image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet',
-      'A session\'s folder there may be a Windows path that starts with a drive letter, and may hold spaces, an apostrophe and letters of any script; any other symbol in it is refused with a sentence that names it.',
+      'A session\'s folder there may be a Windows path that starts with a drive letter, and may hold letters of any script, digits, spaces, an apostrophe, backslashes and forward slashes, and . _ - ~; any other symbol in it is refused with a sentence that names it.',
     ]) expect(w, part).toContain(part)
     // The card's own words, as the main process writes them.
     const machines = read('src/main/remote-helper/machines.ts')
@@ -248,6 +248,61 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
     expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
     const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
     expect(said).not.toMatch(/saved password has not been tried on a Mac|a saved password, and a saved sudo password, have not|a saved password and a saved sudo password have not|signed in with a key; a saved password has not/)
+  })
+})
+
+// Item E: the Feature Guide cards (the tour's own cards) and the user guide take
+// a Windows machine, and no longer place the remote preview in the Windows app.
+describe('the tour cards and the user guide: a Windows machine, and the preview on every system', () => {
+  const card = (id: string): string => {
+    const s = trainingSteps.find((c) => c.id === id)!
+    return flat([s.summary ?? '', ...(s.highlights ?? []), ...(s.bullets ?? []), ...(s.howToTrigger ?? []).map((h) => `${h.label}: ${h.value}`), s.proTip ?? ''].join('\n'))
+  }
+
+  it('the Machines card lists Windows machines, says what Add asks and puts there, and what its card shows', () => {
+    const m = card('machines')
+    expect(m).toContain('The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system)')
+    expect(m).toContain('**Add a machine** asks the question for the system its config\'s remote OS names, and asks again, before anything is sent, when the machine turns out to be another kind.')
+    expect(m).toContain('gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script')
+    expect(m).toContain('its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash), and whether **SSH Persistent tabs are kept here** after a disconnect or **are not kept here (no re-attach)**')
+    expect(m).toContain('the few the helper cannot run there keep the usual SSH path, and the tab says why in a line above its terminal')
+    expect(m).toContain('On a Windows machine you added, a picture goes onto that machine\'s clipboard instead')
+    expect(m).toContain('Accounts: Machines -> a machine\'s card -> Accounts')
+    expect(m).not.toMatch(/On Windows, the Machines page also lists|On Windows, each machine|from the Windows app|On Windows: Machines/)
+  })
+
+  it('the Code review, Settings and Codex cards place the preview on every system and name a Windows machine', () => {
+    expect(card('code-review')).toContain('on a Linux machine (a preview, off by default) can ask for a Codex review too')
+    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
+    expect(card('settings')).toContain('A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
+    expect(card('settings')).toContain('(on a Windows machine, where its card says such tabs are kept)')
+    expect(card('codex-provider')).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
+    for (const id of ['code-review', 'settings', 'machines']) expect(card(id), id).not.toMatch(/\(a preview, Windows\)|On Windows a third preview/)
+  })
+
+  it('the Feature Guide\'s remote paragraphs say every system, and name a Linux machine\'s os-release card apart', () => {
+    expect(knowledge).toContain('A preview, in the app on Windows, macOS and Linux alike, can run a Claude Code SSH tab through the session helper on a Linux x86-64 or arm64 machine, a Mac with Apple silicon or Intel, or a Windows machine, x86-64 or arm64, that you add on the Machines page')
+    expect(knowledge).toContain('On a Mac or a Windows machine, signing a Claude Code account in there has not been tried with a real account yet')
+    expect(knowledge).not.toContain('On Windows, a preview can run a Claude Code SSH tab')
+    expect(section('machines')).toContain('with its architecture and its SSH shell. For a Linux machine, the card names the system and its version, as the machine\'s os-release file says it')
+  })
+
+  it('the user guide has a bullet for a Windows machine, with the folder rule, the refused names and the password for account sign-in', () => {
+    const g = read('docs/USER_GUIDE.md')
+    const w = g.split('- **A Windows machine.**')[1]?.split('- **SSH Persistent where logind')[0] ?? ''
+    for (const part of [
+      'the Machines page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on',
+      'Three files go into a private folder in your account\'s local application data folder there',
+      'SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for Windows is not needed there.',
+      'keep the usual SSH path, and the tab says why and what to change',
+      'a drive path such as C:\\Users\\me\\My Work',
+      'for example: The remote directory cannot hold & (U+0026).',
+      'A sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet',
+      'reach the machine with its saved password, not a key: a key sign-in cannot unlock the Windows data protection that sign-in is kept with.',
+    ]) expect(w, part).toContain(part)
+    expect(g).toContain('(off by default: Settings, General, in the app on every system), on a Linux machine, a Mac or a Windows machine you added')
+    expect(g).toContain('An arm64 machine, a Mac or a Windows machine refuses with a reason until it is proven there')
+    expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
   })
 })
 

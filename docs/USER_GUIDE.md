@@ -57,11 +57,12 @@ instance of it. You can run many sessions from the same config.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 - **Plain terminals on another machine.** With *Remote sessions through the
-  session helper* on (Windows, a preview, off by default), a **Terminal only**
-  SSH tab, and the **partner terminal** beside any SSH tab
-  (on the machine itself, also for a container config), to a Linux machine or a
-  Mac you added and checked on the Machines page, run through the
-  session helper there: the machine's login shell, in your home folder (a
+  session helper* on (a preview, off by default, in the app on every system),
+  a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
+  (on the machine itself, also for a container config), to a Linux machine, a
+  Mac or a Windows machine you added and checked on the Machines page, run
+  through the session helper there: the machine's login shell (on a Windows
+  machine, its SSH shell), in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
   close the tab. A Terminal only tab's *After connecting, run* command (a
@@ -152,6 +153,30 @@ instance of it. You can run many sessions from the same config.
   asks only for keyboard-interactive sign-in or a one-time code is not signed
   in by the helper, and a machine your ssh configuration reaches through a
   jump host signs in by key as before.
+- **A Windows machine.** With the same preview on, the Machines page adds a
+  Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows
+  Server 2019 or later, with its OpenSSH server on. Add asks the question for
+  the system its config's remote OS names, and asks again, before anything is
+  sent, when the machine turns out to be another kind. Three files go into a
+  private folder in your account's local application data folder there (the
+  session helper and its two console files, each checked by its SHA-256),
+  put there with PowerShell commands, so nothing is typed into the machine's
+  SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for
+  Windows is not needed there. The card shows that shell, and whether SSH
+  Persistent tabs are kept there after a disconnect; where they are not, such
+  a tab ends with its connection and carries on its conversation at its next
+  start. A post-connect command runs first in that shell; the few cases the
+  helper cannot run there (a container, a saved sudo password with a
+  post-connect command, a cmd.exe command that holds %, among them) keep the
+  usual SSH path, and the tab says why and what to change. A session's folder
+  there may be a drive path such as C:\Users\me\My Work; a folder with a
+  symbol the app does not take is refused with a sentence that names it, for
+  example: The remote directory cannot hold & (U+0026). A sign-in name with an
+  apostrophe, a backtick, & ( ) { or } cannot be reached yet: the ssh on this
+  computer refuses such a name on its command line, so Add and Check say so
+  before connecting. For an account you sign in there, reach the machine with
+  its saved password, not a key: a key sign-in cannot unlock the Windows data
+  protection that sign-in is kept with.
 - **SSH Persistent where logind ends your processes at logout.** With the
   same preview on, an SSH Persistent tab goes through the session helper on a
   checked machine. Where the machine's logind does not end your processes
@@ -320,8 +345,9 @@ and *Test connection* is now **Check sign-in**, on the Codex row of each
 account's open line. The ChatGPT plan label is no longer shown.
 
 Codex runs on this computer, or, with the remote sessions preview turned on
-(Windows only, off by default: Settings, General), on a Linux machine or a Mac
-you added on the Machines page (a Mac not tried yet), through the session
+(off by default: Settings, General, in the app on every system), on a Linux
+machine, a Mac or a Windows machine you added on the Machines page (a Mac not
+tried yet, and on a Windows machine only its start), through the session
 helper only, on its Codex
 account signed in on that machine, or that machine's own Codex sign-in for a
 config with no account. A Codex session never takes the usual SSH path:
@@ -660,14 +686,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
-- On Windows, with *Remote sessions through the session helper* on (a preview),
-  a Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
+- With *Remote sessions through the session helper* on (a preview, in the app on
+  every system), a Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
   runs on that machine: the app reads the change there and starts Codex there,
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
-  arm64 machine refuses with a reason until it is proven there, and a tab on the
-  usual SSH path is refused. A Codex session through the session helper on such
+  arm64 machine, a Mac or a Windows machine refuses with a reason until it is
+  proven there, and a tab on the usual SSH path is refused. A Codex session through the session helper on such
   a machine can ask for a Claude review the same way: it runs there, on the
   machine's own Claude Code sign-in, when its last Check found Claude Code.
 

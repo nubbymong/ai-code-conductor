@@ -159,7 +159,8 @@ describe('the surfaces beside it', () => {
     expect(t.variants.primary.body).toContain('`export PATH="$HOME/.local/bin:$PATH"` to `.zprofile`')
     expect(t.variants.primary.body).toContain('Image paste and code reviews are not available on a Mac yet')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('and the Macs you added')
+    // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
+    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
   })
 
   it('README and the helper README name the Mac rows, and README the Resets soonest sort', () => {
@@ -177,7 +178,8 @@ describe('the surfaces beside it', () => {
 
   it('the user guide says a Mac is taken, and no longer that macOS machines are not', () => {
     const g = read('docs/USER_GUIDE.md')
-    expect(g).toContain('to a Linux machine or a Mac you added and checked on the Machines page')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is taken too.
+    expect(g).toContain('to a Linux machine, a Mac or a Windows machine you added and checked on the Machines page')
     expect(g).toContain('a Mac has no logind, and the app reads it as such a machine')
     expect(g).not.toContain('macOS machines are not taken')
   })
