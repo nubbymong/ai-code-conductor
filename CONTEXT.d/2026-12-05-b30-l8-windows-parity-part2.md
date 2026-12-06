@@ -154,6 +154,11 @@ below was run and the file restored byte for byte.
   folders only, as this computer's own Windows accounts do", whose reason was wrong (this
   computer's own accounts get a written CLAUDE.md). A shared folder keeps "... not a link to
   ~/<home>".
+- New, a Windows account folder's copy that fails (the NIT round below), the reason after "the
+  account's folder on <host> was not made" (or "brought up to date"): "a shared file could not
+  be read, or its copy in the account's folder could not be written" (refusal word
+  `cannot-copy`, `REFUSED` in `machines.ts`). A link that cannot be made keeps "a link in the
+  account's folder could not be made" (`cannot-link`).
 - New, known issues (F19): "Accounts on a Windows machine (preview, through the session
   helper): on a machine you reach with an SSH key, Windows cannot protect or read saved data
   for your account there (it answers Access is denied), because a key sign-in never gives
@@ -217,6 +222,23 @@ below was run and the file restored byte for byte.
   the sign-in and Accounts rows gained positive checks. Red 3 of 25 with every machine sent
   to the Windows table.
 - NIT 7: line 184, above.
+
+### NIT round (the recheck's one NIT)
+
+The fix round's copy path printed the refusal word `cannot-link` for its three failures (the
+shared file cannot be read, the copy cannot be written, its hash record cannot be written), so
+a Windows user with a locked or unreadable `CLAUDE.md` read "a link in the account's folder
+could not be made" and went looking for a link the Windows table never makes. The three now
+refuse as `cannot-copy`, with its own sentence (S5, above); `cannot-link` is left for the one
+junction that cannot be made, and the POSIX side is unchanged. The word is the same length, so
+the loaded text keeps its length (6556 characters with the test's sample values, 6709 with the
+longest) and its launcher stays 1670 of `WINDOWS_SCRIPT_MAX`'s 2900; the `account` pin moved to
+22f479a4... (both forms). Two rows: the text row pins each of the three sites to its word and
+the junction's to the other, and a row in `windows-script-host.test.ts` reads the words out of
+the script's own text and runs each through `prepareAccountFolder`, asserting the sentence the
+user reads. Mutant (the three words put back to `cannot-link`): red 3 of 76 across the two
+files, the pin, the text row and the new row. No behaviour of the script changes beyond the
+word one refusal prints, so no new #320 note beyond item 1 above.
 
 ### Part 1's open points, after this lane
 
