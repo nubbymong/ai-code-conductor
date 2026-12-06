@@ -117,7 +117,7 @@ import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
-import { remoteFolderProblem } from '../../shared/remote-names'
+import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
@@ -424,7 +424,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
   if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
-  const folder = sessionFolderOn(m, remoteCwd(remotePath, m.home))
+  const folder = sessionFolderOn(m, remotePath)
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
   // itself, an .exe by its argument list and a command file by cmd.exe's
@@ -514,17 +514,24 @@ function postConnectShellRefused(m: RemoteMachineRecord): string {
 
 /** 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any
  *  legal Windows account name and folder works end to end): the session's
- *  folder on machine `m`, as remoteCwd made it, when the machine's own rule
- *  takes it (shared/remote-names.ts remoteFolderProblem, by the record's
- *  flavour, whatever the config says the machine is): never a control
- *  character, and on a Windows machine nothing Windows forbids in a path.
- *  A space, an apostrophe, `$ % & ! ^ ( ) ;`, a backtick and letters outside
- *  ASCII are taken; each place the folder goes quotes it for its reader (the
- *  holder's folder field, the sh wrapper's `cd -- "$aicc_dir"`, cmd.exe's
- *  CMD_FOLDER_ENV, PowerShell's single-quoted literal). Throws, with a
- *  sentence, otherwise. */
-function sessionFolderOn(m: RemoteMachineRecord, folder: string): string {
-  const problem = remoteFolderProblem(folder, hostFlavour(m) === 'windows')
+ *  folder on machine `m`, as remoteCwd makes it of the config's
+ *  `remotePath`, when the machine's own rules take it, by the record's
+ *  flavour, whatever the config says the machine is. Lane L7 part 2g (the
+ *  orchestrator's decision of 6 Dec 2026): first the config's folder by the
+ *  spawn door's rule (shared/remote-names.ts remoteFolderProblem: letters of
+ *  any script, digits, spaces, an apostrophe and `. _ - ~ /`, on a Windows
+ *  machine `\` and a drive at the start), then the whole folder, the
+ *  machine's own home in it, by part 2f's rule (launchFolderProblem: never a
+ *  control character, on a Windows machine nothing Windows forbids in a
+ *  path). The home may hold what its account's name holds; each place the
+ *  folder goes quotes it for its reader (the holder's folder field, the sh
+ *  wrapper's `cd -- "$aicc_dir"`, cmd.exe's CMD_FOLDER_ENV, PowerShell's
+ *  single-quoted literal). Throws, with a sentence, otherwise. */
+function sessionFolderOn(m: RemoteMachineRecord, remotePath: string | undefined): string {
+  const windows = hostFlavour(m) === 'windows'
+  const asked = remotePath !== undefined && remotePath.trim() !== '' ? remoteFolderProblem(remotePath, windows) : null
+  const folder = remoteCwd(remotePath, m.home)
+  const problem = asked ?? launchFolderProblem(folder, windows)
   if (problem) throw new Error(`the session's folder on ${m.host} cannot be started in through the session helper: ${problem}`)
   return folder
 }
@@ -1154,7 +1161,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
-  return { argv, cwd: plain.partner ? sessionFolderOn(m, remoteCwd(remotePath, m.home)) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { argv, cwd: plain.partner ? sessionFolderOn(m, remotePath) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {

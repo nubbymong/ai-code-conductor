@@ -104,8 +104,8 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
   const pre = { command: 'conda activate dev', name: 'Claude Code' }
 
   it('its exact line: the command, then on success the session\'s folder and the CLI, exit after it; a line and a plain shell otherwise', () => {
-    const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~/my work (x86) & b\u00e9b\u00e9!', 100, 30, undefined, pre, SUDO)
-    const folder = 'C:\\Users\\ops\\my work (x86) & b\u00e9b\u00e9!'
+    const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, "~/my work O'Brien b\u00e9b\u00e9", 100, 30, undefined, pre, SUDO)
+    const folder = "C:\\Users\\ops\\my work O'Brien b\u00e9b\u00e9"
     const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
     const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ^& ^(call ^) in the config's After connecting, run, and Claude Code starts anyway.]`
     const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
@@ -155,21 +155,24 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
 // control character, are refused with a sentence, by the record's own flavour.
 describe('the session\'s folder on a Windows machine whose ssh shell is cmd.exe (lane L7 part 2f)', () => {
   const pre = { command: 'conda activate dev', name: 'Claude Code' }
-  const HOSTILE = ["~/50%", "~/Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb", 'D:\\a %b% !c ^d &e (f) [g] ,h =i +j', 'C:\\', 'C:/Users/aicc sp/My Work']
-  const FOLDER: Record<string, string> = {
-    '~/50%': 'C:\\Users\\ops\\50%',
-    "~/Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb": "C:\\Users\\ops\\Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb",
-    'D:\\a %b% !c ^d &e (f) [g] ,h =i +j': 'D:\\a %b% !c ^d &e (f) [g] ,h =i +j',
-    'C:\\': 'C:',
-    'C:/Users/aicc sp/My Work': 'C:\\Users\\aicc sp\\My Work',
-  }
+  // Lane L7 part 2g: the config's folder takes letters, digits, spaces, an apostrophe, . _ - ~ / and
+  // on Windows \ and a drive; the machine's own home may hold what its account's name holds, so the
+  // characters cmd.exe acts on are the home's here: [home, the config's folder, the variable's value].
+  const HOSTILE: Array<[string, string, string]> = [
+    ['C:\\Users\\50%', '~', 'C:\\Users\\50%'],
+    ["C:\\Users\\Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb", '~', "C:\\Users\\Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb"],
+    ['D:\\a %b% !c ^d &e (f) [g] ,h =i +j', '~/My Work', 'D:\\a %b% !c ^d &e (f) [g] ,h =i +j\\My Work'],
+    ['C:\\Users\\ops', 'C:\\', 'C:'],
+    ['C:\\Users\\ops', 'C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work'],
+    ['C:\\Users\\ops', "~/Sean O'Brien \u00e9t\u00e9", "C:\\Users\\ops\\Sean O'Brien \u00e9t\u00e9"],
+  ]
 
   it('every folder Windows allows gives the same line; only the variable holds it, with no backslash at its end', () => {
     const line = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, undefined, pre).line
-    for (const remotePath of HOSTILE) {
-      const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, remotePath, 100, 30, undefined, pre)
+    for (const [home, remotePath, folder] of HOSTILE) {
+      const spec = remoteLaunchSpec({ ...WINDOWS, home }, CLI, TERMINAL, remotePath, 100, 30, undefined, pre)
       expect(spec.line, remotePath).toBe(line)
-      expect(spec.env[CMD_FOLDER_ENV], remotePath).toBe(FOLDER[remotePath])
+      expect(spec.env[CMD_FOLDER_ENV], remotePath).toBe(folder)
       expect(checkLaunch(spec, 'windows'), remotePath).toBeNull()
     }
   })
@@ -179,35 +182,48 @@ describe('the session\'s folder on a Windows machine whose ssh shell is cmd.exe 
   })
 
   it('with no post-connect command, and on Windows PowerShell, no variable: the folder is the launch\'s folder, or a single-quoted literal', () => {
-    const plain = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, "~/Sean's 50%", 100, 30)
-    expect(plain.cwd).toBe("C:\\Users\\ops\\Sean's 50%")
+    const plain = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, "~/Sean's \u00e9t\u00e9", 100, 30)
+    expect(plain.cwd).toBe("C:\\Users\\ops\\Sean's \u00e9t\u00e9")
     expect(plain.env).not.toHaveProperty(CMD_FOLDER_ENV)
-    const ps = remoteLaunchSpec(WINDOWS_PS, CLI, TERMINAL, "~/Sean's 50%", 100, 30, undefined, pre)
+    const ps = remoteLaunchSpec(WINDOWS_PS, CLI, TERMINAL, "~/Sean's \u00e9t\u00e9", 100, 30, undefined, pre)
     expect(ps.env).not.toHaveProperty(CMD_FOLDER_ENV)
-    expect(decode(ps.argv[3])).toContain("Set-Location -LiteralPath 'C:\\Users\\ops\\Sean''s 50%'")
+    expect(decode(ps.argv[3])).toContain("Set-Location -LiteralPath 'C:\\Users\\ops\\Sean''s \u00e9t\u00e9'")
   })
 
-  it('a folder with what Windows forbids in a path, or a control character, is refused with a sentence, whatever the config says the machine is', () => {
-    for (const [remotePath, why] of [
-      ['~/a"b', 'it holds a character Windows forbids in a path (< > " | ? *)'], ['~/a|b', 'it holds a character Windows forbids in a path (< > " | ? *)'],
-      ['~/a*b', 'it holds a character Windows forbids in a path (< > " | ? *)'], ['~/a:b', 'it holds a colon other than the one after a drive letter'],
-      ['~/a\tb', 'it holds a control character (a line end, a tab, NUL or the like)'], ['~/a\nb', 'it holds a control character (a line end, a tab, NUL or the like)'],
+  // Lane L7 part 2g (the orchestrator's decision of 6 Dec 2026): the config's folder by the door's
+  // rule first (letters, digits, spaces, an apostrophe, . _ - ~ /, on a Windows machine \ and a
+  // drive), by the machine RECORD's flavour, whatever the config says the machine is.
+  it('a config folder outside the door\'s rule is refused with the door\'s words, whatever the config says the machine is', () => {
+    const WINDOWS_TAKES = 'letters, digits, spaces, an apostrophe, . _ - ~ / \\ and a drive such as C:\\ at its start only'
+    for (const [remotePath, words] of [
+      ['~/a"b', '" (U+0022)'], ['~/a|b', '| (U+007C)'], ['~/a*b', '* (U+002A)'], ['~/a:b', ': (U+003A)'], ['~/50%', '% (U+0025)'], ['~/a&b', '& (U+0026)'],
+      ['~/a\tb', 'a tab (U+0009)'], ['~/a\nb', 'a line end (U+000A)'],
     ]) {
       for (const [m, p] of [[WINDOWS, pre], [WINDOWS, undefined], [WINDOWS_PS, pre]] as const) {
-        expect(() => remoteLaunchSpec(m, CLI, TERMINAL, remotePath, 100, 30, undefined, p), remotePath).toThrow(`the session's folder on win.lan cannot be started in through the session helper: ${why}`)
+        expect(() => remoteLaunchSpec(m, CLI, TERMINAL, remotePath, 100, 30, undefined, p), remotePath).toThrow(`the session's folder on win.lan cannot be started in through the session helper: the remote directory cannot hold ${words}: it takes ${WINDOWS_TAKES}`)
       }
     }
-    // A POSIX machine takes what only Windows forbids, and refuses a control character.
-    expect(remoteLaunchSpec(POSIX, CLI, TERMINAL, '~/a"b|c*d:e', 100, 30).cwd).toBe('/home/dev/a"b|c*d:e')
-    expect(() => remoteLaunchSpec(POSIX, CLI, TERMINAL, '~/a\nb', 100, 30)).toThrow("the session's folder on rocky.lan cannot be started in through the session helper: it holds a control character (a line end, a tab, NUL or the like)")
+    // A POSIX machine refuses a backslash and a colon, which only a Windows machine takes, and a control character.
+    expect(() => remoteLaunchSpec(POSIX, CLI, TERMINAL, 'C:\\x', 100, 30)).toThrow("the session's folder on rocky.lan cannot be started in through the session helper: the remote directory cannot hold : (U+003A)")
+    expect(() => remoteLaunchSpec(POSIX, CLI, TERMINAL, '~/a\nb', 100, 30)).toThrow("the session's folder on rocky.lan cannot be started in through the session helper: the remote directory cannot hold a line end (U+000A)")
+  })
+
+  // Lane L7 part 2f's rule, kept by part 2g as the second layer: the whole folder, the machine's own
+  // home in it, never a control character, and on a Windows machine nothing Windows forbids in a path.
+  it('the machine\'s own home may hold what its account\'s name holds; a control character in it is refused', () => {
+    expect(remoteLaunchSpec({ ...POSIX, home: '/home/a"b|c*d:e $f' }, CLI, TERMINAL, '~/My Work', 100, 30).cwd).toBe('/home/a"b|c*d:e $f/My Work')
+    expect(remoteLaunchSpec({ ...WINDOWS, home: 'C:\\Users\\a $b %c% !d ^e &f (g)' }, CLI, TERMINAL, '~', 100, 30).cwd).toBe('C:\\Users\\a $b %c% !d ^e &f (g)')
+    expect(() => remoteLaunchSpec({ ...POSIX, home: '/home/a\nb' }, CLI, TERMINAL, '~', 100, 30)).toThrow("the session's folder on rocky.lan cannot be started in through the session helper: it holds a control character (a line end, a tab, NUL or the like)")
   })
 })
+
 
 describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell is Windows PowerShell', () => {
   const pre = { command: 'conda activate dev', name: 'Claude Code' }
 
   it('-NoExit with its script: the command\'s last step read, then the folder, the CLI and exit with its status; a line otherwise', () => {
-    const spec = remoteLaunchSpec(WINDOWS_PS, { ...CLI, args: ['it\'s', 'a\u2019b', 'a^b', 'c&d', 'e!f', '(g)', '50%x'.replace('%', '')] }, TERMINAL, '~/o\'k (x86)', 100, 30, undefined, pre, SUDO)
+    // Lane L7 part 2g: a config's folder takes no bracket, so the one in the literal is the machine's own home's.
+    const spec = remoteLaunchSpec({ ...WINDOWS_PS, home: 'C:\\Users\\ops\\o\'k (x86)' }, { ...CLI, args: ['it\'s', 'a\u2019b', 'a^b', 'c&d', 'e!f', '(g)', '50%x'.replace('%', '')] }, TERMINAL, '~', 100, 30, undefined, pre, SUDO)
     expect(spec.argv.slice(0, 3)).toEqual([PS, '-NoExit', '-EncodedCommand'])
     const script = decode(spec.argv[3])
     expect(script.split('\n')).toEqual([

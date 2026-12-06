@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_USER_MAX, REMOTE_USER_RULE, USUAL_PATH_FOLDER_RE, remoteFolderProblem, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
+import { REMOTE_USER_MAX, REMOTE_USER_RULE, USUAL_PATH_FOLDER_RE, launchFolderProblem, remoteFolderProblem, remoteFolderRefusal, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
 
 const C = (n: number): string => String.fromCharCode(n)
 
@@ -71,50 +71,91 @@ describe('usualPathUserNameProblem: the usual SSH path\'s user name rule', () =>
   })
 })
 
-describe('remoteFolderProblem: any folder a machine may hold', () => {
-  const HOSTILE = "/srv/a b/Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb"
+describe('remoteFolderProblem: letters, digits, spaces, an apostrophe and . _ - ~ / (lane L7 part 2g)', () => {
+  const TAKES = 'letters, digits, spaces, an apostrophe and . _ - ~ / only'
+  const WINDOWS_TAKES = 'letters, digits, spaces, an apostrophe, . _ - ~ / \\ and a drive such as C:\\ at its start only'
 
-  it.each(['~', '~/My Work', "~/Sean's work", HOSTILE, 'relative', '-x', 'C:/Users/aicc sp/My Work'])('takes %j on a POSIX machine', (folder) => {
+  it.each(['~', '/', '~/My Work', "~/Sean's work", '~/Zo\u00eb', '~/\u65e5\u672c\u8a9e', '~/\u0645\u062c\u0644\u062f', '/srv/a-b_c.d/~e', 'relative', '-x', 'a\u0301', '\u0663\u0664'])('takes %j on any machine', (folder) => {
     expect(remoteFolderProblem(folder, false)).toBeNull()
+    expect(remoteFolderProblem(folder, true)).toBeNull()
+  })
+
+  it.each(['C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/x", '\\\\server\\share', '~\\x', 'C:/', 'C:\\', 'd:\\Zo\u00eb'])('takes %j on a Windows machine only', (folder) => {
+    expect(remoteFolderProblem(folder, true)).toBeNull()
+    expect(remoteFolderProblem(folder, false)).toMatch(/^the remote directory cannot hold [\\:] \(U\+00(5C|3A)\): it takes /)
+  })
+
+  it.each([...'$&;`%!^(){}[]<>|",=+*?#@'])('refuses %s on any machine, naming it', (ch) => {
+    const u = `U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+    expect(remoteFolderProblem(`~/a${ch}b`, false)).toBe(`the remote directory cannot hold ${ch} (${u}): it takes ${TAKES}`)
+    expect(remoteFolderProblem(`C:/a${ch}b`, true)).toBe(`the remote directory cannot hold ${ch} (${u}): it takes ${WINDOWS_TAKES}`)
   })
 
   it.each([
-    'C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/x", 'D:\\a $b %c% !d ^e &f (g) {h} `i` ;j \'k\'', '\\\\server\\share', '~/My Work', 'C:/', 'C:\\', 'relative folder',
-  ])('takes %j on a Windows machine', (folder) => {
-    expect(remoteFolderProblem(folder, true)).toBeNull()
+    ['a tab (U+0009)', '\t'], ['a line end (U+000A)', '\n'], ['a line end (U+000D)', '\r'], ['NUL (U+0000)', C(0)], ['an invisible character (U+007F)', C(127)],
+    ['an invisible character (U+0085)', '\u0085'], ['an invisible character (U+200B)', '\u200b'], ['an invisible character (U+00A0)', '\u00a0'], ['an invisible character (U+2028)', '\u2028'], ['an invisible character (U+D800)', '\ud800'],
+  ])('refuses %s on any machine, naming it', (words, ch) => {
+    expect(remoteFolderProblem(`~/a${ch}b`, false)).toBe(`the remote directory cannot hold ${words}: it takes ${TAKES}`)
+    expect(remoteFolderProblem(`C:/a${ch}b`, true)).toBe(`the remote directory cannot hold ${words}: it takes ${WINDOWS_TAKES}`)
+  })
+
+  it('refuses a colon other than the drive letter\'s, and a drive letter outside A to Z, on a Windows machine', () => {
+    expect(remoteFolderProblem('C:/a:b', true)).toBe(`the remote directory cannot hold : (U+003A): it takes ${WINDOWS_TAKES}`)
+    expect(remoteFolderProblem('ab:c', true)).toBe(`the remote directory cannot hold : (U+003A): it takes ${WINDOWS_TAKES}`)
+    expect(remoteFolderProblem('\u00c9:/x', true)).toBe(`the remote directory cannot hold : (U+003A): it takes ${WINDOWS_TAKES}`)
   })
 
   // Lane L7 part 2f's fix round (the independent review's NIT): a drive
   // letter with no \ or / after its colon (`C:` alone, the drive-relative
-  // `C:work`) names no folder from the drive's root; the launch joined it
-  // under the home and refused it there (session.ts sessionFolderOn), so
-  // Save and the door took a folder that could never start.
-  it.each(['C:', 'c:', 'C:work', 'D:My Work'])('refuses the drive without its root %j on a Windows machine, and takes it on any other', (folder) => {
-    expect(remoteFolderProblem(folder, true)).toBe('it names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)')
-    expect(remoteFolderProblem(folder, false)).toBeNull()
+  // `C:work`) names no folder from the drive's root.
+  it.each(['C:', 'c:', 'C:work', 'D:My Work'])('refuses the drive without its root %j on a Windows machine', (folder) => {
+    expect(remoteFolderProblem(folder, true)).toBe('the remote directory names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)')
   })
 
-  it.each([
-    ['NUL', `~/a${C(0)}`], ['a line end', '~/a\nb'], ['a carriage return', '~/a\rb'], ['a tab', '~/a\tb'], ['DEL', `~/a${C(127)}`], ['a C1 control', '~/a\u0085'],
-  ])('refuses %s on any machine', (_what, folder) => {
-    for (const windows of [false, true]) expect(remoteFolderProblem(folder, windows)).toBe('it holds a control character (a line end, a tab, NUL or the like)')
+  it.each([' ~/a', '~/a ', ' ', '  '])('refuses a space at either end of %j', (folder) => {
+    for (const windows of [false, true]) expect(remoteFolderProblem(folder, windows)).toBe('the remote directory cannot start or end with a space')
   })
 
-  it.each([['<', 'C:/a<b'], ['>', 'C:/a>b'], ['"', 'C:/a"b'], ['|', 'C:/a|b'], ['?', 'C:/a?b'], ['*', 'C:/a*b']])('refuses %s on a Windows machine only', (_what, folder) => {
-    expect(remoteFolderProblem(folder, true)).toBe('it holds a character Windows forbids in a path (< > " | ? *)')
-    expect(remoteFolderProblem(folder, false)).toBeNull()
-  })
-
-  it('refuses a colon other than the drive letter\'s on a Windows machine', () => {
-    expect(remoteFolderProblem('C:/a:b', true)).toBe('it holds a colon other than the one after a drive letter')
-    expect(remoteFolderProblem('ab:c', true)).toBe('it holds a colon other than the one after a drive letter')
-    expect(remoteFolderProblem('C:/a:b', false)).toBeNull()
+  it.each(['.', '..', '...'])('refuses %j, dots alone', (folder) => {
+    for (const windows of [false, true]) expect(remoteFolderProblem(folder, windows)).toBe('the remote directory cannot be made of dots alone')
   })
 
   it('refuses empty, a value that is not a string, and one past 4096 characters', () => {
-    expect(remoteFolderProblem('', false)).toBe('it is empty')
-    expect(remoteFolderProblem(undefined, true)).toBe('it is empty')
-    expect(remoteFolderProblem(`/${'a'.repeat(4096)}`, false)).toBe('it is longer than 4096 characters')
+    expect(remoteFolderProblem('', false)).toBe('the remote directory is empty')
+    expect(remoteFolderProblem(undefined, true)).toBe('the remote directory is empty')
+    expect(remoteFolderProblem(`/${'a'.repeat(4096)}`, false)).toBe('the remote directory is longer than 4096 characters')
+  })
+
+  it('is told as one sentence (remoteFolderRefusal), the dialog\'s and the door\'s', () => {
+    expect(remoteFolderRefusal('~/a&b', false)).toBe(`The remote directory cannot hold & (U+0026): it takes ${TAKES}.`)
+    expect(remoteFolderRefusal('C:/a&b', true)).toBe(`The remote directory cannot hold & (U+0026): it takes ${WINDOWS_TAKES}.`)
+    expect(remoteFolderRefusal('~/My Work', false)).toBeNull()
+  })
+})
+
+describe('launchFolderProblem: the whole folder a launch starts in, the machine\'s home in it (part 2f\'s rule, the second layer)', () => {
+  const HOSTILE = "/srv/a b/Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb"
+
+  it.each(['~', HOSTILE, 'relative', '-x', 'C:/Users/aicc sp/My Work'])('takes %j on a POSIX machine', (folder) => {
+    expect(launchFolderProblem(folder, false)).toBeNull()
+  })
+
+  it.each(['C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/x", 'D:\\a $b %c% !d ^e &f (g) {h} `i` ;j \'k\'', '\\\\server\\share', 'C:\\'])('takes %j on a Windows machine', (folder) => {
+    expect(launchFolderProblem(folder, true)).toBeNull()
+  })
+
+  it.each([`~/a${C(0)}`, '~/a\nb', '~/a\rb', '~/a\tb', `~/a${C(127)}`, '~/a\u0085'])('refuses the control character in %j on any machine', (folder) => {
+    for (const windows of [false, true]) expect(launchFolderProblem(folder, windows)).toBe('it holds a control character (a line end, a tab, NUL or the like)')
+  })
+
+  it.each(['C:/a<b', 'C:/a>b', 'C:/a"b', 'C:/a|b', 'C:/a?b', 'C:/a*b'])('refuses what Windows forbids in %j on a Windows machine only', (folder) => {
+    expect(launchFolderProblem(folder, true)).toBe('it holds a character Windows forbids in a path (< > " | ? *)')
+    expect(launchFolderProblem(folder, false)).toBeNull()
+  })
+
+  it('refuses a drive with no root and a second colon on a Windows machine', () => {
+    expect(launchFolderProblem('C:work', true)).toBe('it names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)')
+    expect(launchFolderProblem('C:/a:b', true)).toBe('it holds a colon other than the one after a drive letter')
   })
 })
 

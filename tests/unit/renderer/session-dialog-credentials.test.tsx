@@ -375,34 +375,45 @@ describe('SessionDialog validation gates (#188)', () => {
 
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026): the dialog asks the spawn
   // door's own folder rule (shared/remote-names.ts), so a space and an
-  // apostrophe save (the old path refuses such a tab in main, with a sentence,
-  // instead of crashing), and a control character does not.
-  it('takes an SSH remote directory with a space and an apostrophe, and still refuses one with a line end', () => {
-    const render = (remotePath: string, onConfirm: ReturnType<typeof vi.fn>): void => {
-      act(() => {
-        root.render(React.createElement(SessionDialog, {
-          // A new dialog per folder (the dialog keeps its fields while it is open).
-          key: remotePath,
-          initial: {
-            id: 'r', provider: 'claude', sessionType: 'ssh', label: 'x', workingDirectory: '/srv/my project',
-            sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath },
-          },
-          onConfirm, onCancel: vi.fn(),
-        }))
-      })
-    }
+  // apostrophe save. Lane L7 part 2g (the orchestrator's decision of 6 Dec
+  // 2026): that rule takes letters, digits, spaces, an apostrophe and
+  // . _ - ~ / only (on a config named Windows also \ and a drive), and the
+  // dialog says the door's own sentence, which names the refused character.
+  const renderFolder = (remotePath: string, onConfirm: ReturnType<typeof vi.fn>, remoteOs?: 'windows'): void => {
+    act(() => {
+      root.render(React.createElement(SessionDialog, {
+        // A new dialog per folder (the dialog keeps its fields while it is open).
+        key: `${remotePath}|${remoteOs ?? ''}`,
+        initial: {
+          id: 'r', provider: 'claude', sessionType: 'ssh', label: 'x', workingDirectory: '/srv/my project',
+          sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath, ...(remoteOs ? { remoteOs } : {}) },
+        },
+        onConfirm, onCancel: vi.fn(),
+      }))
+    })
+  }
+
+  it.each([
+    ['/srv/my\nproject', 'a line end (U+000A)', undefined], ['/srv/a&b', '& (U+0026)', undefined], ['~/$HOME', '$ (U+0024)', undefined], ['~/`x`', '` (U+0060)', undefined],
+    ['C:/Users/a;b', '; (U+003B)', 'windows'], ['C:/Users/%PATH%', '% (U+0025)', 'windows'], ['/srv/C:/x', ': (U+003A)', undefined], ['/srv/a\\b', '\\ (U+005C)', undefined],
+  ] as const)('refuses the SSH remote directory %j, naming the character in the door\'s sentence', (remotePath, words, remoteOs) => {
     const refused = vi.fn()
-    render('/srv/my\nproject', refused)
+    renderFolder(remotePath, refused, remoteOs)
     expect(saveBtn().disabled).toBe(true)
-    expect(container.textContent).toContain('Remote directory: it holds a control character (a line end, a tab, NUL or the like)')
+    expect(container.textContent).toContain(`The remote directory cannot hold ${words}: it takes letters, digits, spaces, an apostrophe`)
     submit(container)
     expect(refused).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["/srv/Sean's project", undefined], ["~/Zo\u00eb O'Brien/\u65e5\u672c", undefined], ["C:\\Users\\Sean O'Brien\\My Work", 'windows'], ['C:/Users/aicc sp/My Work', 'windows'],
+  ] as const)('takes the SSH remote directory %j', (remotePath, remoteOs) => {
     const taken = vi.fn()
-    render("/srv/Sean's project", taken)
-    expect(container.textContent).not.toContain('Remote directory:')
+    renderFolder(remotePath, taken, remoteOs)
+    expect(container.textContent).not.toContain('The remote directory')
     expect(saveBtn().disabled).toBe(false)
     submit(container)
     expect(taken).toHaveBeenCalledTimes(1)
-    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe("/srv/Sean's project")
+    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe(remotePath)
   })
 })

@@ -6,9 +6,14 @@
  * apostrophe ("Sean O'Brien"), and its profile folder (C:\Users\<name>) holds
  * them too.
  *
- * A NEGATIVE list (what is refused), not a positive one: the names are
+ * The user name rule is a NEGATIVE list (what is refused): the names are
  * Windows' own, so what Windows forbids is what is refused, with the few
  * things below that no name needs and that ssh or a reader would trip on.
+ * The folder rule is a POSITIVE list (lane L7 part 2g, the orchestrator's
+ * decision of 6 Dec 2026: no more than the owner's rule needs while the
+ * adversarial pass waits for #320): letters of any script, digits, spaces,
+ * an apostrophe and `. _ - ~ /`, on a Windows machine also `\` and a drive
+ * letter with its colon at the start (remoteFolderProblem).
  * The spawn's IPC door (ipc/pty-handlers.ts), the old path's argv builder
  * (ssh-args.ts), the session helper's ssh (remote-helper/ssh-exec.ts, which
  * Add, Check and the machine records use) and the New Session dialog all ask
@@ -21,10 +26,8 @@
  * command a shell reads; a folder is a field of the helper's launch, or one
  * argument of the sh wrapper (`cd -- "$1"`), or carried in a variable of a
  * cmd.exe line, or a single-quoted PowerShell string. Each of those sinks
- * quotes it for its own reader (remote-helper/session.ts). The old SSH path
- * (pty-manager.ts, ssh-shim.ts) interpolates the folder into its own setup
- * line unquoted, so it keeps its own narrow rule (USUAL_PATH_FOLDER_RE): a
- * folder outside it never starts on that path (remote-helper/index.ts).
+ * quotes it for its own reader (remote-helper/session.ts), a second layer
+ * behind the folder rule.
  */
 
 /** The most characters (code points) a remote user name may hold. */
@@ -98,35 +101,107 @@ export function usualPathUserNameProblem(name: unknown, windowsHost: boolean): s
  *  32,767; no folder a person types comes near this). */
 export const REMOTE_FOLDER_MAX = 4096
 
-/** Never in a remote folder, on any system: a control character (a line
- *  end, a tab, NUL, DEL, C1) or a lone surrogate. */
+/**
+ * Lane L7 part 2g (the orchestrator's decision of 6 Dec 2026: the beta takes
+ * no more than the owner's rule needs, while the adversarial pass waits for
+ * #320): a character any session folder may hold, on any machine: a letter
+ * of any script with its marks (`\p{L}`, `\p{M}`), a digit of any script
+ * (`\p{N}`), a space, an apostrophe and `. _ - ~ /`. The owner's rule (6 Dec
+ * 2026) names spaces, accented letters and apostrophes; nothing else a shell
+ * acts on is taken. On a Windows machine also the backslash, and a drive
+ * letter with its colon at the start (remoteFolderProblem).
+ */
+const FOLDER_CHAR_RE = /^[\p{L}\p{M}\p{N} '._~/-]$/u
+
+/** What a folder may hold, in the words of a refusal. */
+const FOLDER_TAKES = 'letters, digits, spaces, an apostrophe and . _ - ~ / only'
+const WINDOWS_FOLDER_TAKES = 'letters, digits, spaces, an apostrophe, . _ - ~ / \\ and a drive such as C:\\ at its start only'
+
+/** One refused character, named so a person can find it: the character and
+ *  its code point, or for one that cannot be seen, what it is. */
+function folderCharacterWords(ch: string): string {
+  const cp = ch.codePointAt(0) ?? 0
+  const u = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`
+  if (ch === '\t') return `a tab (${u})`
+  if (ch === '\n' || ch === '\r') return `a line end (${u})`
+  if (cp === 0) return `NUL (${u})`
+  if (/[\p{C}\p{Z}]/u.test(ch)) return `an invisible character (${u})`
+  return `${ch} (${u})`
+}
+
+/**
+ * Why `folder` is not a session folder the app hands to a machine, or null
+ * when it is: one clause, lower case and without its full stop, that names
+ * the refused character (remoteFolderRefusal makes it the sentence a person
+ * reads). `windowsHost`: the machine is a Windows one, so a backslash and a
+ * drive letter with its colon at the start (`C:\`, `C:/`) are taken too.
+ * Refused: any other character (`$ & ; \` % ! ^ ( ) { } [ ] < > | " , = + * ?
+ * # @`, a colon elsewhere, a control or invisible character, a line end,
+ * NUL), a space at either end, a folder of dots alone, a drive with no `\` or
+ * `/` after its colon (`C:`, `C:work`), and on any other machine a backslash
+ * and every colon.
+ */
+export function remoteFolderProblem(folder: unknown, windowsHost: boolean): string | null {
+  const takes = windowsHost ? WINDOWS_FOLDER_TAKES : FOLDER_TAKES
+  if (typeof folder !== 'string' || folder === '') return 'the remote directory is empty'
+  if (folder.length > REMOTE_FOLDER_MAX) return `the remote directory is longer than ${REMOTE_FOLDER_MAX} characters`
+  const drive = windowsHost && /^[A-Za-z]:/.test(folder)
+  let at = 0
+  for (const ch of folder) {
+    const taken = FOLDER_CHAR_RE.test(ch) || (windowsHost && (ch === '\\' || (ch === ':' && drive && at === 1)))
+    if (!taken) return `the remote directory cannot hold ${folderCharacterWords(ch)}: it takes ${takes}`
+    at += ch.length
+  }
+  // Lane L7 part 2f's fix round (the independent review's NIT): `C:` alone
+  // and the drive-relative `C:work` name no folder from the drive's root.
+  if (drive && !/^[A-Za-z]:[\\/]/.test(folder)) return 'the remote directory names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)'
+  if (folder.startsWith(' ') || folder.endsWith(' ')) return 'the remote directory cannot start or end with a space'
+  if (/^\.+$/.test(folder)) return 'the remote directory cannot be made of dots alone'
+  return null
+}
+
+/** The one sentence a refused folder is told with, where its config is
+ *  added or edited (the New Session dialog) and by the spawn's door
+ *  (ipc/pty-handlers.ts), or null when the folder is taken. */
+export function remoteFolderRefusal(folder: unknown, windowsHost: boolean): string | null {
+  const why = remoteFolderProblem(folder, windowsHost)
+  return why === null ? null : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`
+}
+
+/** Never in the folder a launch starts in, on any system: a control
+ *  character (a line end, a tab, NUL, DEL, C1) or a lone surrogate. */
 const FOLDER_NEVER_RE = /[\p{Cc}\p{Cs}]/u
 
 /** What Windows forbids in a path: < > " | ? * (and a colon, but the one
  *  after a drive letter, checked apart). */
 const WINDOWS_PATH_FORBIDDEN_RE = /[<>"|?*]/
 
-/** Why `folder` is not a session folder the app hands to a machine, or null
- *  when it is. `windowsHost`: the machine is a Windows one, so what Windows
- *  forbids in a path is refused too; on any other a folder may hold anything
- *  but a control character (a space, an apostrophe, `$`, a backtick, `&`,
- *  `;`, brackets, `%`, `!`, `^` and letters outside ASCII included). */
-export function remoteFolderProblem(folder: unknown, windowsHost: boolean): string | null {
+/**
+ * The second layer, lane L7 part 2f's rule (kept by part 2g): why the whole
+ * folder a launch starts in through the session helper (the machine's own
+ * home joined with the config's folder, remote-helper/session.ts remoteCwd)
+ * cannot be given to the shell lines that start it, or null. The config's
+ * folder is held to remoteFolderProblem first; the home is the machine's
+ * own (read by Add and Check), so it may hold what the account's name holds
+ * (a `$`, `&`, `(`, `%` or `!` Windows allows in a user name), and each sink
+ * quotes it for its reader (the sh wrapper's `cd -- "$aicc_dir"`, cmd.exe's
+ * CMD_FOLDER_ENV, PowerShell's single-quoted literal), proved on the real
+ * shells (tests/unit/remote-helper/session-folder-real-shell.test.ts). Never
+ * a control character, and on a Windows machine nothing Windows forbids in
+ * a path.
+ */
+export function launchFolderProblem(folder: unknown, windowsHost: boolean): string | null {
   if (typeof folder !== 'string' || folder === '') return 'it is empty'
   if (folder.length > REMOTE_FOLDER_MAX) return `it is longer than ${REMOTE_FOLDER_MAX} characters`
   if (FOLDER_NEVER_RE.test(folder)) return 'it holds a control character (a line end, a tab, NUL or the like)'
   if (windowsHost) {
     if (WINDOWS_PATH_FORBIDDEN_RE.test(folder)) return 'it holds a character Windows forbids in a path (< > " | ? *)'
-    // Lane L7 part 2f's fix round (the independent review's NIT): `C:` alone
-    // and the drive-relative `C:work` name no folder from the drive's root;
-    // the launch would join them under the home and refuse them there
-    // (remote-helper/session.ts sessionFolderOn), so Save and the door
-    // refuse them first.
     if (/^[A-Za-z]:(?![\\/])/.test(folder)) return 'it names a drive with no \\ or / after its colon (C:\\ or C:/ is the drive\'s root)'
     if (folder.indexOf(':', /^[A-Za-z]:/.test(folder) ? 2 : 0) !== -1) return 'it holds a colon other than the one after a drive letter'
   }
   return null
 }
+
 
 /** The folders the old SSH path takes (ssh-shim.ts SAFE_REMOTE_PATH_RE, which
  *  interpolates the folder into its setup line's `cd`): letters, digits and

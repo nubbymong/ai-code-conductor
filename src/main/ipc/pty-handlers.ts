@@ -34,7 +34,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
-import { remoteFolderProblem, usualPathUserNameProblem } from '../../shared/remote-names'
+import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -114,19 +114,20 @@ const sshSchema = z.object({
   host: z.string().min(1).regex(sshFieldRe, 'host has invalid characters'),
   port: z.number().int().min(1).max(65535),
   username: z.string().min(1),
-  // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2f; the owner's
-  // rule of 6 Dec 2026): by the shared rule (shared/remote-names.ts
-  // remoteFolderProblem, asked with remoteOs below): a folder with spaces, an
-  // apostrophe, letters outside ASCII and the other characters a folder may
-  // hold is taken, and on a machine named Windows a drive path; a control
-  // character (a line end, NUL) never, nor on a machine named Windows what
-  // Windows forbids in a path. Each sink of the session helper quotes the
-  // folder for the shell that reads it (remote-helper/session.ts). The old
-  // SSH path interpolates it into its remote setup line unquoted, and its
-  // shim's assertSafeRemotePath throws from inside a setTimeout, which would
-  // crash main (adversarial review, #188): so a folder outside that path's
-  // own narrow rule (USUAL_PATH_FOLDER_RE) never starts there; the tab says
-  // why instead (remote-helper/index.ts usualPathRefusal), before any of it runs.
+  // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2g, the
+  // orchestrator's decision of 6 Dec 2026: the beta takes no more than the
+  // owner's rule needs while the adversarial pass waits for #320): by the
+  // shared rule (shared/remote-names.ts remoteFolderProblem, asked with
+  // remoteOs below): letters of any script, digits, spaces, an apostrophe
+  // and `. _ - ~ /`, and on a machine named Windows `\` and a drive letter
+  // with its colon at the start; nothing else, no space at either end, no
+  // folder of dots alone. A refusal is one sentence that names the
+  // character (remoteFolderRefusal), as the New Session dialog shows it.
+  // Each sink still quotes the folder for the shell that reads it, a second
+  // layer: the session helper's (remote-helper/session.ts) and the old SSH
+  // path's setup line (ssh-shim.ts), whose assertSafeRemotePath throws from
+  // inside a setTimeout, which would crash main (adversarial review, #188),
+  // so the tab is refused first (remote-helper/index.ts usualPathRefusal).
   remotePath: z.string().min(1),
   postCommand: z.string().optional(),
   reconnect: z.boolean().optional(),
@@ -162,8 +163,8 @@ const sshSchema = z.object({
 }).superRefine((s, ctx) => {
   const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
   if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
-  const problem = remoteFolderProblem(s.remotePath, s.remoteOs === 'windows')
-  if (problem) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: `remote path has invalid characters: ${problem}` })
+  const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
+  if (folder) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: folder })
 }).optional()
 
 /** Spawn-option fields that only MAIN may set -- the deferred re-entry of a
