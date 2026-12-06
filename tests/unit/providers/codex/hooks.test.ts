@@ -13,6 +13,7 @@
 // use (V3). Round 4: the hook folders are prepared asynchronously, once, by one
 // call of the owner-only rule, before anything is written in them.
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import nodeFs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -190,9 +191,45 @@ describe('codexHookConfigArgs', () => {
     for (const a of codexHookConfigArgs('C:\\Res\\scripts\\ccc-codex-hook.cmd')) expect(CMD_UNSAFE_ARG_RE.test(a), a).toBe(false)
   })
 
-  it('a command holding a single quote is a TOML basic string with \\ and " escaped', () => {
+  it('a command that starts or ends with a single quote, or holds three in a row, is a TOML basic string with \\ and " escaped', () => {
     const args = codexHookConfigArgs("& 'C:\\My Res\\x.cmd'")
     expect(args[1]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command="& 'C:\\\\My Res\\\\x.cmd'",timeout=10,async=true}]}]`)
+    expect(codexHookConfigArgs("'/home/me/aicc-helper' hook")[1]).toContain(`command="'/home/me/aicc-helper' hook",`)
+    expect(codexHookConfigArgs("C:/a'''b hook")[1]).toContain(`command="C:/a'''b hook",`)
+  })
+
+  // 2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e): a remote
+  // Windows host's hook command names the helper's drive path with its runs
+  // outside `[A-Za-z0-9._/:-]` single-quoted (a space or a letter outside
+  // ASCII in the profile). Its TOML value is a multi-line literal string: no
+  // double quote and no escape, so the npm shim's cmd.exe line carries it.
+  it('a command holding single quotes inside it (none at its ends, never three in a row) is a TOML multi-line literal string: no double quote, no escape', () => {
+    const command = "C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook"
+    const args = codexHookConfigArgs(command)
+    expect(args[1]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command='''${command}''',timeout=10,async=true}]}]`)
+    for (const a of args) expect(a, a).not.toMatch(/["\\]/)
+    expect(codexHookConfigArgs("C:/a''b hook")[1]).toContain(`command='''C:/a''b hook''',`)
+  })
+
+  // A real TOML reader, Python's tomllib (TOML 1.0), given each value as the
+  // CLI reads a `-c` value (`_x_ = <value>`): the command it reads back is
+  // the one written, in every form. Skipped only where no Python 3.11 or
+  // later is found (this PC and the Linux runners have one).
+  const tomlPython = ['python3', 'python'].find((p) => spawnSync(p, ['-c', 'import tomllib'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).status === 0)
+  it.skipIf(!tomlPython)('a TOML reader reads each written value back to the exact command: a literal, a multi-line literal and a basic string', () => {
+    const commands = [
+      'C:\\Res\\scripts\\ccc-codex-hook.cmd',
+      "C:/Users/aicc' 'sp/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook",
+      "C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook",
+      "C:/a''b hook",
+      "& 'C:\\My Res\\x.cmd'",
+      "'/home/me/My Res/aicc-helper' hook",
+      "C:/a'''b \"q\" \\ hook",
+    ]
+    const values = commands.map((c) => codexHookConfigArgs(c)[1].replace(/^hooks\.SessionStart=/, ''))
+    const read = spawnSync(tomlPython!, ['-c', 'import json,sys,tomllib\nout=[]\nfor v in json.loads(sys.stdin.buffer.read().decode("utf-8")):\n    out.append(tomllib.loads("_x_ = " + v)["_x_"][0]["hooks"][0]["command"])\nsys.stdout.buffer.write(json.dumps(out).encode("utf-8"))'], { input: JSON.stringify(values), encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+    expect(read.status, read.stderr).toBe(0)
+    expect(JSON.parse(read.stdout)).toEqual(commands)
   })
 
   it('never names the session: the same command for every session (Codex keeps the trust while it is unchanged)', () => {

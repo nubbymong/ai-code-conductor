@@ -272,19 +272,44 @@ describe('a Windows machine: the hook command in the form of the launcher Claude
     expect(checkLaunch(direct, 'windows')).toBeNull()
   })
 
-  it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, as Claude Code\'s hooks take them there; an .exe carries it, and the npm shim\'s line refuses it, saying why', () => {
-    const named: RemoteMachineRecord = { ...WIN, home: 'C:\\Users\\b\u00e9b\u00e9 ok', local: 'C:\\Users\\b\u00e9b\u00e9 ok\\AppData\\Local' }
-    const helper = remoteHelperCommands(named, SID)
-    const exe = `C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`
-    expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
-    const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
-    const l = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
-    // A TOML basic string: the command holds single quotes.
-    expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `"${exe} hook"`)))
-    expect(checkLaunch(remoteLaunchSpec(asExe, l, {}, '~', 120, 40, helper.folder), 'windows')).toBeNull()
-    expect(() => remoteLaunchSpec(named, codexRemoteLaunch.launch(winOpts(), named, helper, []), {}, '~', 120, 40, helper.folder))
-      .toThrow(new Error(`a value for ${WIN.codex!.path} on win.lan holds a character cmd.exe would act on (% " or a control character), so it is not started through the session helper`))
-  })
+  // 2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e; part
+  // 2b's third recheck, open point 1): a profile or local folder with a space
+  // or a letter outside ASCII gives the helper's path single-quoted runs, as
+  // Claude Code's hooks take them there. Their TOML value is a multi-line
+  // literal string (no double quote, no escape), so the npm shim's cmd.exe
+  // line carries it as an .exe's argument list does. Before, a basic string's
+  // double quotes made that line refuse the launch, so a Windows account
+  // whose name holds a space could not start the second CLI through its shim.
+  for (const [what, home, exe] of [
+    ['a space', 'C:\\Users\\aicc sp', `C:/Users/aicc' 'sp/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ['letters outside ASCII', 'C:\\Users\\aicc-\u00e9l\u00e8ve', `C:/Users/aicc-'\u00e9'l'\u00e8've/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ['a space and letters outside ASCII', 'C:\\Users\\b\u00e9b\u00e9 ok', `C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+  ] as const) {
+    it(`a profile folder with ${what}: those characters alone single-quoted, as Claude Code's hooks take them there, in a TOML multi-line literal string; the npm shim's line and an .exe each carry it`, () => {
+      const named: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local` }
+      const helper = remoteHelperCommands(named, SID)
+      expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
+      const entries = CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'''${exe} hook'''`))
+      // The npm shim: cmd.exe's exact line, each value in double quotes, none in a value.
+      const shimLaunch = codexRemoteLaunch.launch(winOpts(), named, helper, [])
+      expect(shimLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(entries)
+      // eslint-disable-next-line no-control-regex
+      for (const a of shimLaunch.args) expect(a, a).not.toMatch(/["%\x00-\x1f\x7f]/)
+      const shim = remoteLaunchSpec(named, shimLaunch, {}, '~', 120, 40, helper.folder)
+      expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+      expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+      expect(checkLaunch(shim, 'windows')).toBeNull()
+      // An .exe: its argument list, the same values.
+      const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
+      const exeLaunch = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
+      expect(exeLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(entries)
+      const direct = remoteLaunchSpec(asExe, exeLaunch, {}, '~', 120, 40, helper.folder)
+      expect(direct.argv).toEqual([AN_EXE, ...exeLaunch.args])
+      expect(checkLaunch(direct, 'windows')).toBeNull()
+      // The session file names the same command.
+      expect(JSON.parse(shimLaunch.files[0].content).hook).toBe(`${exe} hook`)
+    })
+  }
 
   it('a profile folder with a quote mark or a bracket: refused, saying why, as PowerShell would not read the only form it has', () => {
     for (const home of ['C:\\Users\\o\'k', 'C:\\Users\\ok[1]']) {
