@@ -65,9 +65,18 @@
  * password is the standard account's on the set-up's password-only port,
  * and Electron's storage is DPAPI's: its key in a Local State file of the
  * app's Electron folders (read in the folders the start names: its session
- * data folder, then its user-data folder), so the start that reads the
- * password back has the folders of the start that saved it, as a user's
- * starts do.
+ * data folder, then its user-data folder; on Windows Electron keeps Local
+ * State in the session data folder, which the app sets under the run's
+ * root, so every start of the run shares it, and that is what lets the
+ * start that reads the password back decrypt what the one before saved).
+ *
+ * What the Windows runs have covered: ONE ssh shell (the runner's, cmd.exe:
+ * the readings say 'none (cmd.exe)') and ONE account (the standard one). The
+ * PowerShell and pwsh words of SAY, and readWindowsShell's results for them,
+ * have never run, green or red; they are written from the live file's rounds
+ * (tests/live/remote-windows-host.live.ts runs every outer shell; the app
+ * check does not), so a run whose DefaultShell is a PowerShell is their
+ * first proof, not a repeat.
  *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
  * their linux-x64, macos-arm64 and windows-x64 entries, after every module
@@ -111,8 +120,8 @@
  * is proved here, by the app as Electron runs it from npm, in a keychain of the
  * run's; what it does not reach is the packaged, signed app's own item in a
  * user's login keychain, which stays with the pre-stable pass on a real Mac
- * (#320). On Windows the same holds for DPAPI: the npm Electron's key, in a
- * user-data folder of the run's, is read; the packaged app's own, in a
+ * (#320). On Windows the same holds for DPAPI: the npm Electron's key, in the
+ * session data folder of the run's, is read; the packaged app's own, in a
  * user's profile, stays with the pre-stable pass.
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
@@ -160,7 +169,15 @@ const POWERSHELL = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0
 const REG = path.join(SYSTEM_ROOT, 'System32', 'reg.exe')
 /** Windows: the machine's ssh shell (its OpenSSH DefaultShell, none: cmd.exe), read in beforeAll; what is typed there is in its words. */
 let winShell: 'cmd' | 'powershell' | 'pwsh' = 'cmd'
-/** Windows: the app's user-data folder of every start after the first, so the start that reads a saved password back has the Electron folders of the start that saved it, the one whose Local State holds the DPAPI-protected key among them. */
+/**
+ * Windows: the app's user-data folder of every start after the first, one for
+ * all of them, as a user's own starts share theirs. It is NOT what keeps the
+ * DPAPI-protected key: Electron keeps Local State in the session data folder
+ * (the app sets it under the run's root, so every start shares it whatever its
+ * user-data folder is; runs 47655196861 and 47657288154 read the key there, and
+ * the earlier read in the user-data folder found no file). Kept as harmless:
+ * it matches how a user's starts are.
+ */
 const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
@@ -233,7 +250,11 @@ function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
   throw new Error(`the machine's ssh shell is ${p}: a post-connect command before a CLI does not run through the session helper under it (route.ts windowsGitBashCli), so this run needs cmd.exe or a PowerShell`)
 }
 
-/** What is typed into a shell on the machine, in its words: the POSIX shell's, or the Windows ssh shell's. */
+/**
+ * What is typed into a shell on the machine, in its words: the POSIX shell's, or the Windows ssh shell's.
+ * Run so far on Windows: the cmd.exe words only (the windows-x64 runner's ssh shell, the standard account).
+ * The PowerShell and pwsh words below have never run, green or red.
+ */
 const SAY = {
   /** E5's post-connect command: the run's mark exported for the CLI after it. */
   postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = '${PC_MARK}'`,
@@ -504,7 +525,7 @@ async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: 
   // next `-r`, takes them away (--use-mock-keychain on macOS, where it would keep the app off the Keychain).
   const keep = SAVED_PASSWORD_CASE ? ['-r', KEEP_STORE_CHOICE] : []
   const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
-  // On Windows every start after the first takes one user-data folder: Electron's storage key is in a Local State file of the start's folders (DPAPI).
+  // On Windows every start after the first takes one user-data folder, as a user's starts share theirs (the DPAPI key is in the session data folder's Local State, which every start shares: see WIN_RELAUNCH_USER_DATA).
   const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)
   const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${userData}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
   watch(app)

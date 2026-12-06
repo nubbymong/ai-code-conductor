@@ -2803,7 +2803,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     // two steps under), with a reading of every ssh here in E2's readings and message.
     expect(spec).toContain("const found = all.filter((p) => under(p.pid) > 0 && isSshLine(p.args) && scriptNames(p.args).mode === 'bridge' && scriptNames(p.args).session === helperSid)")
     expect(spec).toContain("if (IS_WIN) note('E2-bridge', bridgeReading)")
-    // The start that reads the password back has the Electron folders of the start that saved it.
+    // Every start after the first takes one user-data folder, as a user's starts share theirs. Not
+    // what keeps the DPAPI key (that is the session data folder's Local State, which every start shares: read
+    // below, and the runs' readings): the spec's own comments say so, so none claims the folder does.
     expect(spec).toContain("const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)")
     expect(spec).toContain('`--user-data-dir=${userData}`')
     // The key's Local State read in the folders the saving start names (the part's third dispatch read none
@@ -2829,6 +2831,17 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(read('tests/live/remote-windows-host.live.ts')).toContain('sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,')
     expect(spec).toContain("sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() })")
     expect(spec).toContain('  throw new Error(`the machine\'s ssh shell is ${p}: ')
+    // Scope, said where a reader looks (review MINOR 2 and NIT 4): the Windows runs covered ONE ssh shell
+    // (cmd.exe) and ONE account (the standard one), the PowerShell words never ran; and the DPAPI key is in
+    // the session data folder's Local State, not a user-data folder's.
+    expect(spec).toContain(" * What the Windows runs have covered: ONE ssh shell (the runner's, cmd.exe:")
+    expect(spec).toContain(" * the readings say 'none (cmd.exe)') and ONE account (the standard one). The")
+    expect(spec).toContain(' * have never run, green or red; they are written from the live file\'s rounds')
+    expect(spec).toContain(' * The PowerShell and pwsh words below have never run, green or red.')
+    expect(spec).toContain(' * (#320). On Windows the same holds for DPAPI: the npm Electron\'s key, in the\n * session data folder of the run\'s, is read;')
+    expect(spec).toContain(' * all of them, as a user\'s own starts share theirs. It is NOT what keeps the\n * DPAPI-protected key: Electron keeps Local State in the session data folder')
+    expect(spec).not.toContain('so the start that reads a saved password back has the Electron folders of the start that saved it')
+    expect(spec).not.toContain("the npm Electron's key, in a\n * user-data folder of the run's")
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {
