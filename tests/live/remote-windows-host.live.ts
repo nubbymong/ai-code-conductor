@@ -465,9 +465,13 @@ async function keptTabOn(r: Round): Promise<void> {
       process.kill(second.pty.linkPid!)
       await until('the tab to end', () => second!.exit() !== undefined, 30_000)
     }
-    // What is ended there: the holder's tree. The fix round's two E12 faults
-    // reach the tab's own reading: only the program under the holder ended
-    // (the holder runs on), and the tab's link dropped as the holder goes.
+    // What is ended there: the holder's tree. The fix round's E12 fault
+    // reaches the tab's own reading: only the program under the holder ended
+    // (the holder runs on), and the tab never reads "is over". (A second
+    // one, the tab's link killed as the holder goes, is not a fault: the
+    // first try reads the holder gone, a final error, and breaks before the
+    // retry's log line, src/main/remote-helper/session.ts:1210 and 2177-2182;
+    // run 47617824338 passed it, so it was taken out.)
     const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
     expect(under.status, under.err).toBe(0)
     const family = TOOLS.readTree(under.out)
@@ -475,7 +479,6 @@ async function keptTabOn(r: Round): Promise<void> {
     const program = family.find((p) => p.parent !== 0 && p.name.toLowerCase() === path.win32.basename(fakeCli).toLowerCase())
     expect(program, JSON.stringify(family)).toBeDefined()
     const victim = mutant('child-not-holder', r.name) ? program!.pid : Number(rec!.pid)
-    if (mutant('link-tried', r.name)) process.kill(second.pty.linkPid!)
     const killed = onHost(account('administrator'), TOOLS.killTree(victim))
     const tree = TOOLS.readKillTree(killed.out)
     note(`${r.name}-kept-killed`, { status: killed.status, ...tree, err: killed.err })
@@ -858,6 +861,18 @@ function keptLines(term: Terminal): number {
   return kept.size
 }
 
+/** The names of the processes in the tree of a tab's holder there (the pid
+ *  its record in the store names), lower case, read as the administrator. */
+function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[] {
+  const recText = onHost(r.a, TOOLS.text([`${deviceOf(m).dev}\store\${sid}.json`]))
+  expect(recText.status, recText.err).toBe(0)
+  const rec = JSON.parse([...TOOLS.readText(recText.out).values()][0] ?? 'null') as { pid?: unknown } | null
+  expect(Number.isInteger(rec?.pid) && Number(rec?.pid) > 0, JSON.stringify(rec)).toBe(true)
+  const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
+  expect(under.status, under.err).toBe(0)
+  return TOOLS.readTree(under.out).map((p) => p.name.toLowerCase())
+}
+
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
  *  in one write, under the bundled console (the launch as the app makes it,
  *  OpenConsole there) and under the system console (the same launch without
@@ -879,15 +894,17 @@ async function scrollbackOn(r: Round): Promise<void> {
     t.pty.onData((d) => term.write(d))
     try {
       await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
-      // Which console runs there: OpenConsole under the bundled one only.
-      const consoles = onHost(r.a, TOOLS.processesNamed('OpenConsole'))
-      expect(consoles.status, consoles.err).toBe(0)
-      const openConsole = TOOLS.readProcessesNamed(consoles.out).length
+      // Which console runs there: OpenConsole under the tab's own holder, by
+      // the bundled one only. Read in the holder's tree (its record's pid),
+      // never machine-wide: in run 47617824338 a machine-wide count found an
+      // OpenConsole under the bundled-as-system fault too.
+      const family = holderFamilyOf(r, m, plan.helper.sid)
+      const openConsole = family.filter((n) => n === 'openconsole.exe').length
       t.pty.write('flood 200\r')
       await until('the flood to end', () => t.text().includes('flood done'), 60_000)
       await new Promise((res) => setTimeout(res, 1500))
       await new Promise<void>((res) => term.write('', res))
-      reading[kind] = { kept: keptLines(term), openConsole, fellBack: logs.slice(before).filter((l) => l.includes('cannot be used')) }
+      reading[kind] = { kept: keptLines(term), openConsole, family, fellBack: logs.slice(before).filter((l) => l.includes('cannot be used')) }
       if (kind === 'bundled') {
         expect(openConsole, 'OpenConsole runs there under the bundled console').toBeGreaterThan(0)
         expect(logs.slice(before).filter((l) => l.includes('cannot be used'))).toEqual([])
