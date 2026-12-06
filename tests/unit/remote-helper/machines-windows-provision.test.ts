@@ -703,3 +703,64 @@ describe('the Windows Check reads the reviewing CLI\'s version, then its model l
     }
   })
 })
+
+/**
+ * Lane L8 part 2 (part 1's open point 4): the Windows probe reads no CLI
+ * version, so a Windows machine's card named no Claude Code version, and a
+ * review by Claude Code there stayed refused for an unread version. The Check
+ * now asks Claude Code itself, with its package's version words, through the
+ * helper's run mode (cliread) in a fresh config folder named by the package's
+ * versionConfigVariable, as it asks the reviewing CLI.
+ */
+describe('the Windows Check reads Claude Code\'s version (lane L8 part 2, part 1\'s open point 4)', () => {
+  const claudeOf = (words?: string[], variable?: string): ProviderRemoteReview => ({
+    program: CLAUDE, minVersion: '2.1.0', ...(words ? { versionWords: words } : {}), ...(variable ? { versionConfigVariable: variable } : {}),
+    parseVersion: (l: string) => /^(\d+\.\d+\.\d+) \(Claude Code\)$/.exec(l.trim())?.[1] ?? null,
+    tooOld: () => false,
+  }) as unknown as ProviderRemoteReview
+  const argvOf = (c: Call): string[] => (JSON.parse(c.stdin.toString('utf8').split('\n')[0]) as { argv: string[] }).argv
+  const read = (line: string, hash = 'ok') => (c: Call): Answer => {
+    const n = c.values[0]
+    if (hash !== 'ok') return { stdout: `AICC-HASH ${n} ${hash} ${'e'.repeat(64)}\n`, code: 97 }
+    return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${line}\r\nAICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false })}\n` }
+  }
+  const check = async (claude: ProviderRemoteReview | undefined, cliread: (c: Call) => Answer, w: WinMachine = { ...WIN, clis: { [CLAUDE]: WIN.clis[CLAUDE] } }) => {
+    const ssh = new Ssh(windowsHost(w, { cliread }))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) }, ...(claude ? { claudeReviewer: () => claude } : {}) })
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, rec: m.list()[0] }
+  }
+
+  it('its version from the package\'s words, through cliread in a fresh folder named by its variable, with the record\'s launch hash', async () => {
+    const { ssh, rec } = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('2.1.332 (Claude Code)'))
+    expect(rec.claudePath).toBe(WIN.clis[CLAUDE])
+    expect(rec.claudeVersion).toBe('2.1.332')
+    expect(ssh.scripts().filter((s) => s === 'w:cliread')).toHaveLength(1)
+    const c = ssh.calls.find((x) => x.script === 'cliread')!
+    expect(c.values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'CLAUDE_HOME_VAR'])
+    expect(argvOf(c)).toEqual([WIN.clis[CLAUDE], '--version'])
+  })
+
+  it('a read that does not pass, or a line that names no version: none recorded, one log line for the read, and the Check still passes; a package with no words or no variable reads none', async () => {
+    logs.length = 0
+    const failed = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('2.1.332 (Claude Code)', 'mismatch'))
+    expect(failed.rec.claudeVersion).toBeUndefined()
+    expect(failed.rec.check.ok).toBe(true)
+    expect(logs.filter((l) => l.includes('Claude Code\'s version there was not read'))).toHaveLength(1)
+    const garbled = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('something else'))
+    expect(garbled.rec.claudeVersion).toBeUndefined()
+    for (const claude of [claudeOf(undefined, 'CLAUDE_HOME_VAR'), claudeOf(['--version']), undefined]) {
+      const none = await check(claude, read('2.1.332 (Claude Code)'))
+      expect(none.rec.claudeVersion).toBeUndefined()
+      expect(none.ssh.scripts()).not.toContain('w:cliread')
+    }
+  })
+
+  it('the app\'s own Claude Code package names its words and variable: --version, in a folder named by CLAUDE_CONFIG_DIR', async () => {
+    const { claudeRemoteReview } = await import('../../../src/main/providers/claude/remote-review')
+    expect(claudeRemoteReview.versionWords).toEqual(['--version'])
+    expect(claudeRemoteReview.versionConfigVariable).toBe('CLAUDE_CONFIG_DIR')
+    expect(claudeRemoteReview.parseVersion('2.1.332 (Claude Code)')).toBe('2.1.332')
+  })
+})

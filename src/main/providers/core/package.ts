@@ -454,6 +454,11 @@ export interface ProviderRemoteReview {
    *  Absent: the version is not read there, and a review there is refused
    *  until a Check reads it. */
   readonly versionWords?: readonly string[]
+  /** 2.1.3-beta.30 (lane L8 part 2, part 1's open point 4): the variable
+   *  that names the fresh config folder that version read runs in, for a CLI
+   *  with no model list read (whose own variable it uses otherwise): Claude
+   *  Code's. Absent with no model list read: the version is not read there. */
+  readonly versionConfigVariable?: string
   /** True for a version older than `minVersion`. */
   tooOld(version: string): boolean
   /** The review's argv after the program, for the model and effort main

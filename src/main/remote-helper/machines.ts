@@ -1540,6 +1540,12 @@ export class RemoteMachines {
       // its model list is read, as on a POSIX machine, only for a version the
       // app runs. Before this the Windows Check's model read had no caller.
       if (codexPath && checked.ok) record.codex = await this.readWindowsReviewer(target, record, install, codexPath)
+      // Lane L8 part 2 (part 1's open point 4): and Claude Code's version, as
+      // a POSIX Check reads it, by the same run-mode read.
+      if (claudePath && checked.ok) {
+        const claudeVersion = await this.readWindowsClaudeVersion(target, record, install, claudePath)
+        if (claudeVersion !== null) record.claudeVersion = claudeVersion
+      }
       if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
       // A Windows machine has no login shell: its probe looked on the Path and in the usual folders.
       if (record.check.detail === NO_CLI_FOUND) record.check = { ...record.check, detail: WINDOWS_NO_CLI_FOUND }
@@ -1725,6 +1731,29 @@ export class RemoteMachines {
     const version = 'why' in out ? null : reviewer.parseVersion(out.text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '')
     const models = version !== null && !reviewer.tooOld(version) ? await this.readCodexModels(target, m, install, version, reviewer, program) : null
     return { path: program, version, ...(models ? { models } : {}) }
+  }
+
+  /**
+   * Lane L8 part 2 (part 1's open point 4): Claude Code's version at
+   * `program` on Windows machine `m`, as a Check records it: the line its
+   * package's version words print (ProviderRemoteReview.versionWords), read
+   * through the helper's run mode in a fresh config folder named by the
+   * package's versionConfigVariable (readWindowsCliOutput), as the reviewing
+   * CLI's is. Null when the package names no such words or variable, or the
+   * read does not answer (with one log line): the card then names no
+   * version, and a review by it there stays refused, as before. Never throws.
+   */
+  private async readWindowsClaudeVersion(target: SshTarget, m: RemoteMachineRecord, install: string, program: string): Promise<string | null> {
+    let reviewer: ProviderRemoteReview | undefined
+    try { reviewer = this.deps.claudeReviewer?.() } catch { reviewer = undefined }
+    if (!reviewer?.versionWords || !reviewer.versionConfigVariable) return null
+    const out = await this.readWindowsCliOutput(target, m, install, program, reviewer.versionWords, reviewer.versionConfigVariable)
+    if ('why' in out) {
+      this.deps.log(`[remote-helper] ${target.host}: Claude Code's version there was not read (${out.why}); its card names none until a Check reads it`)
+      return null
+    }
+    const version = reviewer.parseVersion(out.text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '')
+    return version !== null && RECORD_VERSION_RE.test(version) ? version : null
   }
 
   /**
