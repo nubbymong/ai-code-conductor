@@ -404,6 +404,42 @@ describe('README: a Windows machine, the preview on every system, and one Window
   })
 })
 
+// Item G: the design records say what was built for a Windows machine.
+describe('the ADRs and the helper protocol record the Windows host as built', () => {
+  it('ADR-030 has D10 as built, a Windows hosts as built paragraph and its sentences, and exception 2 moved on', () => {
+    const adr = read('architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md')
+    expect(adr).toContain('opens as a labelled plain terminal. **As built in 2.1.3-beta.30 (2026-12-06):** a Windows machine is added and its tabs run through the helper ("Windows hosts as built")')
+    expect(adr).toContain('Windows hosts as built (2.1.3-beta.30, 2026-12-06;')
+    expect(adr).toContain('`<LocalApplicationData>\\aicc\\<device id>\\helper\\<folder>`: `aicc-helper.exe`, `conpty\\conpty.dll` and `conpty\\OpenConsole.exe`')
+    expect(adr).toContain('Each hold\'s own reading (`AICC-JOB inside|outside`) is checked against the record')
+    expect(adr).toContain('a Codex config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
+    // Each sentence as the code has it.
+    const route = read('src/main/remote-helper/route.ts')
+    for (const key of ['windowsSudo', 'windowsContainer', 'windowsCmdPercent', 'windowsPostCommandShell', 'windowsShell']) {
+      const said = new RegExp(`- \`${key}\`: "([^"]+)"`).exec(adr)?.[1]
+      expect(said, key).toBeTruthy()
+      expect(route, key).toContain(said!.replace(/'/g, '\\\''))
+    }
+  })
+
+  it('ADR-032\'s Windows row names the clipboard writer as built', () => {
+    const adr = read('architecture/decisions/2026-11-28-adr-032-images-reach-every-cli-through-its-own-clipboard-paste.md')
+    expect(adr).toContain('the writer is a short-lived child of the holder (`__clipboard`, `helper/src/hostclip.rs`), from a message-only window')
+    expect(adr).toContain('The key is Alt+V (ESC v) for both CLIs, sent only when the holder the tab\'s own connection reached offers `clipboard`')
+  })
+
+  it('the helper protocol has the shared user rule, the Windows status line and the launch fields the app sends', () => {
+    const p = read('docs/remote/helper-protocol.md')
+    expect(p).toContain('The user ~~matches `^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$`~~ follows, from 2.1.3-beta.30, the one rule the app and the helper share')
+    expect(p).toContain('`AICC-EXIT <nonce> <status>` to standard error and exits, with 1 for a status outside 0 to 254')
+    expect(p).toContain('and 1 for any other status or for no line, never 0')
+    expect(p).toContain('~~The app does not yet send either field or copy those files.~~ **As built in 2.1.3-beta.30 (lanes L5 and L6):**')
+    expect(p).toContain('- **Launch on Windows: `envBase` and `pathFirst`** (from 2.1.3-beta.30')
+    expect(read('src/main/remote-helper/session.ts')).toContain('{ envBase: \'own\', conpty: \'bundled\' }')
+    expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('if ($s -lt 0 -or $s -gt 254) { $s = 1 }')
+  })
+})
+
 function read(file: string): string {
   return readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
 }

@@ -177,8 +177,22 @@ connection per app run, `ssh -G` with the set must print every fixed value, a
 `hostkeyalias` no other device has, only the dummy `setenv`, and no `sendenv`
 pattern matching a built variable but `LANG` and `TERM`, or the device is
 refused, naming the key. `ssh -G` cannot show what ssh sends; the CI canary
-below carries that claim. The user matches `^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$`,
-the target (name, address or config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
+below carries that claim. The user ~~matches `^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$`~~
+follows, from 2.1.3-beta.30, the one rule the app and the helper share
+(`src/shared/remote-names.ts`, `REMOTE_USER_RULE`): at most 64 characters,
+letters of any script, digits, spaces inside it, an apostrophe and the other
+characters Windows allows in a user name; never a control or invisible
+character, white space at either end, a dash first or right after a space,
+more than one backslash or one at either end, `@` first, a name of dots
+alone, or a character Windows forbids in one (`" / [ ] : ; | = , + * ? < >`).
+The ssh on this computer refuses more when the user is named on its command
+line, as the app names it (`ssh-exec.ts` `sshUserProblem`, by its `ssh -V`):
+an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
+later and the earlier builds with the same fix (the 9.5p2 Windows ships among
+them), and a backslash or a `$` under 10.6 and later (a domain account is
+then written `user@domain`). Add and Check say so before connecting, and a
+tab keeps the usual SSH path with the reason. The target (name, address or
+config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
 Step 1's execs (2.1.3-beta.17) use, for a key-only host: `-a -x -T -e none`,
@@ -192,6 +206,23 @@ ForkAfterAuthentication=no (8.7) and EnableEscapeCommandline=no (9.2); the
 environment is an allow-list. The host key is the user's own known_hosts
 entry: accept-new on a machine's first connection (Add), as a plain SSH tab
 does, and yes on every later exec; the app's own pin store is not built yet.
+
+**A Windows machine's execs and their status line (2.1.3-beta.30, plan C1
+and C2).** Every exec to a Windows machine is `powershell.exe -NoProfile
+-NonInteractive -InputFormat None -EncodedCommand <base64 of UTF-16LE>`, the
+same text under every ssh shell there (cmd.exe, Windows PowerShell,
+PowerShell 7, Git Bash), with its values on one fixed line near the top of
+the script, never as arguments (`scripts-windows.ts`). Windows PowerShell
+gives any status but 0 or 1 back as 1 under `-EncodedCommand`, and an outer
+PowerShell does the same to an inner one's, so the status travels as a line:
+every script ends through one closing step, which writes
+`AICC-EXIT <nonce> <status>` to standard error and exits, with 1 for a status
+outside 0 to 254. The app reads the line (`readExecStatus`): ssh's own 255,
+an end by a signal and a status outside 0 to 255 read as they are; otherwise
+the line's status when it is 0 to 254, and 1 for any other status or for no
+line, never 0, since an exec whose closing step did not run did not succeed.
+An exit outside 0 to 255 with no line is worded as either side's: ssh on this
+computer, or the machine's own shell.
 
 **Host keys.** The MAC-checked device record (threat model 3.12) is the only
 store of a pin. Each ssh gets a 0600 known-hosts file the app writes from it in
@@ -1751,7 +1782,30 @@ stream messages carry no id: a refusal of one has no `re`.
   call is unloaded again, and a later launch may try again. The app's install
   code can put node-pty's two files in that folder of its copy of the helper
   and check them against node-pty's own before each use, as it checks the
-  helper. The app does not yet send either field or copy those files.
+  helper. ~~The app does not yet send either field or copy those files.~~
+  **As built in 2.1.3-beta.30 (lanes L5 and L6):** the app puts
+  `conpty\conpty.dll` and `conpty\OpenConsole.exe` beside the helper on a
+  Windows machine, each checked by its SHA-256 with the helper (the launch
+  hash covers all three), and every launch there carries `conpty: "bundled"`;
+  when the holder cannot use the bundled files, the app tries that start once
+  more on Windows' own ConPTY. It sends `line` only for an npm `.cmd`
+  launcher, which then runs through `cmd.exe` with the launcher and each
+  argument quoted (`session.ts` `windowsProgramStart`).
+- **Launch on Windows: `envBase` and `pathFirst`** (from 2.1.3-beta.30, plan
+  C11, step L4.7). Two more fields, on Windows only; on macOS and Linux
+  either is `bad-field`, and a holder from before them refuses either with
+  `bad-field` too. `envBase` is `"own"` or left out: with it, the program's
+  environment is the holder's own (on a host, the ssh logon's) with the
+  launch's `env` laid over it, names compared without case, a launch's
+  variable taking the base's place under its own spelling, Path keeping its
+  name (`Path` when there was none), and a base variable no environment
+  block can hold (such as `=C:`) left out. The holder reads its own
+  environment at each start and checks the merged result before anything
+  is made. `pathFirst`, only with `envBase`, is 1 to 8 absolute folders,
+  each at most 4096 characters with no `;`, `"` or NUL, put in that order in
+  front of the holder's own Path; without `envBase` it is `bad-field`. As
+  built, the app sends `envBase: "own"` with `conpty` on every launch to a
+  Windows machine, and no `pathFirst` yet.
 - **Launch: `hookKinds`** (from 2.1.3-beta.18). A launch may declare the hook
   kinds its session takes: an array of at most 16 plain words, each 1 to 64
   ASCII letters or digits, none given twice; an empty array is a session that
