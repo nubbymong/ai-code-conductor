@@ -166,6 +166,14 @@ pub fn path_under(home: &str, file: &str) -> Option<PathBuf> {
     Some(PathBuf::from(format!("{home}/{rel}")))
 }
 
+/// On Windows (2.1.3-beta.30, step L4.11, carried in lane L8 part 2): the
+/// file `file` names under the profile folder `home`, or None. Red step:
+/// not read yet.
+pub fn path_under_windows(home: &str, file: &str) -> Option<PathBuf> {
+    let _ = (home, file);
+    None
+}
+
 /// One or more parts separated by single slashes, none of them empty, `.`
 /// or `..`, and no NUL character.
 fn plain_parts(s: &str) -> bool {
@@ -319,6 +327,66 @@ mod tests {
         ] {
             assert_eq!(path_under(home, file), None, "home {home:?}, file {file:?}");
         }
+    }
+
+    #[test]
+    fn on_windows_a_path_is_under_the_profile_folder_with_plain_windows_names_only() {
+        let p = |s: &str| Some(PathBuf::from(s));
+        assert_eq!(path_under_windows(r"C:\Users\u", ".claude.json"), p(r"C:\Users\u\.claude.json"));
+        assert_eq!(path_under_windows(r"C:\Users\u\", ".claude/.credentials.json"), p(r"C:\Users\u\.claude\.credentials.json"));
+        assert_eq!(path_under_windows(r"C:\Users\u", r".aicc\accounts\a1\.claude.json"), p(r"C:\Users\u\.aicc\accounts\a1\.claude.json"));
+        assert_eq!(path_under_windows(r"C:\Users\u", r"C:\Users\u\.claude.json"), p(r"C:\Users\u\.claude.json"));
+        assert_eq!(path_under_windows("D:\\Profiles\\J\u{e9}r\u{f4}me N", ".codex/auth.json"), p("D:\\Profiles\\J\u{e9}r\u{f4}me N\\.codex\\auth.json"));
+        for (home, file) in [
+            (r"C:\Users\u", "../v/.claude.json"),
+            (r"C:\Users\u", r"..\v\.claude.json"),
+            (r"C:\Users\u", "a/../../x"),
+            (r"C:\Users\u", "./.claude.json"),
+            (r"C:\Users\u", "a//b"),
+            (r"C:\Users\u", r"a\\b"),
+            (r"C:\Users\u", "a/"),
+            (r"C:\Users\u", ""),
+            (r"C:\Users\u", r"\.claude.json"),
+            (r"C:\Users\u", r"\\server\share\x.json"),
+            (r"C:\Users\u", r"C:\Users\v\.claude.json"),
+            (r"C:\Users\u", r"C:\Users\u"),
+            (r"C:\Users\u", r"C:\Users\u\"),
+            (r"C:\Users\u", r"D:\x.json"),
+            (r"C:\Users\u", "C:x.json"),
+            (r"C:\Users\u", ".claude.json:secret"),
+            (r"C:\Users\u", ".claude.json."),
+            (r"C:\Users\u", ".claude.json "),
+            (r"C:\Users\u", "a*.json"),
+            (r"C:\Users\u", "a?.json"),
+            (r"C:\Users\u", "a\"b"),
+            (r"C:\Users\u", "a<b"),
+            (r"C:\Users\u", "a>b"),
+            (r"C:\Users\u", "a|b"),
+            (r"C:\Users\u", "a\u{1}b"),
+            (r"C:\Users\u", "a\0b"),
+            (r"C:\Users\u", "CON"),
+            (r"C:\Users\u", "nul.json"),
+            (r"C:\Users\u", "sub/com1.txt"),
+            (r"C:\Users\u", "LPT9"),
+            (r"C:\Users\u", "conin$"),
+            (r"C:\", ".claude.json"),
+            ("C:", ".claude.json"),
+            ("", ".claude.json"),
+            ("/home/u", ".claude.json"),
+            (r"Users\u", ".claude.json"),
+            (r"\\server\share\u", ".claude.json"),
+            (r"C:\Users\..\u", ".claude.json"),
+            (r"C:\Users\.\u", ".claude.json"),
+            (r"C:\Users\\u", ".claude.json"),
+            (r"C:\Users/u", ".claude.json"),
+            (r"C:\Users\u:x", ".claude.json"),
+            (r"1:\Users\u", ".claude.json"),
+        ] {
+            assert_eq!(path_under_windows(home, file), None, "home {home:?}, file {file:?}");
+        }
+        // Names that only look like a device's are names.
+        assert_eq!(path_under_windows(r"C:\Users\u", "console.json"), p(r"C:\Users\u\console.json"));
+        assert_eq!(path_under_windows(r"C:\Users\u", "com10"), p(r"C:\Users\u\com10"));
     }
 
     #[test]
