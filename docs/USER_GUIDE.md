@@ -125,8 +125,8 @@ instance of it. You can run many sessions from the same config.
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
   that signs in with a key, or with the password saved in it, is taken. On a
-  Mac, the app's tests signed in with a key; a saved password has not been
-  tried there yet. For a saved password the app answers ssh's own password
+  Mac, the app's tests signed in with a key and with a saved password. For a
+  saved password the app answers ssh's own password
   prompt for that machine,
   once for each connection, and only on a host key this computer already
   knows: open an SSH tab to the machine once with the setting off, to accept

@@ -205,23 +205,27 @@ describe('the review round on lane L6', () => {
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
   })
 
-  it('does not let a Mac reader assume a saved password was tried there', () => {
+  it('did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
     expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
-    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
-    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('signs in with a key or with a saved password')
-    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key; a saved password, and a saved sudo password, have not been tried there yet.')
+    // 2.1.3-beta.30 (plan section 7, L9; lane L7 parts 2a and 2c): the macos-arm64 leg signs in
+    // to a Mac by its saved password, read back from a keychain, so the surfaces no longer say it
+    // was not tried; beta30-release-copy.test.ts pins what they say now. The sudo caveat stays.
+    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
+    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
   })
 
   // Round 2: every other place that offers the saved-password route, or the
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
-  // in by key, and none of them ran a sudo check).
-  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved password or a saved sudo password', () => {
-    expect(read('README.md')).toContain('a saved password and a saved sudo password have not been tried there yet')
-    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
+  // in by key, and none of them ran a sudo check). From 2.1.3-beta.30 a macOS
+  // leg signs in by a saved password, so only the sudo caveat stays.
+  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved sudo password', () => {
+    expect(read('README.md')).toContain('and a saved sudo password has not been tried there yet')
+    expect(read('README.md')).not.toContain('a saved password and a saved sudo password have not been tried there yet')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
-    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).toContain('A config that keeps a password signs in with it (a saved password has not been tried on a Mac yet)')
+    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).not.toContain('a saved password has not been tried on a Mac yet')
     const guide = read('docs/USER_GUIDE.md')
-    expect(guide).toContain('Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
+    expect(guide).toContain('Mac, the app\'s tests signed in with a key and with a saved password.')
     expect(guide).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(section('sessions')).toContain('on a Mac, a saved sudo password has not been tried yet')
   })

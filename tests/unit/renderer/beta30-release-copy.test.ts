@@ -17,6 +17,7 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { trainingSteps } from '../../../src/renderer/training-steps'
 import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -230,6 +231,23 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview, off by default) does, through its hooks.')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
+  })
+})
+
+// Lane L7 parts 2a and 2c: the macos-arm64 leg signs in to a Mac by its saved
+// password (the app's askpass, and the app's own read of the password back from
+// a keychain), so no surface says a saved password was not tried on a Mac. No
+// leg ran a sudo check on a Mac, so that caveat stays.
+describe('a saved password on a Mac: tried in beta.30, a saved sudo password still not', () => {
+  it('the Feature Guide, the tips, the tour card, the user guide and README say so', () => {
+    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
+    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('so open an SSH tab to it once with the setting off)')
+    expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
+    expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
+    expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
+    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
+    expect(said).not.toMatch(/saved password has not been tried on a Mac|a saved password, and a saved sudo password, have not|a saved password and a saved sudo password have not|signed in with a key; a saved password has not/)
   })
 })
 
