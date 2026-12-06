@@ -4747,6 +4747,36 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host-x64-node.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Lane L7 part 2f's fix round (the independent review's MAJOR): fact
+      # F10's one start of real Claude Code (the restart check's one-start
+      # mode: Add, one start read as it goes, Remove) as the set-up's
+      # apostrophe-profile account with Git for Windows THERE, so Claude Code
+      # runs the session's hook and status line commands through Git Bash
+      # (ADR-030 probe P16), as for most Windows users. Each command gives the
+      # profile folder's apostrophe in double quotes, and Claude Code hands it
+      # to bash.exe as one argument of its command line. Asserted: a turn,
+      # SessionStart, UserPromptSubmit and Stop at the app, and no hook shown
+      # failed; the status lines that reach the app are counted. Before the
+      # hiding below, so Git is there as the runner installs it.
+      - name: Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_RESTART_ONE_START: '1'
+          REMOTE_RESTART_ACCOUNT: apostrophe-profile
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart-git-bash-apostrophe.json"
+
+      - name: Fail the apostrophe-profile Git Bash run when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart-git-bash-apostrophe.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       # Fact F10 (plan step L7.5.3; lane L7 part 2b's fix round), last, on
       # windows-x64: Git for Windows hidden (its folder renamed) for one run
       # of the restart check in its F10 mode (Add, one start of real Claude
@@ -4917,7 +4947,7 @@ jobs:
           }
           $emu = Join-Path $env:REMOTE_HELPER_OUT 'x64-helper-under-emulation.json'
           if (Test-Path -LiteralPath $emu) { $lines += "- the x64 helper under emulation: $(Get-Content -Raw -LiteralPath $emu | ConvertFrom-Json | ConvertTo-Json -Compress)" }
-          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'), @('vitest-restart-git-hidden-apostrophe.json', 'the restart check with Git hidden as the apostrophe-profile account (F10, lane L7 part 2f)'))) {
+          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'), @('vitest-restart-git-hidden-apostrophe.json', 'the restart check with Git hidden as the apostrophe-profile account (F10, lane L7 part 2f)'), @('vitest-restart-git-bash-apostrophe.json', 'the restart check with Git there as the apostrophe-profile account (F10 in Git Bash, lane L7 part 2f, fix round)'))) {
             $f = Join-Path $env:REMOTE_HELPER_OUT $n[0]
             if (Test-Path -LiteralPath $f) { $v = Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; $lines += "- $($n[1]): $($v.numPassedTests) of $($v.numTotalTests) passed" }
           }
@@ -4930,6 +4960,8 @@ jobs:
           if (Test-Path -LiteralPath $gh) { $r = Get-Content -Raw -LiteralPath $gh | ConvertFrom-Json; $lines += "- F10, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
           $gha = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden-apostrophe-profile.json'
           if (Test-Path -LiteralPath $gha) { $r = Get-Content -Raw -LiteralPath $gha | ConvertFrom-Json; $lines += "- F10 as the apostrophe-profile account, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
+          $gba = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-bash-apostrophe-profile.json'
+          if (Test-Path -LiteralPath $gba) { $r = Get-Content -Raw -LiteralPath $gba | ConvertFrom-Json; $lines += "- F10 as the apostrophe-profile account, Git for Windows there (Git Bash): $($r.readings.'F10-git-bash' | ConvertTo-Json -Compress -Depth 6)" }
           # Step L7.6's windows-x64 run: the app check's own report (its verdict is the step after it), and the storage the app used.
           $app = Join-Path $env:REMOTE_HELPER_OUT 'playwright-app.json'
           if ($env:REMOTE_HELPER_ROW -ne 'windows-x64') {

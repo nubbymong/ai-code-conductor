@@ -46,6 +46,11 @@
  *                           unset). Lane L7 part 2f's second F10 run names
  *                           apostrophe-profile: its profile folder holds an
  *                           apostrophe (tests/live/windows-host-setup.ps1)
+ *   REMOTE_RESTART_ONE_START  on a Windows leg with Git for Windows there, `1`:
+ *                           F10's one start, read as it goes, with Claude Code
+ *                           running the session's hook and status line commands
+ *                           through Git Bash (lane L7 part 2f's fix round: as
+ *                           apostrophe-profile, its commands holding `"'"`)
  *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
  *                           the leg (2.1.3-beta.29): its row of the helper table and
  *                           the host's expected answers (tests/live/host-tools.ts);
@@ -137,6 +142,14 @@ const ACTIONS = hostActions(LEG)
 const WINDOWS = LEG.os === 'Windows'
 /** Fact F10's run (plan step L7.5.3): Git for Windows hidden by a job step. */
 const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'
+/** Lane L7 part 2f's fix round (the independent review's MAJOR): F10's one
+ *  start with Git for Windows there, so Claude Code runs the session's hook
+ *  and status line commands through Git Bash (ADR-030 probe P16), each
+ *  command reaching bash.exe as one argument of its command line. */
+const GIT_BASH_START = WINDOWS && !GIT_HIDDEN && process.env.REMOTE_RESTART_ONE_START === '1'
+/** One start of real Claude Code, read as it goes, then Remove: F10's shape,
+ *  Git for Windows hidden or there. */
+const ONE_START = GIT_HIDDEN || GIT_BASH_START
 /** On a Windows leg, the set-up's role of the account the check runs as
  *  (lane L7 part 2f: apostrophe-profile in the second F10 run). */
 const ACCOUNT_ROLE = WINDOWS ? (process.env.REMOTE_RESTART_ACCOUNT || 'standard') : 'standard'
@@ -163,7 +176,8 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  line); `toml-unreadable@<role>`: the multi-line literal left open, so
  *  the CLI cannot read the value. Lane L7 part 2f: `mark-bare@<role>`, in
  *  the run as that account, the session's hook and status line commands
- *  with each apostrophe bare (not given in double quotes). */
+ *  with each apostrophe bare (not given in double quotes), Git for Windows
+ *  hidden (PowerShell runs them) or there (Git Bash does). */
 const MUTANTS: ReadonlySet<string> = new Set<string>([])
 note('mutants', [...MUTANTS])
 
@@ -345,10 +359,13 @@ function forwardTo(port: number): Promise<{ close(): Promise<void>; connections(
 /** The kinds of the tab's hook events that reached the app, in order. */
 const kindsSeen: string[] = []
 
-/** The tab's signals: only its hook events are read, for the conversation they name and their kinds. */
+/** How many status lines of the tab reached the app (a reading of F10's runs: the helper's status mode ran). */
+let statusLines = 0
+
+/** The tab's signals: only its hook events are read, for the conversation they name and their kinds; its status lines are counted. */
 const signals: RemoteSignalDeps = {
   toolsServed: () => false,
-  status: () => {},
+  status: () => { statusLines++ },
   event: (_id, e) => { kindsSeen.push(e.kind); const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
   serve: () => false,
   ended: () => {},
@@ -597,7 +614,7 @@ afterAll(async () => {
     fs.mkdirSync(OUT, { recursive: true })
     // Lane L7 part 2f: a run as another account than the standard one names its role.
     const role = ACCOUNT_ROLE === 'standard' ? '' : `-${ACCOUNT_ROLE}`
-    fs.writeFileSync(path.join(OUT, `${GIT_HIDDEN ? 'restart-readings-git-hidden' : 'restart-readings'}${role}.json`), JSON.stringify({ leg: LEG.row?.id ?? null, account: ACCOUNT_ROLE, readings, logs, shown }, null, 2))
+    fs.writeFileSync(path.join(OUT, `${GIT_HIDDEN ? 'restart-readings-git-hidden' : GIT_BASH_START ? 'restart-readings-git-bash' : 'restart-readings'}${role}.json`), JSON.stringify({ leg: LEG.row?.id ?? null, account: ACCOUNT_ROLE, readings, logs, shown }, null, 2))
   }
 })
 
@@ -627,7 +644,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
 
   let first: { holder: HolderRecord; cli: number } | undefined
 
-  if (GIT_HIDDEN) {
+  if (ONE_START) {
     // Fact F10 (plan step L7.5.3): one start of real Claude Code with Git
     // for Windows hidden, read as it goes. Asserted: Git is hidden there.
     // Lane L7 part 2b's second fix round (F10's product finding, run
@@ -636,22 +653,29 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     // and status commands in PowerShell then, so a start that reaches its
     // prompt also takes a turn with no hook failure on its screen, and a
     // hook event reaches the app and names its conversation.
-    it('F10. Git for Windows hidden: real Claude Code there takes a turn, and its hooks run in PowerShell with none failing', async () => {
+    // Lane L7 part 2f's fix round (the independent review's MAJOR): the same
+    // start with Git for Windows there (GIT_BASH_START), so Claude Code runs
+    // those commands through Git Bash, as for most Windows users; asserted:
+    // Git is there. In both, SessionStart, UserPromptSubmit and Stop reach
+    // the app, and the status lines that reach it are counted (a reading).
+    it('F10. ' + (GIT_HIDDEN ? 'Git for Windows hidden: real Claude Code there takes a turn, and its hooks run in PowerShell with none failing' : 'Git for Windows there: real Claude Code there takes a turn, and its hooks run in Git Bash with none failing (lane L7 part 2f\'s fix round)'), async () => {
       const gitBash = `${process.env.ProgramFiles ?? 'C:\\Program Files'}\\Git\\bin\\bash.exe`
       const seen = asAdministrator(TOOLS.exists([gitBash]))
       expect(seen.status, seen.err).toBe(0)
-      expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is hidden there').toBe('none')
+      if (GIT_HIDDEN) expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is hidden there').toBe('none')
+      else expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is there').toBe('file')
       inUse = 1
       const { pty, plan } = claudeTab({ resumes: false })
       let exit: number | undefined
       pty.onExit((e) => { exit = e.exitCode })
-      const reading: Record<string, unknown> = { account: ACCOUNT_ROLE, home: machine.home }
+      const reading: Record<string, unknown> = { account: ACCOUNT_ROLE, home: machine.home, git: GIT_HIDDEN ? 'hidden' : 'there' }
+      const run = GIT_HIDDEN ? 'restart-git-hidden-1' : 'restart-git-bash-1'
       try {
         await until('Claude Code\'s prompt, or the tab\'s end', async () => exit !== undefined || (await claudeScreen(pty)) === 'ready', 120_000, 500)
         reading.ready = exit === undefined
         if (exit === undefined) {
           try {
-            await turn(pty, 'p11 probe restart-git-hidden-1', 'restart-git-hidden-1', 'a turn with Git hidden')
+            await turn(pty, `p11 probe ${run}`, run, GIT_HIDDEN ? 'a turn with Git hidden' : 'a turn with Git there')
             reading.turn = 'reached the model'
           } catch (err) { reading.turn = (err as Error).message }
           try {
@@ -676,9 +700,10 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       } finally {
         reading.exit = exit ?? null
         reading.kinds = [...kindsSeen]
+        reading.statusLines = statusLines
         reading.conversation = conversation
         reading.screen = await screenText(pty)
-        note('F10-git-hidden', reading)
+        note(GIT_HIDDEN ? 'F10-git-hidden' : 'F10-git-bash', reading)
         await pty.end().catch(() => undefined)
         inUse = 0
       }
@@ -688,9 +713,10 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       expect(reading.stopHook, shown).toBeUndefined()
       expect(String(reading.screen), shown).not.toMatch(/hook failed|ParserError/i)
       expect(reading.conversation, shown).not.toBeNull()
+      for (const kind of ['SessionStart', 'UserPromptSubmit', 'Stop']) expect(reading.kinds, shown).toContain(kind)
       // Lane L7 part 2f: as an account whose profile folder holds an
-      // apostrophe (the second F10 run, apostrophe-profile), the commands
-      // PowerShell ran gave it in double quotes (helper-hook-commands.ts).
+      // apostrophe (the F10 runs as apostrophe-profile), the commands
+      // PowerShell or Git Bash ran gave it in double quotes (helper-hook-commands.ts).
       if (ACCOUNT_ROLE === 'apostrophe-profile') {
         expect(machine.home, 'the profile folder holds an apostrophe').toContain("'")
         const settings = JSON.parse(plan.first.files.find((f) => f.name === 'settings.json')?.content ?? '{}') as { statusLine?: { command?: string }; hooks?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>> }
@@ -782,7 +808,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
   }, 300_000)
   }
 
-  if (WINDOWS && !GIT_HIDDEN) {
+  if (WINDOWS && !ONE_START) {
     // Fact F11 (plan step L7.5.3): real Codex there, its version and its
     // first screen, through the helper as the app starts a Codex tab. On
     // windows-arm64 each step is a reading (fact F12: whether it runs
@@ -850,7 +876,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
   }
 
   it('5. End, then Remove', async () => {
-    if (!GIT_HIDDEN) {
+    if (!ONE_START) {
       const tab = tabs[tabs.length - 1]
       const r = await tab.end()
       note('end', r)
@@ -863,7 +889,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     expect(removed.ok, JSON.stringify(removed)).toBe(true)
   }, 180_000)
 
-  if (WINDOWS && !GIT_HIDDEN && LEG.row?.id === 'windows-x64') {
+  if (WINDOWS && !ONE_START && LEG.row?.id === 'windows-x64') {
     // Plan step L6.3 (lane L6's step, carried by lane L7 part 2e): real Codex
     // started through its npm shim as an account whose profile folder holds
     // a space (space-name) or a letter outside ASCII (non-ascii-profile),

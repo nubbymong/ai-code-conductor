@@ -1896,7 +1896,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // The live file is the legs' own (step L7.3), run again on windows-arm64
     // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
     // check (E9, F11, and F10 in its own run) and the password check (E10).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -1973,10 +1973,11 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 
   it('runs step L7.8 on the windows-arm64 entry only: the x64 helper under emulation as a gate, then the live file\'s x64 Node round', () => {
     const arm = "${{ !cancelled() && matrix.leg == 'windows-arm64' }}"
-    const order = ['Fail the password check', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', 'Hide Git for Windows']
+    // Lane L7 part 2f's fix round: F10's one start with Git for Windows there, and its verdict, come before the hiding (pinned below).
+    const order = ['Fail the password check', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', "Run fact F10's one start as the apostrophe-profile account with Git for Windows there", 'Fail the apostrophe-profile Git Bash run', 'Hide Git for Windows']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
-    for (const n of order.slice(1, -1)) expect(winStep(n).if, n).toBe(arm)
+    for (const n of order.slice(1, -3)) expect(winStep(n).if, n).toBe(arm)
     const emu = winStep('Build the x64 helper on Windows on Arm')
     expect(emu.shell).toBe('bash')
     expect(emu['working-directory']).toBe('helper')
@@ -2059,7 +2060,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // multi-line literal on cmd.exe's line, its first screen drawn and it
     // still running; each account's reading in the leg's summary. The mutation
     // set is empty on a run that is not the mutation commit.
-    const l63 = check.slice(check.indexOf("if (WINDOWS && !GIT_HIDDEN && LEG.row?.id === 'windows-x64') {"))
+    const l63 = check.slice(check.indexOf("if (WINDOWS && !ONE_START && LEG.row?.id === 'windows-x64') {"))
     expect(l63).toContain("for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile'] as const) {")
     expect(l63).toContain("if (role === 'apostrophe-profile') expect(String(reading.hook), 'the apostrophe escaped with a backtick').toContain(\"`'\")")
     expect(l63).toContain('remoteLaunchOf(codexVia(role), m, ')
@@ -2090,7 +2091,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 
   it('runs fact F10 last of the module checks on windows-x64: Git for Windows hidden, the restart check in its F10 mode, Git put back by a step that always runs, then its verdict, then the app machine check (lane L7 part 2e); no bash step after the hiding', () => {
     const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
-    const order = ['Fail the x64 Node round', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', "Run fact F10's restart check again as the apostrophe-profile account", 'Put Git for Windows back', 'Fail the F10 run', 'Fail the apostrophe-profile F10 run', ...WIN_APP_STEPS, 'Keep the sshd log']
+    const order = ['Fail the x64 Node round', "Run fact F10's one start as the apostrophe-profile account with Git for Windows there", 'Fail the apostrophe-profile Git Bash run', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', "Run fact F10's restart check again as the apostrophe-profile account", 'Put Git for Windows back', 'Fail the F10 run', 'Fail the apostrophe-profile F10 run', ...WIN_APP_STEPS, 'Keep the sshd log']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
     const hide = winStep('Hide Git for Windows')
@@ -2116,6 +2117,26 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(winStep('Fail the apostrophe-profile F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden-apostrophe.json` })
     expect(String(winStep('Fail the apostrophe-profile F10 run').run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
     expect(String(winStep('List the set-up readings').run)).toContain("'restart-readings-git-hidden-apostrophe-profile.json'")
+    // Lane L7 part 2f's fix round (the independent review's MAJOR): F10's one
+    // start as the apostrophe-profile account with Git for Windows THERE, so
+    // real Claude Code runs the commands (each with `"'"`) through Git Bash;
+    // before the hiding, its own report and verdict, its line in the summary.
+    const f10b = winStep("Run fact F10's one start as the apostrophe-profile account with Git for Windows there")
+    expect([f10b.if, f10b.shell]).toEqual([x64, 'pwsh'])
+    expect(f10b.env).toEqual({ ...Object.fromEntries(Object.entries(f10.env ?? {}).filter(([k]) => k !== 'REMOTE_RESTART_GIT_HIDDEN')), REMOTE_RESTART_ONE_START: '1', REMOTE_RESTART_ACCOUNT: 'apostrophe-profile' })
+    expect(String(f10b.run)).toBe(String(f10.run).replace('vitest-restart-git-hidden.json', 'vitest-restart-git-bash-apostrophe.json'))
+    const f10bVerdict = winStep('Fail the apostrophe-profile Git Bash run')
+    expect([f10bVerdict.if, f10bVerdict.shell]).toEqual([x64, 'pwsh'])
+    expect(f10bVerdict.env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-bash-apostrophe.json` })
+    expect(String(f10bVerdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    expect(String(winStep('List the set-up readings').run)).toContain("@('vitest-restart-git-bash-apostrophe.json', ")
+    expect(String(winStep('List the set-up readings').run)).toContain("'restart-readings-git-bash-apostrophe-profile.json'")
+    const oneStart = read('tests/live/remote-restart.live.ts')
+    expect(oneStart).toContain("const GIT_BASH_START = WINDOWS && !GIT_HIDDEN && process.env.REMOTE_RESTART_ONE_START === '1'")
+    expect(oneStart).toContain('const ONE_START = GIT_HIDDEN || GIT_BASH_START')
+    expect(oneStart).toContain("else expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is there').toBe('file')")
+    expect(oneStart).toContain("for (const kind of ['SessionStart', 'UserPromptSubmit', 'Stop']) expect(reading.kinds, shown).toContain(kind)")
+    for (const block of ['if (WINDOWS && !ONE_START) {', '    if (!ONE_START) {', "if (WINDOWS && !ONE_START && LEG.row?.id === 'windows-x64') {"]) expect(oneStart, block).toContain(block)
     const checkFile = read('tests/live/remote-restart.live.ts')
     expect(checkFile).toContain("const ACCOUNT_ROLE = WINDOWS ? (process.env.REMOTE_RESTART_ACCOUNT || 'standard') : 'standard'")
     expect(checkFile).toContain('const std = WINDOWS ? accountOf(ACCOUNT_ROLE) : undefined')
