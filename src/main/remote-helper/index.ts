@@ -690,8 +690,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   }
   const usualPath = (why: string): IPty | null => {
     // Lane L7 part 2f: a tab the usual path cannot take starts nothing, so
-    // nothing of a start on that path is recorded for it.
-    if (folderRefused) return usual(why)
+    // nothing of a start on that path is recorded for it: not for its folder
+    // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
+    // fix round's MINOR 1).
+    if (folderRefused || userRefused) return usual(why)
     // planning #489's review (MINOR): on the usual path the tab's CLI is on
     // a conversation no hook event of the helper's names, so the one kept
     // (a restored tab's saved one) no longer says which: none is saved or
