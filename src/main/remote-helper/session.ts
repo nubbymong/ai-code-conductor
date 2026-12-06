@@ -1042,9 +1042,11 @@ export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Express
  * Lane L7 part 2f's fix round (the independent review): a folder that is
  * there but cannot be entered (one the account has no right to enter) is
  * refused as one that is not there, by making it the process's current
- * folder first ([IO.Directory]::SetCurrentDirectory, what the CLI's start
- * needs of it); Set-Location alone takes such a folder, and the CLI's start
- * then failed with no line that says why.
+ * folder first ([IO.Directory]::SetCurrentDirectory), as cmd.exe's `cd /d`
+ * and the sh wrapper's `cd --` refuse it. Set-Location alone takes such a
+ * folder, and the CLI then started with it as its working folder, one the
+ * account cannot enter (the fix round's mutation run, 47686520175: the CLI
+ * wrote that folder as its own, under Windows PowerShell and PowerShell 7).
  */
 export function powershellCliScript(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): string {
   const shim = windowsProgramIsShim(m, program)

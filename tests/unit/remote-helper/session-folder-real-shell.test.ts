@@ -180,8 +180,9 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
   // entered. Its access list denies everyone the right to go in (traverse, icacls `X`), so
   // `if exist` and Test-Path see it and `cd /d` fails. Before the fix, cmd.exe's line went on
   // to start the CLI in the home folder (its `cd /d ... &`), and PowerShell's Set-Location took
-  // the folder, so the CLI's start failed there with no line that says why. The fixture is
-  // checked first: the folder is seen, and plain cmd.exe cannot enter it.
+  // the folder, so the CLI started with a working folder the account cannot enter (each seen in
+  // the fix round's mutation run, 47686520175). The fixture is checked first: the folder is
+  // seen, and plain cmd.exe cannot enter it.
   describe('a folder that is there but cannot be entered', () => {
     const CMD = path.join(SYSTEM_ROOT, 'System32', 'cmd.exe')
     /** cmd.exe's own reading of one line, as `/d /s /c "<line>"`. */
