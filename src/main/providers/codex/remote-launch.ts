@@ -32,7 +32,11 @@
 //   (`hookKinds`, CODEX_HOOK_EVENTS, as a held session on this computer
 //   declares them), so the holder there takes them and the tab's
 //   connections report them: Codex's PermissionRequest among them, which
-//   raises the tab's attention mark as it does here.
+//   raises the tab's attention mark as it does here. On a Windows machine
+//   the command and the store take its drive paths, the command in the form
+//   of the launcher Claude Code's launch picks there (hostHookLauncher),
+//   which PowerShell, where Codex runs it, reads alike (2.1.3-beta.30, plan
+//   step L6.3).
 // - The session's one file on the host (CODEX_REMOTE_LAUNCH_FILE): the
 //   helper commands its CLI runs. Nothing reads it; it is there so a Check
 //   keeps the helper copy those commands name while the session is kept
@@ -69,7 +73,7 @@
 //
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
-import { helperHookCommandFromEnv } from '../../hooks/helper-hook-commands'
+import { helperHookCommandFromEnv, hookCommandReadsInPowerShell, hostHookLauncher } from '../../hooks/helper-hook-commands'
 import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
@@ -165,11 +169,22 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
 }
 
 /** The hook mode as Codex runs it for every event: the helper by its path
- *  alone (helperHookCommandFromEnv). Throws when that path cannot be put in a
- *  hook command safely. */
+ *  alone (helperHookCommandFromEnv), written for the launcher Claude Code's
+ *  launch picks on the same machine (hostHookLauncher). 2.1.3-beta.30 (plan
+ *  step L6.3, carried by lane L7 part 2b's third fix round; fact F11): a
+ *  Windows machine's drive path takes the `git-bash` form, which PowerShell
+ *  reads alike, and PowerShell is where Codex runs a hook command on Windows
+ *  (hooks.ts); before, the /bin/sh form was asked for everywhere, and it
+ *  takes no drive path. Throws when that path cannot be put in a hook command
+ *  safely, and on Windows when the only form it has is Git Bash's alone (a
+ *  quote mark or a bracket in it), which PowerShell would not run. */
 export function codexRemoteHookCommand(helper: RemoteHelperCommands): string {
-  const hook = helperHookCommandFromEnv(helper.helperPath, 'sh')
+  const launcher = hostHookLauncher(helper.helperPath)
+  const hook = helperHookCommandFromEnv(helper.helperPath, launcher)
   if (hook === null) throw new Error('the session helper\'s path on the host cannot be put in a hook command safely')
+  if (launcher === 'git-bash' && !hookCommandReadsInPowerShell(hook, launcher)) {
+    throw new Error('the session helper\'s path on the host holds a quote mark or a bracket, which PowerShell, where Codex runs its hooks on Windows, does not read as Git Bash does, so it cannot be put in a hook command there')
+  }
   return hook
 }
 
@@ -186,9 +201,12 @@ export function codexRemoteLaunchFile(o: Pick<RemoteLaunchOptions, 'tools'>, hel
  *  session file after each event (CODEX_STATUS_FROM_ENV), and (2.1.3-beta.25
  *  phase 4) the account's own folder on the host as CODEX_HOME, for a tab on
  *  an account signed in there. Throws for a store that is not an absolute
- *  path or a session id that breaks the helper's pattern. */
+ *  path or a session id that breaks the helper's pattern. 2.1.3-beta.30
+ *  (plan step L6.3, lane L7 part 2b's third fix round): on a Windows machine
+ *  (its helper's drive path: hostHookLauncher) the store is a drive path. */
 export function codexRemoteEnv(helper: RemoteHelperCommands, o: Pick<RemoteLaunchOptions, 'configDir'> = {}): Record<string, string> {
-  if (!helper.store.startsWith('/') || CONTROL_RE.test(helper.store) || !SID_RE.test(helper.sid)) {
+  const absolute = hostHookLauncher(helper.helperPath) === 'git-bash' ? /^[A-Za-z]:\\/.test(helper.store) : helper.store.startsWith('/')
+  if (!absolute || CONTROL_RE.test(helper.store) || !SID_RE.test(helper.sid)) {
     throw new Error('the session helper\'s store or session on the host cannot be named to Codex\'s hooks safely')
   }
   return { [HOOK_MODE_ENV.store]: helper.store, [HOOK_MODE_ENV.session]: helper.sid, [CODEX_STATUS_FROM_ENV.name]: CODEX_STATUS_FROM_ENV.value, ...codexHomeEnv(o) }

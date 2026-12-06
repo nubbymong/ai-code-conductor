@@ -20,6 +20,30 @@ import { SID_RE } from '../session-helper/protocol'
  */
 export type HookLauncher = 'git-bash' | 'sh'
 
+/** A Windows helper path as a machine's record gives it: from a drive's root. */
+const HOST_DRIVE_PATH_RE = /^[A-Za-z]:\\/
+
+/**
+ * 2.1.3-beta.30 (plan step L6.3; L5's hand-off 2): the launcher a CLI on
+ * another machine runs the session's hook and status commands with, by the
+ * helper's path that machine's record gives (core's remoteHelperCommands): a
+ * Windows drive path takes the `git-bash` form, which PowerShell reads alike
+ * where one exists (bothShellsWord), so a Windows machine's helper path is
+ * taken, not refused; any other path takes /bin/sh's, as before. Claude
+ * Code's remote launch and Codex's ask this one rule (lane L7 part 2b's third
+ * fix round, fact F11: Codex's asked for /bin/sh's on every machine).
+ */
+export function hostHookLauncher(helperPath: string): HookLauncher {
+  return HOST_DRIVE_PATH_RE.test(helperPath) ? 'git-bash' : 'sh'
+}
+
+/** Whether `command`, written for `launcher`, reads alike in PowerShell: the
+ *  `git-bash` form from a drive letter (bothShellsWord), never its one-word
+ *  Git Bash fallback; a /bin/sh command never does. */
+export function hookCommandReadsInPowerShell(command: string, launcher: HookLauncher): boolean {
+  return launcher === 'git-bash' && /^[A-Za-z]:\//.test(command)
+}
+
 /** The session helper's hook mode for one held session. */
 export interface HelperHookTarget {
   /** The per-user helper copy's absolute path. */

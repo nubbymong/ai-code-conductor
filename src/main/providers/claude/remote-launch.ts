@@ -52,7 +52,7 @@
 // chord-to-bytes table (./clipboard-paste.ts), so a host picks at most a chord
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
-import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, type HookLauncher } from '../../hooks/helper-hook-commands'
+import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
@@ -371,9 +371,11 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
  *  Windows drive path through Git for Windows' bash, as Claude Code on
  *  Windows runs them and as the local Windows launch writes them
  *  (session-helper/manager.ts), so a Windows machine's helper path is taken,
- *  not refused; any other path through /bin/sh, as before. */
+ *  not refused; any other path through /bin/sh, as before. The one rule of
+ *  hooks/helper-hook-commands.ts (hostHookLauncher), which the other remote
+ *  launch asks too. */
 export function claudeRemoteHookLauncher(helper: Pick<RemoteHelperCommands, 'helperPath'>): HookLauncher {
-  return /^[A-Za-z]:\\/.test(helper.helperPath) ? 'git-bash' : 'sh'
+  return hostHookLauncher(helper.helperPath)
 }
 
 /** The session's tool config: the `conductor` server is the helper's relay
