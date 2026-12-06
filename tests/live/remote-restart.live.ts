@@ -593,10 +593,20 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     await until('the earlier CLI to be gone', () => !runsThere(first!.cli, 'claude'), 30_000, 1000)
     expect(logs.some((l) => l.includes(`${SID}`) && l.includes('let go of; its session runs on until it is ended'))).toBe(false)
     const { pty, plan } = claudeTab({ resumes: true, conv: conversation!, replaceKept: true })
-    const argv = plan.spec.argv
-    note('resume-argv-tail', argv.slice(argv.indexOf('--resume')))
-    expect(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2)).toEqual(['--resume', conversation])
-    expect(argv).not.toContain('--continue')
+    if (WINDOWS) {
+      // A .cmd CLI on a Windows leg: cmd.exe is argv's one entry, and the
+      // CLI's arguments are on its exact line, each in double quotes
+      // (session.ts windowsShimArguments; run 47622189604 read argv alone).
+      const line = plan.spec.line ?? ''
+      note('resume-line-tail', line.slice(line.indexOf('"--resume"')))
+      expect(line).toContain(`"--resume" "${conversation}"`)
+      expect(line).not.toContain('--continue')
+    } else {
+      const argv = plan.spec.argv
+      note('resume-argv-tail', argv.slice(argv.indexOf('--resume')))
+      expect(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2)).toEqual(['--resume', conversation])
+      expect(argv).not.toContain('--continue')
+    }
     await ready(pty, 'after the restart')
     expect(pty.attachedToKept).toBe(false)
     const holder = await holderOf(first!.holder.pid)
@@ -647,7 +657,9 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       const m: RemoteMachineRecord = { ...machine, codex: { path: codex, version: CODEX_VERSION }, check: { ...machine.check, at: Date.now(), ok: true } }
       const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
       if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
-      const plan = remoteLaunchOf(codexRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
+      // Its config's own options, as the other live files give a tab of it
+      // (run 47622189604: none given, the launch refused).
+      const plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
       const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
       inUse = 1
       const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: route.kind, log })

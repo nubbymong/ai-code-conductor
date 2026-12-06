@@ -191,6 +191,9 @@ async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void
 const config = () => [{ id: 'cfg-e2e-password', label: 'Password e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, hasPassword: true, ...(WINDOWS ? { remoteOs: 'windows' } : {}) } }]
 
 const KNOWN_HOSTS = path.join(os.homedir(), '.ssh', 'known_hosts')
+/** This account's ssh config, and the alias the unknown-key case adds to it on a Windows leg. */
+const SSH_CONFIG = path.join(os.homedir(), '.ssh', 'config')
+const UNKNOWN_KEY_ALIAS = 'aicc-unknown-key'
 
 /** Whether the machine's device folder is in the password account's home: this
  *  account's own, or (the macOS job's throwaway account) read as that account. */
@@ -427,17 +430,32 @@ describe('password sign-in through the session helper (planning #487)', () => {
   })
 
   it('a name of the machine whose host key is not known here: refused before sign-in, no password released, known_hosts unchanged', async () => {
-    const known = fs.readFileSync(KNOWN_HOSTS)
-    const before = ends.length
-    const r = await runScript(runner, { ...target, host: 'localhost' }, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, launchHash(machine)], { host: scriptHostOf(machine) })
-    note('unknown-key', { code: r.code, stderr: r.stderr.slice(0, 400) })
-    expect(r.code).toBe(255)
-    expect(r.stderr).toMatch(/Host key verification failed/)
-    expect(ends.slice(before)).toEqual([{ host: 'localhost', released: false, refusedPrompts: 0, failed: false }])
-    // It took the password path (no key could reach it): a known host key only, a first connection's included.
-    expect(started[started.length - 1].args).toContain('StrictHostKeyChecking=yes')
-    expect(started[started.length - 1].args).toContain('BatchMode=no')
-    expect(fs.readFileSync(KNOWN_HOSTS).equals(known)).toBe(true)
+    // On a Windows leg `localhost` reaches ::1 first, where the set-up's
+    // sshd does not listen (run 47622189604: "Connection refused"), so the
+    // name is an alias of this account's ssh config for the machine's
+    // address, whose host key alias is on no known_hosts line, for this
+    // case only; the config is put back as it was found.
+    const unknown = WINDOWS ? UNKNOWN_KEY_ALIAS : 'localhost'
+    const configAsFound = WINDOWS && fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
+    if (WINDOWS) fs.appendFileSync(SSH_CONFIG, `\n# tests/live/remote-password.live.ts: a name of the machine whose host key is not known\nHost ${UNKNOWN_KEY_ALIAS}\n  HostName ${target.host}\n  HostKeyAlias ${UNKNOWN_KEY_ALIAS}\n`)
+    try {
+      const known = fs.readFileSync(KNOWN_HOSTS)
+      const before = ends.length
+      const r = await runScript(runner, { ...target, host: unknown }, 'version', [newNonce(), machine.did, machines.installId(), machine.helper.folder, launchHash(machine)], { host: scriptHostOf(machine) })
+      note('unknown-key', { code: r.code, stderr: r.stderr.slice(0, 400) })
+      expect(r.code).toBe(255)
+      expect(r.stderr).toMatch(/Host key verification failed/)
+      expect(ends.slice(before)).toEqual([{ host: unknown, released: false, refusedPrompts: 0, failed: false }])
+      // It took the password path (no key could reach it): a known host key only, a first connection's included.
+      expect(started[started.length - 1].args).toContain('StrictHostKeyChecking=yes')
+      expect(started[started.length - 1].args).toContain('BatchMode=no')
+      expect(fs.readFileSync(KNOWN_HOSTS).equals(known)).toBe(true)
+    } finally {
+      if (WINDOWS) {
+        if (configAsFound) fs.writeFileSync(SSH_CONFIG, configAsFound)
+        else fs.rmSync(SSH_CONFIG, { force: true })
+      }
+    }
   })
 
   it('a password the user types, for a config that keeps none: an automatic step asks nothing; Check asks once for all its ssh without Keep; with Keep a later automatic step signs in with it', async () => {
