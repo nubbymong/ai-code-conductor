@@ -216,6 +216,10 @@ describe('a Check\'s CLI read on a Windows machine (L8.2)', () => {
       [(n) => ({ stdout: `AICC-HASH ${n} ok x\nusage\n${ok(n, 2)}` }), /it exited 2/],
       [(n) => ({ stdout: `AICC-HASH ${n} ok x\nnot a list\n${ok(n)}` }), /did not print a model list/],
       [(n) => ({ stdout: `AICC-HASH ${n} ok x\n`, code: 1 }), /gave no result line/],
+      // Lane L8 part 1's fix round (review MINOR 5): the script's own refusal
+      // after a hash line that passed is named, not read as no result line.
+      [(n) => ({ stdout: `AICC-HASH ${n} ok x\nAICC-RESULT ${n} end refused busy\n` }), /\(another read of it there is under way\)/],
+      [(n) => ({ stdout: `AICC-HASH ${n} ok x\nAICC-RESULT ${n} end refused folder-not-private\n` }), /\(the helper's folder there is not a private folder of yours\)/],
     ]
     for (const [answer, why] of answers) {
       logs = []

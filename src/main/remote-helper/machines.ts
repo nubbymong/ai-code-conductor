@@ -1719,6 +1719,11 @@ export class RemoteMachines {
     if (failed) return { why: failed }
     const launch = launchFailure(r.stdout, nonce, CHECK_LAUNCH_WORDS)
     if (launch) return { why: launch }
+    // Lane L8 part 1's fix round (review MINOR 5): the script's own refusal
+    // after the hash line (another read of it under way, `busy`; a folder
+    // that is not private) is named, never read as a missing result line.
+    const refused = readScriptResult(afterHashLine(r.stdout, nonce), nonce)
+    if (refused && !refused.ok) return { why: refused.refused === 'busy' ? 'another read of it there is under way' : refusalText(refused.refused) }
     const run = r.code === 0 ? parseRunResult(afterHashLine(r.stdout, nonce), nonce) : null
     if (!run) return { why: `the session helper's run mode gave no result line (exit ${r.code ?? 'none'})` }
     if (run.outcome.code !== 0) return { why: run.outcome.timeout ? 'it did not answer in time' : `it exited ${run.outcome.code ?? 'by a signal'}` }
