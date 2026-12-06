@@ -63,6 +63,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
+import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 
 interface Props {
@@ -418,7 +419,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     trackUsage('sessions.create-config')
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
     if (password) {
-      await window.electronAPI.credentials.save(config.id, password)
+      await saveConfigPassword(config.id, password)
     }
     if (sudoPassword) {
       await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
@@ -443,7 +444,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     })
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
     if (password) {
-      await window.electronAPI.credentials.save(editingConfig.id, password)
+      await saveConfigPassword(editingConfig.id, password)
     }
     if (sudoPassword) {
       await window.electronAPI.credentials.save(editingConfig.id + '_sudo', sudoPassword)

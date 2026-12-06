@@ -28,6 +28,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { hostSignInWords, registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import { MachineMark } from './MachineMark'
+import { onPasswordSaved } from '../utils/passwordSaved'
 import {
   MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines,
   type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type RowTone, type StatusFilter,
@@ -716,6 +717,10 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
     return () => { mounted.current = false }
   }, [])
   useEffect(() => { if (active) void refresh() }, [active, refresh])
+  // 2.1.3-beta.30 (lane L8 part 2, item F): a password saved while the page is
+  // in front (a config edited beside it) changes what its Add list can add, so
+  // it is read again then, without leaving the page.
+  useEffect(() => (active ? onPasswordSaved(() => { void refresh() }) : undefined), [active, refresh])
   useEffect(() => {
     if (!active) return
     const t = setInterval(() => setNow(Date.now()), 60_000)
