@@ -86,8 +86,8 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
   it('says where the preview was tried, naming each system, architecture and SSH shell', () => {
     const w = warning('Where the remote sessions preview was tried for this beta.')
     for (const part of [
-      'The app\'s tests ran the built app, from its build folder, on GitHub\'s own runners, each reaching itself over SSH',
-      'a Linux x64 computer, a Mac with Apple silicon, and a Windows Server 2025 x64 computer (there with cmd.exe as its SSH shell, signed in as an account whose name has a space, by key and by its saved password)',
+      'The app\'s tests ran the built app, from its build folder, on GitHub\'s own runners, each reaching itself over SSH and signing in by key and by a saved password',
+      'a Linux x64 computer, a Mac with Apple silicon (its saved password read back from a keychain of the test\'s own), and a Windows Server 2025 x64 computer (there with cmd.exe as its SSH shell, signed in as an account whose name has a space, which the usual SSH path signed in as too)',
       'a Linux arm64 machine, an Intel Mac, the Windows Server 2025 x64 machine under cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash as its SSH shell, and a Windows 11 Arm64 machine under cmd.exe and Windows PowerShell, there also once from the x64 build of Node',
       'Sign-in names with an accented letter and with a space, profile folders with an accented letter and with an apostrophe, and an administrator account were tried on the Windows Server 2025 x64 machine only',
       'Real Claude Code took a turn through the session helper on the Linux x64 computer, the Mac with Apple silicon and both Windows machines, also with Git for Windows hidden on the x64 one',
@@ -107,6 +107,7 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
       'a real Windows on Arm PC, and the app on Windows on Arm reaching another machine',
       'a Mac app reaching a machine on your local network, for which macOS asks for its Local Network permission',
       'WSL as a Windows machine\'s SSH shell',
+      'the usual SSH path to a Linux machine or a Mac with a folder or home folder that holds a space or an apostrophe, over a real connection',
       'security software that flags encoded PowerShell commands',
       '\'s hooks running on a Windows machine, where no',
       'the app\'s window with a PowerShell as a Windows machine\'s SSH shell',
@@ -146,11 +147,13 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
 
   it('says which sign-in names and folders are taken, and names the login names ssh refuses', () => {
     const names = line('a sign-in name may hold letters of any script')
+    expect(names).toContain('and the usual SSH path now takes a space inside a name too.')
     expect(names).toContain('A name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet: ssh 9.6 and later, and the 9.5p2 that Windows ships, refuse such a name on their command line, so Add and Check say so before connecting.')
     const folders = line('A session config\'s remote directory may hold')
     expect(folders).toContain('for a Windows machine a drive path such as C:\\Users\\me\\My Work')
     expect(folders).toContain('with a sentence that names it, for example: The remote directory cannot hold & (U+0026).')
     expect(folders).toContain('A folder of dots alone (. or ..) is now refused')
+    expect(folders).toContain('there a folder such as ~bob/x is now a folder named ~bob in your home folder, as the session helper reads it, not the home folder of a user named bob.')
   })
 
   it('says a tab on the usual path names why, in the words the app uses', () => {
