@@ -30,7 +30,8 @@ reaches is the runner's own, on its localhost.
   (`remoteOs: 'windows'`) and the tabs' folder under the home (`~/aicc-app-e2e-<run>`, the form
   the spawn's door takes; see finding 1); the standard account's key named in the runner's ssh
   config, which is put back after the run; the typed lines in the account's ssh shell's words
-  (cmd.exe, or a PowerShell; a post-connect command in cmd.exe as `set "NAME=value"`); processes
+  (written for cmd.exe and for a PowerShell, but only the cmd.exe words have run: see the scope
+  below; a post-connect command in cmd.exe is `set "NAME=value"`); processes
   read through WMI; the bridge's ssh found by what its C1 script names (its mode and session),
   under the app's main process; the saved password on the password-only port, with every start
   after the first on one Electron user-data folder.
@@ -42,6 +43,24 @@ reaches is the runner's own, on its localhost.
 - tests/unit/scripts/remote-helper-e2e-job.test.ts pins each new step and spec branch. Every pin
   was red under its own mutant (33 local mutants: the job's steps, the spec's Windows branches,
   the restart rows and the job test's own checks), each file restored after.
+
+### Scope of the Windows app check (what 8/8 on windows-x64 covers)
+
+The check is E1, E2, E6, E3, E5, E4, E7 and the saved password: 8 tests.
+
+- Leg: windows-x64 only (linux-x64 and macos-arm64 run the same spec; windows-arm64 runs the
+  module checks only).
+- ssh shell: cmd.exe ONLY. The runner's OpenSSH DefaultShell is unset, and the check's own reading
+  `ssh-shell` says `none (cmd.exe)` in every run (47651022575, 47653352179, 47655196861,
+  47657288154). The PowerShell and pwsh words of the spec (the post-connect command, the partner
+  and password lines) and its results for a PowerShell DefaultShell have NEVER run, green or red.
+  The module checks (the live file) do run every outer shell; the app check does not.
+- Account: the standard account ONLY (by its key, and on the password-only port by its password).
+  The administrator, space-name, non-ASCII-name and non-ASCII-profile accounts are covered by the
+  live and restart rows, not by the app.
+- Machine: the runner itself on 127.0.0.1. App: the npm Electron, unpackaged, in folders of the
+  run's; not the packaged, signed app.
+- Electron's storage: DPAPI, key in the session data folder's Local State.
 
 ### Runs (ci.yml, `remote_helper_e2e=true`, attempt 1 each, never re-run)
 
@@ -74,15 +93,20 @@ reaches is the runner's own, on its localhost.
   (the build 32 s, the app check 71 s), 12 min 38 s on windows-arm64.
 - The fragment's own commit adds this file only; its run is named in the lane's return.
 
-### What the runner cannot run (apart from plan scope)
+### What the runner cannot run
 
 - The second CLI's hooks running live on a Windows host: the runner has no account for it, so no
   session starts and no hook fires. DECIDED: it stays a reading; its start, first screen and the
   hook value it reads are proved.
 - The packaged, signed app's own DPAPI key in a user's profile: the check runs the app as
   Electron runs it from npm, in folders of the run's (stays with the pre-stable pass, #320).
-- An app machine on Windows on Arm: the app check is the windows-x64 entry's only (plan scope,
-  not a runner limit; the arm64 entry's summary says so).
+- An app run with a PowerShell as the ssh shell, or as an account other than the standard one: the
+  runner's set-up changes no DefaultShell for the app check (see the scope above).
+
+### Outside plan scope (not a runner limit)
+
+- An app machine on Windows on Arm: the app check is the windows-x64 entry's only (the arm64
+  entry's summary says so).
 
 ### Product findings (item E)
 
@@ -91,8 +115,21 @@ reaches is the runner's own, on its localhost.
    path is refused before the route is asked: lane L6's drive-path forms in `remoteCwd` (step
    L6.1) cannot be reached from the app; a `~/` form works. Lane L6's; not fixed here: an IPC
    door is an ADR-009 path, not a small and safe change.
-2. The same door's user name pattern takes no space, so an account whose name holds one (a valid
-   Windows name) cannot be used from the app. A code reading; lane L6's; not fixed, as 1.
+2. The same door's user name pattern (`sshFieldRe`, which takes no whitespace anywhere) refuses a
+   space inside a name, so a machine whose account name holds one (a valid Windows name) passes
+   Add and Check, which use the session helper's own rule (ssh-exec.ts, `userNameFits`: a space
+   inside the name is taken, the L6.3 live rows Added 'aicc sp' through it), and then every tab on
+   it is refused at the door ("username has invalid characters"). Proved from the sources by a
+   tripwire row in remote-helper-e2e-job.test.ts (it refuses 'aicc sp' while `userNameFits` takes
+   it), no longer only a code reading. This is a PLAN CONFLICT, for the orchestrator, not only
+   lane L6's work: plan section 9 item 15 says the old path's gates (pty-handlers.ts:98-102) are
+   NOT changed, while section 12's hold rule says a kind of user name the app cannot serve yet is
+   kept out by the rule, with a sentence that says so. As built, nothing keeps it out with a
+   sentence: the machine is added, checked, listed, and each tab fails with a raw schema message.
+   It bears on #492's space-name floor (section 12: L5 and L6 green for E1 to E9, E11 and E12; a
+   space-name account is one of the kinds). Either the door is widened (an IPC change: ADR-009,
+   against item 15) or the hold rule is applied (Add and Check refuse that kind with the
+   sentence). Not fixed here: the first is an IPC door, and neither choice is mine.
 3. Readings, not bugs: on Windows, Electron keeps Local State (its storage key, protected by
    DPAPI) in the session data folder, which the app sets under its dev or E2E root, not in the
    user-data folder (a packaged build keeps Electron's default, the two the same). The bridge's
@@ -100,9 +137,14 @@ reaches is the runner's own, on its localhost.
 
 ### Open points
 
-- Findings 1 and 2 for lane L6, with an adversarial pass, as an IPC change.
-- One user-data folder for every relaunch on Windows is no longer what keeps the key (every start
-  shares the session data folder); kept, as a user's starts do, and harmless.
+- Finding 1 for lane L6, with an adversarial pass, as an IPC change. Finding 2 for the
+  orchestrator first, as a plan conflict (section 9 item 15 against section 12's hold rule); a
+  tripwire row goes red the day the door takes either form.
+- The app check has not run under a PowerShell ssh shell, nor as another account; the runner's
+  set-up would have to set DefaultShell for the app run to give those words their first proof.
+- One user-data folder for every relaunch on Windows is not what keeps the key (every start
+  shares the session data folder); kept, as a user's starts share theirs, and harmless; the spec's
+  comments say so.
 
 ### ADR-009 notes for #320 (plan section 9)
 
