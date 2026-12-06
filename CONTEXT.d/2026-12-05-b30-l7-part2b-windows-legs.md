@@ -105,12 +105,13 @@ step skipped that account, so its Check found no CLI and the test did not assert
     the CLI; under the system console, conhost.exe in its place and no OpenConsole. Both kept
     200 of 200 lines. The bundled-as-system fault runs the bundled case as the system case
     does, so it meets the system case's count, 0, and E11's assertion of more than 0.
-  - Test faults it found, each fixed and pinned in the job test (each pin shown red without
+  - Test faults it found, two fixed and pinned in the job test (each pin shown red without
     its fix): on a Windows leg the resumed launch's id is on the .cmd CLI's exact line, not
-    in argv; F11's tab was given none of its config's own options; `localhost` reaches ::1
-    first there, where the set-up's sshd does not listen, so the unknown-key case names an
-    alias of the machine's address whose host key alias is on no known_hosts line. The
-    replaceKept test failed after the first, with no CLI under the new holder yet.
+    in argv; `localhost` reaches ::1 first there, where the set-up's sshd does not listen,
+    so the unknown-key case names an alias of the machine's address whose host key alias is
+    on no known_hosts line. The replaceKept test failed after the first, with no CLI under
+    the new holder yet. The third, F11's tab given none of its config's own options, is
+    open (below).
 - The run on the lane's final tip: its result is in the lane's return.
 
 ### What is not proved, and why
@@ -139,6 +140,10 @@ Open:
   the status line, the hook event and plan C11's names of the same tab all reached it. The
   Linux and macOS legs pass the same call. Not yet shown to be a product fault or a test
   fault; the reading is kept for the lane that owns the helper.
+- F11's first screen on windows-x64: the launch refuses a tab given none of its config's own
+  options, and giving them in the restart check names a launch symbol that moves that file's
+  WP1 predicates (P13 to P07 and P13). The WP1 manifest and ledger are not this lane's to
+  change, so the fix waits for their owner; until then the test fails on that leg.
 - E11 under the system console: a reading (kept lines, the holder tree's console), not an
   assertion.
 - A project at a drive root: read as `mode` (L8 part 1 NIT 1). Its `.claude/settings.json`
