@@ -794,6 +794,7 @@ async function parityOn(r: Round): Promise<void> {
   const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
   const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
   inUse = 1
+  const logsBefore = logs.length
   const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
   const seen: Record<string, unknown> = {}
   try {
@@ -810,6 +811,19 @@ async function parityOn(r: Round): Promise<void> {
     post(r, cmd.hook('Stop'), { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', prompt: 'never kept', stop_hook_active: false })
     await until('the hook event', () => eventsOf(id).length === 1)
     expect([eventsOf(id)[0].kind, eventsOf(id)[0].payload]).toEqual(['Stop', { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl' }])
+    // The names the program sees (C11): each of the required set, set.
+    // Read before the tool call, so a tool call that fails leaves them read.
+    const names: Record<string, string> = {}
+    for (const name of C11_NAMES) {
+      t.pty.write(`env ${name}\r`)
+      const set = new RegExp(`env ${name}=([^\\r\\n]*)`)
+      await until(`the program's ${name}`, () => set.test(t.text()) || t.text().includes(`env ${name} unset`), 20_000)
+      names[name] = set.exec(t.text())?.[1] ?? '(unset)'
+    }
+    seen.names = Object.fromEntries(Object.entries(names).map(([k, v]) => [k, k === 'Path' ? `${v.split(';').length} folders` : v]))
+    expect(Object.entries(names).filter(([, v]) => v === '(unset)' || v === '').map(([k]) => k)).toEqual([])
+    expect(names.PROCESSOR_ARCHITECTURE).toBe(LEG.arch)
+    expect(names.USERPROFILE.toLowerCase()).toBe(m.home.toLowerCase())
     // A tool call: the tool server started there as Claude Code starts it
     // (the command and arguments of the session's mcp.json, no shell),
     // served as the tab's, its provider's.
@@ -823,19 +837,12 @@ async function parityOn(r: Round): Promise<void> {
     expect(got.served.filter((s) => s.id === id)).toEqual([{ id, provider: 'claude' }])
     // A tool server whose input ends exits 0.
     expect(x.code, x.err).toBe(0)
-    // The names the program sees (C11): each of the required set, set.
-    const names: Record<string, string> = {}
-    for (const name of C11_NAMES) {
-      t.pty.write(`env ${name}\r`)
-      const set = new RegExp(`env ${name}=([^\\r\\n]*)`)
-      await until(`the program's ${name}`, () => set.test(t.text()) || t.text().includes(`env ${name} unset`), 20_000)
-      names[name] = set.exec(t.text())?.[1] ?? '(unset)'
-    }
-    seen.names = Object.fromEntries(Object.entries(names).map(([k, v]) => [k, k === 'Path' ? `${v.split(';').length} folders` : v]))
-    expect(Object.entries(names).filter(([, v]) => v === '(unset)' || v === '').map(([k]) => k)).toEqual([])
-    expect(names.PROCESSOR_ARCHITECTURE).toBe(LEG.arch)
-    expect(names.USERPROFILE.toLowerCase()).toBe(m.home.toLowerCase())
   } finally {
+    // What the app's side logged for the tab, and the streams served for
+    // it: the reading behind the tool call's outcome (runs 47617824338 and
+    // 47619818077 had no answer to it).
+    seen.served = got.served.filter((s) => s.id === id)
+    seen.log = logs.slice(logsBefore).filter((l) => l.includes(id) || l.includes(plan.helper.sid))
     note(`${r.name}-parity`, seen)
     await closeTab(t, id)
   }
@@ -864,7 +871,7 @@ function keptLines(term: Terminal): number {
 /** The names of the processes in the tree of a tab's holder there (the pid
  *  its record in the store names), lower case, read as the administrator. */
 function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[] {
-  const recText = onHost(r.a, TOOLS.text([`${deviceOf(m).dev}\store\${sid}.json`]))
+  const recText = onHost(r.a, TOOLS.text([`${deviceOf(m).dev}\\store\\${sid}.json`]))
   expect(recText.status, recText.err).toBe(0)
   const rec = JSON.parse([...TOOLS.readText(recText.out).values()][0] ?? 'null') as { pid?: unknown } | null
   expect(Number.isInteger(rec?.pid) && Number(rec?.pid) > 0, JSON.stringify(rec)).toBe(true)
