@@ -457,7 +457,11 @@ describe('a Windows machine: no session there is under tmux', () => {
     try {
       spawnSsh(id, PLAIN, { profileId: 'profile-personal', remoteAccountSignIn: true })
       await until(() => ssh.calls.length > 0 && (shown.get(id) ?? '') !== '')
-      expect((ssh as FakeWindowsSsh).windows.every((w) => w)).toBe(true)
+      // The sign-in's first step there is the Windows table's accounts read
+      // (an exec, here refused), and the tab says why it did not start.
+      expect(ssh.calls.map((c) => c.script)).toEqual(['accounts'])
+      expect((ssh as FakeWindowsSsh).windows).toEqual([true])
+      expect(shown.get(id)).toContain('This tab could not start through the session helper')
       expect(shown.get(id)).not.toMatch(/not available yet|remote-helper script|L8\.1/)
     } finally {
       forgetRemoteHelperTab(id)
@@ -477,6 +481,9 @@ describe('a Windows machine: no session there is under tmux', () => {
     expect([...both.windows].sort()).toEqual([false, true])
     for (const did of [W.did, MACHINE.did]) expect(reads.find((r) => r.did === did)?.why, did).toMatch(/could not be reached/)
     for (const x of reads) expect(x.why ?? '').not.toMatch(/remote-helper script|L8\.1|not available yet/)
+    // The state the Accounts page shows says the same for each machine.
+    const state = await remoteAccountsState()
+    for (const did of [W.did, MACHINE.did]) expect(state.machines.find((r) => r.did === did)?.why, did).toMatch(/could not be reached/)
     expect(logs.join('\n')).not.toMatch(/remote-helper script accounts/)
   })
 
@@ -492,12 +499,24 @@ describe('a Windows machine: no session there is under tmux', () => {
     })
     const out = await signOutRemoteAccount({ did: W.did, profileId: 'profile-personal' })
     expect(out.ok).toBe(false)
-    expect(out.message).toMatch(/could not be listed/)
-    expect(fake.calls.length, 'a Windows sign-out runs its exec').toBeGreaterThan(0)
-    expect(fake.windows.every((w) => w)).toBe(true)
+    expect(out.message).toMatch(/^Nothing was signed out: the sessions on .* could not be listed \(.*could not be reached/)
+    expect(fake.calls.map((c) => c.script), 'a Windows sign-out lists its kept sessions first').toEqual(['list'])
+    expect(fake.windows).toEqual([true])
     const adopt = await adoptRemoteAccounts({ did: W.did, profileIds: ['profile-personal'] })
-    expect(adopt.ok).toBe(false)
+    expect(adopt).toEqual({ ok: false, message: expect.stringMatching(/^Nothing was adopted: only a folder the machine's last read names/), adopted: [] })
+    expect(fake.calls, 'an Adopt with no read naming a folder runs no exec').toHaveLength(1)
     for (const x of [out.message, adopt.message, ...logs]) expect(x).not.toMatch(/remote-helper script|L8\.1|not available yet/)
+    // The POSIX machine beside it goes on as before, from its own table: a
+    // sign-out lists its kept sessions first (an exec, here refused), and an
+    // Adopt with no read naming a folder is refused by the same rule.
+    const posixOut = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-personal' })
+    expect(posixOut.ok).toBe(false)
+    expect(posixOut.message).toMatch(/could not be listed/)
+    expect(fake.calls.map((c) => c.script), 'a POSIX sign-out runs its exec').toEqual(['list', 'list'])
+    expect(fake.windows).toEqual([true, false])
+    const posixAdopt = await adoptRemoteAccounts({ did: MACHINE.did, profileIds: ['profile-personal'] })
+    expect(posixAdopt).toEqual({ ok: false, message: adopt.message, adopted: [] })
+    expect(fake.calls).toHaveLength(2)
   })
 
   it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {
