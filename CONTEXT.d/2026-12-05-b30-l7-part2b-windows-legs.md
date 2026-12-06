@@ -32,38 +32,42 @@ B and D's E10; L7.6 is not built (below).
 
 ### The matrix: leg x shell x account x scenario
 
-The standard account, one round per outer shell. P: passed in run 47619818077 (head
-788bfb1ce) with no fault set in that cell. M: a fault set on purpose went red where it
-should (named below). O: open (below). F: the final run's (its result is in the lane's
-return); for E5, its run with no fault.
+The standard account, one round per outer shell. P: passed in run 47622189604 (head
+b7d1ef0de), which set no fault; the live file is the same at the lane's final tip. M: a fault
+set on purpose went red where it should, in a mutation run (named below). O: open (below).
 
 | Scenario | x64 cmd.exe | x64 Windows PowerShell | x64 PowerShell 7 | x64 Git Bash | arm64 cmd.exe | arm64 Windows PowerShell |
 |---|---|---|---|---|---|---|
 | E1 Add and Check | P | P | P | P | P | P |
-| E5 the post-connect wrapper | M, F | M, F | M, F | M, F | M, F | M, F |
+| E5 the post-connect wrapper, its control first | P, M | P, M | P, M | P, M | P, M | P, M |
 | E6 a partner terminal | P | P | P | P | P | P |
 | E2 and E3 a CLI tab, its link dropped and back | P | P | P | P | P | P |
-| E4 and E12 kept through a quit, then ended there | P | P | P | P | P | P |
+| E4 and E12 kept through a quit, then ended there | P, M | P | P | P | P, M | P |
 | E8 status line and hook event | P | P | P | P | P | P |
-| E8 plan C11's names | F | F | F | F | F | F |
+| E8 plan C11's names | P | P | P | P | P | P |
 | E8 a tool call | O | O | O | O | O | O |
-| E11 scrollback, bundled console | F | F | F | F | F | F |
+| E11 scrollback, bundled console (200 of 200 lines) | P | P | P | P | P | P |
 | a project folder: in the profile, at a drive root | P | P | P | P | P | P |
 | E7 Remove | P | P | P | P | P | P |
 
-Other accounts and runs, each under the machine's ssh shell:
+Other accounts and checks. F: the run on the lane's final tip, whose result is in the lane's
+return.
 
-| Leg | Account or round | Scenarios | Result |
+| Leg | Account or check | Scenarios | Result |
 |---|---|---|---|
-| windows-x64 | the runner's own administrator account | E1 (its Check now asserted), E2, E7 | P |
-| windows-x64 | a name with a letter outside ASCII | E1, E2, E7 | P |
-| windows-x64 | a name with a space | E1, E2, E7 | P |
-| windows-x64 | an ASCII name, its profile folder outside ASCII | E1, E2, E7 | P |
+| windows-x64 | the runner's own administrator account, cmd.exe | E1 (its Check now asserted), E2, E7 | P |
+| windows-x64 | a name with a letter outside ASCII, cmd.exe | E1, E2, E7 | P |
+| windows-x64 | a name with a space, cmd.exe | E1, E2, E7 | P |
+| windows-x64 | an ASCII name, its profile folder outside ASCII, cmd.exe | E1, E2, E7 | P |
 | windows-arm64 | x64 Node as the app side, the standard account | E1, E2, E7 | P (6 of 6) |
 | windows-arm64 | the x64 helper under emulation | version, self-test | P (0x8664, both exit 0) |
-| both | the standard account, real Claude Code | E9; F11 (x64), F11 readings (arm64, fact F12) | F |
-| windows-x64 | Git for Windows hidden, the standard account | F10 | F |
-| windows-x64 | the standard account by password; a key with a passphrase; the non-ASCII-name and space-name accounts by a saved password | E10 | F |
+| both | the restart check, the standard account, real Claude Code | E9: Add and Check; a kept tab whose turn reaches the model and whose hook events name its conversation; End and Remove | P |
+| both | the same | E9: Restart resumed by id; a replaceKept start | F |
+| windows-x64 | the same | F11: the second real CLI's version | P |
+| both | the same | F11: its first screen (on windows-arm64 a reading, fact F12) | F |
+| windows-x64 | Git for Windows hidden, the standard account | F10 | P (3 of 3); a product finding below |
+| windows-x64 | the password check: by password; a wrong password; a typed password; a key with a passphrase; the non-ASCII-name and space-name accounts by a saved password; Remove | E10 | P (10 of 11) |
+| windows-x64 | the same | E10: a name whose host key is not known | F |
 
 The administrator account's Check was not proved before this fix round: the builder's accounts
 step skipped that account, so its Check found no CLI and the test did not assert it.
@@ -91,10 +95,22 @@ step skipped that account, so its Check found no CLI and the test did not assert
   - wrapper-keeps-variable went red in every round at E5's read-back of the shell after
     the command, after E5's control found its cmd.exe by the word (windows-x64: all four
     shells; windows-arm64: cmd.exe and Windows PowerShell).
-  - Every cell marked P above passed; the x64 Node round passed 6 of 6.
   - Test faults it found: the restart and password checks' configs named no remote OS, so
     Add offered them the POSIX helpers only (plan C12); E11's record path had lost its
     backslashes. Both fixed; the first is pinned in the job test.
+- 47622189604, head b7d1ef0de: no fault set. The live file: windows-x64 39 of 43,
+  windows-arm64 19 of 21, each failure E8's tool call. The restart check: 3 of 6 on each leg;
+  F10: 3 of 3; the password check: 10 of 11; the x64 Node round 6 of 6.
+  - E11: under the bundled console the holder's tree held aicc-helper.exe, openconsole.exe and
+    the CLI; under the system console, conhost.exe in its place and no OpenConsole. Both kept
+    200 of 200 lines. The bundled-as-system fault runs the bundled case as the system case
+    does, so it meets the system case's count, 0, and E11's assertion of more than 0.
+  - Test faults it found, each fixed and pinned in the job test (each pin shown red without
+    its fix): on a Windows leg the resumed launch's id is on the .cmd CLI's exact line, not
+    in argv; F11's tab was given none of its config's own options; `localhost` reaches ::1
+    first there, where the set-up's sshd does not listen, so the unknown-key case names an
+    alias of the machine's address whose host key alias is on no known_hosts line. The
+    replaceKept test failed after the first, with no CLI under the new holder yet.
 - The run on the lane's final tip: its result is in the lane's return.
 
 ### What is not proved, and why
@@ -111,19 +127,20 @@ Not built:
 - L7.6: tests/e2e/remote-app-machine.spec.ts ported to Windows (its process and folder reads
   are ps and sudo based), Playwright's Electron steps and `npm run build` in the Windows job.
   Left for size and run time: the job is at 120 minutes already.
-- E8 and E9 for real Windows CLI tabs after L8.2. E9 runs in the restart check; E8 runs on
-  the fake CLI only.
+- E8 for real Windows CLI tabs after L8.2: E8 runs on the fake CLI only. (E9 runs with real
+  Claude Code in the restart check.)
 
 Open:
 
-- E8's tool call: in runs 47617824338 and 47619818077 the relay started as Claude Code starts
-  it (the session's mcp.json, no shell) got no answer within 30 s, in every round of both
-  legs, and exited 0 when its input ended. The status line and the hook event of the same tab
-  reached this side. E8's reading now keeps the streams served for the tab and the app side's
-  log lines for it. Not yet shown to be a product fault or a test fault.
+- E8's tool call: in runs 47617824338, 47619818077 and 47622189604 the relay started as
+  Claude Code starts it (the session's mcp.json, no shell) got no answer within 30 s, in
+  every round of both legs, and exited 0 when its input ended. In 47622189604 the app's side
+  was never handed the stream (none served for the tab, and no tool-stream log line), while
+  the status line, the hook event and plan C11's names of the same tab all reached it. The
+  Linux and macOS legs pass the same call. Not yet shown to be a product fault or a test
+  fault; the reading is kept for the lane that owns the helper.
 - E11 under the system console: a reading (kept lines, the holder tree's console), not an
-  assertion. The bundled-as-system fault runs the bundled case exactly as that reading does,
-  so the reading's OpenConsole count is what the fault would meet.
+  assertion.
 - A project at a drive root: read as `mode` (L8 part 1 NIT 1). Its `.claude/settings.json`
   and `.claude/settings.local.json` were skipped with that reason on every round, while the
   one in the profile was read.
@@ -136,15 +153,20 @@ the next commit.
 
 ### Product findings
 
-None shown. E8's tool call is open (above).
+- F10 (run 47622189604, Git for Windows hidden): real Claude Code 2.1.332 starts through the
+  helper and a turn reaches the model, but its screen reads "SessionStart:startup hook failed"
+  and "UserPromptSubmit hook failed", each with "ParserError". The session's hook commands are
+  written as a quoted program path followed by its arguments, which bash runs and which
+  PowerShell does not parse as a command. Reported, not fixed here.
 
 ### ADR-009 notes for #320
 
 - Tests and CI only. No IPC, preload, MCP, PTY argv, credential or updater code is touched.
 - What the job changes on the runner, and how it is put back:
   - The live file switches OpenSSH's DefaultShell (HKLM) and puts the value it found back.
-  - The live file and the restart check write the runner account's own ssh config, naming
-    one throwaway key, and put back what was there.
+  - The live file, the restart check and the password check's unknown-key case write the
+    runner account's own ssh config (one throwaway key, or one alias), and put back what was
+    there.
   - The passphrase step adds one public key to the standard throwaway account's key file in
     the machine's ssh data folder, and an alias to the runner account's ssh config. Its
     passphrase is random for the run, masked in the log, kept in the set-up's secrets
