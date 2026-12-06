@@ -140,6 +140,13 @@ let dropBundle: (() => void) | undefined
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
+/** A mutation run's faults (lane L7 part 2b's second fix round, the recheck's
+ *  MINOR 5), each `<fault>@<account role>`: empty except in a mutation run's
+ *  own commit, undone by the next. `other-account-password`: the saved
+ *  password of the other saved-password account is released under this
+ *  one's name. */
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
+note('mutants', [...MUTANTS])
 
 let target: SshTarget
 let helper: BundledHostHelper
@@ -270,8 +277,10 @@ beforeAll(async () => {
     password: (t) => {
       if (typed || (t.host !== target.host && t.host !== 'localhost' && t.host !== UNKNOWN_KEY_ALIAS) || t.port !== target.port) return { none: true }
       if (t.user === target.user) return { password: saved }
-      const other = [...others.values()].find((o) => o.user === t.user)
-      return other ? { password: other.password } : { none: true }
+      const found = [...others.entries()].find(([, o]) => o.user === t.user)
+      if (!found) return { none: true }
+      const swapped = MUTANTS.has(`other-account-password@${found[0]}`) ? [...others.values()].find((o) => o !== found[1]) : undefined
+      return { password: (swapped ?? found[1]).password }
     },
     ask: async (q) => { asked.push({ kind: q.kind, subject: q.subject, firstConnection: q.firstConnection }); return reply() },
     now: () => Date.now() + skew,
