@@ -34,13 +34,23 @@ describe('L5\'s hand-off 2: the status line and hook commands take a Windows mac
     expect(claudeRemoteHookLauncher(remoteHelperCommands(WINDOWS, SID))).toBe('git-bash')
     expect(claudeRemoteHookLauncher(remoteHelperCommands(POSIX, SID))).toBe('sh')
     const settings = claudeRemoteSettings(remoteHelperCommands(WINDOWS, SID), []) as { statusLine: { command: string }; hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
+    // Lane L7 part 2b's second fix round (fact F10): a path of letters,
+    // digits and `._/:-` only is not quoted, so PowerShell, which Claude
+    // Code runs them in when Git for Windows is not there, reads it as Git
+    // Bash does (hooks/helper-hook-commands.ts).
     const exe = `${DEVICE_FWD}/helper/${WINDOWS.helper.folder}/aicc-helper.exe`
-    expect(settings.statusLine).toEqual({ type: 'command', command: `'${exe}' status --store '${DEVICE_FWD}/store' --session ${SID}` })
+    expect(settings.statusLine).toEqual({ type: 'command', command: `${exe} status --store ${DEVICE_FWD}/store --session ${SID}` })
     expect(Object.keys(settings.hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
-    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`'${exe}' hook --store '${DEVICE_FWD}/store' --session ${SID}`)
+    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`${exe} hook --store ${DEVICE_FWD}/store --session ${SID}`)
   })
 
-  it('a profile folder with a space, a quote mark and letters outside ASCII is one quoted word', () => {
+  it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, each path from its drive letter', () => {
+    const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 ok' }, SID)
+    const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
+  })
+
+  it('a profile folder with a quote mark keeps the Git Bash form: one quoted word', () => {
     const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 o\'k' }, SID)
     const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
     expect(settings.statusLine.command).toBe(`'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store 'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/store' --session ${SID}`)
@@ -190,6 +200,6 @@ describe('a Windows machine whose local application data folder was moved', () =
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor.command).toBe(`${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
-    expect(settings.statusLine.command).toBe(`'${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store '${AT.replace(/\\/g, '/')}/store' --session ${SID}`)
+    expect(settings.statusLine.command).toBe(`${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store ${AT.replace(/\\/g, '/')}/store --session ${SID}`)
   })
 })

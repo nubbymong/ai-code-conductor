@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts the real powershell.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
+// HOST QUARANTINE: starts the real powershell.exe, pwsh.exe, Git for Windows' bash.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
 /**
  * Lane L8 part 1's fix round (review MINOR 3): the Windows table's scripts
  * that this lane wrote or changed (`files`, `cliread`, and the loaded `reads`
@@ -33,6 +33,7 @@ import {
   windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
+import { helperHookCommand, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
 
 const WIN = process.platform === 'win32'
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -600,4 +601,91 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       }
     }, 120_000)
   })
+})
+
+// ── the session helper's hook and status commands (lane L7 part 2b's second fix round, fact F10) ──
+/**
+ * Claude Code on Windows runs a hook and its status line in PowerShell when
+ * Git for Windows is not there, and in Git Bash when it is (its hooks
+ * reference; fact F10, run 47622189604: "SessionStart:startup hook failed"
+ * with a ParserError, the command a quoted path and its arguments). The
+ * commands the app writes for the Git Bash launcher
+ * (hooks/helper-hook-commands.ts) are run here by each shell, started as a
+ * hook launcher starts one (an argument list, the payload on standard
+ * input): Windows PowerShell, PowerShell 7 and Git for Windows' bash. The
+ * helper is a copy of this Node named aicc-helper.exe in a folder whose name
+ * holds what a Windows user name may hold that either shell reads (a space,
+ * letters outside ASCII, $ % & ^ ( ) { } @ # ` ~ !); the mode word is the
+ * name of a script in the working folder, which this Node runs in its place
+ * and which says what it was given. A control row runs the PowerShell call
+ * operator's own form, so a shell that does not pass standard input on is
+ * told apart from a command it does not read.
+ */
+describe.skipIf(!WIN)('the session helper\'s hook and status commands under PowerShell and Git Bash (fact F10)', () => {
+  const SID = `ag${randomBytes(15).toString('hex')}`
+  const PAYLOAD = JSON.stringify({ hook_event_name: 'Stop', session_id: 'payload-session', cwd: 'C:\\work' })
+  let root = ''
+  let exe = ''
+  let store = ''
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
+  const PWSH = path.join(programFiles, 'PowerShell', '7', 'pwsh.exe')
+  const GIT_BASH = path.join(programFiles, 'Git', 'bin', 'bash.exe')
+
+  beforeAll(() => {
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-hookps-')))
+    const weird = path.join(root, 'Zoë Brien $HOME %PATH% & ^z (1) {2} @a #b `c ~d !e', 'helper')
+    exe = path.join(weird, 'aicc-helper.exe')
+    store = path.join(weird, 'store')
+    fs.mkdirSync(store, { recursive: true })
+    fs.copyFileSync(process.execPath, exe)
+    const says = "let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { input += c }); process.stdin.on('end', () => { process.stdout.write(JSON.stringify({ program: process.execPath, mode: require('path').basename(process.argv[1]), words: process.argv.slice(2), input })) })\n"
+    write(path.join(root, 'hook'), says)
+    write(path.join(root, 'status'), says)
+    write(path.join(root, 'package.json'), '{"type":"commonjs"}\n')
+  })
+
+  afterAll(() => {
+    if (root && path.basename(root).startsWith('aicc-hookps-')) fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  /** One shell's run of `command`, the payload on its standard input. */
+  function run(shell: string, command: string): { code: number | null; got: { program?: string; mode?: string; words?: string[]; input?: string } | null; said: string } {
+    const args = /bash\.exe$/i.test(shell) ? ['-c', command] : ['-NoProfile', '-NonInteractive', '-Command', command]
+    const r = spawnSync(shell, args, { cwd: root, input: PAYLOAD, encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+    let got: { program?: string; mode?: string; words?: string[]; input?: string } | null = null
+    try { got = JSON.parse(r.stdout) } catch { got = null }
+    return { code: r.status, got, said: `${path.basename(shell)} exit ${r.status} ${String(r.error ?? '')}\n--- command\n${command}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}` }
+  }
+
+  const shells = (): string[] => [POWERSHELL, PWSH, GIT_BASH]
+
+  it('each shell is on this runner', () => {
+    for (const s of shells()) expect(fs.existsSync(s), s).toBe(true)
+  })
+
+  for (const mode of ['hook', 'status'] as const) {
+    it(`the ${mode} mode's command: each shell runs the helper with exactly ${mode} --store <store> --session <sid>, the payload on its standard input`, () => {
+      const target: HelperHookTarget = { helperPath: exe, store, sid: SID, launcher: 'git-bash' }
+      const command = mode === 'hook' ? helperHookCommand(target) : helperStatusCommand(target)
+      expect(command).not.toBeNull()
+      for (const shell of shells()) {
+        const r = run(shell, command!)
+        expect(r.code, r.said).toBe(0)
+        expect(r.got?.mode, r.said).toBe(mode)
+        expect(r.got?.words, r.said).toEqual(['--store', store.replace(/\\/g, '/'), '--session', SID])
+        expect(r.got?.input, r.said).toBe(PAYLOAD)
+        expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe).toLowerCase())
+      }
+    }, 180_000)
+  }
+
+  it('the control: PowerShell\'s call operator form passes the payload on to the program', () => {
+    const q = (s: string): string => `'${s.replace(/'/g, "''")}'`
+    const command = `& ${q(exe)} hook --store ${q(store)} --session ${SID}`
+    for (const shell of [POWERSHELL, PWSH]) {
+      const r = run(shell, command)
+      expect(r.code, r.said).toBe(0)
+      expect([r.got?.mode, r.got?.input], r.said).toEqual(['hook', PAYLOAD])
+    }
+  }, 120_000)
 })

@@ -29,9 +29,11 @@ import {
   buildHelperHooksBlock,
   buildHooksBlock,
   helperHookCommand,
+  helperStatusCommand,
   switchHooksToHelper,
   type HelperHookTarget,
 } from '../../../src/main/hooks/session-hooks-writer'
+import { helperHookCommandFromEnv } from '../../../src/main/hooks/helper-hook-commands'
 
 const SID = 'ag0123456789abcdef0123456789abcd'
 const APP_ID = 'abcdef0123456789abcdef01'
@@ -49,8 +51,68 @@ const NIX_STORE = `${NIX_HOME}/.local/share/AI Code Conductor/helper/store`
 const win: HelperHookTarget = { helperPath: WIN_EXE, store: WIN_STORE, sid: SID, launcher: 'git-bash' }
 const nix: HelperHookTarget = { helperPath: NIX_EXE, store: NIX_STORE, sid: SID, launcher: 'sh' }
 
+// 2.1.3-beta.30, lane L7 part 2b's second fix round (fact F10, run
+// 47622189604): Claude Code on Windows runs a hook and its status line in
+// PowerShell when Git for Windows is not there (its hooks reference: the
+// `shell` field defaults to powershell then), and PowerShell reads a word that
+// starts with a quote as an expression, so `'<path>' hook ...` was a
+// ParserError there. A Windows command is now one both shells read as the
+// same words: each path from its drive letter, forward slashes, and only the
+// characters outside letters, digits and `._/:-` in single quotes, which
+// neither shell reads anything in. Claude Code runs a hook in no other shell
+// on Windows (cmd.exe is not one of them).
+const WIN2_HOME = 'C:\\Users\\Zoë Brien $x %y% & ^z (1) {2} @a #b `c ~d !e'
+const win2: HelperHookTarget = {
+  helperPath: `${WIN2_HOME}\\AppData\\Local\\AI Code Conductor\\helper\\2.1.3-beta.8-0123456789ab\\aicc-helper.exe`,
+  store: `${WIN2_HOME}\\AppData\\Local\\AI Code Conductor\\helper\\store`,
+  sid: SID,
+  launcher: 'git-bash',
+}
+const WIN2_HOME_WORD = "C:/Users/Zo'ë 'Brien' $'x' %'y'% & ^'z' ('1') {'2'} @'a' #'b' `'c' ~'d' !'e"
+
+describe('the hook mode command on Windows, read alike by Git Bash and PowerShell (fact F10)', () => {
+  it('each path from its drive letter, only the characters outside letters, digits and ._/:- single-quoted', () => {
+    expect(helperHookCommand(win2)).toBe(
+      `${WIN2_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe` +
+      ` hook --store ${WIN2_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/store` +
+      ` --session ${SID}`,
+    )
+    expect(helperStatusCommand(win2)).toBe(helperHookCommand(win2)!.replace(' hook --store ', ' status --store '))
+  })
+
+  it('a path of those characters alone is not quoted at all', () => {
+    const plain: HelperHookTarget = { ...win2, helperPath: 'C:\\Users\\ops\\AppData\\Local\\aicc\\0123\\helper\\0.1.0-e80983397a94\\aicc-helper.exe', store: 'C:\\Users\\ops\\AppData\\Local\\aicc\\0123\\store' }
+    expect(helperHookCommand(plain)).toBe(`C:/Users/ops/AppData/Local/aicc/0123/helper/0.1.0-e80983397a94/aicc-helper.exe hook --store C:/Users/ops/AppData/Local/aicc/0123/store --session ${SID}`)
+  })
+
+  it('no word starts with a quote, and there is no double quote and no backslash', () => {
+    const cmd = helperHookCommand(win2)!
+    expect(cmd.startsWith('C:/')).toBe(true)
+    expect(cmd).not.toMatch(/(^|\s)'/)
+    expect(cmd).not.toContain('"')
+    expect(cmd).not.toContain('\\')
+  })
+
+  it('a path with an apostrophe, a character PowerShell reads as one, or a bracket keeps the Git Bash form of before', () => {
+    // No quoting both shells share holds an apostrophe without a double
+    // quote, which would end Claude Code's own quoting of the command for
+    // bash.exe; PowerShell reads each of U+2018 to U+201B as one, and a
+    // bracket in a program's path as a wildcard. Such a path keeps the form
+    // Git Bash reads, as before this change.
+    for (const ch of ["'", '\u2018', '\u2019', '\u201a', '\u201b', '[', ']']) {
+      const t: HelperHookTarget = { ...win2, helperPath: `C:\\Users\\a${ch}b\\aicc-helper.exe` }
+      expect(helperHookCommand(t), JSON.stringify(ch)).toBe(`'C:/Users/a${ch === "'" ? "'\\''" : ch}b/aicc-helper.exe' hook --store '${win2.store.replace(/\\/g, '/')}' --session ${SID}`)
+    }
+  })
+
+  it('the hook mode by the helper\'s path alone, too', () => {
+    expect(helperHookCommandFromEnv(win2.helperPath, 'git-bash')).toBe(`${WIN2_HOME_WORD}/AppData/Local/AI' 'Code' 'Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe hook`)
+    expect(helperHookCommandFromEnv(WIN_EXE, 'git-bash')).toBe("'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe' hook")
+  })
+})
+
 describe('the hook mode command, quoted for the launcher', () => {
-  it('Git Bash (Windows): forward slashes, each path one single-quoted word, an apostrophe closed, escaped and opened again', () => {
+  it('Git Bash (Windows), a profile folder with an apostrophe: forward slashes, each path one single-quoted word, an apostrophe closed, escaped and opened again', () => {
     expect(helperHookCommand(win)).toBe(
       "'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/2.1.3-beta.8-0123456789ab/aicc-helper.exe'" +
       " hook --store 'C:/Users/Zoë O'\\''Brien $x %y% & ^z/AppData/Local/AI Code Conductor/helper/store'" +
