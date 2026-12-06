@@ -67,7 +67,8 @@ describe('ssh\'s own password prompt', () => {
     expect(passwordPromptHost("dev@rocky.lan's password:", 'dev')).toBe('rocky.lan')
     expect(passwordPromptHost("dev@Rocky.LAN's password: ", 'dev')).toBe('rocky.lan')
     expect(passwordPromptHost("dev@10.0.0.5's password: ", 'dev')).toBe('10.0.0.5')
-    // A user name that holds an @ (USER_RE allows one).
+    // A user name that holds an @ (user@domain; the shared user name rule, remoteUserNameProblem
+    // in src/shared/remote-names.ts, takes one past the name's first character).
     expect(passwordPromptHost("dev@corp@rocky.lan's password: ", 'dev@corp')).toBe('rocky.lan')
   })
 

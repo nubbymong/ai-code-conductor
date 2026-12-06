@@ -1224,9 +1224,6 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
 
-/** A helper-only tab (Codex) that cannot start before the helper's deps are
- *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
- *  usual path. */
 /** Lane L7 part 2f: why the usual SSH path cannot take this tab's folder, or
  *  null when it can. That path (pty-manager.ts, ssh-shim.ts) puts the folder
  *  into its remote setup line's `cd` unquoted, and its shim's own check
@@ -1254,6 +1251,9 @@ function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, 
   return note
 }
 
+/** A helper-only tab (Codex) that cannot start before the helper's deps are
+ *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
+ *  usual path. */
 function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
   const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
   startedThroughHelper.set(sessionId, note)

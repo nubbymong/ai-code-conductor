@@ -37,13 +37,6 @@ export function hostHookLauncher(helperPath: string): HookLauncher {
   return HOST_DRIVE_PATH_RE.test(helperPath) ? 'git-bash' : 'sh'
 }
 
-/** Whether `command`, written for `launcher`, reads alike in PowerShell: the
- *  `git-bash` form from a drive letter (bothShellsWord), never its one-word
- *  Git Bash fallback; a /bin/sh command never does. */
-export function hookCommandReadsInPowerShell(command: string, launcher: HookLauncher): boolean {
-  return launcher === 'git-bash' && /^[A-Za-z]:\//.test(command)
-}
-
 /** The session helper's hook mode for one held session. */
 export interface HelperHookTarget {
   /** The per-user helper copy's absolute path. */
