@@ -124,6 +124,9 @@ describe('the Feature Guide cards', () => {
     expect(c).toContain('On a Linux machine, a Codex session has its terminal')
     expect(c).toContain('**Trust all and continue**')
     expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names')
+    // 2.1.3-beta.30 (plan section 7, L9; lane L7 part 1): Codex starts on a Windows machine too,
+    // and a whole session there is not tried; pinned here beside the card's other lines.
+    expect(c).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
   })
 })
 

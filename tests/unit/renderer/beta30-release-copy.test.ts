@@ -320,12 +320,14 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     expect(m).not.toMatch(/On Windows, the Machines page also lists|On Windows, each machine|from the Windows app|On Windows: Machines/)
   })
 
-  it('the Code review, Settings and Codex cards place the preview on every system and name a Windows machine', () => {
-    expect(card('code-review')).toContain('on a Linux machine (a preview, off by default) can ask for a Codex review too')
+  // The second assistant's own card is pinned in beta25-release-copy.test.ts,
+  // beside its other pins, so this file names no assistant but Claude Code.
+  it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
+    expect(card('code-review')).toContain('on a Linux machine (a preview, off by default) can ask for a')
     expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
-    expect(card('settings')).toContain('A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
+    expect(card('settings')).toContain('A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a ')
+    expect(card('settings')).toContain('config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
     expect(card('settings')).toContain('(on a Windows machine, where its card says such tabs are kept)')
-    expect(card('codex-provider')).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
     for (const id of ['code-review', 'settings', 'machines']) expect(card(id), id).not.toMatch(/\(a preview, Windows\)|On Windows a third preview/)
   })
 
@@ -412,7 +414,7 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     expect(adr).toContain('Windows hosts as built (2.1.3-beta.30, 2026-12-06;')
     expect(adr).toContain('`<LocalApplicationData>\\aicc\\<device id>\\helper\\<folder>`: `aicc-helper.exe`, `conpty\\conpty.dll` and `conpty\\OpenConsole.exe`')
     expect(adr).toContain('Each hold\'s own reading (`AICC-JOB inside|outside`) is checked against the record')
-    expect(adr).toContain('a Codex config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
+    expect(adr).toContain('config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
     // Each sentence as the code has it.
     const route = read('src/main/remote-helper/route.ts')
     for (const key of ['windowsSudo', 'windowsContainer', 'windowsCmdPercent', 'windowsPostCommandShell', 'windowsShell']) {
