@@ -1,0 +1,170 @@
+// 2.1.3-beta.30 release copy (plan section 7, lane L9: surfaces, docs and the
+// cut). The changelog guard checks only that CHANGELOG.md is in sync, so this
+// pins what the beta's entry and the surfaces beside it must say, and must not
+// say:
+//   - the entry is the top one: the remote preview from a Mac or a Linux app
+//     (planning #491); a Windows machine on the Machines page, x64 or Windows
+//     on Arm (#492, #530); the second assistant starting on a Windows machine;
+//     sign-in names and folders; the usual-path note (#531); the saved
+//     password and console host fixes; one Windows installer for both PCs;
+//   - its warnings carry plan section 5's scope statement whole: what ran
+//     where, and what was not tried, each system named;
+//   - the version package.json and its lockfile carry.
+// beta29-release-copy.test.ts keeps what beta.29's own entry said.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+
+const ROOT = resolve(__dirname, '../../..')
+
+const entry = changelog.find((e) => e.version === '2.1.3-beta.30')!
+const previous = changelog.find((e) => e.version === '2.1.3-beta.29')!
+const lines = entry.changes.map((c) => c.description)
+const warnings = entry.warnings ?? []
+const everything = [entry.highlights ?? '', ...warnings, ...lines].join('\n')
+const line = (has: string): string => {
+  const found = lines.filter((l) => l.includes(has))
+  expect(found, has).toHaveLength(1)
+  return found[0]
+}
+const warning = (start: string): string => warnings.find((w) => w.startsWith(start))!
+
+describe('the 2.1.3-beta.30 changelog entry', () => {
+  it('is the top entry, dated, with highlights and warnings, above beta.29', () => {
+    expect(changelog[0]).toBe(entry)
+    expect(changelog.filter((e) => e.version === '2.1.3-beta.30')).toHaveLength(1)
+    expect(changelog[1]).toBe(previous)
+    expect(entry.date).toBe('2026-12-06')
+    expect(entry.highlights).toContain('now run from the app on a Mac or a Linux computer as well as on Windows')
+    expect(entry.highlights).toContain('the Machines page adds a Windows machine, x64 or Windows on Arm, beside Linux machines and Macs')
+    expect(entry.highlights).toContain('One Windows installer now installs the app on an x64 PC and on a Windows on Arm PC alike.')
+    for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
+  })
+
+  it('is the version package.json and its lockfile carry', () => {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
+    const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
+    expect(pkg.version).toBe('2.1.3-beta.30')
+    expect(lock.version).toBe('2.1.3-beta.30')
+    expect(lock.packages[''].version).toBe('2.1.3-beta.30')
+  })
+
+  it('says an update from beta.27 or earlier still asks once, and one from beta.28 or later asks nothing', () => {
+    const w = warnings[0]
+    expect(w.startsWith('An update onto this version from 2.1.3-beta.27 or earlier still asks you to resume your sessions, once')).toBe(true)
+    expect(w.endsWith('An update from 2.1.3-beta.28 or later reopens your tabs by itself, with nothing asked.')).toBe(true)
+  })
+
+  it('carries beta.29\'s standing warnings forward, the preview named for every system, and ends with the go-back line', () => {
+    const standing = (previous.warnings ?? []).slice(1, -1)
+    expect(standing).toHaveLength(9)
+    const carried = standing.map((w) => w.replace('(a preview on Windows, off by default)', '(a preview, off by default)'))
+    expect(carried.filter((w, i) => w !== standing[i])).toHaveLength(2)
+    expect(warnings.slice(4, -1)).toEqual(carried)
+    expect(warnings).toHaveLength(14)
+    expect(warnings.at(-1)).toBe('To go back to 2.1.3-beta.29, download its installer from the GitHub releases page and run it over this version. Going back on a Windows on Arm PC has not been tried.')
+    expect(everything).not.toContain('a preview on Windows')
+    expect(everything).not.toContain('in the app on Windows')
+  })
+
+  it('warns that a key sign-in cannot unlock a Windows machine\'s data protection, with the password as the workaround', () => {
+    const w = warning('On a Windows machine you added (a preview, off by default) that the app reaches with an SSH key')
+    expect(w).toContain('a key sign-in never gives Windows your password')
+    expect(w).toContain('Reach that machine with its password instead: keep the password saved in its config, and leave the key out of your SSH configuration for that machine')
+  })
+
+  // Plan section 5, in full: each leg named by its system and architecture,
+  // what ran through the real app and what only at module level.
+  it('says where the preview was tried, naming each system, architecture and SSH shell', () => {
+    const w = warning('Where the remote sessions preview was tried for this beta.')
+    for (const part of [
+      'The app\'s tests ran the built app, from its build folder, on GitHub\'s own runners, each reaching itself over SSH',
+      'a Linux x64 computer, a Mac with Apple silicon, and a Windows Server 2025 x64 computer (there with cmd.exe as its SSH shell, signed in as an account whose name has a space, by key and by its saved password)',
+      'a Linux arm64 machine, an Intel Mac, the Windows Server 2025 x64 machine under cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash as its SSH shell, and a Windows 11 Arm64 machine under cmd.exe and Windows PowerShell, there also once from the x64 build of Node',
+      'Sign-in names with an accented letter and with a space, profile folders with an accented letter and with an apostrophe, and an administrator account were tried on the Windows Server 2025 x64 machine only',
+      'Real Claude Code took a turn through the session helper on the Linux x64 computer, the Mac with Apple silicon and both Windows machines, also with Git for Windows hidden on the x64 one',
+      'started through the session helper on both Windows machines and showed its own sign-in screen there',
+    ]) expect(w, part).toContain(part)
+  })
+
+  it('names what was not tried, the hooks of the second assistant and the installed app\'s keys among it', () => {
+    const w = warning('Not tried by the app\'s tests, so not yet known to work:')
+    for (const part of [
+      'two computers of different systems (a Mac app reaching a Windows machine, for example, or a Windows on Arm app reaching an x64 Windows machine)',
+      'a domain account, written DOMAIN\\user or user@domain',
+      'signing in to Claude Code or',
+      'with a real account, on any machine',
+      'the installed app, so neither the signed app\'s own key for saved passwords on Windows nor its Keychain item on a Mac',
+      'Windows 10, and Windows 11 on x64',
+      'a real Windows on Arm PC, and the app on Windows on Arm reaching another machine',
+      'a Mac app reaching a machine on your local network, for which macOS asks for its Local Network permission',
+      'WSL as a Windows machine\'s SSH shell',
+      'security software that flags encoded PowerShell commands',
+      '\'s hooks running on a Windows machine, where no',
+      'the app\'s window with a PowerShell as a Windows machine\'s SSH shell',
+      'image paste, Snap and account sign-in on a Windows machine over SSH',
+    ]) expect(w, part).toContain(part)
+  })
+
+  it('adds the remote preview from a Mac or a Linux app, with the switch\'s own label', () => {
+    const l = line('now run from the app on a Mac or a Linux computer too')
+    expect(l).toContain('Settings, General, Terminal shows the switch, Remote sessions through the session helper (preview), on every system')
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
+    expect(l).toContain('The Mac and Linux packages carry the session helper for every kind of machine')
+  })
+
+  it('adds a Windows machine, says what goes there and how, and what is not on it yet', () => {
+    const l = line('The Machines page now adds a Windows machine, x64 or Windows on Arm')
+    expect(l).toContain('running Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on')
+    expect(l).toContain('in AppData\\Local\\aicc in your profile folder')
+    expect(l).toContain('its SSH shell (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash)')
+    expect(l).toContain('Git for Windows is not needed there')
+    expect(l).toContain('image paste and Snap put the picture on that machine\'s clipboard')
+    expect(l).toContain('Not on a Windows machine yet: code reviews, a container')
+    expect(read('src/shared/remote-machines.ts')).toContain('return windows ? \'AppData\\\\Local\\\\aicc\' : \'~/.aicc\'')
+  })
+
+  it('says the second assistant now starts on a Windows machine, where it was refused before', () => {
+    const l = line('now starts on a Windows machine you added, through the session helper, where every Windows machine refused it before')
+    expect(l).toContain('also when your profile folder there holds a space, an accented letter or an apostrophe')
+  })
+
+  it('names the one Windows installer by the name release.yml gives it, and what an update does on each PC', () => {
+    const l = line('Windows on Arm. The Windows installer')
+    expect(l).toContain('AI-Code-Conductor-<version>.exe as before, now carries the app for x64 and for Arm64 and installs the one that matches the PC')
+    expect(l).toContain('Updating an x64 install on a Windows on Arm PC moves it to the Arm64 app; on an x64 PC it stays x64.')
+    expect(read('.github/workflows/release.yml')).toContain('INSTALLER="AI-Code-Conductor-${VERSION}.exe"')
+  })
+
+  it('says which sign-in names and folders are taken, and names the login names ssh refuses', () => {
+    const names = line('a sign-in name may hold letters of any script')
+    expect(names).toContain('A name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet: ssh 9.6 and later, and the 9.5p2 that Windows ships, refuse such a name on their command line, so Add and Check say so before connecting.')
+    const folders = line('A session config\'s remote directory may hold')
+    expect(folders).toContain('for a Windows machine a drive path such as C:\\Users\\me\\My Work')
+    expect(folders).toContain('with a sentence that names it, for example: The remote directory cannot hold & (U+0026).')
+    expect(folders).toContain('A folder of dots alone (. or ..) is now refused')
+  })
+
+  it('says a tab on the usual path names why, in the words the app uses', () => {
+    const l = line('a tab that takes the usual SSH path for any reason now says why in one line above its terminal')
+    expect(l).toContain('This tab took the usual SSH path, not the session helper, because')
+    expect(read('src/shared/remote-machines.ts')).toContain('This tab took the usual SSH path, not the session helper, because ${reason}.')
+  })
+
+  it('has a fix line for a config with no saved password and one for a console host left running', () => {
+    const pw = entry.changes.find((c) => c.description.startsWith('A config with no password saved for it was called unreadable'))!
+    expect(pw.type).toBe('fix')
+    expect(pw.description).toContain('no password is saved for it on this computer and to save one in the config')
+    const host = entry.changes.find((c) => c.description.startsWith('On Windows, the console host (conhost.exe) of a terminal'))!
+    expect(host.type).toBe('fix')
+  })
+
+  it('is plain ASCII, with no em dash', () => {
+    expect(everything).toMatch(/^[\x20-\x7e\n]*$/)
+  })
+})
+
+function read(file: string): string {
+  return readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
+}

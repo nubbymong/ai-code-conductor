@@ -46,10 +46,11 @@ const issue = (start: string): string => paragraphs.find((p) => p.startsWith(sta
 const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!
 
 describe('the 2.1.3-beta.29 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.28', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is in the changelog once, dated, with highlights and warnings, just above beta.28', () => {
+    // It was the top entry when it shipped; beta30-release-copy.test.ts holds the top entry now.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.29')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog.indexOf(previous)).toBe(changelog.indexOf(entry) + 1)
     expect(entry.date).toBe('2026-12-04')
     expect(entry.highlights).toContain('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')
     expect(warnings.at(-1)).toBe('To go back to 2.1.3-beta.28, download its installer from the GitHub releases page and run it over this version.')
@@ -266,12 +267,13 @@ describe('the review round on lane L6', () => {
 
 // The release cut for 2.1.3-beta.29, after lane L6 and step L7.2.
 describe('the 2.1.3-beta.29 release cut', () => {
-  it('is the version package.json and its lockfile carry', () => {
+  it('was the version package.json and its lockfile carried, and the two still agree with the top entry', () => {
+    // 2.1.3-beta.29 when it shipped; from the 2.1.3-beta.30 cut, beta30-release-copy.test.ts pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(pkg.version).toBe(entry.version)
-    expect(lock.version).toBe(entry.version)
-    expect(lock.packages[''].version).toBe(entry.version)
+    expect(pkg.version).toBe(changelog[0].version)
+    expect(lock.version).toBe(pkg.version)
+    expect(lock.packages[''].version).toBe(pkg.version)
   })
 
   // Planning #527, after step L4.10: the launcher's refusal is named at a tab's start, the kept list, a
