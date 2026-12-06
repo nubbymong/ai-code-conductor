@@ -3425,7 +3425,8 @@ jobs:
       # socket and Electron falls back to its basic text store (second
       # dispatch). The unpackaged app reads the leg's helper, its manifest and its own helper
       # (the askpass) beside out/main, where the build step puts them. What it
-      # cannot reach: the Windows app machine (its run waits for lane L6), a
+      # cannot reach: the Windows app machine (the Windows job's windows-x64
+      # entry runs it, from lane L7 part 2e), a
       # packaged app (the release dry run), a real Claude Code turn (the
       # restart check), and a host other than the runner itself.
       - name: Put logind back as the runner had it, for the app machine check (linux-x64 entry)
@@ -4400,7 +4401,9 @@ jobs:
     # (four outer shells on windows-x64, each with E8, E11 and two project
     # tabs, then the accounts of fact F16), the restart check's real Claude
     # Code turns and fact F11, the password check (E10) and fact F10's own
-    # run. Whole jobs so far: 8 min 45 s (x64) and 12 min 5 s (arm64) in run
+    # run; from lane L7 part 2e on windows-x64 also the app's build and the
+    # app machine check (the real app, its minutes in the leg's summary).
+    # Whole jobs before that part: 8 min 45 s (x64) and 12 min 5 s (arm64) in run
     # 47613067048, 15 min 42 s and 15 min 28 s in run 47626235469, 15 min
     # 31 s and 15 min 38 s in run 47631026768; 60 leaves room for a slow
     # runner and ends a hung step within the hour.
@@ -4734,6 +4737,60 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart-git-hidden.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Plan step L7.6's windows-x64 run (lane L7 part 2e): the real app on
+      # this runner as the app machine, built here and run under Playwright's
+      # Electron, the runner its own other machine over its OpenSSH server as
+      # the set-up's standard account (tests/e2e/remote-app-machine.spec.ts:
+      # #519's E1 to E7 through the Machines page and the app's own tabs),
+      # then a saved password (step L7.9), saved through the app's own door
+      # into Electron's storage (DPAPI on Windows) and read back by its next
+      # start, which adds, checks and opens the set-up's password-only port,
+      # each ssh signed in by the app's askpass (its own helper). The build
+      # installs no native module for Electron (the prebuilt node-pty and
+      # better-sqlite3 load under it as they are, as the Snap e2e job builds
+      # the app here). The unpackaged app reads the Windows row (the job's
+      # helper build and node-pty's two console files for x64, with their
+      # manifest from the packaging's own writer, --only-present) and its own
+      # helper beside out/main. PowerShell 7, as for every step after the one
+      # that hid Git for Windows (no bash step after it). What it cannot reach: the
+      # app machine on Windows on Arm (windows-arm64 runs the module checks
+      # only), a packaged app (the release dry run), a real Claude Code turn
+      # (the restart check) and a host other than the runner itself.
+      - name: Build the app, and put the helpers beside it where it reads them (windows-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node node_modules/electron/install.js
+          npm run build
+          $console = Join-Path (Get-ChildItem -Directory -LiteralPath node_modules/node-pty/third_party/conpty | Sort-Object -Property Name | Select-Object -Last 1).FullName 'win10-x64'
+          New-Item -ItemType Directory -Force -Path helper/target/helper-windows-x64/conpty, out/main/helper/target/helper-windows-x64/conpty, out/main/helper/target/helper-manifest, out/main/helper/target/release | Out-Null
+          Copy-Item -LiteralPath helper/target/debug/aicc-helper.exe -Destination helper/target/helper-windows-x64/aicc-helper.exe
+          Copy-Item -LiteralPath "$console/conpty.dll" -Destination helper/target/helper-windows-x64/conpty/conpty.dll
+          Copy-Item -LiteralPath "$console/OpenConsole.exe" -Destination helper/target/helper-windows-x64/conpty/OpenConsole.exe
+          node scripts/write-helper-manifest.mjs --only-present
+          Copy-Item -LiteralPath helper/target/helper-windows-x64/aicc-helper.exe -Destination out/main/helper/target/helper-windows-x64/aicc-helper.exe
+          Copy-Item -LiteralPath helper/target/helper-windows-x64/conpty/conpty.dll -Destination out/main/helper/target/helper-windows-x64/conpty/conpty.dll
+          Copy-Item -LiteralPath helper/target/helper-windows-x64/conpty/OpenConsole.exe -Destination out/main/helper/target/helper-windows-x64/conpty/OpenConsole.exe
+          Copy-Item -LiteralPath helper/target/helper-manifest/manifest.json -Destination out/main/helper/target/helper-manifest/manifest.json
+          Copy-Item -LiteralPath helper/target/debug/aicc-helper.exe -Destination out/main/helper/target/release/aicc-helper.exe
+
+      - name: Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E7 and a saved password)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: npx playwright test tests/e2e/remote-app-machine.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail the app machine check when Playwright retried it, or a test did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/playwright-app.json
+        run: node scripts/ci/playwright-no-retry.mjs $env:REPORT
+
       - name: Keep the sshd log beside the readings
         if: always()
         shell: pwsh
@@ -4794,6 +4851,16 @@ jobs:
           }
           $gh = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden.json'
           if (Test-Path -LiteralPath $gh) { $r = Get-Content -Raw -LiteralPath $gh | ConvertFrom-Json; $lines += "- F10, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
+          # Step L7.6's windows-x64 run: the app check's own report (its verdict is the step after it), and the storage the app used.
+          $app = Join-Path $env:REMOTE_HELPER_OUT 'playwright-app.json'
+          if ($env:REMOTE_HELPER_ROW -ne 'windows-x64') {
+            $lines += '- app machine check (the real app): not on this entry (the windows-x64 entry only)'
+          } elseif (Test-Path -LiteralPath $app) {
+            $v = (Get-Content -Raw -LiteralPath $app | ConvertFrom-Json).stats
+            $lines += "- app machine check (the real app, #519 E1 to E7 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"
+          } else { $lines += '- app machine check (the real app): no report (not run, or it ended before its report was written)' }
+          $sb = Join-Path $env:REMOTE_HELPER_OUT 'app-storage-backend.txt'
+          if (Test-Path -LiteralPath $sb) { $lines += "- the saved password's storage in the app: $(Get-Content -LiteralPath $sb -TotalCount 1)" }
           $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload the two programs and the readings
