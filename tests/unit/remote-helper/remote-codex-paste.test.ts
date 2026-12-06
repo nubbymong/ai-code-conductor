@@ -478,10 +478,11 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(winSsh.windows.every((w) => w)).toBe(true)
     expect(launchOf(holder)).not.toHaveProperty('wayland')
-    // The app's own launch, with the machine's drive paths: the helper by
-    // its path in each hook entry, the store as its hook mode's variable.
+    // The app's own launch, with the machine's drive paths: the CLI by its
+    // record's path, the helper by its path in each hook entry, the store
+    // as its hook mode's variable.
     const launched = holder.launch as { argv: string[]; env: Record<string, string> }
-    expect(launched.argv[0]).toBe(WINDOWS.codex!.path)
+    expect(launched.argv[0]).toBe('C:\\Users\\ops\\.local\\bin\\codex.exe')
     expect(launched.argv.find((a) => a.startsWith('hooks.SessionStart='))).toContain(`command='${WIN_HELPER.split('\\').join('/')} hook',`)
     expect(Object.values(launched.env)).toContain(`${WIN_DEVICE}\\store`)
     expect(JSON.stringify(launched)).not.toContain('/stand-in/')
