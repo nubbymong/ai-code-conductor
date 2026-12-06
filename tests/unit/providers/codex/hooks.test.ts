@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts python (python3 or python, its tomllib reading the hook values as TOML). [CI] [VM] only -- never run on the owner's machine.
 // P3.10 (rows 43, 46, 47, 63): the Codex hooks the app gives a launch, and the
 // per-launch hook file that hands the forwarder the gateway's port and token.
 // Evidence: the P3.10 VM probe of the real 0.153.4 and 0.155.1 TUIs (the P3.1
