@@ -34,16 +34,30 @@ describe('L5\'s hand-off 2: the status line and hook commands take a Windows mac
     expect(claudeRemoteHookLauncher(remoteHelperCommands(WINDOWS, SID))).toBe('git-bash')
     expect(claudeRemoteHookLauncher(remoteHelperCommands(POSIX, SID))).toBe('sh')
     const settings = claudeRemoteSettings(remoteHelperCommands(WINDOWS, SID), []) as { statusLine: { command: string }; hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
+    // Lane L7 part 2b's second fix round (fact F10): a path of letters,
+    // digits and `._/:-` only is not quoted, so PowerShell, which Claude
+    // Code runs them in when Git for Windows is not there, reads it as Git
+    // Bash does (hooks/helper-hook-commands.ts).
     const exe = `${DEVICE_FWD}/helper/${WINDOWS.helper.folder}/aicc-helper.exe`
-    expect(settings.statusLine).toEqual({ type: 'command', command: `'${exe}' status --store '${DEVICE_FWD}/store' --session ${SID}` })
+    expect(settings.statusLine).toEqual({ type: 'command', command: `${exe} status --store ${DEVICE_FWD}/store --session ${SID}` })
     expect(Object.keys(settings.hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
-    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`'${exe}' hook --store '${DEVICE_FWD}/store' --session ${SID}`)
+    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`${exe} hook --store ${DEVICE_FWD}/store --session ${SID}`)
   })
 
-  it('a profile folder with a space, a quote mark and letters outside ASCII is one quoted word', () => {
+  it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, each path from its drive letter', () => {
+    const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 ok' }, SID)
+    const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's profile
+  // folder): a quote mark no longer keeps the Git Bash form alone, which
+  // PowerShell cannot read (fact F10); the mark goes in double quotes, which
+  // both shells read as that one character inside the word.
+  it('a profile folder with a quote mark: the form both shells read, the mark in double quotes', () => {
     const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 o\'k' }, SID)
     const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
-    expect(settings.statusLine.command).toBe(`'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store 'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/store' --session ${SID}`)
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
   })
 
   it('a POSIX machine\'s commands are as before', () => {
@@ -65,7 +79,8 @@ describe('L6.3: the session\'s files on a Windows machine, named as Claude Code 
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
-    expect(settings.statusLine.command.startsWith(`'${DEVICE_FWD}/helper/`)).toBe(true)
+    // From its drive letter, read alike by Git Bash and PowerShell (fact F10).
+    expect(settings.statusLine.command.startsWith(`${DEVICE_FWD}/helper/`)).toBe(true)
     // Without the tools, the settings file alone.
     expect(claudeRemoteLaunch.launch({ ...OPTIONS, tools: false }, WINDOWS, helper, []).args.slice(0, 3)).toEqual(['--settings', `${folder}\\settings.json`, '--effort'])
   })
@@ -190,6 +205,6 @@ describe('a Windows machine whose local application data folder was moved', () =
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor.command).toBe(`${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
-    expect(settings.statusLine.command).toBe(`'${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store '${AT.replace(/\\/g, '/')}/store' --session ${SID}`)
+    expect(settings.statusLine.command).toBe(`${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store ${AT.replace(/\\/g, '/')}/store --session ${SID}`)
   })
 })

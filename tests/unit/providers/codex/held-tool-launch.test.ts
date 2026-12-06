@@ -96,13 +96,18 @@ describe('a held Codex launch in its relay form (2.1.3-beta.11, plan section B2)
     expect(codexHeldToolLaunch(SID, { file: p.cmd, args: p.args, env: p.env }, POSIX_RELAY, 'linux')).toEqual({ args: replaced(p.args, codexRelayEntries(POSIX_RELAY)) })
   })
 
-  it('a path that holds a single quote goes as a TOML basic string, and the input list is never changed', () => {
+  // Lane L7 part 2f: a TOML multi-line literal string, which holds no double
+  // quote (an npm shim's cmd.exe line refuses one); a basic string only for
+  // a path with three single quotes in a row or one at either end.
+  it('a path that holds a single quote goes as a TOML multi-line literal string, and the input list is never changed', () => {
     const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
     const before = [...b.args]
     const relay = { ...WIN_RELAY, helperPath: "C:\\Users\\o'brien\\AppData\\Local\\AI Code Conductor\\helper\\0.1.0-0123456789ab\\aicc-helper.exe" }
     const answer = codexHeldToolLaunch(SID, { file: b.cmd, args: b.args, env: b.env }, relay, 'win32') as { args: string[] }
-    expect(answer.args).toContain(`mcp_servers.conductor.command=${JSON.stringify(relay.helperPath)}`)
+    expect(answer.args).toContain(`mcp_servers.conductor.command='''${relay.helperPath}'''`)
     expect(b.args).toEqual(before)
+    const three = { ...WIN_RELAY, helperPath: "C:\\Users\\o'''b\\aicc-helper.exe" }
+    expect((codexHeldToolLaunch(SID, { file: b.cmd, args: b.args, env: b.env }, three, 'win32') as { args: string[] }).args).toContain(`mcp_servers.conductor.command=${JSON.stringify(three.helperPath)}`)
   })
 
   it('the one-line cmd.exe form (an npm launcher): rewritten only when the quoting rule carries the relay, built by that same rule, and declined otherwise', () => {

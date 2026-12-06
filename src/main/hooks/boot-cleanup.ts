@@ -13,9 +13,11 @@ const SID_FROM_FILENAME = /^settings-([^.]+)\.json$/
 const APP_SESSION_ID = /^[0-9a-f]{24}$/
 
 /** The session helper's hook mode as helperHookCommand (session-hooks-writer.ts)
- *  gives it: the helper copy and its store, each one quoted word, then the id
- *  of the session's holder. */
-const HELPER_HOOK_COMMAND = /^'.+' hook --store '.+' --session ([A-Za-z0-9_-]+)$/
+ *  gives it: the helper copy and its store, each one quoted word, or (lane L7
+ *  part 2b's second fix round, fact F10) on Windows each a drive path read
+ *  alike by Git Bash and PowerShell, then the id of the session's holder. A
+ *  file an earlier build wrote quotes each path whole. */
+const HELPER_HOOK_COMMAND = /^(?:'.+'|[A-Za-z]:\/.+) hook --store (?:'.+'|[A-Za-z]:\/.+) --session ([A-Za-z0-9_-]+)$/
 
 /** The bridge script a local launch's status line runs, in the resources
  *  folder's scripts folder (buildStatuslineSetting, statusline-command.ts). */

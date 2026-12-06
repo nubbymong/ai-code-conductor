@@ -41,9 +41,18 @@
 // a ~/.claude.json whose real path is a plain file with one name the user owns
 // loses its group and other bits (keeping its owner's), with one
 // claude-json-mode line in conductor-shim.log.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import * as nodePath from 'path'
-import { generateRemoteSetupScript, generateWindowsRemoteSetupScript } from '../../../../src/main/providers/claude/ssh-shim'
+
+// The Windows setup bakes the status URL's file path into the status line command only when the
+// conductor MCP server is up (statusPostUrl): a bound port and a session token, as ssh-shim.test.ts mocks them.
+vi.mock('../../../../src/main/conductor-mcp-server', () => ({
+  getConductorMcpPort: () => 19333,
+  mcpSessionToken: () => 'tok-minted-directly',
+  issueMcpSessionToken: (sessionId: string) => `tok-${sessionId}`,
+}))
+
+import { SETUP_SHELL_WORD_JS, WINDOWS_STATUS_WORD_JS, generateRemoteSetupScript, generateWindowsRemoteSetupScript, posixStatusLineCommandJs } from '../../../../src/main/providers/claude/ssh-shim'
 
 const NONCE = 'userSettingsNonce1'
 const SID = 'sid-us'
@@ -980,5 +989,142 @@ describe('~/.claude.json on a POSIX host is made owner-only on every connect', (
     expect(r.chmods.filter((x) => x.path === wcj)).toEqual([])
     expect(r.modes.get(wcj)).toBe(0o666)
     expect(w.script()).not.toContain('claude-json-mode')
+  })
+})
+
+// Lane L7 part 2g (item B: every place the remote home folder, which an
+// account's name gives, is written into a shell line), and its fix round: the
+// status line command the real generated setup writes, for a home whose name
+// holds a space, an apostrophe and what a shell acts on. On a POSIX host the
+// shim's path stays bare when it is made of [A-Za-z0-9_./-] (the bytes it
+// always had) and is one single-quoted word otherwise (before part 2g it went
+// bare, and a space split it). On a Windows host each path is a word both Git
+// Bash and PowerShell read alike (WINDOWS_STATUS_WORD_JS): JSON-quoted as it
+// always was unless the path holds what acts inside double quotes (`$`, a
+// backtick, a curly double quote), then single-quoted, and none when it also
+// holds a quote mark PowerShell reads as a single quote; a home with no word
+// gets no status line, with a line in the shim's log.
+describe('the status line command and the remote home (lane L7 part 2g)', () => {
+  const statusOf = (f: Flavour, r: Run): string | undefined => (JSON.parse(r.files.get(f.path.join(f.home, '.claude', `settings-${SID}.json`))!.toString('utf8')) as { statusLine?: { command?: string } }).statusLine?.command
+  /** A POSIX path as the status line writes it: bare when plain, else one single-quoted word. */
+  const word = (p: string): string => (/^\/[A-Za-z0-9_./-]*$/.test(p) ? p : `'${p.split("'").join("'\\''")}'`)
+
+  it.each(['/home/remote-user', '/home/dev_1.2-x', "/home/Zo\u00eb O'Brien", '/home/a $b `c` & d; (e) "f" \\g', '/home/a b'])('a POSIX host, home %j: the shim\'s path is one word, bare only when plain', (home) => {
+    const f: Flavour = { ...FLAVOURS[0], home }
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBe(`CLAUDE_MULTI_SESSION_ID=${SID} CCC_TMUX_BIN= node ${word(`${home}/.claude/conductor-ssh-statusline.js`)}`)
+    expect(r.printed).toContain(`setup ok ${NONCE} `)
+  })
+
+  it('a POSIX host: a plain home writes the bytes it always did, with no quote in the command', () => {
+    const f: Flavour = { ...FLAVOURS[0], home: '/home/remote-user' }
+    expect(statusOf(f, runSetup(f, { files: new Map() }))).toBe(`CLAUDE_MULTI_SESSION_ID=${SID} CCC_TMUX_BIN= node /home/remote-user/.claude/conductor-ssh-statusline.js`)
+  })
+
+  it('a POSIX host: the URL file\'s path is a word too (the expression the script holds), bare when plain', () => {
+    const command = new Function('tmuxPath', 'urlPath', 'shimPath', `${SETUP_SHELL_WORD_JS};return ${posixStatusLineCommandJs('s1', true)}`) as (t: string, u: string, s: string) => string
+    const home = "/home/Zo\u00eb O'Brien $x"
+    expect(command('/usr/bin/tmux', `${home}/.claude/ccc-status-s1.url`, `${home}/.claude/conductor-ssh-statusline.js`))
+      .toBe(`CLAUDE_MULTI_SESSION_ID=s1 CCC_TMUX_BIN=/usr/bin/tmux CCC_STATUS_URL_FILE=${word(`${home}/.claude/ccc-status-s1.url`)} node ${word(`${home}/.claude/conductor-ssh-statusline.js`)}`)
+    expect(command('', '/home/u/.claude/ccc-status-s1.url', '/home/u/.claude/conductor-ssh-statusline.js'))
+      .toBe('CLAUDE_MULTI_SESSION_ID=s1 CCC_TMUX_BIN= CCC_STATUS_URL_FILE=/home/u/.claude/ccc-status-s1.url node /home/u/.claude/conductor-ssh-statusline.js')
+    expect(generateRemoteSetupScript(SID, null, { includeConductorMcp: false }, NONCE, '~')).toContain(`command:${posixStatusLineCommandJs(SID, false)}`)
+  })
+
+  const winFlavour = (home: string, opts: Parameters<typeof generateWindowsRemoteSetupScript>[1] = { includeConductorMcp: false }): Flavour => ({ ...FLAVOURS[1], home, script: () => generateWindowsRemoteSetupScript(SID, opts, NONCE) })
+  const shimOf = (home: string): string => `${home}\\.claude\\conductor-ssh-statusline.js`
+  const urlOf = (home: string): string => `${home}\\.claude\\ccc-status-${SID}.url`
+
+  // What neither shell acts on inside double quotes: the form the command always had, a legal home's whole.
+  it.each([
+    'C:\\Users\\remote-user', "C:\\Users\\Zo\u00eb O'Brien", 'C:\\Users\\aicc sp', 'C:\\Users\\Jean-Luc_2.0~x',
+    'C:\\Users\\R&D', 'C:\\Users\\Dev (Admin)', 'C:\\Users\\a%b%', 'C:\\Users\\a\u2019b', 'C:\\Users\\a!b', 'C:\\Users\\a^b#c{d}@e,f;g=h+i', 'C:\\Users\\[x]', 'C:\\Users\\a\u2018b\u201bc',
+  ])('a Windows host, home %j: the status line is written, JSON-quoted as it always was', (home) => {
+    const f = winFlavour(home)
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBe(`node ${JSON.stringify(shimOf(home))} ${SID}`)
+    expect(r.traces.join('')).not.toContain('status-path-refused')
+  })
+
+  // What acts inside double quotes ($, a backtick, a curly double quote): one single-quoted word, its backslashes as they are.
+  it.each(['C:\\Users\\dev$', 'C:\\Users\\a$b', 'C:\\Users\\a`b', 'C:\\Users\\a\u201cb', 'C:\\Users\\a\u201eb', 'C:\\Users\\a$ b & (c) %d%'])('a Windows host, home %j: the status line is written, one single-quoted word', (home) => {
+    const f = winFlavour(home)
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBe(`node '${shimOf(home)}' ${SID}`)
+    expect(r.traces.join('')).not.toContain('status-path-refused')
+  })
+
+  // Both a thing that acts inside double quotes and a quote mark PowerShell reads as a single quote, or a character no name holds.
+  it.each(["C:\\Users\\a$b'c", 'C:\\Users\\a`b\u2019c', 'C:\\Users\\a$\u2018b', 'C:\\Users\\a\u201cb\u201bc', 'C:\\Users\\a"b', 'C:\\Users\\a\u2028b', 'C:\\Users\\a\u0001b', 'C:\\Users\\a\u0085b'])('a Windows host, home %j: no status line, and the shim\'s log says why', (home) => {
+    const f = winFlavour(home)
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBeUndefined()
+    expect(r.traces.join('')).toContain(`status-path-refused sid=${SID}`)
+    expect(r.printed).toContain(`setup ok ${NONCE} `)
+  })
+
+  it('a Windows host with the status URL: the URL file\'s path is a word the same way, as the third argument', () => {
+    const tunnel = { remoteMcpPort: 45111, includeConductorMcp: true }
+    for (const [home, quote] of [['C:\\Users\\R&D', (p: string) => JSON.stringify(p)], ['C:\\Users\\dev$', (p: string) => `'${p}'`]] as const) {
+      const f = winFlavour(home, tunnel)
+      const r = runSetup(f, { files: new Map() })
+      expect(statusOf(f, r), home).toBe(`node ${quote(shimOf(home))} ${SID} ${quote(urlOf(home))}`)
+      expect(r.traces.join('')).not.toContain('status-path-refused')
+    }
+    const f = winFlavour("C:\\Users\\a$b'c", tunnel)
+    const r = runSetup(f, { files: new Map() })
+    expect(statusOf(f, r)).toBeUndefined()
+    expect(r.traces.join('')).toContain(`status-path-refused sid=${SID}`)
+  })
+
+  it('a Windows host that asked for no status line: none is written, and no refusal of one is logged, whatever the home', () => {
+    for (const home of ['C:\\Users\\remote-user', "C:\\Users\\a$b'c", 'C:\\Users\\a"b']) {
+      const f = winFlavour(home, { includeConductorMcp: false, includeStatusLine: false })
+      const r = runSetup(f, { files: new Map() })
+      expect(statusOf(f, r), home).toBeUndefined()
+      expect(r.traces.join(''), home).not.toContain('status-path-refused')
+      expect(r.printed).toContain(`setup ok ${NONCE} `)
+    }
+  })
+
+  // Every character of the BMP up to the CJK block as the one odd one in the home, against a model of what each shell reads.
+  it('the Windows paths\' word: each character is given the form the shells read back whole, or none', () => {
+    const stW = new Function(`${WINDOWS_STATUS_WORD_JS};return stW`)() as (p: string) => string | null
+    const NO_NAME = (c: number): boolean => c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029 || c === 0x22
+    const ACTS = (c: number): boolean => c === 0x24 || c === 0x60 || (c >= 0x201c && c <= 0x201e)
+    /** Git Bash inside double quotes: a backslash before a backslash, `$`, a backtick or a double quote is dropped; `$` and a backtick act; the quote ends the word. */
+    const bashReads = (w: string): string | null => {
+      const inner = w.slice(1, -1)
+      let out = ''
+      for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i]
+        if (ch === '$' || ch === '`' || ch === '"') return null
+        if (ch === '\\' && '\\$`"'.includes(inner[i + 1] ?? '')) { out += inner[i + 1]; i++; continue }
+        out += ch
+      }
+      return out
+    }
+    /** PowerShell inside double quotes: a backslash is itself; `$`, a backtick and the curly double quotes act; so does the quote. */
+    const psReads = (w: string): string | null => {
+      const inner = w.slice(1, -1)
+      return /[$`"\u201c-\u201e]/.test(inner) ? null : inner
+    }
+    for (let c = 0; c < 0x3100; c++) {
+      if (c >= 0xd800 && c <= 0xdfff) continue
+      const p = `C:\\Users\\a${String.fromCharCode(c)}b\\.claude\\x.js`
+      const w = stW(p)
+      const why = `U+${c.toString(16)}`
+      if (NO_NAME(c)) { expect(w, why).toBeNull(); continue }
+      if (ACTS(c)) {
+        expect(w, why).toBe(`'${p}'`)
+        continue
+      }
+      expect(w, why).toBe(JSON.stringify(p))
+      expect(bashReads(w!), `${why} under Git Bash`).toBe(p)
+      // PowerShell reads a doubled backslash as two: Windows takes `C:\\Users\\x` as `C:\Users\x`.
+      expect(psReads(w!), `${why} under PowerShell`).toBe(p.replace(/\\/g, '\\\\'))
+    }
+    // A path with both an acting character and a PowerShell single quote mark has no word.
+    for (const acts of ['$', '`', '\u201c']) for (const mark of ["'", '\u2018', '\u2019', '\u201a', '\u201b']) expect(stW(`C:\\Users\\a${acts}b${mark}c`), `${acts} ${mark}`).toBeNull()
   })
 })

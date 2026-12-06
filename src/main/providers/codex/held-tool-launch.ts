@@ -22,8 +22,10 @@
  * (codexCmdExeTarget): the relay's arguments are put on such a line only when
  * that rule takes them, and the launch keeps its loopback route otherwise.
  * The rule is not widened for it. The values are TOML, as Codex reads a `-c`
- * value: a literal string in single quotes, or a basic string in double quotes
- * for a path that holds a single quote (which cmd.exe's rule then refuses).
+ * value: a literal string in single quotes, or for a path that holds a single
+ * quote a multi-line literal string in three (lane L7 part 2f), or a basic
+ * string in double quotes for one that holds three in a row or one at either
+ * end (which cmd.exe's rule then refuses).
  *
  * Pure: it reads nothing and writes nothing.
  */

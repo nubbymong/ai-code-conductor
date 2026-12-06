@@ -29,6 +29,19 @@
 #                           the same way, then renamed to an ASCII name: the
 #                           profile folder keeps its first name, so host paths
 #                           outside ASCII are proved apart from the name.
+#        apostrophe-name    a name with a space and an apostrophe (lane L7 part
+#                           2f, the owner's rule of 6 Dec 2026: Sean O'Brien).
+#                           Its profile made first and its key in it, as the
+#                           space-name one's. The ssh on the runner refuses
+#                           such a name on its command line (valid_ruser), so
+#                           the live file signs in by an ssh config file's
+#                           User, and the app says why it cannot reach it.
+#        apostrophe-profile made under a name with a space and an apostrophe,
+#                           its profile made, then renamed to a name with a
+#                           space only, which ssh's command line takes: its
+#                           profile folder keeps the apostrophe, so the
+#                           helper's path, the hooks and the session folder
+#                           holding one are proved through the app's own ssh.
 #      and the runner's own account as the administrator case, through the
 #      shared administrators key file and its strict access list (F18).
 #   3. sshd's config, written here: 127.0.0.1 only, key sign-in on port 22,
@@ -209,8 +222,15 @@ $Names = [ordered]@{
   'non-ascii-name'    = 'aicc-' + $E + 'l' + $E + 've'
   'space-name'        = 'aicc sp'
   'non-ascii-profile' = 'aicc-pr' + $O + 'f'
+  'apostrophe-name'   = "aicc O'Brien"
+  'apostrophe-profile' = "aicc D'Arcy"
 }
 $Renamed = 'aicc-prof'
+# Lane L7 part 2f: the apostrophe-profile account's name after its rename.
+$RenamedApostrophe = 'aicc darcy'
+# The accounts whose key goes into their profile: a Match User rule cannot
+# name a name with a space.
+$ProfileKeyRoles = @('space-name', 'apostrophe-name', 'apostrophe-profile')
 
 function New-Password {
   $b = New-Object byte[] 24
@@ -291,27 +311,42 @@ Rename-LocalUser -Name $np.user -NewName $Renamed
 $np.firstName = $np.user
 $np.user = $Renamed
 
-# The name with a space: its profile made, its key in the profile.
-$sp = $Accounts | Where-Object { $_.role -eq 'space-name' }
-$sp.profileFolder = New-ProfileOrNote $sp
-if ($sp.profileFolder) {
-  $sp.profileMadeBy = 'a process started as the account'
-  $spSsh = Join-Path $sp.profileFolder '.ssh'
-  $null = New-Item -ItemType Directory -Force -Path $spSsh
-  $spKeys = Join-Path $spSsh 'authorized_keys'
-  [IO.File]::WriteAllText($spKeys, [IO.File]::ReadAllText($sp.key + '.pub'), $Utf8)
-  Set-StrictAccess $spKeys @("$($sp.sid):R", "${SidSystem}:F", "${SidAdmins}:F")
-  $sp.keyPlace = 'the profile, .ssh\authorized_keys'
-} else {
-  # No profile to put the key in: the facts put it there after a password
-  # sign-in has made the profile.
-  $sp.profileMadeBy = 'none: the process started as the account was refused'
-  $sp.keyPlace = 'none yet'
+# Lane L7 part 2f: the apostrophe-profile account, its profile made under
+# its first name (a space and an apostrophe), then renamed to a name with a
+# space only; the folder keeps the first name.
+$ap = $Accounts | Where-Object { $_.role -eq 'apostrophe-profile' }
+$ap.profileFolder = New-ProfileOrNote $ap
+$ap.profileMadeBy = if ($ap.profileFolder) { 'a process started as the account, before the rename' } else { 'none: the process started as the account was refused' }
+Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe
+$ap.firstName = $ap.user
+$ap.user = $RenamedApostrophe
+
+# The names with a space (space-name, and lane L7 part 2f's two apostrophe
+# accounts): each profile made (apostrophe-profile's before its rename), its
+# key in the profile.
+foreach ($sp in @($Accounts | Where-Object { $ProfileKeyRoles -contains $_.role })) {
+  if (-not $sp.profileMadeBy) {
+    $sp.profileFolder = New-ProfileOrNote $sp
+    if ($sp.profileFolder) { $sp.profileMadeBy = 'a process started as the account' }
+  }
+  if ($sp.profileFolder) {
+    $spSsh = Join-Path $sp.profileFolder '.ssh'
+    $null = New-Item -ItemType Directory -Force -Path $spSsh
+    $spKeys = Join-Path $spSsh 'authorized_keys'
+    [IO.File]::WriteAllText($spKeys, [IO.File]::ReadAllText($sp.key + '.pub'), $Utf8)
+    Set-StrictAccess $spKeys @("$($sp.sid):R", "${SidSystem}:F", "${SidAdmins}:F")
+    $sp.keyPlace = 'the profile, .ssh\authorized_keys'
+  } else {
+    # No profile to put the key in: the facts put it there after a password
+    # sign-in has made the profile.
+    if (-not $sp.profileMadeBy) { $sp.profileMadeBy = 'none: the process started as the account was refused' }
+    $sp.keyPlace = 'none yet'
+  }
 }
 
 # The others: a file per account under the ssh data folder, named by a Match
 # User rule, so no profile has to exist before the first sign-in.
-foreach ($a in @($Accounts | Where-Object { $_.role -ne 'space-name' })) {
+foreach ($a in @($Accounts | Where-Object { $ProfileKeyRoles -notcontains $_.role })) {
   $f = Join-Path $UserKeys $a.user
   [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($a.key + '.pub'), $Utf8)
   Set-StrictAccess $f @("$($a.sid):R", "${SidSystem}:F", "${SidAdmins}:F")

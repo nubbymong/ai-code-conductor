@@ -373,20 +373,63 @@ describe('SessionDialog validation gates (#188)', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
-  it('rejects an SSH remote directory with a space (would crash main at spawn)', () => {
-    const onConfirm = vi.fn()
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026): the dialog asks the spawn
+  // door's own folder rule (shared/remote-names.ts), so a space and an
+  // apostrophe save. Lane L7 part 2g (the orchestrator's decision of 6 Dec
+  // 2026): that rule takes letters, digits, spaces, an apostrophe and
+  // . _ - ~ / only (on a config named Windows also \ and a drive), and the
+  // dialog says the door's own sentence, which names the refused character.
+  const renderFolder = (remotePath: string, onConfirm: ReturnType<typeof vi.fn>, remoteOs?: 'windows'): void => {
     act(() => {
       root.render(React.createElement(SessionDialog, {
+        // A new dialog per folder (the dialog keeps its fields while it is open).
+        key: `${remotePath}|${remoteOs ?? ''}`,
         initial: {
           id: 'r', provider: 'claude', sessionType: 'ssh', label: 'x', workingDirectory: '/srv/my project',
-          sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath: '/srv/my project' },
+          sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath, ...(remoteOs ? { remoteOs } : {}) },
         },
         onConfirm, onCancel: vi.fn(),
       }))
     })
+  }
+
+  it.each([
+    ['/srv/my\nproject', 'a line end (U+000A)', undefined], ['/srv/a&b', '& (U+0026)', undefined], ['~/$HOME', '$ (U+0024)', undefined], ['~/`x`', '` (U+0060)', undefined],
+    ['C:/Users/a;b', '; (U+003B)', 'windows'], ['C:/Users/%PATH%', '% (U+0025)', 'windows'], ['/srv/C:/x', ': (U+003A)', undefined], ['/srv/a\\b', '\\ (U+005C)', undefined],
+  ] as const)('refuses the SSH remote directory %j, naming the character in the door\'s sentence', (remotePath, words, remoteOs) => {
+    const refused = vi.fn()
+    renderFolder(remotePath, refused, remoteOs)
     expect(saveBtn().disabled).toBe(true)
-    expect(container.textContent).toContain('Remote directory can only use')
+    expect(container.textContent).toContain(`The remote directory cannot hold ${words}: it takes letters, digits, spaces, an apostrophe`)
     submit(container)
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(refused).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["/srv/Sean's project", undefined], ["~/Zo\u00eb O'Brien/\u65e5\u672c", undefined], ["C:\\Users\\Sean O'Brien\\My Work", 'windows'], ['C:/Users/aicc sp/My Work', 'windows'],
+  ] as const)('takes the SSH remote directory %j', (remotePath, remoteOs) => {
+    const taken = vi.fn()
+    renderFolder(remotePath, taken, remoteOs)
+    expect(container.textContent).not.toContain('The remote directory')
+    expect(saveBtn().disabled).toBe(false)
+    submit(container)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe(remotePath)
+  })
+
+  // Lane L7 part 2g's fix round (the independent review's NIT 7): the dialog trims the folder it
+  // saves, as it trims every field (host, user, command), so a space pasted at either end is not
+  // saved and the door never meets one from the dialog; the door (and the mirrors) still refuse a
+  // folder with a space at either end that reaches them another way (remote-folder-gates.test.ts).
+  // Refusing it in the dialog instead would flash the sentence at every word break typed in
+  // "My Work" ("My " is a folder with a trailing space), as the footer validates on every keystroke.
+  it.each([[' ~/My Work', '~/My Work'], ['/srv/app ', '/srv/app'], ['  ~/Zo\u00eb O\'Brien  ', "~/Zo\u00eb O'Brien"]])('takes the SSH remote directory %j and saves it trimmed, as %j', (typed, saved) => {
+    const taken = vi.fn()
+    renderFolder(typed, taken)
+    expect(container.textContent).not.toContain('The remote directory')
+    expect(saveBtn().disabled).toBe(false)
+    submit(container)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe(saved)
   })
 })

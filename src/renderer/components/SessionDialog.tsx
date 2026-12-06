@@ -14,6 +14,7 @@ import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
+import { remoteFolderRefusal } from '../../shared/remote-names'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -428,10 +429,13 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     }
     return p.startsWith('/')  // POSIX absolute
   }
-  // Mirror ssh-shim.ts SAFE_REMOTE_PATH_RE: main THROWS on a bad remote path
-  // (inside a setTimeout → crashes the main process), so a freely-typed space or
-  // shell char must be caught here, not just at spawn (adversarial review, #188).
-  const safeRemotePath = (p: string) => /^[~A-Za-z0-9_./-]+$/.test(p)
+  // The spawn door's own rule (shared/remote-names.ts remoteFolderProblem), so
+  // a folder Save takes is one the door takes, refused in the door's own
+  // sentence, which names the character. 2.1.3-beta.30 (lane L7 part 2g, the
+  // orchestrator's decision of 6 Dec 2026): letters of any script, digits,
+  // spaces, an apostrophe and . _ - ~ /, and on a machine the config names
+  // Windows \ and a drive letter with its colon at the start; nothing else.
+  const remotePathProblem = (p: string): string | null => remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === 'windows')
 
   // The footer's validation slot: names the next step in a fixed order instead
   // of letting Save silently no-op (the old dialog's worst habit).
@@ -482,7 +486,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       return 'Working directory must be a full path (e.g. C:\\projects\\app)'
     }
     if (sessionType === 'ssh' && !sshHost.trim()) return 'Add a host to save'
-    if (sessionType === 'ssh' && sshRemotePath.trim() && !safeRemotePath(sshRemotePath.trim())) return 'Remote directory can only use letters, numbers and _ . / - ~'
+    if (sessionType === 'ssh' && sshRemotePath.trim() && remotePathProblem(sshRemotePath.trim())) return remotePathProblem(sshRemotePath.trim())
     if (sessionType === 'ssh' && runtimeType === 'container') {
       const name = rtContainer.trim()
       if (!name) return 'Name the container to save'

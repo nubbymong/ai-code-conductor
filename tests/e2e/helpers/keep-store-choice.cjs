@@ -2,6 +2,9 @@
 /**
  * Test-only, for the app machine check's saved password on Linux and macOS
  * (tests/e2e/remote-app-machine.spec.ts; plan 2.1.3-beta.30, step L7.9).
+ * The spec's relaunch loads it on Windows too (lane L7 part 2e), where the
+ * one switch it takes away, --password-store, is one Windows ignores: there
+ * it changes nothing of the storage, which is DPAPI's.
  *
  * Playwright's Electron loader (playwright-core lib/server/electron/loader.js)
  * appends Chromium's automation switches to every app it launches, and among

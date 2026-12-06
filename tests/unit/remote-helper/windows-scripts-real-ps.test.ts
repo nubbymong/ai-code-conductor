@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts the real powershell.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
+// HOST QUARANTINE: starts the real powershell.exe, pwsh.exe, Git for Windows' bash.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
 /**
  * Lane L8 part 1's fix round (review MINOR 3): the Windows table's scripts
  * that this lane wrote or changed (`files`, `cliread`, and the loaded `reads`
@@ -33,6 +33,8 @@ import {
   windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
+import { helperHookCommand, helperHookCommandForPowerShell, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
+import { WINDOWS_STATUS_WORD_JS, generateWindowsRemoteSetupScript } from '../../../src/main/providers/claude/ssh-shim'
 
 const WIN = process.platform === 'win32'
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -263,6 +265,41 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       const bad = await ps('reads', exec.values, other.stdin)
       expect(results(bad, b), said(bad)).toEqual(['end refused bad-text'])
       expect(statusOf(bad, b), said(bad)).toBe(0)
+    }, 120_000)
+
+    it('a session folder on a share, with and without a trailing backslash, reads no cwd or checkout file; the home reads still run (lane L7 part 2b, from L8 part 1)', async () => {
+      const lines = (folder: string): string => [folder, 'home AppData', 'cwd .claude/settings.local.json', 'checkout .claude/settings.json', `home ${homeName}/none.json`, ''].join('\n')
+      // A share that is not there. These two rows prove only that the reads
+      // end with no error and status 0: with no such share, a read that did
+      // look at it would find nothing either (lane L7 part 2b's fix round,
+      // review NIT 10). That a share's files are not read is proved by the
+      // machine's own administrative share below, whose files are there.
+      for (const share of ['\\\\server\\share\\proj', '\\\\server\\share\\proj\\']) {
+        const n = nonce()
+        const r = await loaded('reads', n, lines(share))
+        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', 'end ok'])
+        expect(statusOf(r, n), said(r)).toBe(0)
+      }
+      // The machine's own administrative share of this test's project
+      // folder, which holds the files the drive paths read (the first
+      // test): this process reads one through the share, the script reads
+      // neither.
+      const onShare = (p: string): string => {
+        const d = /^([A-Za-z]):\\(.*)$/.exec(p)
+        if (!d) throw new Error(`not a drive path: ${p}`)
+        return `\\\\localhost\\${d[1]}$\\${d[2]}`
+      }
+      const viaShare = onShare(proj)
+      expect(fs.readFileSync(path.join(viaShare, '.claude', 'settings.local.json'), 'utf8')).toBe('{"local":true}\n')
+      for (const share of [viaShare, `${viaShare}\\`]) {
+        const n = nonce()
+        const r = await loaded('reads', n, lines(share))
+        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', 'end ok'])
+        expect(statusOf(r, n), said(r)).toBe(0)
+      }
+      const c = nonce()
+      const checkout = await loaded('reads', c, [onShare(path.join(repo, 'sub')), 'checkout .claude/settings.json', ''].join('\n'))
+      expect(results(checkout, c), said(checkout)).toEqual(['end ok'])
     }, 120_000)
   })
 
@@ -565,4 +602,247 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       }
     }, 120_000)
   })
+})
+
+// ── the session helper's hook and status commands (lane L7 part 2b's second fix round, fact F10) ──
+/**
+ * Claude Code on Windows runs a hook and its status line in PowerShell when
+ * Git for Windows is not there, and in Git Bash when it is (its hooks
+ * reference; fact F10, run 47622189604: "SessionStart:startup hook failed"
+ * with a ParserError, the command a quoted path and its arguments). The
+ * commands the app writes for the Git Bash launcher
+ * (hooks/helper-hook-commands.ts) are run here by each shell, started as a
+ * hook launcher starts one (an argument list, the payload on standard
+ * input): Windows PowerShell, PowerShell 7 and Git for Windows' bash. The
+ * helper is a copy of this Node named aicc-helper.exe in a folder whose name
+ * holds what a Windows user name may hold that either shell reads (a space,
+ * letters outside ASCII, $ % & ^ ( ) { } @ # ` ~ !); the mode word is the
+ * name of a script in the working folder, which this Node runs in its place
+ * and which says what it was given. A control row runs the PowerShell call
+ * operator's own form, so a shell that does not pass standard input on is
+ * told apart from a command it does not read.
+ */
+describe.skipIf(!WIN)('the session helper\'s hook and status commands under PowerShell and Git Bash (fact F10)', () => {
+  const SID = `ag${randomBytes(15).toString('hex')}`
+  const PAYLOAD = JSON.stringify({ hook_event_name: 'Stop', session_id: 'payload-session', cwd: 'C:\\work' })
+  let root = ''
+  let exe = ''
+  let store = ''
+  // Lane L7 part 2f: a second copy in a folder whose name holds an apostrophe and a curly one.
+  let exe2 = ''
+  let store2 = ''
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
+  const PWSH = path.join(programFiles, 'PowerShell', '7', 'pwsh.exe')
+  const GIT_BASH = path.join(programFiles, 'Git', 'bin', 'bash.exe')
+
+  beforeAll(() => {
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-hookps-')))
+    const weird = path.join(root, 'Zoë Brien $HOME %PATH% & ^z (1) {2} @a #b `c ~d !e', 'helper')
+    exe = path.join(weird, 'aicc-helper.exe')
+    store = path.join(weird, 'store')
+    fs.mkdirSync(store, { recursive: true })
+    fs.copyFileSync(process.execPath, exe)
+    const apostrophe = path.join(root, "Sean O'Brien Zo\u00eb \u2019s $HOME %PATH% & (1)", 'helper')
+    exe2 = path.join(apostrophe, 'aicc-helper.exe')
+    store2 = path.join(apostrophe, 'store')
+    fs.mkdirSync(store2, { recursive: true })
+    fs.copyFileSync(process.execPath, exe2)
+    const says = "let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { input += c }); process.stdin.on('end', () => { process.stdout.write(JSON.stringify({ program: process.execPath, mode: require('path').basename(process.argv[1]), words: process.argv.slice(2), input })) })\n"
+    write(path.join(root, 'hook'), says)
+    write(path.join(root, 'status'), says)
+    write(path.join(root, 'package.json'), '{"type":"commonjs"}\n')
+  })
+
+  afterAll(() => {
+    // Run 47633141639 (windows-2025): the copy of Node the shells ran was
+    // not yet let go of when this ran (EPERM on the folder); rmSync tries
+    // again, as the Git Bash file beside this one does.
+    if (root && path.basename(root).startsWith('aicc-hookps-')) fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+  })
+
+  /** One shell's run of `command`, the payload on its standard input. */
+  function run(shell: string, command: string): { code: number | null; got: { program?: string; mode?: string; words?: string[]; input?: string } | null; said: string } {
+    const args = /bash\.exe$/i.test(shell) ? ['-c', command] : ['-NoProfile', '-NonInteractive', '-Command', command]
+    const r = spawnSync(shell, args, { cwd: root, input: PAYLOAD, encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+    let got: { program?: string; mode?: string; words?: string[]; input?: string } | null = null
+    try { got = JSON.parse(r.stdout) } catch { got = null }
+    return { code: r.status, got, said: `${path.basename(shell)} exit ${r.status} ${String(r.error ?? '')}\n--- command\n${command}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}` }
+  }
+
+  const shells = (): string[] => [POWERSHELL, PWSH, GIT_BASH]
+
+  it('each shell is on this runner', () => {
+    for (const s of shells()) expect(fs.existsSync(s), s).toBe(true)
+  })
+
+  for (const mode of ['hook', 'status'] as const) {
+    it(`the ${mode} mode's command: each shell runs the helper with exactly ${mode} --store <store> --session <sid>, the payload on its standard input`, () => {
+      const target: HelperHookTarget = { helperPath: exe, store, sid: SID, launcher: 'git-bash' }
+      const command = mode === 'hook' ? helperHookCommand(target) : helperStatusCommand(target)
+      expect(command).not.toBeNull()
+      for (const shell of shells()) {
+        const r = run(shell, command!)
+        expect(r.code, r.said).toBe(0)
+        expect(r.got?.mode, r.said).toBe(mode)
+        expect(r.got?.words, r.said).toEqual(['--store', store.replace(/\\/g, '/'), '--session', SID])
+        expect(r.got?.input, r.said).toBe(PAYLOAD)
+        expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe).toLowerCase())
+      }
+    }, 180_000)
+  }
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name works end to end; Sean O'Brien's profile folder): a helper
+  // in a folder whose name holds an apostrophe and a curly one. Claude Code's
+  // form gives each mark in double quotes, which Git Bash (started as Claude
+  // Code starts it, the command one argument Node quotes) and each PowerShell
+  // read alike; before, such a path kept the Git Bash form alone, a
+  // ParserError in PowerShell. The second CLI's form escapes each mark with a backtick
+  // (no double quote, for its cmd.exe line and TOML), for PowerShell alone.
+  for (const mode of ['hook', 'status'] as const) {
+    it(`an apostrophe in the helper's folder (lane L7 part 2f), the ${mode} mode's command: each shell runs the helper with exactly ${mode} --store <store> --session <sid>`, () => {
+      const target: HelperHookTarget = { helperPath: exe2, store: store2, sid: SID, launcher: 'git-bash' }
+      const command = mode === 'hook' ? helperHookCommand(target) : helperStatusCommand(target)
+      expect(command).toContain(`"'"`)
+      expect(command).toMatch(/^[A-Za-z]:\//)
+      for (const shell of shells()) {
+        const r = run(shell, command!)
+        expect(r.code, r.said).toBe(0)
+        expect(r.got?.mode, r.said).toBe(mode)
+        expect(r.got?.words, r.said).toEqual(['--store', store2.replace(/\\/g, '/'), '--session', SID])
+        expect(r.got?.input, r.said).toBe(PAYLOAD)
+        expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe2).toLowerCase())
+      }
+    }, 180_000)
+  }
+
+  it('an apostrophe in the helper\'s folder (lane L7 part 2f): the second CLI\'s PowerShell form runs the helper with exactly hook under each PowerShell, and holds no double quote', () => {
+    const command = helperHookCommandForPowerShell(exe2)!
+    expect(command).not.toBeNull()
+    expect(command).not.toContain('"')
+    for (const shell of [POWERSHELL, PWSH]) {
+      const r = run(shell, command)
+      expect(r.code, r.said).toBe(0)
+      expect(r.got?.mode, r.said).toBe('hook')
+      expect(r.got?.words, r.said).toEqual([])
+      expect(r.got?.input, r.said).toBe(PAYLOAD)
+      expect(path.resolve(r.got?.program ?? '').toLowerCase(), r.said).toBe(path.resolve(exe2).toLowerCase())
+    }
+  }, 120_000)
+
+  it('the control: PowerShell\'s call operator form passes the payload on to the program', () => {
+    const q = (s: string): string => `'${s.replace(/'/g, "''")}'`
+    const command = `& ${q(exe)} hook --store ${q(store)} --session ${SID}`
+    for (const shell of [POWERSHELL, PWSH]) {
+      const r = run(shell, command)
+      expect(r.code, r.said).toBe(0)
+      expect([r.got?.mode, r.got?.input], r.said).toEqual(['hook', PAYLOAD])
+    }
+  }, 120_000)
+})
+
+// Lane L7 part 2g's fix round (the independent review's MINOR 3): the usual
+// SSH path's Windows status line command, which Claude Code runs in Git Bash,
+// or in PowerShell when Git for Windows is not there (the F10 facts above).
+// The real generated setup script is run as the account whose profile folder
+// is named by the home, and the command it writes into the session's settings
+// is run in each shell with a stand-in `node` on the PATH, whose shim (the
+// file at the shim's path) says what it was given. The homes: names a legal
+// Windows account holds, with what shells act on outside quotes (& ( ) % ! ^
+// # { } @ , ; = +), an apostrophe and a curly one (inside double quotes, as
+// the command has always been written) and a dollar sign, a backtick and a
+// curly double quote (one single-quoted word); a home with both a dollar sign
+// and an apostrophe gets no status line. Windows only; CI Windows legs.
+describe.skipIf(!WIN)('the usual SSH path\'s Windows status line command under PowerShell and Git Bash (lane L7 part 2g fix round)', () => {
+  const SID = `st${randomBytes(15).toString('hex')}`
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
+  const PWSH_EXE = path.join(programFiles, 'PowerShell', '7', 'pwsh.exe')
+  const BASH_EXE = path.join(programFiles, 'Git', 'bin', 'bash.exe')
+  let root = ''
+  let bin = ''
+
+  beforeAll(() => {
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-statusps-')))
+    bin = path.join(root, 'bin')
+    fs.mkdirSync(bin)
+    // The stand-in `node` is this Node, found by that name on the PATH.
+    fs.copyFileSync(process.execPath, path.join(bin, 'node.exe'))
+  })
+
+  afterAll(() => {
+    if (root && path.basename(root).startsWith('aicc-statusps-')) fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+  })
+
+  /** The status line command the real setup writes for the account whose profile folder is `home`, or undefined. */
+  function commandFor(home: string): string | undefined {
+    fs.mkdirSync(home, { recursive: true })
+    const script = generateWindowsRemoteSetupScript(SID, { includeConductorMcp: false }, 'statusnonce1')
+    const r = spawnSync(process.execPath, ['-e', script], { env: { ...process.env, USERPROFILE: home, HOME: home }, encoding: 'utf8', timeout: 60_000, windowsHide: true })
+    expect(r.stdout, `${r.stdout}${r.stderr}`).toContain('setup ok statusnonce1 ')
+    const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', `settings-${SID}.json`), 'utf8')) as { statusLine?: { command?: string } }
+    return settings.statusLine?.command
+  }
+
+  /** One shell's run of `command`: the words the shim was given, or null. */
+  function run(shell: string, command: string, home: string): { words: string[] | null; said: string } {
+    // The shim at the path the command names says what it was given (the real shim is replaced).
+    fs.writeFileSync(path.join(home, '.claude', 'conductor-ssh-statusline.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(1)))\n')
+    const args = /bash\.exe$/i.test(shell) ? ['-c', command] : ['-NoProfile', '-NonInteractive', '-Command', command]
+    // The PATH variable under the name this process has it by (Windows keeps one, in any case): the stand-in first.
+    const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+    const r = spawnSync(shell, args, { cwd: root, env: { ...process.env, [pathKey]: `${bin};${process.env[pathKey] ?? ''}` }, input: '{}', encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+    let words: string[] | null = null
+    try { words = JSON.parse(r.stdout) } catch { words = null }
+    return { words, said: `${path.basename(shell)} exit ${r.status} ${String(r.error ?? '')}\n--- command\n${command}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}` }
+  }
+
+  const HOMES: Array<[string, string]> = [
+    ['plain', 'aicc sp'],
+    ['what shells act on outside quotes', 'R&D (Admin) 100% !x ^y #z {a} @b, c;d=e+f'],
+    ['an apostrophe and a curly one', 'Sean O\'Brien Zo\u00eb \u2019s'],
+    ['a dollar sign', 'dev$'],
+    ['a dollar sign and a space', 'a$b c'],
+    ['a backtick', 'a`b'],
+    ['a curly double quote', 'x\u201cy'],
+  ]
+
+  it('each shell runs the status line command with exactly the shim\'s path and the session id', () => {
+    for (const shell of [POWERSHELL, PWSH_EXE, BASH_EXE]) expect(fs.existsSync(shell), shell).toBe(true)
+    for (const [what, name] of HOMES) {
+      const home = path.join(root, name)
+      const command = commandFor(home)
+      expect(command, what).toBeDefined()
+      // A dollar sign, a backtick or a curly double quote is one single-quoted word; the rest keep the JSON-quoted form.
+      expect(command!.startsWith(/[$`\u201c]/.test(name) ? 'node \'' : 'node "'), `${what}: ${command}`).toBe(true)
+      for (const shell of [POWERSHELL, PWSH_EXE, BASH_EXE]) {
+        const r = run(shell, command!, home)
+        expect(r.words?.length, `${what}\n${r.said}`).toBe(2)
+        // PowerShell reads a doubled backslash as two, which Windows takes as one.
+        expect(path.resolve(r.words![0]).toLowerCase(), `${what}\n${r.said}`).toBe(path.join(home, '.claude', 'conductor-ssh-statusline.js').toLowerCase())
+        expect(r.words![1], `${what}\n${r.said}`).toBe(SID)
+      }
+    }
+  }, 600_000)
+
+  it('the status URL file\'s path as the third word, built the way the setup builds it, reaches the shim whole in each shell', () => {
+    const stW = new Function(`${WINDOWS_STATUS_WORD_JS};return stW`)() as (p: string) => string | null
+    for (const [what, name] of HOMES) {
+      const home = path.join(root, `${name} url`)
+      fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+      const shim = path.join(home, '.claude', 'conductor-ssh-statusline.js')
+      const url = path.join(home, '.claude', `ccc-status-${SID}.url`)
+      const command = `node ${stW(shim)} ${SID} ${stW(url)}`
+      for (const shell of [POWERSHELL, PWSH_EXE, BASH_EXE]) {
+        const r = run(shell, command, home)
+        expect(r.words?.length, `${what}\n${r.said}`).toBe(3)
+        expect(path.resolve(r.words![2]).toLowerCase(), `${what}\n${r.said}`).toBe(url.toLowerCase())
+      }
+    }
+  }, 600_000)
+
+  it('a home with a dollar sign and an apostrophe gets no status line, and the shim\'s log says why', () => {
+    const home = path.join(root, 'a$b\'c')
+    expect(commandFor(home)).toBeUndefined()
+    expect(fs.readFileSync(path.join(home, '.claude', 'conductor-shim.log'), 'utf8')).toContain(`status-path-refused sid=${SID}`)
+  }, 120_000)
 })

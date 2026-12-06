@@ -10,6 +10,9 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
+import { sshUserProblem, userNameFits, USER_SSH_REFUSED } from '../../../src/main/remote-helper/ssh-exec'
+import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
+import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -323,6 +326,14 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(() => legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' })).not.toThrow()
     // A Mac leg reads as its own row too: the host reader takes every row (plan step L5.7).
     expect(legOf({ REMOTE_HELPER_ROW: 'darwin-x64', REMOTE_HELPER_ARCH: 'x86_64' }).row).toBe(hostHelperRowById('darwin-x64'))
+    // A Windows leg has no rc file: none is asked for in CI, and one given is
+    // not read (lane L7 part 2b's fix round; run 47617824338 stopped the
+    // restart and password checks here on both Windows legs).
+    for (const [row, arch] of [['windows-x64', 'AMD64'], ['windows-arm64', 'ARM64']]) {
+      const win = legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: row, REMOTE_HELPER_ARCH: arch })
+      expect([win.row.id, win.os, win.arch, win.rcFile]).toEqual([row, 'Windows', arch, ''])
+      expect(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: row, REMOTE_HELPER_ARCH: arch, REMOTE_HELPER_RC_FILE: '~/.bashrc' }).rcFile).toBe('')
+    }
   })
 
   // legOf's two-answer rule (tests/live/host-tools.ts): a row that takes two `uname -m` answers is read only when the
@@ -702,7 +713,12 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const live = read('tests/live/remote-restart.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_RESTART_CLAUDE']) expect(live).toContain(v)
     // The app's own launch, kind, restart and replace; the route's own decision; the never-hosts check.
-    expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
+    // (Lane L7 part 2b's third fix round: by claudeVia, which is the app's own
+    // launch except under the one mutation of F10's run.)
+    expect(live).toContain('remoteLaunchOf(claudeVia, m, ')
+    expect(live).toContain('const claudeVia: ProviderRemoteLaunch = !(STOP_HOOK_GIT_BASH || MARK_BARE) ? claudeRemoteLaunch : {')
+    expect(live).toContain("const STOP_HOOK_GIT_BASH = GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')")
+    expect(live).toContain('const MARK_BARE = MUTANTS.has(`mark-bare@${ACCOUNT_ROLE}`)')
     expect(live).toContain("kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {})")
     expect(live).toContain('expect(old.endAtRestart()).toBe(true)')
     expect(live).toContain(".toEqual(['--resume', conversation])")
@@ -1298,9 +1314,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].uses)).toMatch(/^actions\/setup-python@/)
+    // Then the session folder's real-shell rows (lane L7 part 2f's fix round, pinned below), the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -1791,6 +1809,12 @@ const winStep = (start: string): Step => {
   return s as Step
 }
 const WIN_OUT = '${{ runner.temp }}/remote-helper-e2e'
+/** The Windows job's steps of step L7.6's windows-x64 run (lane L7 part 2e), in order, after F10's verdict and before the sshd log. */
+const WIN_APP_STEPS = [
+  'Build the app, and put the helpers beside it where it reads them (windows-x64 entry)',
+  'Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E9 and a saved password)',
+  'Fail the app machine check when Playwright retried it, or a test did not pass',
+]
 
 describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-beta.30, step L7.2)', () => {
   it('starts exactly when the Linux job does, and is none of the required checks, needed by no job, nor in release.yml or the release gate', () => {
@@ -1811,7 +1835,17 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(win.needs).toBeUndefined()
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-windows'))).toBe(false)
     expect(win['continue-on-error']).toBeUndefined()
-    expect(win['timeout-minutes']).toBe(40)
+    // Lane L7 part 2b: four rounds of the scenarios and the accounts' rounds on windows-x64.
+    // 60 (lane L7 part 2b's fix round, review NIT 11; its second fix round,
+    // the recheck's MINOR 4), with the reason and the jobs' real times beside it in ci.yml.
+    expect(win['timeout-minutes']).toBe(60)
+    expect(read('.github/workflows/ci.yml')).toContain('    # 60, not the first 40 (lane L7 part 2b\'s fix round, review NIT 11, and\n')
+    expect(read('.github/workflows/ci.yml')).toContain('    # 31 s and 15 min 38 s in run 47631026768. With it, in run 47651022575:\n')
+    // Lane L7 part 2e: with the app's build and the app machine check on windows-x64, the real times beside it too.
+    expect(read('.github/workflows/ci.yml')).toContain('    # 16 min 19 s (x64: the build 30 s, the app machine check 69 s) and\n')
+    // Part 2e's fix round (review NIT 6): the longest run so far named too, 17 min 27 s in run 47655196861
+    // (and 17 min 23 s in run 47657288154), checked against CI's job start and end times.
+    expect(read('.github/workflows/ci.yml')).toContain('    # 15 min 49 s (arm64); the longest of the runs up to 47657288154: the x64\n    # job of run 47655196861, 17 min 27 s (the build 32 s, the app machine\n    # check 71 s; arm64 12 min 38 s), and 17 min 23 s in run 47657288154.\n')
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
@@ -1850,20 +1884,30 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const build = winStep('Build the helper and the fake CLI (debug)')
     expect(build['working-directory']).toBe('helper')
     expect(String(build.run)).toContain('cargo build --locked --bin aicc-helper --bin aicc-fake-cli\n')
-    expect(JSON.stringify(win.steps)).not.toMatch(/--release|check-pe-imports|write-helper-manifest/)
+    // Nothing is packaged or released: the one manifest written is the app machine check's dev run's (lane L7 part 2e), --only-present.
+    const appBuild = winStep('Build the app, and put the helpers beside it')
+    expect(JSON.stringify(win.steps.filter((s) => s !== appBuild))).not.toMatch(/--release|check-pe-imports|write-helper-manifest/)
+    expect(String(appBuild.run)).not.toMatch(/--release|--package|check-pe-imports/)
+    expect(String(appBuild.run).match(/write-helper-manifest/g)).toEqual(['write-helper-manifest'])
+    expect(linesOf(appBuild)).toContain('node scripts/write-helper-manifest.mjs --only-present')
     const setup = winStep('Set up the localhost sshd')
     expect(setup.shell).toBe('powershell')
     expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW")
     expect(setup.env).toEqual({ REMOTE_HELPER_OUT: WIN_OUT })
-    // No helper is connected in this part: the one live file is the legs' own (step L7.3).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file'])
+    // The live file is the legs' own (step L7.3), run again on windows-arm64
+    // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
+    // check (E9, F11, and F10 in its own run) and the password check (E10).
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
     const live = winStep('Run the Windows host live file')
     expect(live.if).toBe('${{ !cancelled() }}')
     expect(live.shell).toBe('pwsh')
-    expect(live.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT })
+    expect(live.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_HELPER_FAKE_CLI_DIR: 'C:\\aicc-e2e\\bin' })
+    // Lane L7 part 2b: the helper the job built, and the fake CLI's folder the accounts step put on each throwaway account's Path.
+    expect(String(winStep('Build the helper and the fake CLI (debug)').run)).toContain('./target/debug/aicc-helper.exe version')
+    expect(live.env?.REMOTE_HELPER_FAKE_CLI_DIR).toBe(winStep('Sign in as each account').env?.ACCOUNT_BIN)
     expect(String(live.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"')
     const ran = winStep('Fail the Windows host live file')
     expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
@@ -1886,6 +1930,233 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     for (const id of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E11', 'E12']) expect(file).toContain(`{ id: '${id}', what: `)
     // The summary names each scenario not run yet, from the file's readings.
     expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings.json'")
+    expect(file).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name and folder works end to end, Sean O'Brien's included): the
+  // set-up makes an account named with a space and an apostrophe, and one
+  // whose profile folder holds them (made under such a name, then renamed to
+  // a name the ssh command line takes); on windows-x64 both must sign in, the
+  // first by an ssh config file's User (the ssh there refuses the name on its
+  // command line, and the app says why, the session helper's own rule), the
+  // second through the app's own ssh, its round running E8 (the hook and
+  // status line commands through Git Bash, an apostrophe in them).
+  it('makes the apostrophe-name and apostrophe-profile accounts and proves each on windows-x64: a sign-in by an ssh config file\'s User and the app\'s refusal in its words for the first, E1, E2, E8 and E7 for the second (lane L7 part 2f)', () => {
+    const setup = read('tests/live/windows-host-setup.ps1')
+    expect(setup).toMatch(/^ {2}'apostrophe-name' += "aicc O'Brien"\r?$/m)
+    expect(setup).toMatch(/^ {2}'apostrophe-profile' += "aicc D'Arcy"\r?$/m)
+    expect(setup).toContain("$RenamedApostrophe = 'aicc darcy'")
+    expect(setup).toContain("$ProfileKeyRoles = @('space-name', 'apostrophe-name', 'apostrophe-profile')")
+    expect(setup).toContain('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe')
+    expect(setup).toContain('foreach ($a in @($Accounts | Where-Object { $ProfileKeyRoles -notcontains $_.role })) {')
+    // The profile made before the rename: the folder keeps the apostrophe.
+    expect(setup.indexOf('$ap.profileFolder = New-ProfileOrNote $ap')).toBeLessThan(setup.indexOf('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe'))
+    // The ssh on this computer refuses the first's name on its command line, and the session helper says why first.
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
+    expect(sshUserProblem('aicc darcy', [9, 5])).toBeNull()
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain("const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile', 'apostrophe-profile'] : []")
+    expect(file).toContain("const mustSignIn = (role: string): boolean => role === 'standard' || role === 'administrator' || (LEG.id === 'windows-x64' && (role === 'apostrophe-name' || role === 'apostrophe-profile'))")
+    expect(file).toContain('const r = byConfig ? onHostByConfig(a, TOOLS.hostFacts) : onHost(a, TOOLS.hostFacts)')
+    expect(file).toContain('if (!mustSignIn(a.role) && r.status !== 0) continue')
+    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
+    const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
+    expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
+    expect(t1b).toContain('expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })')
+    expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
+    expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
+    expect(file).toContain("if (parity) await parityOn(r)")
+    expect(file).toContain("const parity = role === 'apostrophe-profile'")
+    expect(file).toContain("expect(cmd.hook('Stop'), 'the hook command gives the apostrophe in double quotes').toContain(`\"'\"`)")
+    expect(String(winStep('List the set-up readings').run)).toContain("if ($r.'apostrophe-name') {")
+  })
+
+  it('runs step L7.8 on the windows-arm64 entry only: the x64 helper under emulation as a gate, then the live file\'s x64 Node round', () => {
+    const arm = "${{ !cancelled() && matrix.leg == 'windows-arm64' }}"
+    // Lane L7 part 2f's fix round: F10's one start with Git for Windows there, and its verdict, come before the hiding (pinned below).
+    const order = ['Fail the password check', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', "Run fact F10's one start as the apostrophe-profile account with Git for Windows there", 'Fail the apostrophe-profile Git Bash run', 'Hide Git for Windows']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    for (const n of order.slice(1, -3)) expect(winStep(n).if, n).toBe(arm)
+    const emu = winStep('Build the x64 helper on Windows on Arm')
+    expect(emu.shell).toBe('bash')
+    expect(emu['working-directory']).toBe('helper')
+    const run = String(emu.run)
+    expect(run).toContain('set -euo pipefail')
+    expect(run).toContain('cargo build --locked --bin aicc-helper --target x86_64-pc-windows-msvc')
+    // A gate: an image that is not x64, or a version or self-test that does not exit 0, fails the step.
+    expect(run).toContain('if(m!==0x8664||r.versionExit!==0||r.selftestExit!==0)process.exit(1)')
+    expect(run).toContain('x64-helper-under-emulation.json')
+    expect(winStep('Set up x64 Node beside the arm64 one').with).toEqual({ 'node-version': '24', architecture: 'x64' })
+    expect(String(winStep("Install the app's packages under x64 Node").run)).toContain('npm ci --ignore-scripts')
+    const x64 = winStep("Run the Windows host live file's x64 Node round")
+    expect(x64.env).toEqual({ ...winStep('Run the Windows host live file').env, REMOTE_WINDOWS_ROUND: 'x64-node' })
+    expect(String(x64.run)).toContain('tests/live/remote-windows-host.live.ts --retry=0')
+    expect(String(x64.run)).toContain('vitest-windows-host-x64-node.json')
+    expect(winStep('Fail the x64 Node round').env).toEqual({ REPORT: `${WIN_OUT}/vitest-windows-host-x64-node.json` })
+    expect(String(winStep('Fail the x64 Node round').run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    // The file refuses that round anywhere but under x64 Node on the windows-arm64 leg.
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain("const X64_NODE_ROUND = process.env.REMOTE_WINDOWS_ROUND === 'x64-node'")
+    expect(file).toContain("if (X64_NODE_ROUND && (LEG.id !== 'windows-arm64' || process.arch !== 'x64')) throw new Error(")
+    expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings-x64-node.json'")
+  })
+
+  it('runs the restart check (E9, fact F11) on both legs after the live file, then on windows-x64 the passphrase key and the password check (E10), each check followed by its own verdict (plan steps L7.5 and L7.9)', () => {
+    const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
+    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    const restart = winStep('Run the restart check on the Windows host')
+    expect([restart.if, restart.shell]).toEqual(['${{ !cancelled() }}', 'pwsh'])
+    expect(restart.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_RESTART_CLAUDE: '${{ steps.claudebin.outputs.bin }}', REMOTE_RESTART_CODEX: 'C:\\aicc-e2e\\codex\\codex.cmd' })
+    expect(String(restart.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart.json"')
+    expect([winStep('Fail the restart check').if, winStep('Fail the restart check').env]).toEqual(['${{ !cancelled() }}', { REPORT: `${WIN_OUT}/vitest-restart.json` }])
+    // Real Codex, pinned, into a prefix of its own (fact F11), before the access rule's step.
+    const codex = winStep('Install Codex 0.157.1 into its own prefix')
+    expect(codex.env).toEqual({ CODEX_VERSION: '0.157.1', PREFIX: 'C:\\aicc-e2e\\codex', NPM_CACHE: '${{ runner.temp }}/npm-rh-codex-cache' })
+    expect(String(codex.run)).toContain('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
+    expect(win.steps.indexOf(codex)).toBeLessThan(win.steps.indexOf(winStep('Put the fake CLI and the stand-in Codex')))
+    // Each check's saved configs name the remote OS on a Windows leg: Add
+    // offers a config only the helpers of the system it names (plan C12;
+    // run 47619818077 stopped both checks at Add).
+    const windowsConfig = "...(WINDOWS ? { remoteOs: 'windows' } : {})"
+    expect(read('tests/live/remote-restart.live.ts').split(windowsConfig).length - 1).toBe(1)
+    expect(read('tests/live/remote-password.live.ts').split(windowsConfig).length - 1).toBe(2)
+    // The model stand-in's address the accounts step sets is the one the check forwards (plan C11).
+    const check = read('tests/live/remote-restart.live.ts')
+    // Run 47622189604: on a Windows leg the resumed launch's id is on the
+    // .cmd CLI's exact line, not in argv; the unknown-key case names an
+    // alias of 127.0.0.1, as `localhost` reaches ::1 first there.
+    expect(check).toContain('expect(line).toContain(`"--resume" "${conversation}"`)')
+    expect(read('tests/live/remote-password.live.ts')).toContain("const unknown = WINDOWS ? UNKNOWN_KEY_ALIAS : 'localhost'")
+    // F11 (lane L7 part 2b's second fix round): its tab gets its config's own
+    // options, and on windows-arm64 the version is read before the launch and
+    // a launch that fails is noted as the reading, inside the reading's try.
+    expect(check).toContain("codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }")
+    const f11 = check.slice(check.indexOf("it('F11."), check.indexOf("it('5. End, then Remove'"))
+    expect(f11.indexOf('reading.version = v.out.trim()')).toBeGreaterThan(f11.indexOf('try {'))
+    expect(f11.indexOf('reading.version = v.out.trim()')).toBeLessThan(f11.indexOf('remoteLaunchOf('))
+    expect(f11).toContain('reading.launch = (err as Error).message')
+    // Lane L7 part 2b's third fix round (plan step L6.3): the launch takes a
+    // Windows drive path (run 47631026768 read it refused on both legs), so
+    // no refusal is a reading on windows-x64 any more, and the launch's hook
+    // entry is asserted there in the form PowerShell reads, from the drive letter.
+    // Lane L7 part 2e (part 2b's third recheck, NIT): anchored to the
+    // launch's own catch, so the first-screen wait's throw below it cannot
+    // stand in for it: the first `if (asserted) throw err` comes after the
+    // launch's reading and before the launch is read as made.
+    const launchCatch = f11.indexOf('reading.launch = (err as Error).message')
+    const firstThrow = f11.indexOf('if (asserted) throw err')
+    expect(launchCatch).toBeGreaterThan(0)
+    expect(firstThrow).toBeGreaterThan(launchCatch)
+    expect(firstThrow).toBeLessThan(f11.indexOf("reading.launch = 'made'"))
+    expect(check).not.toContain('WINDOWS_HOOK_REFUSAL')
+    expect(f11.indexOf("reading.launch = 'made'")).toBeGreaterThan(f11.indexOf('remoteLaunchOf('))
+    expect(f11).toContain('if (asserted) expect(String(reading.hook)).toMatch(/command=([\'"])[A-Za-z]:\\/[^\'"]*\\/aicc-helper\\.exe hook\\1/)')
+    // Lane L7 part 2e (plan step L6.3, lane L6's step carried here): on
+    // windows-x64, real Codex through its npm shim as the space-name and the
+    // non-ascii-profile accounts (each a set-up role), its hook value a TOML
+    // multi-line literal on cmd.exe's line, its first screen drawn and it
+    // still running; each account's reading in the leg's summary. The mutation
+    // set is empty on a run that is not the mutation commit.
+    const l63 = check.slice(check.indexOf("if (WINDOWS && !ONE_START && LEG.row?.id === 'windows-x64') {"))
+    expect(l63).toContain("for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile'] as const) {")
+    expect(l63).toContain("if (role === 'apostrophe-profile') expect(String(reading.hook), 'the apostrophe escaped with a backtick').toContain(\"`'\")")
+    expect(l63).toContain('remoteLaunchOf(codexVia(role), m, ')
+    expect(l63).toContain('expect(plan.spec.argv[0]).toMatch(/\\\\cmd\\.exe$/i)')
+    expect(l63).toContain(`expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\\/[^"]*'[^"]*\\/aicc-helper\\.exe hook''',/)`)
+    expect(l63).toContain('expect(String(plan.spec.line)).toContain(` "${String(reading.hook)}"`)')
+    expect(l63).toContain('expect(exit, JSON.stringify(reading)).toBeUndefined()')
+    expect(l63).toContain('note(`L63-codex-${role}`, reading)')
+    expect(check).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
+    const setupRoles = read('tests/live/windows-host-setup.ps1')
+    for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile']) {
+      expect(setupRoles, role).toMatch(new RegExp(`^  '${role}' +=`, 'm'))
+      expect(String(winStep('List the set-up readings').run), role).toContain(`'L63-codex-${role}'`)
+    }
+    const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
+    expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
+    // E10 on windows-x64: the key with a passphrase by the script, then the check.
+    const pp = winStep('Make a key with a passphrase')
+    expect([pp.if, pp.shell, String(pp.run).trim()]).toEqual([x64, 'pwsh', 'node tests/live/windows-passphrase-key.mjs'])
+    const pw = winStep('Run the password sign-in check on the Windows host')
+    expect([pw.if, pw.shell]).toEqual([x64, 'pwsh'])
+    expect(pw.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_PASSWORD_PORT: '2223', REMOTE_PASSPHRASE_HOST: 'aicc-passphrase', REMOTE_PASSPHRASE_FILE: '${{ runner.temp }}/aicc-secrets/passphrase', REMOTE_HELPER_OUT: WIN_OUT })
+    expect(String(pw.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-password.json"')
+    expect([winStep('Fail the password check').if, winStep('Fail the password check').env]).toEqual([x64, { REPORT: `${WIN_OUT}/vitest-password.json` }])
+    // No password and no passphrase on a command line of the job.
+    for (const s of win.steps) expect(String(s.run ?? ''), String(s.name)).not.toMatch(/-N\s+["']?\$|passphrase\s*=\s*['"][0-9a-f]/i)
+  })
+
+  it('runs fact F10 last of the module checks on windows-x64: Git for Windows hidden, the restart check in its F10 mode, Git put back by a step that always runs, then its verdict, then the app machine check (lane L7 part 2e); no bash step after the hiding', () => {
+    const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
+    const order = ['Fail the x64 Node round', "Run fact F10's one start as the apostrophe-profile account with Git for Windows there", 'Fail the apostrophe-profile Git Bash run', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', "Run fact F10's restart check again as the apostrophe-profile account", 'Put Git for Windows back', 'Fail the F10 run', 'Fail the apostrophe-profile F10 run', ...WIN_APP_STEPS, 'Keep the sshd log']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    const hide = winStep('Hide Git for Windows')
+    expect([hide.if, hide.shell]).toEqual([x64, 'pwsh'])
+    expect(String(hide.run)).toContain('[IO.Directory]::Move($git, "$git.aicc-hidden")')
+    const f10 = winStep('Run the restart check with Git for Windows hidden')
+    expect(f10.if).toBe(x64)
+    expect(f10.env).toEqual({ ...Object.fromEntries(Object.entries(winStep('Run the restart check on the Windows host').env ?? {}).filter(([k]) => k !== 'REMOTE_RESTART_CODEX')), REMOTE_RESTART_GIT_HIDDEN: '1' })
+    expect(String(f10.run)).toContain('vitest-restart-git-hidden.json')
+    const back = winStep('Put Git for Windows back')
+    expect(back.if).toBe("always() && matrix.leg == 'windows-x64'")
+    expect(String(back.run)).toContain('[IO.Directory]::Move("$git.aicc-hidden", $git)')
+    expect(winStep('Fail the F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden.json` })
+    // Lane L7 part 2f: the same run again, Git still hidden, as the
+    // apostrophe-profile account (its profile folder holds an apostrophe),
+    // its own report and verdict; the check names the account by role and
+    // asserts the commands it ran gave the apostrophe in double quotes.
+    const f10a = winStep("Run fact F10's restart check again as the apostrophe-profile account")
+    expect(f10a.if).toBe(x64)
+    expect(f10a.env).toEqual({ ...f10.env, REMOTE_RESTART_ACCOUNT: 'apostrophe-profile' })
+    expect(String(f10a.run)).toBe(String(f10.run).replace('vitest-restart-git-hidden.json', 'vitest-restart-git-hidden-apostrophe.json'))
+    expect(winStep('Fail the apostrophe-profile F10 run').if).toBe(x64)
+    expect(winStep('Fail the apostrophe-profile F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden-apostrophe.json` })
+    expect(String(winStep('Fail the apostrophe-profile F10 run').run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    expect(String(winStep('List the set-up readings').run)).toContain("'restart-readings-git-hidden-apostrophe-profile.json'")
+    // Lane L7 part 2f's fix round (the independent review's MAJOR): F10's one
+    // start as the apostrophe-profile account with Git for Windows THERE, so
+    // real Claude Code runs the commands (each with `"'"`) through Git Bash;
+    // before the hiding, its own report and verdict, its line in the summary.
+    const f10b = winStep("Run fact F10's one start as the apostrophe-profile account with Git for Windows there")
+    expect([f10b.if, f10b.shell]).toEqual([x64, 'pwsh'])
+    expect(f10b.env).toEqual({ ...Object.fromEntries(Object.entries(f10.env ?? {}).filter(([k]) => k !== 'REMOTE_RESTART_GIT_HIDDEN')), REMOTE_RESTART_ONE_START: '1', REMOTE_RESTART_ACCOUNT: 'apostrophe-profile' })
+    expect(String(f10b.run)).toBe(String(f10.run).replace('vitest-restart-git-hidden.json', 'vitest-restart-git-bash-apostrophe.json'))
+    const f10bVerdict = winStep('Fail the apostrophe-profile Git Bash run')
+    expect([f10bVerdict.if, f10bVerdict.shell]).toEqual([x64, 'pwsh'])
+    expect(f10bVerdict.env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-bash-apostrophe.json` })
+    expect(String(f10bVerdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    expect(String(winStep('List the set-up readings').run)).toContain("@('vitest-restart-git-bash-apostrophe.json', ")
+    expect(String(winStep('List the set-up readings').run)).toContain("'restart-readings-git-bash-apostrophe-profile.json'")
+    const oneStart = read('tests/live/remote-restart.live.ts')
+    expect(oneStart).toContain("const GIT_BASH_START = WINDOWS && !GIT_HIDDEN && process.env.REMOTE_RESTART_ONE_START === '1'")
+    expect(oneStart).toContain('const ONE_START = GIT_HIDDEN || GIT_BASH_START')
+    expect(oneStart).toContain("else expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is there').toBe('file')")
+    expect(oneStart).toContain("for (const kind of ['SessionStart', 'UserPromptSubmit', 'Stop']) expect(reading.kinds, shown).toContain(kind)")
+    for (const block of ['if (WINDOWS && !ONE_START) {', '    if (!ONE_START) {', "if (WINDOWS && !ONE_START && LEG.row?.id === 'windows-x64') {"]) expect(oneStart, block).toContain(block)
+    const checkFile = read('tests/live/remote-restart.live.ts')
+    expect(checkFile).toContain("const ACCOUNT_ROLE = WINDOWS ? (process.env.REMOTE_RESTART_ACCOUNT || 'standard') : 'standard'")
+    expect(checkFile).toContain('const std = WINDOWS ? accountOf(ACCOUNT_ROLE) : undefined')
+    expect(checkFile).toContain("if (ACCOUNT_ROLE === 'apostrophe-profile') {")
+    expect(checkFile).toContain("for (const c of commands) expect(c, c).toContain(`\"'\"`)")
+    for (const s of win.steps.slice(win.steps.indexOf(hide))) expect(s.shell, String(s.name)).not.toBe('bash')
+    // The check's F10 mode registers its own tests only (a skipped test would read as not passed).
+    const check = read('tests/live/remote-restart.live.ts')
+    expect(check).toContain("const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'")
+    expect(check).not.toMatch(/\.(?:skip|skipIf|todo|only)\(/)
+    // The second recheck's NIT (lane L7 part 2b's third fix round): F10's
+    // screen is read once its Stop hook has run (its event at the app, then
+    // no longer shown running), so a failure of that hook alone is on it.
+    const f10Test = check.slice(check.indexOf("it('F10."), check.indexOf("it('2. a Claude Code tab"))
+    const settled = f10Test.indexOf("until('the Stop hook to be shown done'")
+    expect(settled).toBeGreaterThan(f10Test.indexOf("until('the Stop hook\\'s event at the app'"))
+    expect(settled).toBeGreaterThan(f10Test.indexOf("until('a hook event to name its conversation'"))
+    expect(settled).toBeLessThan(f10Test.indexOf('reading.screen = await screenText(pty)'))
+    expect(f10Test).toContain('expect(reading.stopHook, shown).toBeUndefined()')
   })
 
   it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {
@@ -1943,8 +2214,11 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const accounts = read('tests/live/windows-host-accounts.mjs')
     expect(accounts).not.toMatch(/readFileSync\([^)]*passwordFile/)
     expect(accounts).toContain("askpassEnv(ASKPASS, a.passwordFile, join(ASK_DIR, 'prompts.jsonl'))")
-    // The administrator account (the runner's own) signs in, and none of its variables is changed.
-    expect(accounts).toContain("if (a.role === 'administrator') continue")
+    // The administrator account (the runner's own) signs in, and from lane L7
+    // part 2b's fix round (review MINOR 7) gets the fake CLI's folder and the
+    // variable too, so its Check finds a CLI as the others' do.
+    expect(accounts).not.toContain("if (a.role === 'administrator') continue")
+    expect(accounts).toContain('the runner\'s own administrator account too, since lane')
     // Every tagged line it writes carries a value (the C1 module's `field` reads `<tag> <value>` only).
     expect(accounts).not.toMatch(/WriteLine\('AICC-[A-Z0-9-]+'\)/)
     // A logon's Path is the machine's, then the account's own: the folder is
@@ -2021,17 +2295,23 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
 })
 
 // Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
-// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E7, on the
+// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E9, on the
 // Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
 // after every module check of its entry; and step L7.9: on the linux-x64
 // entry, a saved password through the app with a GNOME keyring backing
 // Electron's storage (fact F21), and on the macos-arm64 entry the password
 // check (tests/live/remote-password.live.ts) as the Linux job runs it, the
-// direct proof of the app's askpass on macOS (step L4.1). The windows-x64
-// run of the spec waits for lane L6.
+// direct proof of the app's askpass on macOS (step L4.1). From lane L7
+// part 2e the spec runs on the Windows job's windows-x64 entry too, under
+// PowerShell 7, with its saved password (DPAPI).
 const APP_SPEC = 'tests/e2e/remote-app-machine.spec.ts'
 const LINUX_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'linux-x64' }}"
+const WIN_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
 const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
+/** The verdict in PowerShell's words: there `"$REPORT"` is PowerShell's own (empty) variable, not the step's env. */
+const PW_VERDICT_PWSH = 'node scripts/ci/playwright-no-retry.mjs $env:REPORT'
+/** The verdict a step of shell `shell` must run. */
+const verdictFor = (shell: unknown): string => (shell === 'pwsh' ? PW_VERDICT_PWSH : PW_VERDICT)
 const PW_COMMAND = `npx playwright test ${APP_SPEC} --retries=0 --workers=1 --reporter=list,json`
 const OUT_DIR = '${{ runner.temp }}/remote-helper-e2e'
 /** The Linux job's steps of steps L7.6 and L7.9, in order, after the logind check's verdict and before the summary. */
@@ -2040,7 +2320,7 @@ const LINUX_APP_STEPS = [
   'actions/setup-python',
   'Build the app, and put the helpers beside it where it reads them (linux-x64 entry)',
   'Give the account a password of the run\'s for the app machine check, and the keyring one (linux-x64 entry)',
-  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)',
+  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E8 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
 ]
 /** The macOS job's, after the restart check's verdict and before the summary (lane L7 part 2c: the password sshd first, then the app with a keychain of the run's). */
@@ -2049,7 +2329,7 @@ const MAC_APP_STEPS = [
   'actions/setup-python',
   'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
   'Make a keychain of the run\'s, as the account\'s default, for the app machine check (macos-arm64 entry)',
-  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7 and a saved password)',
+  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E8 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
   'Put the account\'s default keychain and search list back, and delete the run\'s (macos-arm64 entry, always)',
   // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
@@ -2069,8 +2349,9 @@ const entry = (j: Job, leg: string): Entry => (j.strategy?.matrix?.include ?? []
  * name. Retries off exactly once, one worker, a JSON report named by
  * PLAYWRIGHT_JSON_OUTPUT_NAME under the step's own REMOTE_HELPER_OUT (the
  * folder the job uploads), nothing that swallows a failure, and the step
- * after it the report's own verdict, which runs after a red check and on
- * the same entries.
+ * after it the report's own verdict, in its shell's words (bash's, or on
+ * Windows PowerShell 7's, the step's shell too), which runs after a red
+ * check and on the same entries.
  */
 function playwrightProblems(steps: Step[]): string[] {
   const problems: string[] = []
@@ -2081,11 +2362,13 @@ function playwrightProblems(steps: Step[]): string[] {
     if (run.split(/\s+/).filter((t) => t === '--retries=0').length !== 1 || (run.match(/--retries\b/g) ?? []).length !== 1) problems.push(`${name}: --retries=0 must be there exactly once`)
     if (!run.split(/\s+/).includes('--workers=1')) problems.push(`${name}: not one worker`)
     if (!/--reporter=\S*\bjson\b/.test(run)) problems.push(`${name}: does not write a json report`)
-    if (/--pass-with-no-tests|\|\||\|\s*true\b|\bset \+e\b/.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
+    if (/--pass-with-no-tests|\|\||\|\s*true\b|\bset \+e\b|\bexit\s+0\b|\$LASTEXITCODE\s*=|SilentlyContinue|\$ErrorActionPreference\s*=/i.test(run) || s['continue-on-error' as keyof Step] !== undefined) problems.push(`${name}: has a way to pass without the tests passing`)
     const report = String(s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME ?? '')
     if (!report.startsWith(`${String(s.env?.REMOTE_HELPER_OUT)}/`) || s.env?.REMOTE_HELPER_OUT !== OUT_DIR) problems.push(`${name}: its report is not a file under its own REMOTE_HELPER_OUT`)
     const next = steps[i + 1]
-    if (!next || String(next.run ?? '').trim() !== PW_VERDICT) problems.push(`${name}: the step after it is not \`${PW_VERDICT}\``)
+    const verdict = verdictFor(s.shell)
+    if (!next || String(next.run ?? '').trim() !== verdict) problems.push(`${name}: the step after it is not \`${verdict}\``)
+    else if (next.shell !== s.shell) problems.push(`${name}: its verdict step runs in another shell (${String(next.shell)}, not ${String(s.shell)}), which reads its REPORT otherwise`)
     else {
       if (!String(next.if ?? '').includes('!cancelled()')) problems.push(`${name}: its verdict step does not run after a red check (needs !cancelled())`)
       if (String(next.if ?? '').replace('!cancelled() && ', '') !== String(s.if ?? '').replace('!cancelled() && ', '')) problems.push(`${name}: its verdict step does not run on the same entries`)
@@ -2099,7 +2382,9 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    const start = ids.indexOf('Fail the logind check when no test ran, or one did not pass') + 1
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the logind check (pinned below).
+    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 3).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
     expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
@@ -2111,7 +2396,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the restart check (pinned below).
+    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 3).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -2179,8 +2466,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const count = (steps: Step[]) => steps.filter((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? ''))).length
     expect(count(job.steps)).toBe(1)
     expect(count(mac.steps)).toBe(1)
+    expect(count(win.steps)).toBe(1)
     expect(playwrightProblems(job.steps)).toEqual([])
     expect(playwrightProblems(mac.steps)).toEqual([])
+    expect(playwrightProblems(win.steps)).toEqual([])
     const linuxRun = step('Run the app machine check, the real app on this runner')
     const macRun = macStep('Run the app machine check, the real app on this runner')
     expect(String(macRun.run).trim()).toBe(PW_COMMAND)
@@ -2211,8 +2500,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(step('Run the password sign-in check on the machine').env?.REMOTE_PASSWORD_PORT).toBe(linuxRun.env?.REMOTE_APP_PASSWORD_PORT)
   })
 
-  it('goes red for each way a Playwright step or its verdict can be weakened (the sweep proved reachable)', () => {
-    const base = structuredClone(job.steps)
+  // On the Linux job's steps (bash) and on the Windows job's (PowerShell 7, lane L7 part 2e).
+  it.each([['the Linux job', () => job.steps], ['the Windows job', () => win.steps]] as const)('goes red for each way a Playwright step or its verdict can be weakened (the sweep proved reachable): %s', (_, stepsOf) => {
+    const base = structuredClone(stepsOf())
     const at = base.findIndex((s) => /\bplaywright\b[^\n]*\btest\b/.test(String(s.run ?? '')))
     expect(at).toBeGreaterThan(0)
     const mutate = (f: (steps: Step[], i: number) => void): string[] => {
@@ -2220,7 +2510,13 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       f(steps, at)
       return playwrightProblems(steps)
     }
+    const verdict = verdictFor(base[at].shell)
+    const other = verdict === PW_VERDICT_PWSH ? PW_VERDICT : PW_VERDICT_PWSH
     expect(mutate(() => {})).toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = other }), 'a verdict in the other shell\'s words').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].shell = s[i].shell === 'pwsh' ? 'bash' : 'pwsh' }), 'a verdict step in another shell').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `${String(s[i].run).trim()}; exit 0` }), 'a failure ended as a pass').not.toEqual([])
+    expect(mutate((s, i) => { s[i].run = `$ErrorActionPreference = 'Continue'\n${String(s[i].run).trim()}\n$LASTEXITCODE = 0` }), 'a failure let through in PowerShell').not.toEqual([])
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', '') }), 'retries not set off').not.toEqual([])
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=1') }), 'retries on').not.toEqual([])
     expect(mutate((s, i) => { s[i].run = String(s[i].run).replace(' --retries=0', ' --retries=0 --retries=0') }), 'twice').not.toEqual([])
@@ -2234,7 +2530,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(mutate((s, i) => { s[i + 1].if = 'success()' }), 'a verdict that skips after a red check').not.toEqual([])
     expect(mutate((s, i) => { s[i + 1].if = '${{ !cancelled() }}' }), 'a verdict on other entries').not.toEqual([])
     expect(mutate((s, i) => { s[i + 1].env = { REPORT: `${OUT_DIR}/another.json` } }), 'a verdict on another report').not.toEqual([])
-    expect(mutate((s, i) => { s[i + 1].run = `${PW_VERDICT} || true` }), 'a verdict that cannot fail').not.toEqual([])
+    expect(mutate((s, i) => { s[i + 1].run = `${verdict} || true` }), 'a verdict that cannot fail').not.toEqual([])
     // A step that only names the spec, and runs nothing, is not a Playwright step: no false red.
     expect(mutate((s, i) => { s.splice(i + 2, 0, { name: 'Show the report', run: 'cat "$REMOTE_HELPER_OUT/playwright-app.json"' }) })).toEqual([])
   })
@@ -2294,7 +2590,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macStep('Fail the password check when no test ran').env).toEqual(step('Fail the password check when no test ran').env)
     // The check signs in that account, and reads its device folder as that account, there before Remove and gone after.
     const live = read('tests/live/remote-password.live.ts')
-    expect(live).toContain('user: process.env.REMOTE_PASSWORD_USER || hosts.user }')
+    expect(live).toContain('user: standard ? standard.user : process.env.REMOTE_PASSWORD_USER || hosts.user }')
     expect(live).toContain("spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', ")
     expect(live).toContain("expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)")
     expect(live).toContain('expect(deviceFolderThere(machine.did)).toBe(false)')
@@ -2312,7 +2608,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       const lines = linesOf(j.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
       expect(lines).toContain('pw() {')
       expect(lines).toContain('said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?')
-      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)'`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)'`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
       // The line the spec writes once it knows the storage (on a Mac, the Keychain item it found after the save).
       expect(lines, leg).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
     }
@@ -2320,7 +2616,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
   })
 
   // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
-  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, and the password in no reading', () => {
+  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E8 (E9 on windows-x64) in the app, the storage back end read, and the password in no reading', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
     expect(spec).toContain("test.skip(!HOSTS, ")
@@ -2339,9 +2635,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
-    // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c).
-    expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC')
-    expect(spec).toContain("  if (SAVED_PASSWORD_CASE) {\n    test('a saved password (a Linux or macOS app machine)")
+    // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c);
+    // from lane L7 part 2e on a Windows app machine too.
+    expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN\n')
+    expect(spec).toContain("  if (SAVED_PASSWORD_CASE) {\n    test('a saved password (a Linux, macOS or Windows app machine)")
     expect(spec).not.toMatch(/if \(IS_LINUX\) \{\s*test\(/)
     const quit = pwCase.indexOf("await quitWithNoTabs('password-save')")
     expect(quit).toBeGreaterThan(0)
@@ -2377,6 +2674,40 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
     // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
     for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+  })
+
+  // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no
+  // holder left, no helper process left), so each of its two reads is first shown finding a live
+  // holder, in E4, where the kept session's holder runs after the quit. The Windows patterns were new
+  // in part 2e and no assertion showed them matching a process.
+  it('the spec: E7\'s two "none left" reads (the machine\'s holders, any process of its folder) are the ones E4 shows finding the kept session\'s holder while it runs, so a pattern that matches no live process turns E4 red, not E7 green', () => {
+    const spec = read(APP_SPEC)
+    // The two reads, in the command line's own forms: `.aicc/<device>` on POSIX; on Windows the folder in backslashes.
+    expect(spec).toContain('const heldOf = (did: string) => {')
+    expect(spec).toContain('  const store = IS_WIN ? `\\\\aicc\\\\${did}\\\\store` : `.aicc/${did}/store`')
+    expect(spec).toContain('  return processes().filter((p) => p.args.includes(store) && / hold /.test(p.args))')
+    expect(spec).toContain('const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(IS_WIN ? `\\\\aicc\\\\${did}\\\\` : `.aicc/${did}`))')
+    // E7's wait (holdersGone, also the password case's) reads through heldOf, not a copy of its pattern.
+    expect(spec).toContain("  const held = () => heldOf(did).map((p) => p.args.replace(machineHome, '~').slice(0, 300))")
+    expect(spec.match(/\.includes\(store\)/g)).toHaveLength(1)
+    const e4 = spec.slice(spec.indexOf("test('E4: "), spec.indexOf("test('E7: "))
+    const e7 = spec.slice(spec.indexOf("test('E7: "), spec.indexOf('  if (SAVED_PASSWORD_CASE) {\n    test('))
+    expect(e4.length).toBeGreaterThan(0)
+    expect(e7.length).toBeGreaterThan(0)
+    // E4: after the quit and the holder found by its session id, before the app starts again, both reads see that same process.
+    const found = e4.indexOf("expect(holders.length, 'the kept session\\'s holder is not running on the machine after the quit').toBe(1)")
+    const control = e4.indexOf('const seenBy = { heldOf: heldOf(run.did!).map((p) => p.pid), helperProcessesOf: helperProcessesOf(run.did!).map((p) => p.pid) }')
+    expect(found).toBeGreaterThan(0)
+    expect(control).toBeGreaterThan(found)
+    expect(control).toBeLessThan(e4.indexOf("live = await relaunch('2')"))
+    expect(e4).toContain('const blind = Object.entries(seenBy).filter(([, pids]) => !holders.every((h) => pids.includes(h.pid))).map(([name]) => name)')
+    expect(e4).toContain("note('E4-holder-seen-by', { holder: holders.map((p) => p.pid), ...seenBy })")
+    expect(e4).toMatch(/expect\(blind, `E7's reads of what is left do not find the kept session's holder[^`]*`\)\.toEqual\(\[\]\)/)
+    // E7 reads through those same two, and judges them to be empty.
+    expect(e7).toContain('const held = await holdersGone(did, 180_000)')
+    expect(e7).toContain("expect(held, 'a session holder of the machine still runs after its tabs were closed').toEqual([])")
+    expect(e7).toContain('helperProcessesOf(did).length > 0')
+    expect(e7).toContain("expect(left, 'a helper process of the machine is still running').toEqual([])")
   })
 
   it('the password check\'s live file says it runs on the macos-arm64 entry too, its askpass the leg\'s own helper', () => {
@@ -2447,6 +2778,243 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       else delete req.cache[electronPath]
       delete req.cache[helper]
     }
+  })
+})
+
+// Plan 2.1.3-beta.30, step L7.6's windows-x64 run (lane L7 part 2e): the
+// real app on the Windows job's windows-x64 entry under PowerShell 7, its
+// machine the set-up's space-name account (lane L7 part 2f; the standard
+// one before) on this runner's OpenSSH server (by its key, and by its
+// password on the password-only port), and the saved
+// password of step L7.9 in Electron's storage, DPAPI on Windows.
+describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, step L7.6, lane L7 part 2e), and its saved password (step L7.9)', () => {
+  const winEntry = (leg: string): Entry => winLegs().find((e) => e.leg === leg) as Entry
+  const WIN_BIN = 'helper/target/debug/aicc-helper.exe'
+
+  it('runs on the windows-x64 entry only, after F10\'s verdict and before the sshd log, in its order, under PowerShell 7, whenever the job was not cancelled', () => {
+    const ids = win.steps.map(stepId)
+    const start = ids.indexOf('Fail the apostrophe-profile F10 run when no test ran, or one did not pass') + 1
+    expect(start).toBeGreaterThan(0)
+    expect(ids.slice(start, start + WIN_APP_STEPS.length)).toEqual(WIN_APP_STEPS)
+    expect(ids[start + WIN_APP_STEPS.length]).toBe('Keep the sshd log beside the readings')
+    for (const s of win.steps.slice(start, start + WIN_APP_STEPS.length)) {
+      expect(s.if, stepId(s)).toBe(WIN_X64_UNLESS_CANCELLED)
+      expect(s.shell, stepId(s)).toBe('pwsh')
+      expect(evalIf(s.if, { matrix: winEntry('windows-x64') }), stepId(s)).toBe(true)
+      expect(evalIf(s.if, { matrix: winEntry('windows-arm64') }), stepId(s)).toBe(false)
+    }
+  })
+
+  it('builds the app as the Snap e2e job does on Windows (no native rebuild), and puts the row\'s helper, its two console files, their manifest and the app\'s own helper where an unpackaged app reads them (beside out/main)', () => {
+    const build = winStep(WIN_APP_STEPS[0])
+    expect(build.env).toBeUndefined()
+    const lines = linesOf(build)
+    // A native command that fails stops the step (the runner's pwsh stops on an error, not on a native exit code alone).
+    expect(lines[0]).toBe('$PSNativeCommandUseErrorActionPreference = $true')
+    const snap = ci.jobs['snap-e2e'].steps.map((s) => String(s.run ?? '').trim())
+    for (const l of ['node node_modules/electron/install.js', 'npm run build']) {
+      expect(lines, l).toContain(l)
+      expect(snap, l).toContain(l)
+    }
+    expect(String(build.run)).not.toContain('@electron/rebuild')
+    // node-pty's console files for x64, from its newest version folder, as the live files' bundle takes them.
+    expect(lines).toContain("$console = Join-Path (Get-ChildItem -Directory -LiteralPath node_modules/node-pty/third_party/conpty | Sort-Object -Property Name | Select-Object -Last 1).FullName 'win10-x64'")
+    expect(read('tests/live/windows-bundle.ts')).toContain('const consoleVersion = fs.readdirSync(consoleRoot).sort().pop()')
+    const row = hostHelperRowById('windows-x64')!
+    const extra = (row.extraFiles ?? []).map((x) => x.dev)
+    expect(extra).toEqual(['helper/target/helper-windows-x64/conpty/conpty.dll', 'helper/target/helper-windows-x64/conpty/OpenConsole.exe'])
+    const copies = lines.filter((l) => l.startsWith('Copy-Item ')).map((l) => {
+      const m = /^Copy-Item -LiteralPath (\S+) -Destination (\S+)$/.exec(l)
+      expect(m, l).not.toBeNull()
+      return [m![1].replace(/"/g, ''), m![2]]
+    })
+    expect(copies).toEqual([
+      // The row where the packaging's writer reads it, from the job's helper build and node-pty.
+      [WIN_BIN, row.dev],
+      ['$console/conpty.dll', extra[0]],
+      ['$console/OpenConsole.exe', extra[1]],
+      // Then beside out/main, where the app reads the row, the manifest and its own helper.
+      [row.dev, `out/main/${row.dev}`],
+      [extra[0], `out/main/${extra[0]}`],
+      [extra[1], `out/main/${extra[1]}`],
+      [DEV_MANIFEST, `out/main/${DEV_MANIFEST}`],
+      [WIN_BIN, 'out/main/helper/target/release/aicc-helper.exe'],
+    ])
+    // The manifest written once the row is there, before it is copied.
+    const writer = lines.indexOf('node scripts/write-helper-manifest.mjs --only-present')
+    expect(writer).toBeGreaterThan(lines.findIndex((l) => l.endsWith(` ${extra[1]}`)))
+    expect(writer).toBeLessThan(lines.findIndex((l) => l.endsWith(` out/main/${row.dev}`)))
+    expect(read('scripts/verify-bundled-helper.mjs')).toContain(`export const WINDOWS_X64_HELPER_SOURCE = '${row.dev}'`)
+    expect(read('src/main/session-helper/install.ts')).toContain(": path.join(opts.appPath, 'helper', 'target', 'release', exe)")
+    // The helper the job built, the live files' own.
+    expect(winStep('Run the Windows host live file').env?.REMOTE_HELPER_BIN).toBe(WIN_BIN)
+    // Each folder a copy lands in is made first.
+    const made = (lines.find((l) => l.startsWith('New-Item -ItemType Directory -Force -Path ')) ?? '').split(/[\s,]+/)
+    for (const [, to] of copies) {
+      const dir = to.slice(0, to.lastIndexOf('/'))
+      expect(made.some((d) => d === dir || d.startsWith(`${dir}/`)), to).toBe(true)
+    }
+  })
+
+  it('runs the spec under Playwright on the set-up\'s hosts file and nothing else (the password, its file and port are the hosts file\'s), then its verdict in PowerShell\'s words', () => {
+    const runStep = winStep(WIN_APP_STEPS[1])
+    expect(String(runStep.run).trim()).toBe(PW_COMMAND)
+    expect(runStep.env).toEqual({ REMOTE_HELPER_HOSTS: `${OUT_DIR}/windows-hosts.json`, REMOTE_HELPER_OUT: OUT_DIR, PLAYWRIGHT_JSON_OUTPUT_NAME: `${OUT_DIR}/playwright-app.json` })
+    expect(runStep.env?.REMOTE_HELPER_HOSTS).toBe(winStep('Run the Windows host live file').env?.REMOTE_HELPER_HOSTS)
+    const verdict = winStep(WIN_APP_STEPS[2])
+    expect(String(verdict.run).trim()).toBe(PW_VERDICT_PWSH)
+    expect(verdict.env).toEqual({ REPORT: `${OUT_DIR}/playwright-app.json` })
+    // The row the spec checks is placed: the job's.
+    expect(win.env?.REMOTE_HELPER_ROW).toBe('${{ matrix.row }}')
+    const spec = read(APP_SPEC)
+    for (const k of [...Object.keys(runStep.env ?? {}).filter((x) => x !== 'PLAYWRIGHT_JSON_OUTPUT_NAME'), 'REMOTE_HELPER_ROW']) expect(spec, k).toContain(`process.env.${k}`)
+    // What it reads of the set-up's hosts file is what the set-up writes: the space-name account (lane L7 part 2f: a
+    // name with a space; its key, SID and password file) and the password-only port.
+    const setup = read('tests/live/windows-host-setup.ps1')
+    expect(setup).toContain("$hosts = [ordered]@{ host = '127.0.0.1'; port = 22; passwordPort = 2223; ")
+    expect(setup).toContain('$a = [ordered]@{ role = $role; user = $name; sid = $sid; key = (New-Key $role); passwordFile = $pwFile; ')
+    expect(setup).toMatch(/^ {2}'space-name' += 'aicc sp'\r?$/m)
+    expect(spec).toContain("const WIN_ACCOUNT = 'space-name'")
+    expect(spec).toContain('const acct = (win.accounts ?? []).find((a) => a.role === WIN_ACCOUNT)')
+    expect(spec).toContain("if (!/\\S \\S/.test(acct.user)) throw new Error(")
+    expect(spec).toContain('passwordPort = String(win.passwordPort)')
+    expect(spec).toContain('winPasswordFile = acct.passwordFile')
+    expect(spec).toContain('machineHome = profileOf(acct.sid)')
+    expect(spec).not.toContain("a.role === 'standard'")
+  })
+
+  it('the spec on a Windows app machine: the configs name the system, one Electron user-data folder for every relaunch (DPAPI\'s key read in a Local State of the folders the start names), the key named in this runner\'s ssh config and put back, the typed lines in the ssh shell\'s words', () => {
+    const spec = read(APP_SPEC)
+    expect(spec).toContain("const IS_WIN = process.platform === 'win32'")
+    // Plan C12: Add offers a config only the helpers of the system it names.
+    expect(spec).toContain("...(IS_WIN ? { remoteOs: 'windows' } : {})")
+    // Lane L7 part 2f: the configs' folder is a drive path whose name holds a space, in the space-name
+    // account's profile, which the spawn's door takes for a Windows config (the real schema, as the app
+    // gives it the config: the account's name and that folder).
+    expect(spec).toContain("const remoteFolder = (): string => IS_WIN ? (MUTANTS.has('folder-elsewhere') ? machineHome : FOLDER).split('\\\\').join('/') : FOLDER")
+    // Its mutation switch (folder-elsewhere: the profile folder in place of the run's) is off but in a mutation run's own commit.
+    expect(spec).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
+    expect(spec).toContain('FOLDER = path.join(machineHome, `My Work aicc-app-e2e-${RUN}`)')
+    expect(spec).toContain('remotePath: remoteFolder(), ')
+    expect(spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath: 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab', remoteOs: 'windows' } }).success).toBe(true)
+    // The bridge's ssh on Windows: found by what its C1 script names (its mode and session), under the app's
+    // main process, not only its child (the part's second dispatch found none as a child; the third read it
+    // two steps under), with a reading of every ssh here in E2's readings and message.
+    expect(spec).toContain("const found = all.filter((p) => under(p.pid) > 0 && isSshLine(p.args) && scriptNames(p.args).mode === 'bridge' && scriptNames(p.args).session === helperSid)")
+    expect(spec).toContain("if (IS_WIN) note('E2-bridge', bridgeReading)")
+    // Every start after the first takes one user-data folder, as a user's starts share theirs. Not
+    // what keeps the DPAPI key (that is the session data folder's Local State, which every start shares: read
+    // below, and the runs' readings): the spec's own comments say so, so none claims the folder does.
+    expect(spec).toContain("const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)")
+    expect(spec).toContain('`--user-data-dir=${userData}`')
+    // The key's Local State read in the folders the saving start names (the part's third dispatch read none
+    // in the user-data folder alone): their names read before the save, the files after the quit.
+    const folders = spec.indexOf("electronFolders = await live!.app.evaluate(({ app }) => ({ userData: app.getPath('userData'), sessionData: app.getPath('sessionData') }))")
+    expect(folders).toBeGreaterThan(0)
+    expect(folders).toBeLessThan(spec.indexOf('const saved = await page.evaluate('))
+    const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
+    const keyRead = pwCase.indexOf("const key = localStateKey([['session data', electronFolders.sessionData], ['user-data', electronFolders.userData]])")
+    expect(keyRead).toBeGreaterThan(pwCase.indexOf("await quitWithNoTabs('password-save')"))
+    expect(keyRead).toBeLessThan(pwCase.indexOf("live = await relaunch('3')"))
+    expect(spec).toContain("try { state = JSON.parse(fs.readFileSync(path.join(folder, 'Local State'), 'utf8')) }")
+    // DPAPI there for the app before the save.
+    const dpapi = spec.indexOf("expect(storage.available, \"Electron's storage says it cannot encrypt: DPAPI was not there for the app\").toBe(true)")
+    expect(dpapi).toBeGreaterThan(0)
+    expect(dpapi).toBeLessThan(spec.indexOf('const saved = await page.evaluate('))
+    // This runner's ssh config, as found, put back after the run.
+    expect(spec).toContain('sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null')
+    expect(spec).toContain('if (sshConfigAsFound) fs.writeFileSync(SSH_CONFIG, sshConfigAsFound)')
+    // A post-connect command before a CLI does not run under Git Bash (route.ts windowsGitBashCli): the run needs cmd.exe or a PowerShell.
+    // In cmd.exe the name and value in quotes, as the live file's own (no space ends up in the value).
+    expect(spec).toContain('postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === \'cmd\' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = \'${PC_MARK}\'`,')
+    expect(read('tests/live/remote-windows-host.live.ts')).toContain('sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,')
+    expect(spec).toContain("sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() })")
+    expect(spec).toContain('  throw new Error(`the machine\'s ssh shell is ${p}: ')
+    // Scope, said where a reader looks (review MINOR 2 and NIT 4): the Windows runs covered ONE ssh shell
+    // (cmd.exe) and ONE account a run (the standard one, the space-name one from lane L7 part 2f), the
+    // PowerShell words never ran; and the DPAPI key is in the session data folder's Local State, not a
+    // user-data folder's.
+    expect(spec).toContain(" * What the Windows runs have covered: ONE ssh shell (the runner's, cmd.exe:")
+    expect(spec).toContain(" * the readings say 'none (cmd.exe)') and ONE account a run (the standard one,\n * then the space-name one from lane L7 part 2f). The")
+    expect(spec).toContain(' * have never run, green or red; they are written from the live file\'s rounds')
+    expect(spec).toContain(' * The PowerShell and pwsh words below have never run, green or red.')
+    expect(spec).toContain(' * (#320). On Windows the same holds for DPAPI: the npm Electron\'s key, in the\n * session data folder of the run\'s, is read;')
+    expect(spec).toContain(' * all of them, as a user\'s own starts share theirs. It is NOT what keeps the\n * DPAPI-protected key: Electron keeps Local State in the session data folder')
+    expect(spec).not.toContain('so the start that reads a saved password back has the Electron folders of the start that saved it')
+    expect(spec).not.toContain("the npm Electron's key, in a\n * user-data folder of the run's")
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026; replaces part 2e's TRIPWIRE row, which went red by
+  // design when the door was widened): the spawn's IPC door takes a Windows drive path as a Windows
+  // config's folder, a space and an apostrophe in it, by the shared rule (shared/remote-names.ts), and
+  // still refuses what Windows forbids in a path and a control character. Lane L7 part 2g: by the
+  // narrow rule (letters, digits, spaces, an apostrophe, . _ - ~ /, on Windows \ and a drive), told
+  // in one sentence (remoteFolderRefusal).
+  it('the spawn door takes a Windows drive path as a Windows config\'s folder, with a space and an apostrophe, and refuses what Windows forbids in a path (lane L7 part 2f)', () => {
+    const door = read('src/main/ipc/pty-handlers.ts')
+    expect(door).toContain("const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')")
+    expect(door).not.toContain("'remote path has invalid characters')")
+    const parse = (remotePath: string, remoteOs?: 'windows') => spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath, ...(remoteOs ? { remoteOs } : {}) } })
+    for (const folder of ['C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab', 'C:/Users/aicc sp/My Work', "C:\\Users\\aicc O'Brien\\My Work"]) {
+      expect(parse(folder, 'windows').success, folder).toBe(true)
+    }
+    for (const folder of ['C:/Users/a|b', 'C:/Users/a*b', 'C:/a:b', 'C:/a\nb']) expect(parse(folder, 'windows').success, JSON.stringify(folder)).toBe(false)
+  })
+
+  // Lane L7 part 2g (item D): E8's live refusal reads the door's own sentence, for the system its config
+  // names, as the real schema gives it for the run's folder with `&x` after it; E9 opens a Terminal only
+  // tab on the usual SSH path (Windows), after E7 took the machine away.
+  it('E8 reads the spawn door\'s own sentence for a folder holding &, and E9 signs in on the usual SSH path (lane L7 part 2g)', () => {
+    const spec = read(APP_SPEC)
+    const sentence = (os: 'windows' | 'posix') => new RegExp(`${os === 'windows' ? '\\? ' : ': '}'(The remote directory cannot hold & [^']+)'`).exec(spec.slice(spec.indexOf('const AMPERSAND_REFUSED = IS_WIN')))?.[1]?.replace(/\\\\/g, '\\')
+    for (const [os, folder] of [['windows', 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab&x'], ['posix', '/home/runner/aicc-app-e2e-0123456789ab&x']] as const) {
+      const said = sentence(os)
+      expect(said, os).toBe(remoteFolderRefusal(folder, os === 'windows'))
+      const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath: folder, ...(os === 'windows' ? { remoteOs: 'windows' } : {}) } })
+      expect(parsed.success, os).toBe(false)
+      expect(parsed.success ? [] : parsed.error.issues.map((i) => i.message), os).toEqual([said])
+    }
+    expect(spec).toContain("{ ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },")
+    expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
+    expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
+    expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
+    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)'")
+    expect(spec).toContain('const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`')
+    expect(spec.indexOf("test('E9:")).toBeGreaterThan(spec.indexOf("test('E7:"))
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026, and the orchestrator's decision on part 2e's
+  // finding 2: widen the door): the user names the Windows legs make, a space and an apostrophe among
+  // them, are taken by the spawn's door (the REAL schema) and by the session helper's rule, one rule.
+  it('the spawn door and the session helper take the user names of the Windows legs\' accounts, a space and an apostrophe among them (lane L7 part 2f)', () => {
+    const door = read('src/main/ipc/pty-handlers.ts')
+    // Lane L7 part 2f's fix round: the shared rule for a config that names Windows, the door's
+    // earlier rule widened for any other (usualPathUserNameProblem), asked with the folder's.
+    expect(door).toContain("const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')")
+    expect(door).toContain("if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })")
+    expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
+    for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof', 'aicc darcy']) {
+      for (const remoteOs of [undefined, 'windows'] as const) {
+        const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: name, remotePath: '~', ...(remoteOs ? { remoteOs } : {}) } })
+        expect(parsed.success, `the door refuses ${JSON.stringify(name)} (${String(remoteOs)})`).toBe(true)
+      }
+      expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
+    }
+    // The ssh on this computer refuses an apostrophe on its command line (the 9.5p2 Windows ships too), so
+    // the session helper says why for that one name, before ssh starts (the live file reads both).
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
+  })
+
+  it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {
+    const lines = linesOf(winStep('List the set-up readings'))
+    expect(lines).toContain("$app = Join-Path $env:REMOTE_HELPER_OUT 'playwright-app.json'")
+    expect(lines).toContain("if ($env:REMOTE_HELPER_ROW -ne 'windows-x64') {")
+    expect(lines).toContain("$lines += '- app machine check (the real app): not on this entry (the windows-x64 entry only)'")
+    expect(lines).toContain('$lines += "- app machine check (the real app, #519 E1 to E9 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"')
+    expect(lines).toContain("$sb = Join-Path $env:REMOTE_HELPER_OUT 'app-storage-backend.txt'")
+    expect(lines).toContain('if (Test-Path -LiteralPath $sb) { $lines += "- the saved password\'s storage in the app: $(Get-Content -LiteralPath $sb -TotalCount 1)" }')
+    // Before the summary is written.
+    expect(lines.indexOf("$sb = Join-Path $env:REMOTE_HELPER_OUT 'app-storage-backend.txt'")).toBeLessThan(lines.findIndex((l) => l.includes('$env:GITHUB_STEP_SUMMARY')))
   })
 })
 
@@ -2720,8 +3288,10 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     const liveHeader = joinWrappedComment(live.slice(0, live.indexOf('*/')))
     expect(liveHeader).toContain("the app's read of a saved password from the macOS Keychain is proved by that app machine check")
     expect(liveHeader).not.toMatch(/does not prove the app's read|runs with a mock keychain/)
-    // The check still hands the askpass its password itself, as its header says.
-    expect(live).toContain('password: (t) => (!typed && ')
+    // The check still hands the askpass its password itself, as its header says,
+    // for the unknown-key case's alias too (run 47624484088: refused, nothing observed).
+    expect(live).toContain("if (typed || (t.host !== target.host && t.host !== 'localhost' && t.host !== UNKNOWN_KEY_ALIAS) || t.port !== target.port) return { none: true }")
+    expect(live).toContain('if (t.user === target.user) return { password: saved }')
     // ci.yml: no comment or summary line says the Keychain read is not proved, or that the app runs with a mock keychain.
     const workflow = read('.github/workflows/ci.yml').replace(/\n[ \t]*#[ \t]?/g, ' ')
     expect(workflow).not.toMatch(/not proved on a Mac entry|What neither proves|runs with a mock keychain|with a mock keychain/)
@@ -2776,5 +3346,48 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(back.indexOf('security delete-keychain "$K/app.keychain-db" || echo "::warning::the run\'s keychain was not deleted"')).toBeGreaterThan(back.indexOf('security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"'))
     // The upload takes neither keychain folder.
     expect(String(macStep('Upload the two programs, the manifest and the readings').with?.path)).not.toMatch(/aicc-(app-)?keychain/)
+  })
+})
+
+// Lane L7 part 2f's fix round (the independent review: item B's sh-family sink proof never ran,
+// because the `test` job does not start on a dispatch): the session folder's real-shell file on
+// every Linux and Mac entry, right after a module check and before the app check's build, then its
+// own verdict and its row in the leg's summary. The file registers each system's rows on that
+// system only, so a run on one counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac entry (lane L7 part 2f\'s fix round)', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/session-folder-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-folder-real-shell.json"'
+  const rows: Array<[string, () => Job, string, () => Entry[]]> = [
+    ['Linux', () => job, 'Fail the logind check when no test ran, or one did not pass', () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, 'Fail the restart check when no test ran, or one did not pass', () => macLegs()],
+  ]
+  for (const [name, j, after, legs] of rows) {
+    it(`runs on every ${name} entry right after "${after}", whenever the job was not cancelled, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf(after) + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
+      expect(ids[at + 1]).toBe('Fail the real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json")
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), and registers each system\'s rows on that system only', () => {
+    const file = read('tests/unit/remote-helper/session-folder-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain(String.raw`if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {`)
+    expect(file).toContain(String.raw`if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {`)
+    expect(file).not.toMatch(/describe\.skipIf/)
   })
 })

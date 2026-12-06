@@ -102,31 +102,41 @@ describe('the partner shell of an SSH session', () => {
   })
 
   it('a folder the session\'s own cd would refuse: nothing is typed', () => {
-    for (const remotePath of ['/srv/a b', '/srv/a;b', '/srv/a|b', '/srv/a\nb']) {
+    for (const remotePath of ['/srv/a&b', '/srv/a;b', '/srv/a|b', '/srv/a\nb', ' /srv/a', '..']) {
       expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath }), JSON.stringify(remotePath)).toBeNull()
     }
     toPrompt(`${BASE}-partner`, { ...PLAIN, remotePath: '/srv/a;b' })
     expect(cdWrites()).toEqual([])
   })
 
-  // The partner's folder check is written out in ssh-partner-folder.ts (a
-  // shared module may not import the Claude package: dependency-boundaries
-  // R2, R4), so it is held here to the session's own check, character by
-  // character and on whole paths. Mutation to prove this can fail: let the
-  // partner's check accept a space.
-  it('accepts exactly the folders the session\'s own cd accepts', async () => {
-    const { assertSafeRemotePath } = await import('../../../src/main/providers/claude/ssh-shim')
+  // The partner's folder check is the session's own (lane L7 part 2g: both
+  // ask shared/remote-names.ts), held here to the session's own check,
+  // character by character and on whole paths, and its line to the
+  // session's own `cd` operand (getRemoteSetupCommand). Mutation to prove
+  // this can fail: let the partner's check take `&`, or write the folder
+  // bare.
+  it('accepts exactly the folders the session\'s own cd accepts, and writes each as that cd does', async () => {
+    const { assertSafeRemotePath, getRemoteSetupCommand } = await import('../../../src/main/providers/claude/ssh-shim')
     const sessionAccepts = (p: string): boolean => { try { assertSafeRemotePath(p); return true } catch { return false } }
     const partnerAccepts = (p: string): boolean => partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: p }) !== null
     const samples: string[] = []
-    for (let c = 0; c < 0x250; c++) samples.push(`/srv/a${String.fromCharCode(c)}b`)
-    samples.push('/srv/app', '~/work', '-rf', '../up', '/srv/a\n', '/srv/a\r\n', 'srv/a b', '/srv/$HOME', '/srv/`id`', '/srv/aé', '~user/x')
+    for (let c = 0; c < 0x3100; c++) if (c < 0xd800 || c > 0xdfff) samples.push(`/srv/a${String.fromCharCode(c)}b`)
+    samples.push('/srv/app', '~/work', '-rf', '../up', '/srv/a\n', '/srv/a\r\n', 'srv/a b', '/srv/$HOME', '/srv/`id`', '/srv/aé', '~user/x', "~/Sean's work", ' /srv/a', '/srv/a ', '...')
     let accepted = 0
     for (const p of samples) {
       expect(partnerAccepts(p), JSON.stringify(p)).toBe(sessionAccepts(p))
-      if (partnerAccepts(p)) { accepted++; expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: p })).toBe(`cd -- ${p}\r`) }
+      if (partnerAccepts(p)) {
+        accepted++
+        const line = partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: p })!
+        expect(getRemoteSetupCommand('sid-x', p, null, { includeConductorMcp: false }, 'n1').endsWith(`; ${line.slice(0, -1)} && clear`), JSON.stringify(p)).toBe(true)
+      }
     }
-    expect(accepted).toBeGreaterThan(60)
+    expect(accepted).toBeGreaterThan(2000)
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: "~/Sean's work" })).toBe("cd -- ~/'Sean'\\''s work'\r")
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: '/srv/app' })).toBe('cd -- /srv/app\r')
+    // The fix round's MINOR 4: typed through the remote's line editor, so ASCII only whatever the folder's script.
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: "~/Zo\u00eb O'Brien" })).toBe("cd -- ~/'Zo'\"$(printf '\\303\\253')\"' O'\\''Brien'\r")
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: '~/\u65e5\u672c' })).toMatch(/^[\x20-\x7e\r]+$/)
   })
 
   it('never into a waiting password prompt, even when the idle fallback gives up holding for it', () => {

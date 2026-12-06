@@ -83,9 +83,10 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
-import type { SshRunner, SshTarget } from './ssh-exec'
+import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
+import { remoteFolderProblem } from '../../shared/remote-names'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -631,8 +632,30 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // Its deps are plugged in early in the start, on every system from
   // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
   if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
-  if (!d || !ssh) return null
-  const usual = (why: string): null => {
+  if (!ssh) return null
+  // Lane L7 part 2g (item F): the usual path takes the folders the spawn's
+  // door and the session helper take (shared/remote-names.ts
+  // remoteFolderProblem), quoted into its setup line's `cd`. This mirror
+  // keeps any other from reaching that line, whose own check throws from
+  // inside a timer (#188), and says why (usualPathRefusal).
+  const folderRefused = usualPathRefusal(ssh)
+  // Lane L7 part 2g (item G): a login name the ssh on this computer refuses
+  // on its command line stops the usual path here too, with the app's
+  // sentence, before ssh starts (usualPathUserRefusal).
+  const userRefused = usualPathUserRefusal(ssh)
+  if (!d) {
+    if (folderRefused) return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    return userRefused ? usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows) : null
+  }
+  const usual = (why: string): IPty | null => {
+    if (folderRefused) {
+      d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
+      return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    }
+    if (userRefused) {
+      d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
+      return usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows)
+    }
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
     return null
   }
@@ -665,7 +688,12 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
-  const usualPath = (why: string): null => {
+  const usualPath = (why: string): IPty | null => {
+    // Lane L7 part 2f: a tab the usual path cannot take starts nothing, so
+    // nothing of a start on that path is recorded for it: not for its folder
+    // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
+    // fix round's MINOR 1).
+    if (folderRefused || userRefused) return usual(why)
     // planning #489's review (MINOR): on the usual path the tab's CLI is on
     // a conversation no hook event of the helper's names, so the one kept
     // (a restored tab's saved one) no longer says which: none is saved or
@@ -1209,6 +1237,57 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  same words on every system from 2.1.3-beta.30 (planning #491), where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/** Lane L7 part 2f, narrowed in part 2g (item F): why the usual SSH path
+ *  cannot take this tab's folder, or null when it can. That path
+ *  (pty-manager.ts, ssh-shim.ts) puts the folder into its remote setup
+ *  line's `cd`, quoted (shared/remote-names.ts posixFolderOperand), and its
+ *  shim's own check throws from inside a timer, which would end the app
+ *  (#188). It takes the folders every gate takes (remoteFolderProblem), by
+ *  the system the config names: the config's, as that path's own setup line
+ *  is picked by it (pty-manager.ts isWindowsRemote). The sentence names the
+ *  character. Its default, no folder, is the home folder (`~`). */
+export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'>): string | null {
+  return remoteFolderProblem(ssh.remotePath || '~', ssh.remoteOs === 'windows')
+}
+
+/** Lane L7 part 2f: the next step for a tab the usual path cannot take. The
+ *  session helper takes the same folders (part 2g), so the step is the
+ *  folder. It does not say "of those characters": a refusal may name none (a
+ *  space at either end, dots alone, a drive with no root, an empty folder). */
+export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and change its remote directory, then Restart'
+
+/** Lane L7 part 2g (item G): why the ssh on this computer would refuse this
+ *  tab's login name on the usual SSH path, or null. That path names the
+ *  user on ssh's command line (`<user>@<host>`, one argv entry; ssh-args.ts),
+ *  where OpenSSH refuses an apostrophe, a backtick and & ( ) { } in it, and
+ *  every ssh the app may meet is taken to (ssh-exec.ts sshUserProblem, the
+ *  same sentence the session helper's path gives, USER_SSH_REFUSED). The
+ *  ssh's version is not read here, as a tab starts at once, so `$` and a
+ *  backslash, which OpenSSH refuses from 10.6 only, are left to ssh's own
+ *  words. Naming the user in a generated ssh config's User line instead,
+ *  which that check does not read, is not done in this beta (the
+ *  orchestrator's decision of 6 Dec 2026): the refusal stays clear. */
+export function usualPathUserRefusal(ssh: Pick<SSHOptions, 'username'>): string | null {
+  return typeof ssh.username === 'string' ? sshUserProblem(ssh.username, null) : null
+}
+
+/** Lane L7 part 2g (item G): the next step for a tab whose login name the
+ *  usual path's ssh refuses. */
+export const USUAL_PATH_USER_STEP = 'edit the tab\'s config and name an account whose user name holds none of them, then Restart'
+
+/** Lane L7 part 2f: a tab whose folder the usual SSH path cannot take starts
+ *  nothing there and says why in the tab, as one through the helper only
+ *  does (helperOnlyNotStarted). */
+function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(`This tab cannot start: ${why}. Next: ${step}.`, cols, rows)
+  startedThroughHelper.set(sessionId, note)
+  note.onData((data) => {
+    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
+  })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  return note
+}
 
 /** A helper-only tab (Codex) that cannot start before the helper's deps are
  *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the

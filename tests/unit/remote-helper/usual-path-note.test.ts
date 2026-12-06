@@ -23,7 +23,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperPty, remoteTabResumeTarget, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { PASSWORD_SIGN_IN_ABSENT } from '../../../src/main/remote-helper/askpass'
@@ -149,6 +149,43 @@ describe('a tab that takes the usual SSH path while the switch is on says why on
     expect(pty).not.toBeNull()
     expect(notes(id)).toEqual([])
     pty?.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+// Lane L7 part 2g's fix round (the independent review's MINOR 1): a tab the
+// usual path cannot take, for its folder (part 2f) or for its login name (part
+// 2g, item G), starts nothing there, so nothing of a start on that path is
+// recorded for it: no usual-path line above the terminal (the tab says "cannot
+// start" instead), and the conversation a restored tab was saved on is kept.
+describe('a tab the usual SSH path cannot take records nothing of a start on that path', () => {
+  const RESUME = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: '/home/dev/work' }
+  const cases: Array<[string, string, SSHOptions, string]> = [
+    ['a login name ssh refuses', 'name', { ...SSH_TAB, username: "Sean O'Brien" }, 'cannot name its user to ssh'],
+    ['a folder the rule refuses', 'folder', { ...SSH_TAB, remotePath: '~/a&b' }, 'does not take its folder'],
+  ]
+  for (const [what, key, ssh, said] of cases) {
+    it(`${what}, the switch on: no usual-path line is sent, the restored conversation is kept, and the tab says it cannot start`, () => {
+      const id = `upn-refused-${key}`
+      forgetRemoteHelperTab(id)
+      plugIn(true, undefined)
+      const pty = remoteHelperPty(win, id, { ssh, resume: RESUME }, 100, 30)
+      expect(pty, 'a note, not node-pty').not.toBeNull()
+      expect(logs, logs.join('\n')).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${ROUTE_WHY.notAdded}) ${said}`)
+      expect(notes(id), 'the usual-path line says a start happened').toEqual([])
+      expect(remoteTabResumeTarget(id), 'the saved conversation was dropped').toEqual(RESUME)
+      pty?.kill()
+      forgetRemoteHelperTab(id)
+    })
+  }
+
+  it('the control: a tab the usual path can take still sends its line and drops the conversation (the helper\'s hook events name none there)', () => {
+    const id = 'upn-refused-control'
+    forgetRemoteHelperTab(id)
+    plugIn(true, undefined)
+    expect(remoteHelperPty(win, id, { ssh: SSH_TAB, resume: RESUME }, 100, 30)).toBeNull()
+    expect(notes(id)).toEqual([usualPathNoteOf(ROUTE_WHY.notAdded)])
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
     forgetRemoteHelperTab(id)
   })
 })

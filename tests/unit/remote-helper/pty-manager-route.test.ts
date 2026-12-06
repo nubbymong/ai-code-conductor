@@ -59,7 +59,7 @@ import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remo
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
-import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
@@ -294,6 +294,127 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     expect(write).not.toHaveBeenCalled()
     expect(logs).toContain("[remote-helper] route-on-records: the usual SSH path, because the session helper's records could not be read (EBUSY: resource busy or locked, open)")
     expect(isRemoteHelperTab('route-on-records')).toBe(false)
+  })
+})
+
+// Lane L7 part 2f, narrowed in part 2g (item F): the usual SSH path takes the
+// folders every gate takes (shared/remote-names.ts remoteFolderProblem), quoted
+// into its setup line's cd (ssh-shim.ts, which its own check guards by throwing
+// from a timer). A tab whose folder is outside them (one the spawn's door would
+// refuse, reaching the route another way) never reaches that path: node-pty is
+// not started, and the tab says why, naming the character, with the next step,
+// with the switch off, on, and before the session helper's deps are plugged in.
+describe('a folder or a login name the usual SSH path cannot take (lane L7 parts 2f and 2g)', () => {
+  /** A window that keeps what each tab was sent. */
+  function recordingWin(): { win: never; sent: Array<[string, unknown]> } {
+    const sent: Array<[string, unknown]> = []
+    return { sent, win: { webContents: { send: (ch: string, data: unknown) => { sent.push([ch, data]) } }, isDestroyed: () => false } as never }
+  }
+  const takes = 'it takes letters, digits, spaces, an apostrophe and . _ - ~ / only'
+  const STEP = 'Next: edit the tab\'s config and change its remote directory, then Restart.'
+  const REFUSED: Array<[string, string]> = [
+    ['~/a&b', `the remote directory cannot hold & (U+0026): ${takes}`],
+    ['~/$HOME', `the remote directory cannot hold $ (U+0024): ${takes}`],
+    ['C:/Users/aicc sp/My Work', `the remote directory cannot hold : (U+003A): ${takes}`],
+    [' ~/a', 'the remote directory cannot start or end with a space'],
+  ]
+  const cases: Array<[string, () => void, string]> = [
+    ['the switch off', () => plugIn(false), ROUTE_WHY.off],
+    ['the switch on, the machine not added', () => plugIn(true, null), ROUTE_WHY.notAdded],
+  ]
+  for (const [remotePath, sentence] of REFUSED) {
+    for (const [name, plug, why] of cases) {
+      it(`${JSON.stringify(remotePath)}, ${name}: node-pty is not started, and the tab says why and what to do`, async () => {
+        const id = `route-wide-${cases.findIndex((c) => c[0] === name)}`
+        forgetRemoteHelperTab(id)
+        plug()
+        const { win: w, sent } = recordingWin()
+        captured = null
+        spawnPty(w, id, { ssh: { ...SSH_TAB, remotePath }, cols: 100, rows: 30 })
+        expect(captured, 'the usual path was not reached').toBeNull()
+        expect(ssh.calls).toHaveLength(0)
+        expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
+        await until(() => sent.some(([ch]) => ch === `pty:data:${id}`))
+        const text = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+        expect(text).toContain(`This tab cannot start: ${sentence}. ${STEP}`)
+        expect(text).not.toContain(remotePath)
+        expect(isRemoteHelperTab(id)).toBe(true)
+        forgetRemoteHelperTab(id)
+      })
+    }
+  }
+
+  it('before the session helper\'s deps are plugged in: the same, with no log of the helper', async () => {
+    setRemoteHelperDeps(null)
+    const { win: w, sent } = recordingWin()
+    captured = null
+    spawnPty(w, 'route-wide-early', { ssh: { ...SSH_TAB, remotePath: '~/a&b' }, cols: 100, rows: 30 })
+    expect(captured).toBeNull()
+    await until(() => sent.some(([ch]) => ch === 'pty:data:route-wide-early'))
+    expect(sent.filter(([ch]) => ch === 'pty:data:route-wide-early').map(([, d]) => String(d)).join('')).toContain(`This tab cannot start: the remote directory cannot hold & (U+0026): ${takes}. ${STEP}`)
+    forgetRemoteHelperTab('route-wide-early')
+  })
+
+  it('the control: a folder of the rule\'s set still reaches node-pty, with the switch off and on, a Windows config\'s drive path included', () => {
+    const TAKEN: SSHOptions[] = [
+      { ...SSH_TAB, remotePath: '~/proj-1/a_b.c' },
+      { ...SSH_TAB, remotePath: '~/My Work' },
+      { ...SSH_TAB, remotePath: "~/Sean's work" },
+      { ...SSH_TAB, remotePath: '~/Zo\u00eb \u65e5\u672c\u8a9e' },
+      { ...SSH_TAB, remoteOs: 'windows', remotePath: 'C:\\Users\\aicc sp\\My Work' },
+    ]
+    for (const [name, plug] of cases) {
+      for (const tab of TAKEN) {
+        forgetRemoteHelperTab('route-narrow')
+        plug()
+        expect(spawnSsh('route-narrow', tab), `${name}: ${tab.remotePath}`).not.toBeNull()
+      }
+    }
+  })
+
+  // Lane L7 part 2g (item G): a login name the ssh on this computer refuses on
+  // its command line (an apostrophe, a backtick, & ( ) { }) never reaches it on
+  // the usual path: the tab gives the session helper's own sentence and a step.
+  const USER_STEP = 'Next: edit the tab\'s config and name an account whose user name holds none of them, then Restart.'
+  for (const username of ["Sean O'Brien", 'a`b', 'a&b', 'a(b)', 'a{b}']) {
+    for (const [name, plug, why] of cases) {
+      it(`a login name ${JSON.stringify(username)}, ${name}: node-pty is not started, and the tab says why`, async () => {
+        const id = `route-user-${cases.findIndex((c) => c[0] === name)}`
+        forgetRemoteHelperTab(id)
+        plug()
+        const { win: w, sent } = recordingWin()
+        captured = null
+        spawnPty(w, id, { ssh: { ...SSH_TAB, username }, cols: 100, rows: 30 })
+        expect(captured, 'the usual path was not reached').toBeNull()
+        expect(ssh.calls).toHaveLength(0)
+        expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
+        await until(() => sent.some(([ch]) => ch === `pty:data:${id}`))
+        const text = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+        expect(text).toContain(`This tab cannot start: ${USER_SSH_REFUSED}. ${USER_STEP}`)
+        forgetRemoteHelperTab(id)
+      })
+    }
+  }
+
+  it('a login name the ssh refuses, before the session helper\'s deps are plugged in: the same', async () => {
+    setRemoteHelperDeps(null)
+    const { win: w, sent } = recordingWin()
+    captured = null
+    spawnPty(w, 'route-user-early', { ssh: { ...SSH_TAB, username: "Sean O'Brien" }, cols: 100, rows: 30 })
+    expect(captured).toBeNull()
+    await until(() => sent.some(([ch]) => ch === 'pty:data:route-user-early'))
+    expect(sent.filter(([ch]) => ch === 'pty:data:route-user-early').map(([, d]) => String(d)).join('')).toContain(`This tab cannot start: ${USER_SSH_REFUSED}. ${USER_STEP}`)
+    forgetRemoteHelperTab('route-user-early')
+  })
+
+  it('the control: a login name with a space, letters outside ASCII, + or $ still reaches node-pty ($ is left to ssh\'s own words)', () => {
+    for (const [name, plug] of cases) {
+      for (const username of ['aicc sp', 'Zoë', 'CORP+jdoe', 'a$b']) {
+        forgetRemoteHelperTab('route-user-ok')
+        plug()
+        expect(spawnSsh('route-user-ok', { ...SSH_TAB, username }), `${name}: ${username}`).not.toBeNull()
+      }
+    }
   })
 })
 

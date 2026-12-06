@@ -94,6 +94,11 @@ describe('remoteLaunchSpec: the stand-in\'s bin/ first on PATH, in both shapes',
       const folder = `${home}/.aicc/${MACHINE.did}/sessions/${SID}`
       expect(clipStandInFolder(MACHINE, { clipStandIn: true }, folder), JSON.stringify(home)).toBeNull()
       const m = { ...MACHINE, home }
+      // Lane L7 part 2f: a session folder (here the home) with a control character starts nowhere through the helper (session.ts sessionFolderOn).
+      if (/[\n\t\u007f]/.test(home)) {
+        expect(() => remoteLaunchSpec(m, { ...CLI, clipStandIn: true }, TERMINAL, '~', 100, 30, folder), JSON.stringify(home)).toThrow("the session's folder on rocky.lan cannot be started in through the session helper: it holds a control character (a line end, a tab, NUL or the like)")
+        continue
+      }
       expect(remoteLaunchSpec(m, { ...CLI, clipStandIn: true }, TERMINAL, '~', 100, 30, folder).argv[3]).toBe(PLAIN_WRAPPER)
       expect(remoteLaunchSpec({ ...FISH, home }, { ...CLI, clipStandIn: true }, TERMINAL, '~', 100, 30, folder).env.PATH).toBe(MACHINE.path)
     }
