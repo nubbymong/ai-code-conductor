@@ -143,7 +143,7 @@ restored byte for byte.
   2. Every cwd or checkout read of it is `skip mode` ("was not read (mode), so nothing it sets
   is in the session's settings"). That is the faithful port of the sh `ow`: another local
   account can really rewrite such hooks. But it means project hooks are carried only for
-  projects under the profile folder, where a local Windows session applies no ownership rule.
+  projects under the profile folder, while a local Windows session applies no ownership rule at all (session-hooks-writer.ts), so it carries them for any project.
   No code change. Handed on: lane L7 part 2b (an E-scenario's project under the runner's work
   folder may read as `mode`) and lane L9 (a known-issues entry if it ships this way). Open
   point 12.
