@@ -4395,7 +4395,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       contents: read
     strategy:
@@ -4522,12 +4522,17 @@ jobs:
           ACCOUNT_REAL_VERSION: '2.1.332'
         run: node tests/live/windows-host-accounts.mjs
 
-      # Step L7.3: the Windows legs' own live file. Today it proves the leg
-      # (each account by key, the host's architecture answer) and the
-      # Windows host tools of tests/live/host-tools.ts over ssh in the C1
-      # wrapper, and the leg's row once the helper table has it; steps L7.4
-      # and L7.8 add #519's scenarios to it as the Windows host of steps L5
-      # and L6 can run them, and its readings name each one not run yet.
+      # Step L7.3: the Windows legs' own live file. It proves the leg (each
+      # account by key, the host's architecture answer), the Windows host
+      # tools of tests/live/host-tools.ts over ssh in the C1 wrapper, and the
+      # leg's row. Steps L7.4 and L7.8 (lane L7 part 2b): #519's scenarios
+      # through the app's own remote-helper code under Node, one round per
+      # outer ssh shell (the machine's OpenSSH DefaultShell switched by the
+      # file, put back after), with the job's helper build and node-pty's
+      # console files as the row's bundle (its manifest written by the
+      # packaging's own writer inside the file); on windows-x64 also the
+      # accounts of fact F16 and the administrator. Its readings name the
+      # rounds each scenario passed, and each scenario no round runs yet.
       # PowerShell 7 rather than bash: a bash step puts Git's own ssh first
       # on PATH, and the legs are about the system's OpenSSH client.
       - name: Run the Windows host live file
@@ -4536,6 +4541,8 @@ jobs:
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_HELPER_FAKE_CLI_DIR: C:\aicc-e2e\bin
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"
 
       - name: Fail the Windows host live file when no test ran, or one did not pass
@@ -4583,6 +4590,7 @@ jobs:
           if (Test-Path -LiteralPath $live) {
             $r = Get-Content -Raw -LiteralPath $live | ConvertFrom-Json
             if ($r.row) { $lines += "- the leg's row: $($r.row)" }
+            if ($r.scenarios) { foreach ($p in $r.scenarios.PSObject.Properties) { $lines += "- $($p.Name) passed in: $($p.Value -join ', ')" } }
             foreach ($n in $r.notRunYet) { $lines += "- $n" }
           } else { $lines += '- no live file readings: the Windows host live file did not run to its end' }
           $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append

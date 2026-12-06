@@ -1811,7 +1811,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(win.needs).toBeUndefined()
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-windows'))).toBe(false)
     expect(win['continue-on-error']).toBeUndefined()
-    expect(win['timeout-minutes']).toBe(40)
+    // Lane L7 part 2b: four rounds of the scenarios and the accounts' rounds on windows-x64.
+    expect(win['timeout-minutes']).toBe(75)
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
@@ -1863,7 +1864,10 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const live = winStep('Run the Windows host live file')
     expect(live.if).toBe('${{ !cancelled() }}')
     expect(live.shell).toBe('pwsh')
-    expect(live.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT })
+    expect(live.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_HELPER_FAKE_CLI_DIR: 'C:\\aicc-e2e\\bin' })
+    // Lane L7 part 2b: the helper the job built, and the fake CLI's folder the accounts step put on each throwaway account's Path.
+    expect(String(winStep('Build the helper and the fake CLI (debug)').run)).toContain('./target/debug/aicc-helper.exe version')
+    expect(live.env?.REMOTE_HELPER_FAKE_CLI_DIR).toBe(winStep('Sign in as each account').env?.ACCOUNT_BIN)
     expect(String(live.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"')
     const ran = winStep('Fail the Windows host live file')
     expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
