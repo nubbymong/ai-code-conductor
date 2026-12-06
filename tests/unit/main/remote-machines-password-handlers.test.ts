@@ -28,6 +28,8 @@ const h = vi.hoisted(() => {
     ssh: null as unknown,
     runnerArgs: [] as unknown[][],
     creds: {} as Record<string, string>,
+    /** 2.1.3-beta.30 (lane L8 part 2, item E): the credential store does not read. */
+    storeFails: false,
     helperAsked: [] as unknown[],
     /** The session helper program's path (default: this test's own Node). */
     helperPath: null as string | null,
@@ -92,6 +94,8 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
 vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/credential-store')>()),
   loadCredential: (id: string) => h.creds[id] ?? null,
+  // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not a store that does not read.
+  readCredential: (id: string) => (h.storeFails ? { failed: true } : h.creds[id] ? { password: h.creds[id] } : { missing: true }),
 }))
 // A file that is there, with a plain ASCII path: this test's own Node.
 vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
@@ -123,6 +127,7 @@ beforeEach(() => {
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
   h.runnerArgs = []
   h.creds = { 'cfg-pw': SECRET }
+  h.storeFails = false
   h.helperAsked = []
   h.named = []
   h.sshG = ''
@@ -163,6 +168,23 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     next.end({ code: 0, stderr: '' })
     // A key config's machine gets no lease: key sign-in as before.
     expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5])).toBeNull()
+  })
+
+  // 2.1.3-beta.30 (lane L8 part 2, item E): a config that says it keeps a
+  // password, with none saved for it on this computer (copied or restored
+  // without it), read as "could not be read". It reads as none saved now, and
+  // says to save one; only a credential store that does not read says that.
+  it('a config that keeps a password with none saved on this computer reads as none saved, and says to save one; only a store that does not read is unreadable', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    h.creds = {}
+    expect(signIn.problem(PI)).toBe(ASKPASS_TEXT.notSaved)
+    expect(ASKPASS_TEXT.notSaved).toBe('no password is saved for it on this computer; save one in the config')
+    h.storeFails = true
+    expect(signIn.problem(PI)).toBe(ASKPASS_TEXT.unreadable)
+    h.storeFails = false
+    h.creds = { 'cfg-pw': SECRET }
+    expect(signIn.problem(PI)).toBeNull()
   })
 
   it('a prompt naming the host name ssh\'s configuration gives the machine (an ~/.ssh/config alias) is answered: its names are read by the runner\'s own ssh -G', async () => {

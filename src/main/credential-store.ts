@@ -96,6 +96,28 @@ export function loadCredential(configId: string): string | null {
 }
 
 /**
+ * 2.1.3-beta.30 (lane L8 part 2, item E): a credential read that tells "none
+ * saved" from "could not be read", which loadCredential's null does not.
+ * `missing`: the store holds no entry for the key (no file yet, a file
+ * without it, or an empty one). `failed`: the file is there and could not be
+ * read or parsed, encryption is not available to open an entry that is
+ * there, or the entry did not decrypt. The password itself only in
+ * `password`, never in a log.
+ */
+export type CredentialRead = { password: string } | { missing: true } | { failed: true }
+export function readCredential(configId: string): CredentialRead {
+  const creds = readCredentialsFile()
+  if (creds === null) return { failed: true }
+  const encrypted = Object.prototype.hasOwnProperty.call(creds, configId) ? creds[configId] : undefined
+  if (typeof encrypted !== 'string' || encrypted === '') return { missing: true }
+  if (!safeStorage.isEncryptionAvailable()) return { failed: true }
+  try {
+    const password = safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+    return password === '' ? { missing: true } : { password }
+  } catch { return { failed: true } }
+}
+
+/**
  * Encrypt and save a credential. False when encryption is unavailable, when the
  * existing file could not be read (never write over what we could not read),
  * or when the write failed -- the caller must not claim the secret is stored.
