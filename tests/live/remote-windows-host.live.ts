@@ -79,7 +79,7 @@
  * and remote-password.live.ts.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { spawnSync } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -162,10 +162,42 @@ let hosts: HostsFile
  *  its key itself. */
 function onHost(a: Account, body: readonly string[]): { status: number | null; ssh: number | null; out: Buffer; err: string } {
   const c = windowsCommand(body)
-  const args = ['-F', 'none', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'PreferredAuthentications=publickey', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=20', '-i', a.key, '-p', String(hosts.port), '-l', a.user, '--', hosts.host, c.command]
-  const r = spawnSync(hosts.ssh || 'ssh', args, { input: Buffer.alloc(0), timeout: 90_000, windowsHide: true })
+  const r = spawnSync(hosts.ssh || 'ssh', onHostArgs(a, c.command), { input: Buffer.alloc(0), timeout: 90_000, windowsHide: true })
   const err = Buffer.from(r.stderr ?? '')
   return { status: readWindowsAnswer(err, c.nonce).status, ssh: r.status, out: Buffer.from(r.stdout ?? ''), err: err.toString('utf8').slice(0, 600) }
+}
+
+function onHostArgs(a: Account, command: string): string[] {
+  return ['-F', 'none', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'PreferredAuthentications=publickey', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=20', '-i', a.key, '-p', String(hosts.port), '-l', a.user, '--', hosts.host, command]
+}
+
+/** onHost without holding this process (lane L7 part 2b's second fix round,
+ *  the recheck's BLOCKER 0): the app's side of each tab runs in this process,
+ *  and a tool call through a holder is served by it while the exchange runs.
+ *  onHost's spawnSync held this process's event loop for the whole exchange,
+ *  so the call reached the app's side only after its relay had ended (E8's
+ *  readings in every Windows round: no line, exit 0, nothing served). */
+function onHostAsync(a: Account, body: readonly string[], ms = 90_000): Promise<{ status: number | null; ssh: number | null; out: Buffer; err: string }> {
+  const c = windowsCommand(body)
+  return new Promise((resolve) => {
+    const child = spawn(hosts.ssh || 'ssh', onHostArgs(a, c.command), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    child.stdout.on('data', (b: Buffer) => out.push(b))
+    child.stderr.on('data', (b: Buffer) => err.push(b))
+    child.stdin.end()
+    const timer = setTimeout(() => child.kill(), ms)
+    let done = false
+    const end = (code: number | null, why = ''): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      const e = Buffer.concat(err)
+      resolve({ status: readWindowsAnswer(e, c.nonce).status, ssh: code, out: Buffer.concat(out), err: `${why}${e.toString('utf8')}`.slice(0, 600) })
+    }
+    child.on('error', (x) => end(null, `${x.message}\n`))
+    child.on('close', (code) => end(code))
+  })
 }
 
 const account = (role: string): Account => {
@@ -864,18 +896,20 @@ async function parityOn(r: Round): Promise<void> {
     // (the command and arguments of the session's mcp.json, no shell),
     // served as the tab's, its provider's.
     const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'e2e_echo', arguments: { word: 'first' } } })
-    // The second fix round's diagnosis (the recheck's BLOCKER 0): the
-    // exchange waits 40 s, past the relay's HOLD (helper/src/relay.rs: 30 s,
-    // and 4 s in the debug build these legs run), so a stream the holder
-    // kept for an app that is away shows the relay's fixed answer; and short
-    // of the holder's IDLE_TIMEOUT (helper/src/serve.rs, 60 s) with the app's
-    // 15 s pings. What the tab's connections acked and were sent, and the
-    // streams served for it, are read once this process's event loop, where
-    // the app's side runs, has run again after the exchange.
+    // E8's tool call (lane L7 part 2b's second fix round, the recheck's
+    // BLOCKER 0). Run 47631026768's diagnosis, both legs: the tab's
+    // connection acked mcp, and mcp.open, the call and mcp.close all reached
+    // the app's side 1 to 2 ms after the exchange had ended, then its answer
+    // found the stream gone (not-found). onHost's spawnSync held this
+    // process, where the app's side runs, for the whole exchange; no relay's
+    // fixed answer came, so the holder had not kept the stream away. The
+    // exchange runs beside it now (onHostAsync), still waiting up to 40 s,
+    // past the relay's HOLD (helper/src/relay.rs: 30 s, 4 s in the debug
+    // build these legs run). What the tab's connections acked and were sent,
+    // timed against the call, stays a reading.
     const startedAt = Date.now()
-    const relay = onHost(r.a, TOOLS.exchange(cmd.conductor.command, cmd.conductor.args, call, '"id":1', 40_000))
+    const relay = await onHostAsync(r.a, TOOLS.exchange(cmd.conductor.command, cmd.conductor.args, call, '"id":1', 40_000))
     const endedAt = Date.now()
-    await new Promise((res) => setTimeout(res, 3000))
     seen.toolCall = {
       ms: endedAt - startedAt,
       conns: (conns.get(plan.helper.sid) ?? []).map((c) => ({ openedMsBeforeCall: startedAt - c.at, caps: c.caps, acked: c.acked, seen: c.seen.map(([at, what]) => `${at < startedAt ? 'before the call' : at <= endedAt ? `${at - startedAt} ms into the call` : `${at - endedAt} ms after the call ended`}: ${what}`) })),
