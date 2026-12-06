@@ -261,6 +261,37 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(bad, b), said(bad)).toEqual(['end refused bad-text'])
       expect(statusOf(bad, b), said(bad)).toBe(0)
     }, 120_000)
+
+    it('a session folder on a share, with and without a trailing backslash, reads no cwd or checkout file; the home reads still run (lane L7 part 2b, from L8 part 1)', async () => {
+      const lines = (folder: string): string => [folder, 'home AppData', 'cwd .claude/settings.local.json', 'checkout .claude/settings.json', `home ${homeName}/none.json`, ''].join('\n')
+      // A share that is not there: nothing of it is looked at.
+      for (const share of ['\\\\server\\share\\proj', '\\\\server\\share\\proj\\']) {
+        const n = nonce()
+        const r = await loaded('reads', n, lines(share))
+        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', 'end ok'])
+        expect(statusOf(r, n), said(r)).toBe(0)
+      }
+      // The machine's own administrative share of this test's project
+      // folder, which holds the files the drive paths read (the first
+      // test): this process reads one through the share, the script reads
+      // neither.
+      const onShare = (p: string): string => {
+        const d = /^([A-Za-z]):\\(.*)$/.exec(p)
+        if (!d) throw new Error(`not a drive path: ${p}`)
+        return `\\\\localhost\\${d[1]}$\\${d[2]}`
+      }
+      const viaShare = onShare(proj)
+      expect(fs.readFileSync(path.join(viaShare, '.claude', 'settings.local.json'), 'utf8')).toBe('{"local":true}\n')
+      for (const share of [viaShare, `${viaShare}\\`]) {
+        const n = nonce()
+        const r = await loaded('reads', n, lines(share))
+        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', 'end ok'])
+        expect(statusOf(r, n), said(r)).toBe(0)
+      }
+      const c = nonce()
+      const checkout = await loaded('reads', c, [onShare(path.join(repo, 'sub')), 'checkout .claude/settings.json', ''].join('\n'))
+      expect(results(checkout, c), said(checkout)).toEqual(['end ok'])
+    }, 120_000)
   })
 
   // ── reviewread (loaded) ───────────────────────────────────────────────────
