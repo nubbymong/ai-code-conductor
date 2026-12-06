@@ -245,7 +245,19 @@ describe('hostActions: the restart check\'s host actions (plan 2.1.3-beta.30, st
     const check = readFileSync(join(__dirname, '..', '..', 'live', 'remote-restart.live.ts'), 'utf8')
     expect(check).toContain('const ACTIONS = hostActions(LEG)')
     for (const moved of ['mktemp -d', 'ps -o args=', 'echo PUT-OK', 'PROC-RUNS', 'rm -rf --', 'rm -f --', 'printf %s "$HOME"', '2>/dev/null`', 'echo ${OWN};', `split("'").join`]) expect(check, moved).not.toContain(moved)
-    for (const used of ['ACTIONS.framed(OWN, command)', 'ACTIONS.output(OWN, ', 'ACTIONS.writePrivateFile(file, mode)', 'ACTIONS.wroteFile(r.out)', 'ACTIONS.runsWith(pid, word)', 'ACTIONS.readRunsWith(r.out)', 'ACTIONS.readFile(`${hostDir}/generations.log`)', "ACTIONS.makeRunFolder('aicc-restart')", 'ACTIONS.homeFolder', 'ACTIONS.removeRunFolder(hostDir)', 'ACTIONS.removeFromHome(ENV_FILE)']) expect(check, used).toContain(used)
+    // Step L7.5.2 (lane L7 part 2b's fix round): a file's bytes by putFile,
+    // the run's folder and the CLI's version read by the leg's own actions.
+    for (const used of ['ACTIONS.framed(OWN, command)', 'ACTIONS.output(OWN, ', 'ACTIONS.putFile(file, mode, text)', 'ACTIONS.wroteFile(r.out)', 'ACTIONS.runsWith(pid, word)', 'ACTIONS.readRunsWith(out)', "ACTIONS.readFile(inDir('generations.log'))", "ACTIONS.makeRunFolder('aicc-restart')", 'ACTIONS.readRunFolder(up.out)', 'ACTIONS.programVersion(claude)', 'ACTIONS.homeFolder', 'ACTIONS.removeRunFolder(hostDir)', 'ACTIONS.removeFromHome(ENV_FILE)']) expect(check, used).toContain(used)
+    expect(check, 'the POSIX write is reached through putFile only').not.toContain('ACTIONS.writePrivateFile(')
+  })
+
+  it('has a Windows shape (step L7.5.2): a .cmd wrapper that logs the generation, the CLI found under its holder, the address from the account', () => {
+    const check = readFileSync(join(__dirname, '..', '..', 'live', 'remote-restart.live.ts'), 'utf8').split('\r\n').join('\n')
+    expect(check).toContain("wrapper = inDir('claude-wrapper.cmd')")
+    expect(check).toContain('`>>"${inDir(\'generations.log\')}" echo gen %aicc_gen%`')
+    expect(check).toContain('return WINDOWS ? cliUnder(holder) : gens[gens.length - 1].pid')
+    expect(check).toContain('...(WINDOWS ? {} : { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}` })')
+    expect(check).toContain('if (WINDOWS) forward = await forwardTo(port)')
   })
 })
 

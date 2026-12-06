@@ -91,7 +91,8 @@ import { nodeSshRunner } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalOf, remoteLaunchOf } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import type { BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
 import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
 import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
@@ -961,34 +962,14 @@ beforeAll(async () => {
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
   if (hosts.host !== '127.0.0.1') throw new Error('this check runs against the CI job\'s own sshd on 127.0.0.1 only')
   if (!LEG.row) return
-  // The bundle a Windows row carries (plan C6, step L3.1): the helper and
-  // node-pty's two console files for the leg's architecture, beside it as
-  // the package lays them out, and their manifest from the packaging's own
-  // writer; read by the app's own reader.
-  const consoleRoot = path.join(__dirname, '../../node_modules/node-pty/third_party/conpty')
-  const consoleVersion = fs.readdirSync(consoleRoot).sort().pop()
-  if (!consoleVersion) throw new Error(`no console files under ${consoleRoot}`)
-  const consoleDir = path.join(consoleRoot, consoleVersion, LEG.id === 'windows-arm64' ? 'win10-arm64' : 'win10-x64')
-  const bundle = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'aicc-windows-bundle-'))
-  // Removed after the file's tests (the teardown this hook returns), or at once when the hook fails.
-  const dropBundle = (): void => fs.rmSync(bundle, { recursive: true, force: true })
+  // The bundle a Windows row carries (plan C6, step L3.1; ./windows-bundle.ts),
+  // removed after the file's tests (the teardown this hook returns), or at
+  // once when the hook fails.
+  const bundle = await makeWindowsBundle(LEG.id, LEG.row, need('REMOTE_HELPER_BIN'))
+  const dropBundle = bundle.drop
   try {
-    fs.mkdirSync(path.join(bundle, 'conpty'))
-    fs.copyFileSync(need('REMOTE_HELPER_BIN'), path.join(bundle, 'aicc-helper.exe'))
-    for (const f of ['conpty.dll', 'OpenConsole.exe']) fs.copyFileSync(path.join(consoleDir, f), path.join(bundle, 'conpty', f))
-    const { hostHelperManifest } = await import('../../scripts/write-helper-manifest.mjs')
-    const { HOST_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
-    const packaged = (HOST_HELPERS as ReadonlyArray<{ id: string; source: string; extraFiles?: ReadonlyArray<{ path: string; source: string }> }>).find((h) => h.id === LEG.id)
-    if (!packaged) throw new Error(`the packaging script lists no host helper for the ${LEG.id} leg`)
-    const files: Record<string, Buffer> = { [packaged.source]: fs.readFileSync(path.join(bundle, 'aicc-helper.exe')) }
-    for (const x of packaged.extraFiles ?? []) files[x.source] = fs.readFileSync(path.join(bundle, ...x.path.split('/').slice(1)))
-    const made = hostHelperManifest(files, fs.readFileSync(path.join(__dirname, '../../helper/Cargo.toml'), 'utf8'), { onlyPresent: true }) as { problems: string[]; text?: string }
-    if (made.problems.length > 0 || !made.text) throw new Error(`the bundle's manifest was not written: ${made.problems.join('; ')}`)
-    fs.writeFileSync(path.join(bundle, 'manifest.json'), made.text)
-    const read = await readBundledHostHelper({ manifest: path.join(bundle, 'manifest.json'), file: path.join(bundle, 'aicc-helper.exe') }, LEG.row)
-    if (!read.ok) throw new Error(`the bundle does not read: ${read.why}`)
-    helper = read.helper
-    note('bundle', { version: helper.version, sha256: helper.sha256, folder: helper.folder, extras: helper.extras?.map((x) => ({ path: x.path, sha256: x.sha256 })), consoleVersion })
+    helper = bundle.helper
+    note('bundle', { version: helper.version, sha256: helper.sha256, folder: helper.folder, extras: helper.extras?.map((x) => ({ path: x.path, sha256: x.sha256 })), consoleVersion: bundle.consoleVersion })
     fakeCli = path.win32.join(need('REMOTE_HELPER_FAKE_CLI_DIR'), 'claude.exe')
     shellAsFound = readDefaultShell()
     note('default-shell-as-found', shellAsFound)
