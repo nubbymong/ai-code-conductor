@@ -90,8 +90,9 @@ restored byte for byte.
   (`bad-text`) before any of it runs, then the text runs in the loader's scope. The session
   folder counts only as a drive path to a folder no link or junction leads to and not the
   profile folder or above; the checkout root only when a read asks for it. The app refuses a
-  session folder that is not a drive path, or a read name Windows reads as another one, before
-  any exec (`session-files.ts` `hostReadsInput`). A Claude Code tab on a Windows record that
+  session folder that is neither a drive path nor a share path, or a read name Windows reads as
+  another one, before any exec (`session-files.ts` `hostReadsInput`; the second fix round
+  below drops trailing backslashes and lets a share path through). A Claude Code tab on a Windows record that
   keeps its local folder now goes through the helper, its first exec the Windows host reads
   (`persistent-spawn-route.test.ts`). Mutants R1 to R4 turn 9, 2, 4 and 1 tests red. A
   follow-up casts every file attribute kept or compared with -1 to a number first, so a
@@ -120,6 +121,48 @@ restored byte for byte.
 - NIT 11. The SystemRoot wording above, and open point 4 no longer names F12.
 - NIT 12. Commits b7cfb73a8, 7f3c12df5, 327b7f6b7 and 42644befa are the intentional red
   mutant commits of the helper proofs; a squash merge keeps them out of `beta`'s history.
+
+### The second fix round (recheck 1: 1 MINOR, 3 NIT)
+
+- MINOR 0. The settings files' read, now the first exec of every Claude Code tab on a Windows
+  record that keeps its local folder, refused two session folders that the rest of a start
+  accepts: one with a trailing backslash (the config keeps a folder as typed) and a share path
+  (the helper launches in both). `hostReadsInput` (`session-files.ts`) now drops a Windows
+  folder's trailing backslashes, a drive root kept as `C:\`, as the script's own
+  `TrimEnd('\')` does, and lets a share path through as it is (the helper's own test of one,
+  `isAbsoluteFor`). The script reads no cwd or checkout file for a folder that is not a drive
+  path (`$c -like '?:\*'` fails, so `$w` stays empty), so none is read for a share path;
+  the home reads still are. The input still lists the cwd and checkout reads: the answers are
+  matched to them by position, and the script simply gives none. No new refusal, no new
+  sentence. Three rows in `windows-script-host.test.ts`, each red under its own mutant: N0a
+  (the drop taken out: 3 red), N0b (the drive root's backslash not kept: 1), N0c (the share
+  clause taken out: 1).
+- NIT 1. A project under a drive root inherits Authenticated Users Modify (a default drive
+  root has it inherit-only, a data drive often outright), so a project folder made there
+  (`C:\work\proj`) has an inherited Modify entry for another account, and `AiccOw` returns
+  2. Every cwd or checkout read of it is `skip mode` ("was not read (mode), so nothing it sets
+  is in the session's settings"). That is the faithful port of the sh `ow`: another local
+  account can really rewrite such hooks. But it means project hooks are carried only for
+  projects under the profile folder, where a local Windows session applies no ownership rule.
+  No code change. Handed on: lane L7 part 2b (an E-scenario's project under the runner's work
+  folder may read as `mode`) and lane L9 (a known-issues entry if it ships this way). Open
+  point 12.
+- NIT 2. Both loaded parts that set `$a` at script scope (the checkout root loop and the
+  worktree gitdir check in `reads`, the paths read in `reviewread`) now set `$at`:
+  PowerShell names ignore case, so `$a` was the device folder `$A`. Nothing read `$A`
+  afterwards, so it was harmless. The loaded-text rules test now looks at every script-scope
+  statement (a function's own names are left alone): none may set A, B, u, h, w, o or tf
+  under another spelling, and no foreach may take one. It cannot be a plain "set once" rule:
+  the preamble sets each of A, u, h, o and tf by its own statement, and B and w by two. A row
+  shows the rule can fail. The loader is unchanged at 1,670 characters in both forms (budget
+  2,900); the loaded texts are 6 characters longer (`reads` 5,941, `reviewread` 9,857); both
+  pins moved. Mutants N2a, N2b and N2c (one statement each back to `$a`): each turns the
+  rules row and the pin row red.
+- NIT 3. `field`'s table entry said L8.2, the step part 1 delivers. What it waits for is the
+  helper's field mode reading HOME, and no plan step names that (L4's steps and L8.1 to L8.3
+  were read), so it now says "L8 part 2" and open point 3 hands it there. The label test takes
+  that shape beside the plan steps. Mutant N3 (the old label): the log line's pin and the
+  label test turn red.
 
 ### Notes for #320 (plan section 9; no attack pass at beta time)
 
@@ -155,6 +198,12 @@ restored byte for byte.
   make a run read as "the session helper started nothing there: <its words, at most 300
   characters>". On macOS and Linux the same holds at the start of a line. It can end a run as
   failed and put its words in that message; it starts nothing.
+- Item 1, the second fix round: the session folder given to `reads` is the config's, with its
+  trailing backslashes dropped; a share path goes to the script as typed, and the script
+  treats any folder that is not a drive path as no folder (`$w` empty), so a share project
+  gets no cwd or checkout read and its project hooks are not carried. A project under a drive
+  root reads as `mode` (it inherits Authenticated Users Modify), which is the sh table's rule
+  ported, and fails closed: a hook is skipped, never trusted. Open point 12.
 
 ### Sentences added or reworded (S5)
 
@@ -181,11 +230,13 @@ restored byte for byte.
   review's read, "the session's folder on <machine> is reached through a link or a junction;
   set the folder it leads to in the session config", "how many names <file> has could not be
   read, so it is not sent", "<file> could not be opened"; in a host read, "the session folder
-  is not an absolute path the host can be given" now also for a folder that is not a drive
-  path, and "its path names a file Windows reads as another" for a read's name.
+  is not an absolute path the host can be given" now also for a folder that is neither a drive
+  path nor a share path, and "its path names a file Windows reads as another" for a read's name.
 - Fix round, in the log only: "the reviewing CLI's version there was not read (<why>); a
   review there is refused until a Check reads it", and "another read of it there is under
   way" as a CLI read's reason.
+- Second fix round: no new sentence and no new refusal. The log line of a refused `field`
+  now ends "(L8 part 2)" where it ended "(L8.2)".
 
 ### Open points
 
@@ -196,7 +247,8 @@ restored byte for byte.
 2. Fix round: `reads` is built. An exec killed from outside runs no finally, so `cli-<N>`
    or `rv-<N>` can be left in the device folder; no Windows sweep removes them yet.
 3. `field` waits for a helper step: the helper's field mode reads HOME, which a Windows logon
-   may not set.
+   may not set. No plan step names it, so its table entry says "L8 part 2" and part 2 picks
+   it up (second fix round, NIT 3).
 4. The Windows Check reads the reviewing CLI's version and model list (fix round, MINOR 4),
    but not Claude Code's version.
 5. The Windows CLI read waits up to 30 s, the run mode's floor; the sh read's `timeout 15`
@@ -217,3 +269,9 @@ restored byte for byte.
    file, `file-links-unread`).
 11. The real-PowerShell test makes its device folder in the runner's local application data
    folder and checks nothing about a folder that is not private (no access list is changed).
+12. Second fix round (NIT 1): project hooks on Windows are carried only for a project the
+    account alone can write. A project under a drive root (`C:\work\proj`) inherits
+    Authenticated Users Modify and reads as `mode`, so its hooks are skipped; a share path
+    reads no cwd or checkout file at all. Handed to lane L7 part 2b (an E-scenario's project
+    under the runner's work folder may read as `mode`) and to lane L9 (a known-issues entry
+    if it ships this way).
