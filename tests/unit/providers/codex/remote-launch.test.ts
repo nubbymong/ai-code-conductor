@@ -43,8 +43,11 @@ import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
+import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
-import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
+import { remoteHelperCommands, remoteLaunchSpec } from '../../../../src/main/remote-helper/session'
+import type { RemoteMachineRecord } from '../../../../src/main/remote-helper/machines'
+import { HOOK_MODE_ENV, checkLaunch } from '../../../../src/main/session-helper/protocol'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 import type { RemoteHelperCommands, RemoteHostFile, RemoteLaunchMachine, RemoteLaunchOptions } from '../../../../src/main/providers/types'
 import type { CodexOptions } from '../../../../src/shared/types'
@@ -218,6 +221,78 @@ describe('the hooks: the helper\'s hook mode, one command for every tab', () => 
     const b = codexRemoteArgs(opts({ permissionsPreset: 'standard' }, { tools: false }), other)
     expect(a).toEqual(b)
     expect(a.join(' ')).not.toContain(SID)
+  })
+})
+
+// 2.1.3-beta.30 (plan step L6.3, carried by lane L7 part 2b's third fix
+// round; fact F11, run 47631026768): on a Windows machine Codex's hook
+// command names the helper's drive path in the form of the launcher Claude
+// Code's launch picks there (claudeRemoteHookLauncher: Git Bash's form, which
+// PowerShell reads alike, and PowerShell is where Codex runs a hook command on
+// Windows, hooks.ts), its store variable is that drive path, and the holder
+// there starts it: the npm shim by cmd.exe's line, an .exe by its argument
+// list. Before this the launch asked for the /bin/sh form, which takes no
+// drive path, so every Windows machine refused it.
+describe('a Windows machine: the hook command in the form of the launcher Claude Code\'s launch picks there', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const WIN: RemoteMachineRecord = {
+    did: DID, host: 'win.lan', port: 22, user: 'ops', label: 'Win', addedAt: 1,
+    os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+    claudePath: null, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: 'a'.repeat(64), folder: `0.1.0-${'b'.repeat(12)}`, hashes: ['a'.repeat(64), 'c'.repeat(64), 'd'.repeat(64)] },
+    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left',
+    codex: { path: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' },
+  }
+  const AN_EXE = 'C:\\Users\\ops\\.local\\bin\\codex.exe'
+  const winOpts = (over: Partial<RemoteLaunchOptions> = {}): RemoteLaunchOptions => opts({ permissionsPreset: 'standard' }, { cwd: 'C:\\Users\\ops\\proj', ...over })
+  const entryOf = (ev: string, command: string): string => `hooks.${ev}=[{hooks=[{type='command',command=${command},timeout=10,async=true}]}]`
+
+  it('its six hook entries and its session file run `<drive path> hook`, the command Claude Code\'s launch writes there; its store variable is the drive path', () => {
+    const helper = remoteHelperCommands(WIN, SID)
+    const exe = `C:/Users/ops/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`
+    expect(claudeRemoteHookLauncher(helper)).toBe('git-bash')
+    expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
+    const l = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
+    expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'${exe} hook'`)))
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(JSON.parse(l.files[0].content)).toEqual({ hook: `${exe} hook`, mcp: [helper.helperPath, 'mcp', '--store', helper.store, '--session', SID] })
+  })
+
+  it('the holder there starts it with the app\'s tools: the npm shim by cmd.exe\'s line, an .exe by its argument list, and the launch check takes either', () => {
+    const helper = remoteHelperCommands(WIN, SID)
+    const shimLaunch = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
+    const shim = remoteLaunchSpec(WIN, shimLaunch, {}, '~', 120, 40, helper.folder)
+    expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+    expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+    expect(shim.line).toContain(`"mcp_servers.conductor.command='${helper.helperPath}'"`)
+    expect(checkLaunch(shim, 'windows')).toBeNull()
+    const asExe: RemoteMachineRecord = { ...WIN, codex: { path: AN_EXE, version: '0.157.1' } }
+    const exeLaunch = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
+    const direct = remoteLaunchSpec(asExe, exeLaunch, {}, '~', 120, 40, helper.folder)
+    expect(direct.argv).toEqual([AN_EXE, ...exeLaunch.args])
+    expect(checkLaunch(direct, 'windows')).toBeNull()
+  })
+
+  it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, as Claude Code\'s hooks take them there; an .exe carries it, and the npm shim\'s line refuses it, saying why', () => {
+    const named: RemoteMachineRecord = { ...WIN, home: 'C:\\Users\\b\u00e9b\u00e9 ok', local: 'C:\\Users\\b\u00e9b\u00e9 ok\\AppData\\Local' }
+    const helper = remoteHelperCommands(named, SID)
+    const exe = `C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`
+    expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
+    const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
+    const l = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
+    // A TOML basic string: the command holds single quotes.
+    expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `"${exe} hook"`)))
+    expect(checkLaunch(remoteLaunchSpec(asExe, l, {}, '~', 120, 40, helper.folder), 'windows')).toBeNull()
+    expect(() => remoteLaunchSpec(named, codexRemoteLaunch.launch(winOpts(), named, helper, []), {}, '~', 120, 40, helper.folder))
+      .toThrow(new Error(`a value for ${WIN.codex!.path} on win.lan holds a character cmd.exe would act on (% " or a control character), so it is not started through the session helper`))
+  })
+
+  it('a profile folder with a quote mark or a bracket: refused, saying why, as PowerShell would not read the only form it has', () => {
+    for (const home of ['C:\\Users\\o\'k', 'C:\\Users\\ok[1]']) {
+      const m: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local`, codex: { path: AN_EXE, version: '0.157.1' } }
+      expect(() => codexRemoteLaunch.launch(winOpts(), m, remoteHelperCommands(m, SID), []), home)
+        .toThrow(new Error('the session helper\'s path on the host holds a quote mark or a bracket, which PowerShell, where Codex runs its hooks on Windows, does not read as Git Bash does, so it cannot be put in a hook command there'))
+    }
   })
 })
 
