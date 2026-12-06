@@ -645,7 +645,10 @@ describe.skipIf(!WIN)('the session helper\'s hook and status commands under Powe
   })
 
   afterAll(() => {
-    if (root && path.basename(root).startsWith('aicc-hookps-')) fs.rmSync(root, { recursive: true, force: true })
+    // Run 47633141639 (windows-2025): the copy of Node the shells ran was
+    // not yet let go of when this ran (EPERM on the folder); rmSync tries
+    // again, as the Git Bash file beside this one does.
+    if (root && path.basename(root).startsWith('aicc-hookps-')) fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
   })
 
   /** One shell's run of `command`, the payload on its standard input. */
