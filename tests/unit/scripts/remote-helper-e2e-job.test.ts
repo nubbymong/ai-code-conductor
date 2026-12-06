@@ -2936,12 +2936,16 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
   // them, are taken by the spawn's door (the REAL schema) and by the session helper's rule, one rule.
   it('the spawn door and the session helper take the user names of the Windows legs\' accounts, a space and an apostrophe among them (lane L7 part 2f)', () => {
     const door = read('src/main/ipc/pty-handlers.ts')
-    expect(door).toContain('const problem = remoteUserNameProblem(u)')
-    expect(door).toContain("if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })")
+    // Lane L7 part 2f's fix round: the shared rule for a config that names Windows, the door's
+    // earlier rule widened for any other (usualPathUserNameProblem), asked with the folder's.
+    expect(door).toContain("const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')")
+    expect(door).toContain("if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })")
     expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
     for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof', 'aicc darcy']) {
-      const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: name, remotePath: '~' } })
-      expect(parsed.success, `the door refuses ${JSON.stringify(name)}`).toBe(true)
+      for (const remoteOs of [undefined, 'windows'] as const) {
+        const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: name, remotePath: '~', ...(remoteOs ? { remoteOs } : {}) } })
+        expect(parsed.success, `the door refuses ${JSON.stringify(name)} (${String(remoteOs)})`).toBe(true)
+      }
       expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
     }
     // The ssh on this computer refuses an apostrophe on its command line (the 9.5p2 Windows ships too), so

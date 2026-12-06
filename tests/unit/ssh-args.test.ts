@@ -194,12 +194,26 @@ describe('buildSshArgs: any legal Windows account name is one argv entry, byte-i
 
   it.each([
     ['a control character', `me${String.fromCharCode(7)}x`],
-    ['a character Windows forbids', 'me;x'],
-    ['a second backslash', 'A\\B\\c'],
+    ['a direction mark', 'me‮x'],
     ['a dash after a space', 'me -oProxyCommand=x'],
   ])('still refuses %s', (_what, username) => {
     expect(() => buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, 'linux')).toThrow(/Refusing to build SSH args: the username is refused/)
     expect(() => buildSshExecArgs({ username, host: '127.0.0.1', port: 22 }, 'true', 'linux')).toThrow(/Refusing to build SSH args/)
+  })
+
+  // Lane L7 part 2f's fix round (the independent review: the usual path's
+  // gates narrowed without saying so). The builder does not know the
+  // machine's system, so as the backstop it refuses what no machine's name
+  // needs (above) and takes what it took before this lane: a character
+  // Windows forbids (a winbind account `CORP+jdoe` on a Linux host) stays one
+  // argv entry, and ssh says its own words for one it refuses. The door
+  // refuses those for a machine its config names Windows.
+  it.each([['a plus (winbind)', 'CORP+jdoe'], ['a character Windows forbids', 'me;x'], ['a second backslash', 'A\\B\\c'], ['@ first', '@dev']])('takes %s, as before this lane, as one argv entry', (_what, username) => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const args = buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, platform)
+      expect(args[0], platform).toBe(`${username}@127.0.0.1`)
+      expect(args.filter((a) => a.includes(username)), platform).toHaveLength(1)
+    }
   })
 })
 

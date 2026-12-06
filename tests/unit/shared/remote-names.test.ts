@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_USER_MAX, REMOTE_USER_RULE, USUAL_PATH_FOLDER_RE, remoteFolderProblem, remoteUserNameProblem } from '../../../src/shared/remote-names'
+import { REMOTE_USER_MAX, REMOTE_USER_RULE, USUAL_PATH_FOLDER_RE, remoteFolderProblem, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
 
 const C = (n: number): string => String.fromCharCode(n)
 
@@ -40,6 +40,34 @@ describe('remoteUserNameProblem: any legal Windows account name', () => {
 
   it('says what a name may hold in one sentence', () => {
     expect(REMOTE_USER_RULE).toBe('a user name may hold up to 64 characters: letters of any script, digits, spaces inside it, an apostrophe and the other characters Windows allows in a user name; never a control or invisible character, white space at either end, a dash first or right after a space, more than one backslash or one at either end, @ first, a name of dots alone, or a character Windows forbids in one (" / [ ] : ; | = , + * ? < >)')
+  })
+})
+
+// Lane L7 part 2f's fix round (the independent review: the usual SSH path's
+// door narrowed without saying so). That path's door and argv builder take
+// what they took before this lane (no dash first, no white space) on a
+// machine its config does not name Windows, widened by white space inside;
+// on a machine named Windows, the shared rule.
+describe('usualPathUserNameProblem: the usual SSH path\'s user name rule', () => {
+  it.each([
+    'CORP+jdoe', 'a;b', 'a"b', 'a|b', 'a/b', 'a:b', 'a=b', 'a,b', 'a*b', 'a?b', 'a<b>', 'a[b]', 'A\\B\\c', '\\dev', 'dev\\', '@dev', '...', 'a'.repeat(REMOTE_USER_MAX + 1),
+  ])('takes %j on a machine not named Windows, as its door did before this lane, and refuses it on one named Windows by the shared rule', (name) => {
+    expect(usualPathUserNameProblem(name, false)).toBeNull()
+    expect(usualPathUserNameProblem(name, true)).not.toBeNull()
+    expect(usualPathUserNameProblem(name, true)).toBe(remoteUserNameProblem(name))
+  })
+
+  it.each(["Sean O'Brien", 'Space Name', 'aicc sp', 'Zoë Brën', 'CORP\\dev', 'dev@corp', 'a$b%c!d^e&f(g)h{i}j`k#l~m'])('takes %j on any machine', (name) => {
+    for (const windows of [false, true]) expect(usualPathUserNameProblem(name, windows), String(windows)).toBeNull()
+  })
+
+  it.each([
+    ['not a string', 42, 'it is empty'], ['empty', '', 'it is empty'], ['NUL', `a${C(0)}b`, 'it holds a control, invisible or direction character'],
+    ['a line end', 'a\nb', 'it holds a control, invisible or direction character'], ['a direction override', 'a‮b', 'it holds a control, invisible or direction character'],
+    ['a leading space', ' a', 'it starts or ends with white space'], ['a trailing space', 'a ', 'it starts or ends with white space'],
+    ['a leading dash', '-oProxyCommand=x', 'it starts with a dash'], ['a dash after a space', 'a -oProxyCommand=x', 'it has a dash right after white space'],
+  ] as Array<[string, unknown, string]>)('refuses %s on any machine', (_what, name, why) => {
+    for (const windows of [false, true]) expect(usualPathUserNameProblem(name, windows), String(windows)).toBe(why)
   })
 })
 

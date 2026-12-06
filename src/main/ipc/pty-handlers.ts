@@ -34,7 +34,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
-import { remoteFolderProblem, remoteUserNameProblem } from '../../shared/remote-names'
+import { remoteFolderProblem, usualPathUserNameProblem } from '../../shared/remote-names'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -99,19 +99,21 @@ interface RendererSSHOptions {
 //
 // 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
 // Windows account name and folder works): the user name takes the shared
-// rule (shared/remote-names.ts remoteUserNameProblem), which every other gate
-// asks too: a space inside it, an apostrophe and letters outside ASCII are
+// rule (shared/remote-names.ts remoteUserNameProblem), which the session
+// helper's gates ask too: a space inside it, an apostrophe and letters outside ASCII are
 // taken; a leading dash, white space at either end, a control or invisible
 // character and what Windows forbids in a user name are still refused. It
 // stays one argv entry wherever it goes (ssh-args.ts, remote-helper/ssh-exec.ts).
+// Lane L7 part 2f's fix round (the independent review: this door narrowed
+// without saying so): the shared rule is asked for a machine the config names
+// Windows (remoteOs, below); for any other, what this door took before the
+// lane, widened by white space inside the name (usualPathUserNameProblem), so
+// a Linux account such as winbind's `CORP+jdoe` still starts here.
 const sshFieldRe = /^[^-\s]\S*$/
 const sshSchema = z.object({
   host: z.string().min(1).regex(sshFieldRe, 'host has invalid characters'),
   port: z.number().int().min(1).max(65535),
-  username: z.string().min(1).superRefine((u, ctx) => {
-    const problem = remoteUserNameProblem(u)
-    if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })
-  }),
+  username: z.string().min(1),
   // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2f; the owner's
   // rule of 6 Dec 2026): by the shared rule (shared/remote-names.ts
   // remoteFolderProblem, asked with remoteOs below): a folder with spaces, an
@@ -158,6 +160,8 @@ const sshSchema = z.object({
     shell: z.enum(['bash', 'sh']).optional(),
   }).optional(),
 }).superRefine((s, ctx) => {
+  const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
+  if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
   const problem = remoteFolderProblem(s.remotePath, s.remoteOs === 'windows')
   if (problem) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: `remote path has invalid characters: ${problem}` })
 }).optional()

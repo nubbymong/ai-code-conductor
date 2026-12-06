@@ -12,7 +12,9 @@
  * The spawn's IPC door (ipc/pty-handlers.ts), the old path's argv builder
  * (ssh-args.ts), the session helper's ssh (remote-helper/ssh-exec.ts, which
  * Add, Check and the machine records use) and the New Session dialog all ask
- * these two rules, so they cannot drift apart.
+ * these rules, so they cannot drift apart. The old path's two gates ask the
+ * user name rule for a machine their config names Windows, and for any
+ * other what they took before (usualPathUserNameProblem).
  *
  * Where a name or folder goes: a user name is one argument of ssh's (after
  * `-l`, or the `user@host` destination of the old path), never part of a
@@ -41,22 +43,55 @@ const WINDOWS_USER_FORBIDDEN_RE = /["/[\]:;|=,+*?<>]/
 /** The words of a refused user name, for every gate that refuses one. */
 export const REMOTE_USER_RULE = 'a user name may hold up to 64 characters: letters of any script, digits, spaces inside it, an apostrophe and the other characters Windows allows in a user name; never a control or invisible character, white space at either end, a dash first or right after a space, more than one backslash or one at either end, @ first, a name of dots alone, or a character Windows forbids in one (" / [ ] : ; | = , + * ? < >)'
 
-/** Why `name` is not a user name the app hands to ssh, or null when it is. */
-export function remoteUserNameProblem(name: unknown): string | null {
+/** Why `name` is not a user name any machine's could be, whatever its
+ *  system, or null: empty, a control or invisible character, white space at
+ *  either end, a dash first or right after white space. */
+function userNameBasicsProblem(name: unknown): string | null {
   if (typeof name !== 'string' || name === '') return 'it is empty'
-  if ([...name].length > REMOTE_USER_MAX) return `it is longer than ${REMOTE_USER_MAX} characters`
   if (USER_NEVER_RE.test(name)) return 'it holds a control, invisible or direction character'
   if (/^\s|\s$/.test(name)) return 'it starts or ends with white space'
   // ssh reads an argument that starts with `-` as an option (#265); OpenSSH
   // from 9.6 refuses white space then `-` in a user name on its command line.
   if (name.startsWith('-')) return 'it starts with a dash'
   if (/\s-/.test(name)) return 'it has a dash right after white space'
+  return null
+}
+
+/** Why `name` is not a user name the app hands to ssh, or null when it is. */
+export function remoteUserNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string' || name === '') return 'it is empty'
+  if ([...name].length > REMOTE_USER_MAX) return `it is longer than ${REMOTE_USER_MAX} characters`
+  const basic = userNameBasicsProblem(name)
+  if (basic) return basic
   if (WINDOWS_USER_FORBIDDEN_RE.test(name)) return 'it holds a character Windows forbids in a user name (" / [ ] : ; | = , + * ? < >)'
   const parts = name.split('\\')
   if (parts.length > 2 || parts.some((p) => p === '')) return 'it holds more than one backslash, or one at either end'
   if (name.startsWith('@')) return 'it starts with @'
   if (/^[.\s]+$/.test(parts[parts.length - 1])) return 'it is made of dots alone'
   return null
+}
+
+/**
+ * Lane L7 part 2f's fix round (the independent review: the usual SSH path's
+ * door narrowed without saying so): the user name rule of the usual SSH
+ * path (its IPC door, ipc/pty-handlers.ts, and its argv builder,
+ * ssh-args.ts). On a machine its config names Windows (`windowsHost`), the
+ * shared rule above. On any other, what that door took before this lane (no
+ * dash first, no white space), widened as the owner's rule widens it (white
+ * space inside the name): a character Windows forbids in a user name is
+ * taken there, as before, because a Linux or Mac account may hold one (a
+ * winbind name such as `CORP+jdoe`), and so are a name past 64 characters,
+ * two backslashes, `@` first and dots alone. Still refused on every machine:
+ * empty, a control or invisible character, white space at either end, a
+ * dash first or right after white space. The name stays one argv entry
+ * there (`<user>@<host>`, which ssh splits at its last `@`), which no shell
+ * reads; ssh says its own words for a character it refuses. The session
+ * helper's gates (remote-helper/ssh-exec.ts, machines.ts) keep the shared
+ * rule on every machine, as their positive list refused those characters
+ * before this lane too.
+ */
+export function usualPathUserNameProblem(name: unknown, windowsHost: boolean): string | null {
+  return windowsHost ? remoteUserNameProblem(name) : userNameBasicsProblem(name)
 }
 
 /** The most characters a remote folder may hold (Windows' long paths reach

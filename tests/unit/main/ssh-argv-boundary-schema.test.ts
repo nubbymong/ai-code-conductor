@@ -62,13 +62,26 @@ describe('sshSchema: any legal Windows account name and folder (lane L7 part 2f)
   it.each([
     ['a leading dash', '-oProxyCommand=x'], ['white space then a dash', 'me -oProxyCommand=x'], ['a leading space', ' me'], ['a trailing space', 'me '],
     ['a tab', 'me\tx'], ['a line end', 'me\nx'], ['NUL', `me${String.fromCharCode(0)}x`], ['a direction mark', 'me\u202ex'],
-    ['a semicolon (Windows forbids it)', 'me;x'], ['a double quote', 'me"x'], ['a pipe', 'me|x'], ['a slash', 'me/x'], ['a colon', 'me:x'], ['a star', 'me*x'],
-    ['a second backslash', 'A\\B\\c'], ['dots alone', '...'],
-  ])('refuses a username with %s', (_what, username) => {
-    expect(sshAccepts({ username })).toBe(false)
-    const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, username } })
+  ])('refuses a username with %s on any machine', (_what, username) => {
+    for (const remoteOs of [undefined, 'auto', 'unix', 'windows'] as const) {
+      const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, username, ...(remoteOs ? { remoteOs } : {}) } })
+      expect(r.success, String(remoteOs)).toBe(false)
+      if (!r.success) expect(r.error.issues[0]).toMatchObject({ path: ['ssh', 'username'], message: expect.stringMatching(/^username has invalid characters: /) })
+    }
+  })
+
+  // Lane L7 part 2f's fix round (the independent review: the door narrowed
+  // without saying so). What Windows forbids in a user name is refused on a
+  // machine the config names Windows; on any other the door takes it, as it
+  // did before this lane (a winbind account `CORP+jdoe` on a Linux host).
+  it.each([
+    ['a semicolon', 'me;x'], ['a double quote', 'me"x'], ['a pipe', 'me|x'], ['a slash', 'me/x'], ['a colon', 'me:x'], ['a star', 'me*x'], ['a plus (winbind)', 'CORP+jdoe'],
+    ['a second backslash', 'A\\B\\c'], ['dots alone', '...'], ['@ first', '@dev'],
+  ])('refuses a username with %s on a machine named Windows, and takes it on any other, as before this lane', (_what, username) => {
+    const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, username, remoteOs: 'windows' } })
     expect(r.success).toBe(false)
-    if (!r.success) expect(r.error.issues[0].message).toMatch(/^username has invalid characters: /)
+    if (!r.success) expect(r.error.issues[0]).toMatchObject({ path: ['ssh', 'username'], message: expect.stringMatching(/^username has invalid characters: /) })
+    for (const remoteOs of [undefined, 'auto', 'unix'] as const) expect(sshAccepts({ username, ...(remoteOs ? { remoteOs } : {}) }), String(remoteOs)).toBe(true)
   })
 
   it.each([

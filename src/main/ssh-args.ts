@@ -1,7 +1,7 @@
 // argv builder for spawning `ssh`/`ssh.exe` for an SSH-backed session. Kept in
 // its own module with no electron/node-pty imports so the exact flag list is
 // unit-testable without loading pty-manager's native dependencies.
-import { remoteUserNameProblem } from '../shared/remote-names'
+import { usualPathUserNameProblem } from '../shared/remote-names'
 
 /** Connection target — the subset of SshConfig the argv needs. */
 export interface SshArgsTarget {
@@ -29,21 +29,25 @@ export interface SshArgsTarget {
  * for the argv context, not the full shell-safe allowlist `remotePath` needs.
  *
  * 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
- * Windows account name works): the USER NAME takes the shared rule instead
- * (shared/remote-names.ts remoteUserNameProblem, which the IPC door asks too):
- * a space inside it, an apostrophe and letters outside ASCII are taken; a
- * leading `-`, white space at either end, a control or invisible character and
- * what Windows forbids in a user name are still refused. The destination stays
- * ONE argv entry (`${username}@${host}`; ssh splits it at its last `@`), and no
- * shell reads it: node-pty and libuv quote an entry with a space for the
- * Windows command line, and ssh.exe reads it back whole. The host keeps this
- * gate.
+ * Windows account name works): the USER NAME takes the usual path's rule
+ * instead (shared/remote-names.ts usualPathUserNameProblem, which the IPC door
+ * asks too): a space inside it, an apostrophe and letters outside ASCII are
+ * taken; a leading `-`, white space at either end, a dash right after white
+ * space and a control or invisible character are still refused. This builder
+ * does not know the machine's system, so it asks that rule as for a machine
+ * not named Windows: what this gate took before the lane (a character Windows
+ * forbids in a user name included, which a Linux account may hold) it still
+ * takes (lane L7 part 2f's fix round); the door refuses those for a config
+ * that names Windows. The destination stays ONE argv entry
+ * (`${username}@${host}`; ssh splits it at its last `@`), and no shell reads
+ * it: node-pty and libuv quote an entry with a space for the Windows command
+ * line, and ssh.exe reads it back whole. The host keeps this gate.
  */
 const SAFE_SSH_FIELD_RE = /^[^-\s]\S*$/
 
 function assertSafeSshField(name: 'username' | 'host', value: string): void {
   if (name === 'username') {
-    const problem = remoteUserNameProblem(value)
+    const problem = usualPathUserNameProblem(value, false)
     if (problem) throw new Error(`Refusing to build SSH args: the username is refused: ${problem}.`)
     return
   }
