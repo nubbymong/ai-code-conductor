@@ -119,6 +119,14 @@ const readings: Record<string, unknown> = {
 const note = (k: string, v: unknown) => { readings[k] = v }
 const ran = (id: string, round: string) => { (passed[id] ??= []).push(round) }
 
+/** The mutation run's faults (each new check shown red once, lane L7 part
+ *  2b): `<fault>@<round>`, each a wrong behaviour of the product or the
+ *  machine made here, in that round only. Empty in every run but the
+ *  mutation run's own commit; the readings name the set. */
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
+const mutant = (fault: string, round: string): boolean => MUTANTS.has(`${fault}@${round}`)
+readings.mutants = [...MUTANTS]
+
 interface Account { role: string; user: string; key: string; keyPlace: string | null }
 interface HostsFile { host: string; port: number; ssh?: string | null; never?: unknown; accounts: Account[] }
 let hosts: HostsFile
@@ -313,6 +321,7 @@ async function addOn(name: string, a: Account, shell: ShellId): Promise<Round> {
   expect(checked.ok || a.role === 'administrator', checked.message).toBe(true)
   // The three files there are the bundle's, by their hashes.
   const { dev, files } = deviceOf(machines.list()[0])
+  if (mutant('file-changed', name)) expect(onHost(a, [`[IO.File]::WriteAllText(${psLiteral(files[1].path)}, 'x')`]).status).toBe(0)
   expect(files).toHaveLength(3)
   const sums = onHost(a, [...TOOLS.sha256(files.map((f) => f.path)), ...TOOLS.ownerAndAccess([dev])])
   expect(sums.status, sums.err).toBe(0)
@@ -327,6 +336,7 @@ async function removeOn(r: Round): Promise<void> {
   inUse = 0
   const { dev } = deviceOf(r.m)
   const done = await r.machines.remove(r.m.did)
+  if (mutant('folder-left', r.name)) onHost(r.a, [`$null = [IO.Directory]::CreateDirectory(${psLiteral(dev)})`])
   note(`${r.name}-remove`, done)
   expect(done.ok, done.message).toBe(true)
   expect(r.machines.list()).toEqual([])
@@ -348,16 +358,20 @@ async function cliTabOn(r: Round, dropLink: boolean): Promise<void> {
     await until('the echo', () => t.text().includes('echo: hello'))
     t.pty.write('pwd\r')
     await until('its folder', () => t.text().includes(`cwd: ${m.home}`))
-    // The host account's own environment (plan C11): its variable, and Windows' own names.
-    t.pty.write('env ANTHROPIC_BASE_URL\r')
-    await until('the account\'s variable', () => /env ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/.test(t.text()))
+    // The host account's own environment (plan C11): its variable (the
+    // accounts step gives one to each throwaway account, not to the
+    // runner's own administrator account), and Windows' own names.
+    if (r.a.role !== 'administrator') {
+      t.pty.write('env ANTHROPIC_BASE_URL\r')
+      await until('the account\'s variable', () => /env ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/.test(t.text()))
+    }
     t.pty.write('env SystemRoot\r')
     await until('SystemRoot', () => /env SystemRoot=[A-Za-z]:\\/i.test(t.text()))
     if (dropLink) {
       // E3: the link's ssh on this computer killed at rest; the tab comes back on a new link by itself.
       const link = t.pty.linkPid
       expect(link).toBeGreaterThan(0)
-      process.kill(link!)
+      if (!mutant('link-not-dropped', r.name)) process.kill(link!)
       await until('a new link', () => t.pty.linkPid !== undefined && t.pty.linkPid !== link)
       t.pty.write('after\r')
       await until('input after the re-attach', () => t.text().includes('echo: after'))
@@ -392,7 +406,8 @@ async function keptTabOn(r: Round): Promise<void> {
     first.pty.write('before\r')
     await until('the echo', () => first.text().includes('echo: before'))
     // Let go, as Leave running and a quit do: no term.end.
-    first.pty.kill()
+    if (mutant('let-go-ends', r.name)) await first.pty.end()
+    else first.pty.kill()
     await first.pty.ended
     inUse = 0
     await new Promise((res) => setTimeout(res, 3000))
@@ -421,6 +436,10 @@ async function keptTabOn(r: Round): Promise<void> {
     const rec = JSON.parse([...TOOLS.readText(recText.out).values()][0] ?? 'null') as { pid?: unknown } | null
     expect(Number.isInteger(rec?.pid) && Number(rec?.pid) > 0, JSON.stringify(rec)).toBe(true)
     const logsBefore = logs.length
+    if (mutant('holder-not-ended', r.name)) {
+      process.kill(second.pty.linkPid!)
+      await until('the tab to end', () => second!.exit() !== undefined, 30_000)
+    }
     const killed = onHost(account('administrator'), TOOLS.killTree(Number(rec!.pid)))
     const tree = TOOLS.readKillTree(killed.out)
     note(`${r.name}-kept-killed`, { status: killed.status, ...tree, err: killed.err })
@@ -512,7 +531,8 @@ const SHELL_TEXTS: Readonly<Record<ShellId, ShellTexts>> = {
 /** A Terminal only tab (or a partner) through the route and the helper. */
 function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: string): { t: Tab; sid: string } {
   const route = helperRoute(routeOf(r.m, r.a, { shellOnly: true, persistent: false, postCommand, partner: partnerFolder !== undefined }))
-  const spec = remotePlainLaunchSpec(r.m, plainTerminalOf(id, postCommand ? { postCommand } : {}), {}, partnerFolder, 200, 30)
+  const made = remotePlainLaunchSpec(r.m, plainTerminalOf(id, postCommand ? { postCommand } : {}), {}, mutant('partner-in-home', r.name) ? undefined : partnerFolder, 200, 30)
+  const spec = mutant('wrapper-keeps-variable', r.name) && made.line ? { ...made, line: made.line.replace('set "AICC_POST_CONNECT=" & ', '') } : made
   note(`${id}-argv`, { argv: spec.argv, line: spec.line ?? null, cwd: spec.cwd })
   inUse = 1
   const pty = new RemoteHelperPty({ appPtyId: id, machine: r.m, installId: r.machines.installId(), runner, spec, kind: route.kind, log })
@@ -568,7 +588,7 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
         const p = onHost(r.a, TOOLS.processesNamed(x.program))
         return p.status === 0 ? TOOLS.readProcessesNamed(p.out).length : -1
       }, (n) => n > 0)
-      t.pty.write('\x03')
+      if (!mutant('no-ctrl-c', r.name)) t.pty.write('\x03')
       await askUntil(t, x.afterStop, x.stopped(home), 'a shell after Ctrl-C')
       expect(t.exit()).toBeUndefined()
       const left = onHost(r.a, TOOLS.processesNamed(x.program))
@@ -581,7 +601,7 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
   }
   // 3. `exit 3` in the command ends the tab with 3, no shell after it.
   {
-    const { t, sid } = plainTab(r, `e2e-${r.name}-pc-exit`, x.exits(token))
+    const { t, sid } = plainTab(r, `e2e-${r.name}-pc-exit`, mutant('exit-4', r.name) ? x.exits(token).replace('exit 3', 'exit 4') : x.exits(token))
     try {
       await until('the command to run', () => t.text().includes(`T7:${token}`))
       await until('the tab to end', () => t.exit() !== undefined)
@@ -596,7 +616,7 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
   //    a Windows program, and the app's reader of such a command (step
   //    L6.5, lane L6's second fix round) against what the shell did.
   if (shell === 'git-bash') {
-    const command = 'cmd //c echo T9 /x; echo "T10:$((5+5))"'
+    const command = mutant('msys-single-slash', r.name) ? 'cmd /c echo T9 /x; echo "T10:$((5+5))"' : 'cmd //c echo T9 /x; echo "T10:$((5+5))"'
     const reader = windowsCommandOpensShell(command, 'git-bash')
     const { t, sid } = plainTab(r, `e2e-${r.name}-pc-msys`, command)
     try {
@@ -604,7 +624,10 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
       const t9 = t.text().split(/\r?\n/).find((l) => /^T9 /.test(l.trim()))?.trim() ?? null
       readingsOf.msys = { command, readerSaysOpensShell: reader, cmdPrinted: t9 }
       // cmd.exe took `//c` as /c: it printed and ended, and bash went on.
-      expect(t9, t.text()).not.toBeNull()
+      // The `/x` value reached it as a drive path (`X:/`): Git Bash's own
+      // argument conversion for a Windows program, as for a command typed
+      // into it, which the wrapper does not change.
+      expect(t9, t.text()).toBe('T9 X:/')
       expect(reader).toBe(false)
     } finally {
       await closeTab(t, `e2e-${r.name}-pc-msys`)
