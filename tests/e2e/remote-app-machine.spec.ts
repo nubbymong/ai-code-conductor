@@ -171,7 +171,12 @@ let FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
  * and digits, so lane L7 part 2e named `~/aicc-app-e2e-<run>` (its first
  * dispatch: E2's tab never started on a drive path).
  */
-const remoteFolder = (): string => IS_WIN ? FOLDER.split('\\').join('/') : FOLDER
+/** A mutation run's faults (lane L7 part 2f), each by name: empty except in
+ *  a mutation run's own commit, undone by the next. `folder-elsewhere`: on
+ *  Windows the configs name the account's profile folder in place of the
+ *  run's folder with a space, so E2 must see its tab start somewhere else. */
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
+const remoteFolder = (): string => IS_WIN ? (MUTANTS.has('folder-elsewhere') ? machineHome : FOLDER).split('\\').join('/') : FOLDER
 const PC_MARK = `pc-${RUN}`
 /** Windows: the System32 programs this file runs (the runner's own). */
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows'

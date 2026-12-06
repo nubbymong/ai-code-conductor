@@ -2863,7 +2863,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     // Lane L7 part 2f: the configs' folder is a drive path whose name holds a space, in the space-name
     // account's profile, which the spawn's door takes for a Windows config (the real schema, as the app
     // gives it the config: the account's name and that folder).
-    expect(spec).toContain("const remoteFolder = (): string => IS_WIN ? FOLDER.split('\\\\').join('/') : FOLDER")
+    expect(spec).toContain("const remoteFolder = (): string => IS_WIN ? (MUTANTS.has('folder-elsewhere') ? machineHome : FOLDER).split('\\\\').join('/') : FOLDER")
+    // Its mutation switch (folder-elsewhere: the profile folder in place of the run's) is off but in a mutation run's own commit.
+    expect(spec).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
     expect(spec).toContain('FOLDER = path.join(machineHome, `My Work aicc-app-e2e-${RUN}`)')
     expect(spec).toContain('remotePath: remoteFolder(), ')
     expect(spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath: 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab', remoteOs: 'windows' } }).success).toBe(true)
