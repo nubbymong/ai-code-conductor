@@ -142,6 +142,15 @@ const RUN = randomBytes(6).toString('hex')
 let machineHome = os.homedir()
 /** The folder the tabs run in on the machine (in the machine account's home: the machine is this runner). */
 let FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
+/**
+ * That folder as the configs name it: on Linux and macOS the folder itself;
+ * on Windows under the home (`~/`), which the machine reads as the profile's
+ * folder (session.ts remoteCwd, plan step L6.1). The spawn's door
+ * (ipc/pty-handlers.ts, its remote path's characters) refuses a drive path,
+ * `:` and `\` both, so a Windows config can name no other form there
+ * (lane L7 part 2e's first dispatch: E2's tab never started).
+ */
+const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER
 const PC_MARK = `pc-${RUN}`
 /** Windows: the System32 programs this file runs (the runner's own). */
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows'
@@ -225,7 +234,7 @@ function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
 /** What is typed into a shell on the machine, in its words: the POSIX shell's, or the Windows ssh shell's. */
 const SAY = {
   /** E5's post-connect command: the run's mark exported for the CLI after it. */
-  postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set AICC_APP_PC=${PC_MARK}` : `$env:AICC_APP_PC = '${PC_MARK}'`,
+  postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = '${PC_MARK}'`,
   /** E6: the partner's folder (and on POSIX a sum, so the typed line is not the answer). */
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
@@ -372,7 +381,7 @@ function seed(dir: string): void {
     gpuDefaultOnMigrated: true,
   }, null, 2))
   // On Windows the config names its remote OS (plan C12): Add offers a config only the helpers of the system it names.
-  const ssh = (port: number, extra: Record<string, unknown> = {}) => ({ host: hosts.host, port, username: hosts.user, remotePath: FOLDER, ...(IS_WIN ? { remoteOs: 'windows' } : {}), ...extra })
+  const ssh = (port: number, extra: Record<string, unknown> = {}) => ({ host: hosts.host, port, username: hosts.user, remotePath: remoteFolder(), ...(IS_WIN ? { remoteOs: 'windows' } : {}), ...extra })
   const base = { workingDirectory: FOLDER, color: '#89b4fa', sessionType: 'ssh', provider: 'claude' }
   const configs: Array<Record<string, unknown>> = [
     // SSH Persistent (no `detachable`): kept by the helper until it is ended.

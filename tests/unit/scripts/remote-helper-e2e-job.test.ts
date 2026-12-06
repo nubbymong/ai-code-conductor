@@ -2754,6 +2754,14 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("const IS_WIN = process.platform === 'win32'")
     // Plan C12: Add offers a config only the helpers of the system it names.
     expect(spec).toContain("...(IS_WIN ? { remoteOs: 'windows' } : {})")
+    // The configs' folder in a form the spawn's door takes: on Windows under the home, as the door
+    // refuses a drive path (the part's first dispatch: E2's tab never started).
+    expect(spec).toContain('const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER')
+    expect(spec).toContain('remotePath: remoteFolder(), ')
+    const door = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(read('src/main/ipc/pty-handlers.ts'))?.[1]
+    expect(door).toBeDefined()
+    expect(new RegExp(door!).test('~/aicc-app-e2e-0123456789ab')).toBe(true)
+    expect(new RegExp(door!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab')).toBe(false)
     // The start that reads the password back has the key the start that saved it made.
     expect(spec).toContain("const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)")
     expect(spec).toContain('`--user-data-dir=${userData}`')
@@ -2769,7 +2777,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain('sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null')
     expect(spec).toContain('if (sshConfigAsFound) fs.writeFileSync(SSH_CONFIG, sshConfigAsFound)')
     // A post-connect command before a CLI does not run under Git Bash (route.ts windowsGitBashCli): the run needs cmd.exe or a PowerShell.
-    expect(spec).toContain('postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === \'cmd\' ? `set AICC_APP_PC=${PC_MARK}` : `$env:AICC_APP_PC = \'${PC_MARK}\'`,')
+    // In cmd.exe the name and value in quotes, as the live file's own (no space ends up in the value).
+    expect(spec).toContain('postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === \'cmd\' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = \'${PC_MARK}\'`,')
+    expect(read('tests/live/remote-windows-host.live.ts')).toContain('sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,')
     expect(spec).toContain("sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() })")
     expect(spec).toContain('  throw new Error(`the machine\'s ssh shell is ${p}: ')
   })
