@@ -240,8 +240,7 @@ describe('a Windows machine: the hook command in the form of the launcher Claude
     os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
     claudePath: null, path: '', lang: null,
     helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: 'a'.repeat(64), folder: `0.1.0-${'b'.repeat(12)}`, hashes: ['a'.repeat(64), 'c'.repeat(64), 'd'.repeat(64)] },
-    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left',
-    codex: { path: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' },
+    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left', codex: { path: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' },
   }
   const AN_EXE = 'C:\\Users\\ops\\.local\\bin\\codex.exe'
   const winOpts = (over: Partial<RemoteLaunchOptions> = {}): RemoteLaunchOptions => opts({ permissionsPreset: 'standard' }, { cwd: 'C:\\Users\\ops\\proj', ...over })
