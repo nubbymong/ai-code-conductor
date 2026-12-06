@@ -425,11 +425,12 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(statusOf(wrong, m), said(wrong)).toBe(97)
     }, 120_000)
 
-    it('account make: the folder, its marker, a junction for each shared folder and a line for each file it does not link, its settings copy; refresh keeps it; a short upload writes nothing', async () => {
+    it('account make: the folder, its marker, a junction for each shared folder, no copy of a shared file that is not there, its settings copy; refresh keeps it; a short upload writes nothing', async () => {
       const n = nonce()
       const settings = Buffer.from('{"a":1}\n')
       const r = await sandboxed('account', accountVals(n, P1, 'make', String(settings.length), settings.toString('base64url')))
-      expect(results(r, n), said(r)).toEqual(['nolink CLAUDE.md', 'end ok'])
+      expect(results(r, n), said(r)).toEqual(['end ok'])
+      expect(fs.existsSync(path.join(accountsDir(), P1, 'CLAUDE.md'))).toBe(false)
       expect(statusOf(r, n), said(r)).toBe(0)
       const dir = path.join(accountsDir(), P1)
       expect(fs.readFileSync(path.join(dir, '.aicc-account'), 'utf8')).toBe(`aicc-account 1 ${P1} ${INSTALL}`)
@@ -439,16 +440,74 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(fs.existsSync(path.join(SBX, CONF, 'memory'))).toBe(true)
       const k = nonce()
       const kept = await sandboxed('account', accountVals(k, P1, 'refresh'))
-      expect(results(kept, k), said(kept)).toEqual(['nolink CLAUDE.md', 'end ok'])
+      expect(results(kept, k), said(kept)).toEqual(['end ok'])
       const s = nonce()
       const short = await sandboxed('account', accountVals(s, P1, 'refresh', '9', settings.toString('base64url')))
-      expect(results(short, s), said(short)).toEqual(['nolink CLAUDE.md', 'end refused short-upload'])
+      expect(results(short, s), said(short)).toEqual(['end refused short-upload'])
       expect(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).toBe('{"a":1}\n')
       expect(fs.readdirSync(dir).filter((e) => e.includes(s))).toEqual([])
       const g = nonce()
       const gone = await sandboxed('account', accountVals(g, P3, 'refresh'))
       expect(results(gone, g), said(gone)).toEqual(['gone yes', 'end ok'])
       expect(fs.existsSync(path.join(accountsDir(), P3))).toBe(false)
+    }, 180_000)
+
+    // Lane L8 part 2's fix round (review MAJOR): each shared file (Claude
+    // Code's CLAUDE.md, the second CLI's AGENTS.md) reaches the account's
+    // folder as a copy, written again at each refresh once the shared file
+    // changed, an editor's replace included; the account's own change is
+    // kept and named; with the shared file gone, the copy goes.
+    it('account: each shared file is a copy, written again when the shared one changes, the account\'s own kept and named, and gone with the shared one', async () => {
+      const id = ID('copy')
+      const shared = path.join(SBX, CONF, 'CLAUDE.md')
+      const dir = path.join(accountsDir(), id)
+      const copy = path.join(dir, 'CLAUDE.md')
+      const record = path.join(dir, '.aicc-copy.CLAUDE.md')
+      write(shared, 'shared one\n')
+      try {
+        const n = nonce()
+        const r = await sandboxed('account', accountVals(n, id, 'make'))
+        expect(results(r, n), said(r)).toEqual(['end ok'])
+        expect(fs.readFileSync(copy, 'utf8')).toBe('shared one\n')
+        expect(fs.lstatSync(copy).isSymbolicLink()).toBe(false)
+        expect(fs.existsSync(record)).toBe(true)
+        // Saved as an editor saves it (a new file moved over the old one): the next refresh writes the copy again.
+        fs.writeFileSync(`${shared}.new`, 'shared two\n')
+        fs.renameSync(`${shared}.new`, shared)
+        const k = nonce()
+        const kept = await sandboxed('account', accountVals(k, id, 'refresh'))
+        expect(results(kept, k), said(kept)).toEqual(['end ok'])
+        expect(fs.readFileSync(copy, 'utf8')).toBe('shared two\n')
+        // The account's own line goes into its copy, never into the shared file; the copy is its own from then on.
+        fs.appendFileSync(copy, 'the account\'s own line\n')
+        expect(fs.readFileSync(shared, 'utf8')).toBe('shared two\n')
+        fs.writeFileSync(shared, 'shared three\n')
+        const o = nonce()
+        const own = await sandboxed('account', accountVals(o, id, 'refresh'))
+        expect(results(own, o), said(own)).toEqual(['own CLAUDE.md', 'end ok'])
+        expect(fs.readFileSync(copy, 'utf8')).toBe('shared two\nthe account\'s own line\n')
+        // Its own file removed there: a copy again, at once.
+        fs.rmSync(copy)
+        const a = nonce()
+        const again = await sandboxed('account', accountVals(a, id, 'refresh'))
+        expect(results(again, a), said(again)).toEqual(['end ok'])
+        expect(fs.readFileSync(copy, 'utf8')).toBe('shared three\n')
+        // The shared file removed: the copy and its record go, and nothing is left of the writes.
+        fs.rmSync(shared)
+        const g = nonce()
+        const gone = await sandboxed('account', accountVals(g, id, 'refresh'))
+        expect(results(gone, g), said(gone)).toEqual(['end ok'])
+        expect(fs.existsSync(copy)).toBe(false)
+        expect(fs.existsSync(record)).toBe(false)
+        expect(fs.readdirSync(dir).filter((e) => e.startsWith('.aicc-copy.'))).toEqual([])
+      } finally {
+        fs.rmSync(shared, { force: true })
+        // Its folder goes, each link first as a link, so Remove's list below names only the folders it is about.
+        if (fs.existsSync(dir)) {
+          for (const e of fs.readdirSync(dir)) if (fs.lstatSync(path.join(dir, e)).isSymbolicLink()) fs.rmdirSync(path.join(dir, e))
+          fs.rmSync(dir, { recursive: true, force: true })
+        }
+      }
     }, 180_000)
 
     it('accounts: the machine\'s own, then each folder with this install\'s marker through the field mode; an earlier build\'s marked old, another install\'s elsewhere and not read', async () => {
@@ -488,5 +547,22 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(list, l), said(list)).toEqual([`out ${P2} 127`, `removed ${P2}`, `elsewhere ${P3}`, 'end ok'])
       expect(fs.existsSync(path.join(accountsDir(), P3))).toBe(true)
     }, 180_000)
+
+    // Lane L8 part 2's fix round (review MINOR): a `.cmd` CLI starts through
+    // cmd.exe only when its path holds none of the characters the host
+    // launch refuses (session.ts WINDOWS_CMD_ACTS_ON: `" % & ^` or a control
+    // character); a path with `&` or `^` (a legal folder name) is refused
+    // with 126, as one with `%` is, and the CLI never runs.
+    it('signout: a .cmd CLI whose path holds & or ^ is not started (126), as the host launch refuses it', async () => {
+      for (const ch of ['&', '^']) {
+        const odd = path.join(root, `bin${ch}x`)
+        const log = path.join(root, `odd-${ch === '&' ? 'amp' : 'caret'}.log`)
+        write(path.join(odd, `${CLI}.cmd`), `@echo off\r\necho ran>> "${log}"\r\nexit /b 3\r\n`)
+        const o = nonce()
+        const own = await sandboxed('signout', [o, DID, INSTALL, 'own', '-', 'CLAUDE_CONFIG_DIR', CLI, 'logout'], { ...withCli(), Path: `${odd};${path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')}` })
+        expect(results(own, o), `${ch}\n${said(own)}`).toEqual(['logout 126', 'end ok'])
+        expect(fs.existsSync(log), ch).toBe(false)
+      }
+    }, 120_000)
   })
 })
