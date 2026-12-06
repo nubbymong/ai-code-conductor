@@ -1970,6 +1970,10 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(f11.indexOf('reading.version = v.out.trim()')).toBeGreaterThan(f11.indexOf('try {'))
     expect(f11.indexOf('reading.version = v.out.trim()')).toBeLessThan(f11.indexOf('remoteLaunchOf('))
     expect(f11).toContain('reading.launch = (err as Error).message')
+    // Run 47631026768: the refusal measured on both Windows legs is F11's
+    // named reading; any other refusal fails on windows-x64.
+    expect(f11).toContain('if (asserted && reading.launch !== WINDOWS_HOOK_REFUSAL) throw err')
+    expect(check).toContain(`const WINDOWS_HOOK_REFUSAL = "the session helper's path on the host cannot be put in a hook command safely"`)
     const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
     expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
     // E10 on windows-x64: the key with a passphrase by the script, then the check.

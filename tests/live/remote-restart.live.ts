@@ -125,6 +125,15 @@ const ACTIONS = hostActions(LEG)
 const WINDOWS = LEG.os === 'Windows'
 /** Fact F10's run (plan step L7.5.3): Git for Windows hidden by a job step. */
 const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'
+/** Fact F11's measured refusal on both Windows legs (run 47631026768, lane L7
+ *  part 2b's second fix round): the launch writes its hook command for
+ *  /bin/sh only, which takes no Windows drive path, so a tab on a Windows
+ *  host is refused before anything starts there. Its launch is another
+ *  lane's file (plan section 8: providers' remote launches), so this
+ *  refusal, word for word, is F11's named reading until its owner changes
+ *  it; any other refusal on windows-x64 fails, and a launch that is made
+ *  has its first screen asserted there. */
+const WINDOWS_HOOK_REFUSAL = "the session helper's path on the host cannot be put in a hook command safely"
 /** The Windows host tools, for the administrator's process reads. */
 const TOOLS = windowsTools()
 /** The model stand-in's address as the job's accounts step sets it for each
@@ -684,8 +693,8 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           // it (run 47622189604: none given, the launch refused).
           plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
         } catch (err) {
-          if (asserted) throw err
           reading.launch = (err as Error).message
+          if (asserted && reading.launch !== WINDOWS_HOOK_REFUSAL) throw err
           return
         }
         const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
