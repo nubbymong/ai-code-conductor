@@ -1186,8 +1186,10 @@ export class RemoteMachines {
     if (!b.ok) return { ok: false, message: b.why }
     const s = (configs as SavedConfigLike[]).find((c) => c && c.id === configId)!.sshConfig!
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
-    // 2.1.3-beta.30 (C14): the ssh on this computer may refuse its user name
-    // (OpenSSH 10.6, a backslash); the question is not asked then.
+    // 2.1.3-beta.30 (C14; lane L7 parts 2f and 2g): the ssh on this computer
+    // may refuse its user name on its command line (ssh-exec.ts
+    // sshUserProblem: an apostrophe, a backtick, & ( ) { } on every ssh; a
+    // backslash and $ from OpenSSH 10.6); the question is not asked then.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: `It cannot be added: ${userProblem}.` }
     // 2.1.3-beta.30 (plan C12): the question is for the system the config
@@ -1400,8 +1402,10 @@ export class RemoteMachines {
       }
       return no(message)
     }
-    // 2.1.3-beta.30 (C14): a Check after the ssh on this computer was updated
-    // to one that refuses its user name says so, in the app's words.
+    // 2.1.3-beta.30 (C14; lane L7 parts 2f and 2g): a Check whose ssh on this
+    // computer refuses its user name on its command line (sshUserProblem:
+    // an apostrophe, a backtick, & ( ) { } on every ssh; a backslash and $
+    // from OpenSSH 10.6, as after an update) says so, in the app's words.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: `${target.host} could not be reached: ${userProblem}.` }
     // 2. probe, in the C4 order (2.1.3-beta.30, plan step L5.4;
