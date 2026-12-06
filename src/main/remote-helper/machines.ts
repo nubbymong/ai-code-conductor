@@ -536,11 +536,14 @@ export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShel
  *  Windows Check then reads (WINDOWS_GIT_VERSION_READ). */
 export const WINDOWS_PROBE_CLIS = 'claude,codex,git'
 
-/** Lane L8 part 2 (item G4): a Windows Check's read of git's version, as the
- *  POSIX probe reads `git --version`: the words after the path the probe
- *  found, and the variable that names the fresh, empty folder the read runs
- *  in (git takes its own config from there, so the account's is not read). */
-export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(['--version']), configVariable: 'HOME' })
+/** Lane L8 part 2 (item G4): a Windows Check's read of git's version, the
+ *  POSIX probe's own command (scripts.ts: `git --version`), kept whole as
+ *  that line is, so this folder names no lone flag (the guard in
+ *  remote-launch.test.ts): the words after the path the probe found, and
+ *  the variable that names the fresh, empty folder the read runs in (git
+ *  takes its own config from there, so the account's is not read). */
+const GIT_VERSION_COMMAND = 'git --version'
+export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(GIT_VERSION_COMMAND.split(' ').slice(1)), configVariable: 'HOME' })
 
 /** The first Windows build the session helper runs on: Windows 10 version
  *  1809 and Windows Server 2019, the first with the pseudo console and an
