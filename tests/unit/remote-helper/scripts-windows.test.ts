@@ -400,9 +400,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
-      reads: ['edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94', 'edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94'],
+      reads: ['adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453', 'adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453'],
       // Its fix round (review MAJOR 2): a review's read, loaded too.
-      reviewread: ['c24032a203fee8c5b6cf1d2851ae7b450bfbad9277cb40d412ed5859ab73d390', 'c24032a203fee8c5b6cf1d2851ae7b450bfbad9277cb40d412ed5859ab73d390'],
+      reviewread: ['0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd', '0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -781,6 +781,58 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`\\(\\[?[a-z]*\\]?\\s*\\$${v}\\b[^)]*\\)\\s*\\{`, 'i'))
       }
     }
+  })
+
+  // PowerShell names ignore case, so a script-scope `$a` is the device folder
+  // `$A` (lane L8 part 1's second fix round, review NIT: two lines set `$a`).
+  // The preamble's own variables are set by their own statements, spelled as
+  // they are here; no other script-scope statement may set one under another
+  // spelling, and no foreach may take one as its variable. A function's own
+  // names are its own and are not looked at.
+  const SCOPE_NAMES = ['A', 'B', 'u', 'h', 'w', 'o', 'tf'] as const
+  const scriptScopeOf = (text: string): string => {
+    const b = text.split('\n').map(bare).join('\n')
+    const head = /function\s+[\w-]+\s*(?:\([^)]*\))?\s*\{/g
+    let out = ''
+    let at = 0
+    for (let m = head.exec(b); m; m = head.exec(b)) {
+      out += b.slice(at, m.index)
+      let depth = 1
+      let i = m.index + m[0].length
+      while (i < b.length && depth > 0) {
+        depth += b[i] === '{' ? 1 : b[i] === '}' ? -1 : 0
+        i++
+      }
+      at = i
+      head.lastIndex = i
+    }
+    return out + b.slice(at)
+  }
+  const scopeProblems = (text: string, names: readonly string[]): string[] => {
+    const scope = scriptScopeOf(text)
+    const found: string[] = []
+    for (const name of names) {
+      for (const m of scope.matchAll(new RegExp(`\\$(${name})(?!\\w)\\s*[-+*/]?=(?!=)`, 'gi'))) if (m[1] !== name) found.push(`$${m[1]} sets $${name}`)
+      if (new RegExp(`foreach\\s*\\(\\s*\\$${name}(?!\\w)`, 'i').test(scope)) found.push(`foreach takes $${name}`)
+    }
+    return found
+  }
+
+  it('no script-scope statement of the loaded text sets the preamble\'s names (A, B, u, h, w, o, tf) under another spelling, and no foreach takes one', () => {
+    for (const n of loaded()) {
+      const text = textOf(n)
+      expect(scopeProblems(text, SCOPE_NAMES), n).toEqual([])
+      // The rule looks at something: each the text sets itself is set at script scope, as spelled (`o` is the loader's writer, not set here).
+      const scope = scriptScopeOf(text)
+      for (const name of SCOPE_NAMES.filter((v) => v !== 'o' && (v !== 'tf' || n === 'reviewread'))) expect(scope, `${n} ${name}`).toMatch(new RegExp(`\\$${name}\\s*[-+*/]?=(?!=)`))
+    }
+  })
+
+  it('the rule finds each of those, so it can fail: a lower-case $a, a foreach over $o; a function\'s own names are left alone', () => {
+    expect(scopeProblems("$A='x';$a=[int]1;if($a -eq 1){}", ['A'])).toEqual(['$a sets $A'])
+    expect(scopeProblems("$o=1;$o+=2;foreach($O in $l){}", ['o'])).toEqual(['foreach takes $o'])
+    expect(scopeProblems("$h=1;$H='y'", ['h'])).toEqual(['$H sets $h'])
+    expect(scopeProblems("$A='x';function AiccX($a,$b){$a=2;if($a){$a=3}};$A+='y';$at=1", ['A'])).toEqual([])
   })
 
   // A path that is not there reads -1 as its attributes, a value the enum
