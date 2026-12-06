@@ -103,6 +103,7 @@ import { readXtermScreen } from '../../src/shared/codex-screen'
 import { Terminal } from '@xterm/headless'
 import { machineCliVersions } from '../../src/shared/remote-machines'
 import { routeSshTab } from '../../src/main/remote-helper/route'
+import type { HolderKind } from '../../src/main/remote-helper/scripts'
 import type { HolderRecord } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { hostActions, legOf, readWindowsAnswer, windowsCommand, windowsTools } from './host-tools'
@@ -529,10 +530,14 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
 
   if (GIT_HIDDEN) {
     // Fact F10 (plan step L7.5.3): one start of real Claude Code with Git
-    // for Windows hidden, read as it goes. A measurement, not a pass mark:
-    // what is asserted is that Git is hidden there, and that the start
-    // either reaches Claude Code's prompt or ends; each is recorded.
-    it('F10. Git for Windows hidden: one start of real Claude Code there, read as it goes', async () => {
+    // for Windows hidden, read as it goes. Asserted: Git is hidden there.
+    // Lane L7 part 2b's second fix round (F10's product finding, run
+    // 47622189604: "SessionStart:startup hook failed" and "UserPromptSubmit
+    // hook failed", each a ParserError): Claude Code runs the session's hook
+    // and status commands in PowerShell then, so a start that reaches its
+    // prompt also takes a turn with no hook failure on its screen, and a
+    // hook event reaches the app and names its conversation.
+    it('F10. Git for Windows hidden: real Claude Code there takes a turn, and its hooks run in PowerShell with none failing', async () => {
       const gitBash = `${process.env.ProgramFiles ?? 'C:\\Program Files'}\\Git\\bin\\bash.exe`
       const seen = asAdministrator(TOOLS.exists([gitBash]))
       expect(seen.status, seen.err).toBe(0)
@@ -550,16 +555,25 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
             await turn(pty, 'p11 probe restart-git-hidden-1', 'restart-git-hidden-1', 'a turn with Git hidden')
             reading.turn = 'reached the model'
           } catch (err) { reading.turn = (err as Error).message }
+          try {
+            await until('a hook event to name its conversation', () => conversation !== null, 60_000, 250)
+          } catch (err) { reading.hookEvent = (err as Error).message }
         }
       } catch (err) {
         reading.wait = (err as Error).message
       } finally {
         reading.exit = exit ?? null
+        reading.conversation = conversation
         reading.screen = await screenText(pty)
         note('F10-git-hidden', reading)
         await pty.end().catch(() => undefined)
         inUse = 0
       }
+      const shown = JSON.stringify(reading)
+      expect(reading.ready, shown).toBe(true)
+      expect(reading.turn, shown).toBe('reached the model')
+      expect(String(reading.screen), shown).not.toMatch(/hook failed|ParserError/i)
+      expect(reading.conversation, shown).not.toBeNull()
     }, 300_000)
   } else {
   it('2. a Claude Code tab kept until it is ended: a turn reaches the model, and its hook events name its conversation', async () => {
@@ -646,30 +660,41 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
   if (WINDOWS && !GIT_HIDDEN) {
     // Fact F11 (plan step L7.5.3): real Codex there, its version and its
     // first screen, through the helper as the app starts a Codex tab. On
-    // windows-arm64 both are readings (fact F12: whether it runs there).
+    // windows-arm64 each step is a reading (fact F12: whether it runs
+    // there): its version is noted before the launch, and a launch that is
+    // refused or fails is noted as the reading, never thrown.
     it('F11. real Codex there: its version, and its first screen drawn through the helper', async () => {
       const codex = need('REMOTE_RESTART_CODEX')
       const asserted = LEG.row?.id === 'windows-x64'
-      const v = sshRun(ACTIONS.programVersion(codex))
-      const reading: Record<string, unknown> = { version: v.out.trim() }
-      if (asserted) expect(v.out).toContain(`codex-cli ${CODEX_VERSION}`)
-      const id = 'e2e-restart-codex'
-      const m: RemoteMachineRecord = { ...machine, codex: { path: codex, version: CODEX_VERSION }, check: { ...machine.check, at: Date.now(), ok: true } }
-      const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
-      if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
-      // Open (run 47622189604): the launch refuses a tab given none of its
-      // config's own options. Giving them here names a launch symbol that
-      // moves this file's WP1 predicates (P13 to P07 and P13), and the WP1
-      // manifest and ledger are not this lane's to change; left to their owner.
-      const plan = remoteLaunchOf(codexRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
-      const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
-      inUse = 1
-      const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: route.kind, log })
-      let exit: number | undefined
-      pty.onData((x) => term.write(x))
-      pty.onExit((e) => { exit = e.exitCode })
-      const screen = async (): Promise<string[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term).map((l) => l.text).filter((t) => t.trim() !== '') }
+      const reading: Record<string, unknown> = {}
+      let pty: RemoteHelperPty | undefined
       try {
+        const v = sshRun(ACTIONS.programVersion(codex))
+        reading.version = v.out.trim()
+        if (asserted) expect(v.out).toContain(`codex-cli ${CODEX_VERSION}`)
+        const id = 'e2e-restart-codex'
+        const m: RemoteMachineRecord = { ...machine, codex: { path: codex, version: CODEX_VERSION }, check: { ...machine.check, at: Date.now(), ok: true } }
+        let plan: ReturnType<typeof remoteLaunchOf>
+        let kind: HolderKind
+        try {
+          const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
+          if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
+          kind = route.kind
+          // Its config's own options, as the other live files give a tab of
+          // it (run 47622189604: none given, the launch refused).
+          plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
+        } catch (err) {
+          if (asserted) throw err
+          reading.launch = (err as Error).message
+          return
+        }
+        const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
+        inUse = 1
+        pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind, log })
+        let exit: number | undefined
+        pty.onData((x) => term.write(x))
+        pty.onExit((e) => { exit = e.exitCode })
+        const screen = async (): Promise<string[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term).map((l) => l.text).filter((t) => t.trim() !== '') }
         try {
           await until('Codex\'s first screen', async () => exit !== undefined || (await screen()).length >= 3, 90_000, 500)
         } catch (err) {
@@ -685,7 +710,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
         }
       } finally {
         note(`F11-codex-${LEG.row?.id ?? 'leg'}`, reading)
-        await pty.end().catch(() => undefined)
+        await pty?.end().catch(() => undefined)
         inUse = 0
       }
     }, 240_000)

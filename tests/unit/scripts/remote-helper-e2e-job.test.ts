@@ -1962,6 +1962,14 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // alias of 127.0.0.1, as `localhost` reaches ::1 first there.
     expect(check).toContain('expect(line).toContain(`"--resume" "${conversation}"`)')
     expect(read('tests/live/remote-password.live.ts')).toContain("const unknown = WINDOWS ? UNKNOWN_KEY_ALIAS : 'localhost'")
+    // F11 (lane L7 part 2b's second fix round): its tab gets its config's own
+    // options, and on windows-arm64 the version is read before the launch and
+    // a launch that fails is noted as the reading, inside the reading's try.
+    expect(check).toContain("codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }")
+    const f11 = check.slice(check.indexOf("it('F11."), check.indexOf("it('5. End, then Remove'"))
+    expect(f11.indexOf('reading.version = v.out.trim()')).toBeGreaterThan(f11.indexOf('try {'))
+    expect(f11.indexOf('reading.version = v.out.trim()')).toBeLessThan(f11.indexOf('remoteLaunchOf('))
+    expect(f11).toContain('reading.launch = (err as Error).message')
     const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
     expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
     // E10 on windows-x64: the key with a passphrase by the script, then the check.
