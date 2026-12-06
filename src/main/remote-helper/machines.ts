@@ -1534,6 +1534,12 @@ export class RemoteMachines {
         // The job reading of a Check that did not pass is not this build's: an earlier one's stays.
         ...(job ? { jobReading: job } : !checked.ok && known?.jobReading ? { jobReading: known.jobReading } : {}),
       }
+      // Lane L8 part 1's fix round (review MINOR 4): the probe there reads no
+      // CLI version, so the reviewing CLI the Check found is asked for its
+      // own (its package's version words, through the helper's run mode), and
+      // its model list is read, as on a POSIX machine, only for a version the
+      // app runs. Before this the Windows Check's model read had no caller.
+      if (codexPath && checked.ok) record.codex = await this.readWindowsReviewer(target, record, install, codexPath)
       if (checked.ok && !claudePath && !codexPath && row.vendorCli) record.check = { at: record.check.at, ok: false, detail: NO_CLI_FOUND }
       // A Windows machine has no login shell: its probe looked on the Path and in the usual folders.
       if (record.check.detail === NO_CLI_FOUND) record.check = { ...record.check, detail: WINDOWS_NO_CLI_FOUND }
@@ -1695,6 +1701,30 @@ export class RemoteMachines {
     const models = parseList(text.slice(at + marker.length))
     if (!models) return no('Codex did not print a model list this app reads')
     return { version, models: models.map((m) => ({ id: m.id, label: m.label, ...(m.efforts ? { efforts: [...m.efforts] } : {}) })) }
+  }
+
+  /**
+   * Lane L8 part 1's fix round (review MINOR 4): the reviewing CLI at
+   * `program` on Windows machine `m`, as a Check records it: its version,
+   * read from the line its package's version words print
+   * (ProviderRemoteReview.versionWords) through the helper
+   * (readWindowsCliOutput: the probe there runs no CLI), then its model list
+   * (the class's model read) when that version is one the app runs (not
+   * tooOld), as the POSIX Check reads it. A package with no version words,
+   * or a read that does not answer, leaves the version unknown (with one log
+   * line for the read), and a review there is refused until a Check reads
+   * it. Never throws.
+   */
+  private async readWindowsReviewer(target: SshTarget, m: RemoteMachineRecord, install: string, program: string): Promise<NonNullable<RemoteMachineRecord['codex']>> {
+    let reviewer: ProviderRemoteReview | undefined
+    try { reviewer = this.deps.reviewer?.() } catch { reviewer = undefined }
+    const read = reviewer?.modelListRead
+    if (!reviewer || !read || !reviewer.versionWords) return { path: program, version: null }
+    const out = await this.readWindowsCliOutput(target, m, install, program, reviewer.versionWords, read.configVariable)
+    if ('why' in out) this.deps.log(`[remote-helper] ${target.host}: the reviewing CLI's version there was not read (${out.why}); a review there is refused until a Check reads it`)
+    const version = 'why' in out ? null : reviewer.parseVersion(out.text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '')
+    const models = version !== null && !reviewer.tooOld(version) ? await this.readCodexModels(target, m, install, version, reviewer, program) : null
+    return { path: program, version, ...(models ? { models } : {}) }
   }
 
   /**
