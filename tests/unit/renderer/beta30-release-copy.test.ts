@@ -251,6 +251,55 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
   })
 })
 
+// Item D: the known issues a beta.30 user can meet, each with its workaround, in
+// the Feature Guide's Known issues (and what Ask Conductor knows). No planning
+// number, drive path or source file name is in them (app-knowledge.test.ts).
+describe('the known issues beta.30 adds, each with its workaround', () => {
+  const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split(/\n\s*\n/).map(flat)
+  const issue = (has: string): string => {
+    const found = issues.filter((p) => p.includes(has))
+    expect(found, has).toHaveLength(1)
+    return found[0]
+  }
+
+  it('names the Windows tabs that keep the usual SSH path, why, and what to change, in the route\'s own steps', () => {
+    const i = issue('on a Windows machine you added, a few tabs keep the usual SSH path')
+    for (const part of [
+      'a config that saves a sudo password and has a post-connect command (the session helper answers no sudo prompt there; the usual SSH path types the saved password)',
+      'a config in a container',
+      'with a post-connect command when the machine\'s SSH shell is Git Bash, or, when it is cmd.exe, one whose command holds %, rem, if, for, a label or more than one line, or leaves a quote or bracket open',
+      'Workaround: do what the line says.',
+      'set the machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell; or press Check on the Machines page; then Restart the tab.',
+    ]) expect(i, part).toContain(part)
+    const route = read('src/main/remote-helper/route.ts')
+    expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
+    expect(route).toContain('windowsContainer: \'set its config\\\'s Runtime to On the host, then Restart\'')
+  })
+
+  it('names the login names ssh refuses, and the rename that keeps the profile folder', () => {
+    const i = issue('a sign-in name that holds an apostrophe, a backtick, & ( ) { or } cannot be reached through the session helper yet')
+    expect(i).toContain('the 9.5p2 that Windows ships among them')
+    expect(i).toContain('OpenSSH 10.6 and later on this computer also refuse a name with a backslash (DOMAIN\\user) or a $.')
+    expect(i).toContain('Workaround: rename that Windows account\'s sign-in name to one without those characters (its profile folder keeps its name, so a folder with an apostrophe in its name still works); for a domain account, write it as user@domain.')
+    expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named on its command line')
+  })
+
+  it('names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
+    expect(issue('each account\'s folder holds a copy of your CLAUDE.md and AGENTS.md')).toContain('Workaround: make the changes every account should share in your own file in your home folder there, not through an account\'s session.')
+    expect(issue('a project\'s own hooks are added to a session only when the project\'s folder is one your account alone can write')).toContain('Workaround: keep the project in a folder under your profile folder on that machine.')
+    expect(issue('can leave a small working folder behind in the app\'s aicc folder there')).toContain('Workaround: Remove the machine on the Machines page and Add it again')
+    expect(issue('a Linux distribution of WSL that runs an SSH server of its own')).toContain('its sessions last only while Windows keeps that distribution running')
+    expect(issue('every command the app sends to a Windows machine is one encoded Windows PowerShell script')).toContain('has not been tried')
+    expect(issue('reaching a machine on your local network needs macOS\'s Local Network permission')).toContain('System Settings, Privacy and Security, Local Network, then press Check')
+  })
+
+  it('scopes the attention issue to the usual SSH path, and refuses a review on a Windows machine as on a Mac', () => {
+    expect(issue('does not raise the attention indicator in this release')).toContain('A Windows host on the usual SSH path (one that does not run through the session helper) does not raise the attention indicator in this release; a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+    expect(knowledge).not.toContain('Windows remote hosts do not raise the attention indicator')
+    expect(issue('Code review (preview): a review asked for from a Claude Code tab through the session helper')).toContain('So it is on a Windows machine you added, x86-64 or arm64.')
+  })
+})
+
 // Item E: the Feature Guide cards (the tour's own cards) and the user guide take
 // a Windows machine, and no longer place the remote preview in the Windows app.
 describe('the tour cards and the user guide: a Windows machine, and the preview on every system', () => {

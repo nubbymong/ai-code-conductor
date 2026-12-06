@@ -1128,7 +1128,9 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
       /Constrained Language Mode/,
       /A restored tab of a Codex session that ran on the Codex sign-in already on this computer/,
       /choose Launch in that confirmation instead, then use Switch account on the running session/,
-      /Windows remote hosts do not raise the attention indicator in this release\. Workaround: keep the session visible/,
+      // 2.1.3-beta.30 (plan section 7, L9): a Claude Code tab through the session helper on a
+      // Windows machine raises it through its hooks, so the issue is the usual SSH path's alone.
+      /A Windows host on the usual SSH path \(one that does not run through the session helper\) does not raise the attention indicator in this release; .*Workaround: .*keep the session visible/,
       /when node is only a shell alias \(for example alias node=nodejs\)/,
       /PowerShell profile that takes more than about 10 seconds to load/,
     ]) expect(k).toMatch(said)
