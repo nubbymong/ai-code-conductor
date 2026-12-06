@@ -12,7 +12,8 @@ its Stop hook has run (the NIT). L7.6 moved to its own part (below).
 ### What each leg runs
 
 - `remote-helper-e2e-windows` (input `remote_helper_e2e`, dispatch-only), against the runner's
-  own sshd on localhost, 60 minutes at most; its whole jobs have taken 8 to 16 minutes (the
+  own sshd on localhost, 60 minutes at most; its whole jobs took 8 to 16 minutes when this
+  part was written, and up to 17 min 27 s once part 2e's app check joined windows-x64 (the
   runs are named beside `timeout-minutes` in ci.yml).
 - tests/live/remote-windows-host.live.ts drives the app's own remote-helper code under Node
   (RemoteMachines prepare/add/check/remove, routeSshTab, RemoteHelperPty, listKept) over real

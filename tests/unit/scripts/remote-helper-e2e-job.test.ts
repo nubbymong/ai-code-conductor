@@ -1837,6 +1837,9 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(read('.github/workflows/ci.yml')).toContain('    # 31 s and 15 min 38 s in run 47631026768. With it, in run 47651022575:\n')
     // Lane L7 part 2e: with the app's build and the app machine check on windows-x64, the real times beside it too.
     expect(read('.github/workflows/ci.yml')).toContain('    # 16 min 19 s (x64: the build 30 s, the app machine check 69 s) and\n')
+    // Part 2e's fix round (review NIT 6): the longest run so far named too, 17 min 27 s in run 47655196861
+    // (and 17 min 23 s in run 47657288154), checked against CI's job start and end times.
+    expect(read('.github/workflows/ci.yml')).toContain('    # 15 min 49 s (arm64); the longest of the runs up to 47657288154: the x64\n    # job of run 47655196861, 17 min 27 s (the build 32 s, the app machine\n    # check 71 s; arm64 12 min 38 s), and 17 min 23 s in run 47657288154.\n')
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
