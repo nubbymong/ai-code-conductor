@@ -627,7 +627,7 @@ const W_HOME = String.raw`$h=[Environment]::GetFolderPath([Environment+SpecialFo
  */
 const W_PATHS: readonly string[] = [
   String.raw`function AiccAb($a,$b){($b.TrimEnd('\')+'\').StartsWith($a.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)}`,
-  "function AiccLk($p){$k=0;while($p.Length -gt 3){$a=([IO.FileInfo]$p).Attributes;if($a -ne -1 -and ($a -band 1024)){$k=1};$p=[IO.Path]::GetDirectoryName($p)};$k}",
+  "function AiccLk($p){$k=0;while($p.Length -gt 3){$a=[int]([IO.FileInfo]$p).Attributes;if($a -ne -1 -and ($a -band 1024)){$k=1};$p=[IO.Path]::GetDirectoryName($p)};$k}",
   String.raw`function AiccFp($p,$r){$p=([string]$p).Replace('/','\');if($p -notlike '?:\*' -and $p -notlike '\\*'){$p=$r+'\'+$p};try{[IO.Path]::GetFullPath($p).TrimEnd('\')}catch{''}}`,
   "function AiccOn($p){try{$g=[IO.File]::GetAccessControl($p,4).GetOwner([Security.Principal.SecurityIdentifier]).Value}catch{$g=''};$g -eq $u.Value -or $g -eq 'S-1-5-32-544'}",
 ]
@@ -674,7 +674,7 @@ const W_OWN = `function AiccOw($p,$f){$e=1;try{if($f){$s=[IO.File]::GetAccessCon
  * (`size`; a link's own size is not its file's). A file that does not open
  * reads as no bytes, as the sh table's `od` gives none.
  */
-const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$v=''}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
+const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$v=''}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
 
 /**
  * The checkout root (`$ck`) on Windows, the sh table's `cr` (scripts.ts
@@ -700,10 +700,10 @@ const W_CHECKOUT_ROOT: readonly string[] = [
   "$t=AiccGt 'rev-parse --show-toplevel'",
   'if($t -and [IO.Directory]::Exists($t) -and (AiccAb $t $w)){',
   "$gd=AiccGt 'rev-parse --git-dir';$gc=AiccGt 'rev-parse --git-common-dir';$rt=$t;$wk=$w",
-  String.raw`while($wk.Length -gt 3 -and $wk -ne $t -and $rt -eq $t){$a=([IO.FileInfo]($wk+'\.git')).Attributes;if($a -ne -1 -and !($a -band 1024)){$rt=$wk}else{$wk=[IO.Path]::GetDirectoryName($wk)}}`,
-  String.raw`$z=0;if($rt -eq $t -and $gd -and $gc -and $gd -ne $gc -and [IO.Path]::GetDirectoryName($gd) -eq $gc+'\worktrees'){$y=$gd+'\gitdir';$a=([IO.FileInfo]$y).Attributes;if($a -ne -1 -and !($a -band 1040) -and ([IO.FileInfo]$y).Length -le 4096){if((AiccFp ([IO.File]::ReadAllText($y).TrimEnd([char]10,[char]13)) $gd) -eq $t+'\.git'){$z=1}}}`,
-  String.raw`if($z){if($gc -like '*\.git'){$rt=[IO.Path]::GetDirectoryName($gc)}elseif(([IO.FileInfo]($gc+'\.git')).Attributes -eq -1){$rt=''}}`,
-  String.raw`if($rt -and $rt -ne $w -and !(AiccAb $rt $h) -and (AiccOn $rt) -and (AiccOn ($rt+'\.git')) -and ((([IO.FileInfo]($rt+'\.claude')).Attributes -eq -1) -or (AiccOn ($rt+'\.claude')))){$ck=$rt}`,
+  String.raw`while($wk.Length -gt 3 -and $wk -ne $t -and $rt -eq $t){$a=[int]([IO.FileInfo]($wk+'\.git')).Attributes;if($a -ne -1 -and !($a -band 1024)){$rt=$wk}else{$wk=[IO.Path]::GetDirectoryName($wk)}}`,
+  String.raw`$z=0;if($rt -eq $t -and $gd -and $gc -and $gd -ne $gc -and [IO.Path]::GetDirectoryName($gd) -eq $gc+'\worktrees'){$y=$gd+'\gitdir';$a=[int]([IO.FileInfo]$y).Attributes;if($a -ne -1 -and !($a -band 1040) -and ([IO.FileInfo]$y).Length -le 4096){if((AiccFp ([IO.File]::ReadAllText($y).TrimEnd([char]10,[char]13)) $gd) -eq $t+'\.git'){$z=1}}}`,
+  String.raw`if($z){if($gc -like '*\.git'){$rt=[IO.Path]::GetDirectoryName($gc)}elseif([int]([IO.FileInfo]($gc+'\.git')).Attributes -eq -1){$rt=''}}`,
+  String.raw`if($rt -and $rt -ne $w -and !(AiccAb $rt $h) -and (AiccOn $rt) -and (AiccOn ($rt+'\.git')) -and (([int]([IO.FileInfo]($rt+'\.claude')).Attributes -eq -1) -or (AiccOn ($rt+'\.claude')))){$ck=$rt}`,
   '}}}',
 ]
 

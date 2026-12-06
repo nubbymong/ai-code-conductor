@@ -398,7 +398,7 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
-      reads: ['ae8efdf67e9611ea3890de211496a659dc0eb7816432afe292874de5f70e83ee', 'ae8efdf67e9611ea3890de211496a659dc0eb7816432afe292874de5f70e83ee'],
+      reads: ['edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94', 'edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -775,6 +775,18 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`foreach\\s*\\(\\s*\\$${v}\\b`, 'i'))
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`\\(\\[?[a-z]*\\]?\\s*\\$${v}\\b[^)]*\\)\\s*\\{`, 'i'))
       }
+    }
+  })
+
+  // A path that is not there reads -1 as its attributes, a value the enum
+  // does not define; it is compared with -1 only as a number, never as the
+  // enum (whose comparison with a number would convert -1 to the enum).
+  it('a file\'s attributes are read as a number wherever they are kept or compared with -1', () => {
+    for (const n of loaded()) {
+      const text = textOf(n)
+      expect(text, n).toContain('[int]([IO.FileInfo]')
+      expect(text, n).not.toMatch(/\$\w+=\(\[IO\.FileInfo\]/)
+      expect(text, n).not.toMatch(/(?<!\[int\])\(\[IO\.FileInfo\][^;{}]*\)\.Attributes\s+-(eq|ne)\s+-1/)
     }
   })
 
