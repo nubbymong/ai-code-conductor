@@ -15,8 +15,15 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\s+/g, ' ')
+const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
+const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.30')!
 const previous = changelog.find((e) => e.version === '2.1.3-beta.29')!
@@ -162,6 +169,64 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
 
   it('is plain ASCII, with no em dash', () => {
     expect(everything).toMatch(/^[\x20-\x7e\n]*$/)
+  })
+})
+
+// Plan gap G11: the texts said the preview was in the Windows app only, and
+// Windows hosts were not taken; after beta.30 the app on a Mac or Linux runs it,
+// and a Windows machine is added, so each surface says what is true now.
+describe('the surfaces beside it: the remote preview on every system, and a Windows machine', () => {
+  it('the Feature Guide says the preview runs in the app on every system, and Add takes a Windows machine', () => {
+    const m = section('machines')
+    expect(m).toContain('In this release it holds This computer and Other machines: the Linux machines, Macs and Windows machines you added')
+    expect(m).toContain('Remote sessions through the session helper is a preview, off by default, in the app on Windows, macOS and Linux alike')
+    expect(m).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
+    expect(m).toContain('not through the helper yet are Claude Code and')
+    expect(m).not.toContain(', and Windows hosts.')
+    expect(knowledge).not.toMatch(/a preview on Windows|from the Windows app|in the app on Windows only|on Windows, Other machines|Windows machines are not taken|a Windows machine is not taken/)
+  })
+
+  it('the Feature Guide has a paragraph for a Windows machine: what it needs, what goes there, its card, and what keeps the usual path', () => {
+    const w = section('machines').split('A Windows machine (part of the remote sessions preview).')[1]?.split('Other machines (part of the remote sessions preview).')[0] ?? ''
+    for (const part of [
+      'running Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on',
+      'the session helper and its two console files, in an aicc folder in your local application data there, each checked by its SHA-256',
+      'Every command the app sends there is one fixed Windows PowerShell script, so nothing is typed into the machine\'s shell',
+      'cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash, the machine\'s OpenSSH DefaultShell',
+      'one whose PowerShell runs in a restricted language mode, one whose SSH shell is WSL',
+      'a WSL distribution with an SSH server of its own is added as a Linux machine, and its card says its sessions last only while Windows keeps it running',
+      'SSH Persistent tabs are kept here after a disconnect, until you end them',
+      'SSH Persistent tabs are not kept here (no re-attach)',
+      'Git for Windows is not needed there',
+      'a cmd.exe post-connect command that holds %',
+      'image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet',
+      'A session\'s folder there may be a Windows path that starts with a drive letter, and may hold spaces, an apostrophe and letters of any script; any other symbol in it is refused with a sentence that names it.',
+    ]) expect(w, part).toContain(part)
+    // The card's own words, as the main process writes them.
+    const machines = read('src/main/remote-helper/machines.ts')
+    expect(machines).toContain('\'SSH Persistent tabs are kept here after a disconnect, until you end them.\'')
+    expect(machines).toContain('\'SSH Persistent tabs are not kept here (no re-attach).\'')
+  })
+
+  it('the Settings switch text and How remote tabs work take a Windows machine, and only a review off Linux x86-64 stays out', () => {
+    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('with no container, to a Linux, Mac or Windows machine you added and checked on the Machines page')
+    const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
+    for (const text of [REMOTE_SWITCH_TEXT.split('\n\n')[3], notYet]) {
+      expect(text).toContain('and a code review on any machine but a Linux x86-64 one (')
+      expect(text).toContain('On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there.')
+      expect(text).not.toContain('and Windows machines (')
+    }
+  })
+
+  it('the preview\'s tips show on every system, and the attention tip says what a Windows machine gets', () => {
+    for (const id of ['tip.remote-sudo-and-containers', 'tip.remote-sessions-helper', 'tip.remote-add-mac', 'tip.restart-on-machine', 'tip.remote-account-sign-in', 'tip.switch-account-helper-tab']) {
+      expect(tip(id).platforms, id).toBeUndefined()
+      expect(tip(id).variants.primary.body, id).not.toMatch(/\(Windows, a preview|\*\*off by default\*\* \(Windows\)|a preview in the app on Windows/)
+    }
+    const attention = tip('tip.remote-attention').variants.primary.body
+    expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview, off by default) does, through its hooks.')
+    expect(attention).not.toContain('Windows hosts are not covered yet.')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
   })
 })
 

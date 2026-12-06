@@ -56,7 +56,9 @@ describe('ProviderSegmentedControl', () => {
     expect(picked).toEqual(['codex'])
     expect(el.textContent).toContain('through the session helper only, on a Codex account signed in on that machine or on its own sign-in')
     // 2.1.3-beta.25 release review: the remote preview is in the Windows app only.
-    expect(el.textContent).toContain('; a preview in the app on Windows).')
+    // 2.1.3-beta.30 (plan section 7, L9): in the app on every system now.
+    expect(el.textContent).toContain('; a preview, off by default).')
+    expect(el.textContent).not.toContain('in the app on Windows')
     expect(el.textContent).not.toMatch(/not available for SSH/)
     act(() => root?.unmount())
     host?.remove()

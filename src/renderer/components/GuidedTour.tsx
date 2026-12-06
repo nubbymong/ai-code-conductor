@@ -29,9 +29,9 @@ function assistantsInUse(only: OnlyAssistant): string {
  *  do: "plain" read as "no AI", the word Terminal only uses (aicc_planning#88). */
 const SSH_KINDS = 'over SSH, where a session ends if the link drops unless you choose SSH Persistent'
 function whereSessionsRun(only: OnlyAssistant): string {
-  if (only === 'codex') return 'Codex, here or, as a preview in the app on Windows, on a Linux machine through the session helper'
+  if (only === 'codex') return 'Codex, here or, as a preview, on another machine through the session helper'
   if (only === 'claude') return `Claude, here or on another machine ${SSH_KINDS}`
-  return `Claude or Codex here; Claude on another machine ${SSH_KINDS}; Codex on a Linux machine through the session helper, a preview in the app on Windows`
+  return `Claude or Codex here; Claude on another machine ${SSH_KINDS}; Codex on another machine through the session helper, a preview`
 }
 
 /** What the canvas does: the same card whichever assistants are in use (WP2

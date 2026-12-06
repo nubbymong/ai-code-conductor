@@ -119,9 +119,10 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  it('the Feature Guide adds a Mac beside Linux, and Windows is the only host still not taken', () => {
+  it('the Feature Guide adds a Mac beside Linux (and, from beta.30, a Windows machine)', () => {
     const machines = section('machines')
-    expect(machines).toContain('Add a machine there (a Linux machine or a Mac, x86-64 or arm64)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added there too.
+    expect(machines).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     expect(machines).toContain('A Mac shows a plain laptop outline')
     expect(machines).toContain('so an SSH Persistent tab is kept there until you end it')
     expect(machines).not.toMatch(/apple/i)
@@ -148,9 +149,10 @@ describe('the surfaces beside it', () => {
     expect(review).toContain('On a Mac you added, Apple silicon or Intel, a review is refused too')
   })
 
-  it('a tip says how to add a Mac, on Windows, and points at the Machines page', () => {
+  it('a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
     const t = tip('tip.remote-add-mac')
-    expect(t.platforms).toEqual(['win32'])
+    // 2.1.3-beta.30 (plan section 7, L9), planning #491: the preview's switch shows on every system, so its tips do too.
+    expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')

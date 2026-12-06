@@ -684,14 +684,13 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   CCC leaves API keys in its environment out of every Codex session, so a
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
-- **Codex on another machine is a preview in the app on Windows, for Linux
-  machines and Macs.** With *Remote sessions through the session helper* on (off
-  by default: Settings, General), a Codex config can run on a Linux machine or a
-  Mac you added on the Machines page, through the session helper only. On a Mac or a
-  Linux computer the app has no such setting, and a Codex config for another
-  machine starts nothing and its tab says so: run Codex from a local config
-  there. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
-  not been tried yet, nor has one on a Mac, and Windows machines are not taken.
+- **Codex on another machine is a preview.** With *Remote sessions through the
+  session helper* on (off by default: Settings, General, in the app on Windows,
+  macOS and Linux alike), a Codex config can run on a Linux machine, a Mac or a
+  Windows machine you added on the Machines page, through the session helper
+  only. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
+  not been tried yet, nor has one on a Mac. On a Windows machine Codex starts,
+  but a whole session there has not been tried yet.
   Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
   change. See the Feature Guide's known issues (Codex on another machine) for
