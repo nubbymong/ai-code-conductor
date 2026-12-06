@@ -50,10 +50,14 @@ describe('L5\'s hand-off 2: the status line and hook commands take a Windows mac
     expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
   })
 
-  it('a profile folder with a quote mark keeps the Git Bash form: one quoted word', () => {
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's profile
+  // folder): a quote mark no longer keeps the Git Bash form alone, which
+  // PowerShell cannot read (fact F10); the mark goes in double quotes, which
+  // both shells read as that one character inside the word.
+  it('a profile folder with a quote mark: the form both shells read, the mark in double quotes', () => {
     const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 o\'k' }, SID)
     const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
-    expect(settings.statusLine.command).toBe(`'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe' status --store 'C:/Users/b\u00e9b\u00e9 o'\\''k/AppData/Local/aicc/${WINDOWS.did}/store' --session ${SID}`)
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
   })
 
   it('a POSIX machine\'s commands are as before', () => {
