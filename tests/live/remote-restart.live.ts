@@ -106,6 +106,7 @@ import { routeSshTab } from '../../src/main/remote-helper/route'
 import type { HolderKind } from '../../src/main/remote-helper/scripts'
 import type { HolderRecord } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import type { ProviderRemoteLaunch } from '../../src/main/providers/types'
 import { hostActions, legOf, readWindowsAnswer, windowsCommand, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { makeWindowsBundle } from './windows-bundle'
@@ -125,15 +126,6 @@ const ACTIONS = hostActions(LEG)
 const WINDOWS = LEG.os === 'Windows'
 /** Fact F10's run (plan step L7.5.3): Git for Windows hidden by a job step. */
 const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'
-/** Fact F11's measured refusal on both Windows legs (run 47631026768, lane L7
- *  part 2b's second fix round): the launch writes its hook command for
- *  /bin/sh only, which takes no Windows drive path, so a tab on a Windows
- *  host is refused before anything starts there. Its launch is another
- *  lane's file (plan section 8: providers' remote launches), so this
- *  refusal, word for word, is F11's named reading until its owner changes
- *  it; any other refusal on windows-x64 fails, and a launch that is made
- *  has its first screen asserted there. */
-const WINDOWS_HOOK_REFUSAL = "the session helper's path on the host cannot be put in a hook command safely"
 /** The Windows host tools, for the administrator's process reads. */
 const TOOLS = windowsTools()
 /** The model stand-in's address as the job's accounts step sets it for each
@@ -146,6 +138,13 @@ const CODEX_VERSION = '0.157.1'
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
+/** A mutation run's faults (lane L7 part 2b's third fix round, the second
+ *  recheck's NIT), each by name: empty except in a mutation run's own
+ *  commit, undone by the next. `stop-hook-git-bash-form`: in fact F10's run
+ *  only, the session's Stop hook alone is written in Git Bash's one-word
+ *  form, which PowerShell reads as an expression and fails. */
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
+note('mutants', [...MUTANTS])
 
 const req = createRequire(__filename)
 interface StandInEvent { ev: string; t?: number; path?: string; kind?: string; run?: string | null }
@@ -314,13 +313,40 @@ function forwardTo(port: number): Promise<{ close(): Promise<void>; connections(
   })
 }
 
-/** The tab's signals: only its hook events are read, for the conversation they name. */
+/** The kinds of the tab's hook events that reached the app, in order. */
+const kindsSeen: string[] = []
+
+/** The tab's signals: only its hook events are read, for the conversation they name and their kinds. */
 const signals: RemoteSignalDeps = {
   toolsServed: () => false,
   status: () => {},
-  event: (_id, e) => { const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
+  event: (_id, e) => { kindsSeen.push(e.kind); const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
   serve: () => false,
   ended: () => {},
+}
+
+/** The Stop hook of a session's settings file in Git Bash's one-word form
+ *  (the mutation `stop-hook-git-bash-form`): its first word, the helper's
+ *  path, single-quoted, so PowerShell reads it as an expression. */
+function stopHookInGitBashForm(text: string): string {
+  const s = JSON.parse(text) as { hooks?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>> }
+  for (const entry of s.hooks?.Stop ?? []) {
+    for (const h of entry.hooks ?? []) {
+      const at = typeof h.command === 'string' ? h.command.indexOf(' hook ') : -1
+      if (at > 0) h.command = `'${h.command!.slice(0, at)}'${h.command!.slice(at)}`
+    }
+  }
+  return `${JSON.stringify(s, null, 2)}\n`
+}
+
+/** The tab's provider launch: Claude Code's own, but under the mutation
+ *  `stop-hook-git-bash-form` in fact F10's run, its Stop hook broken alone. */
+const claudeVia: ProviderRemoteLaunch = !(GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')) ? claudeRemoteLaunch : {
+  ...claudeRemoteLaunch,
+  launch: (o, m, h, reads) => {
+    const l = claudeRemoteLaunch.launch(o, m, h, reads)
+    return { ...l, files: l.files.map((f) => (f.name === 'settings.json' ? { ...f, content: stopHookInGitBashForm(f.content) } : f)) }
+  },
 }
 
 /** The tab, launched as the app launches an SSH Persistent one there
@@ -330,7 +356,7 @@ const signals: RemoteSignalDeps = {
  *  after Restart Claude Code on its machine is given it. */
 function claudeTab(o: { resumes: boolean; conv?: string; replaceKept?: boolean }) {
   const m: RemoteMachineRecord = { ...machine, claudePath: wrapper, check: { ...machine.check, at: Date.now(), ok: true } }
-  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, SID, 120, 40, false, o.resumes, { configDir: inDir('config'), ...(o.conv ? { conversation: o.conv } : {}) })
+  const plan = remoteLaunchOf(claudeVia, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, SID, 120, 40, false, o.resumes, { configDir: inDir('config'), ...(o.conv ? { conversation: o.conv } : {}) })
   const pty = new RemoteHelperPty({ appPtyId: TAB, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {}), signals, log })
   tabs.push(pty)
   const at = shown.push('') - 1
@@ -567,11 +593,25 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           try {
             await until('a hook event to name its conversation', () => conversation !== null, 60_000, 250)
           } catch (err) { reading.hookEvent = (err as Error).message }
+          // Lane L7 part 2b's third fix round (the second recheck's NIT): run
+          // 47634549507's screen was read while it still showed "running Stop
+          // hook", so a failure of that hook alone was not on it. The screen
+          // is read once the Stop hook has run: its event at the app (a Stop
+          // hook that fails sends none, so at most 15 s), then no longer
+          // shown running (at most 15 s; the hook's own bound is 10 s).
+          try {
+            await until('the Stop hook\'s event at the app', () => kindsSeen.includes('Stop'), 15_000, 250)
+            reading.stopEvent = 'reached the app'
+          } catch (err) { reading.stopEvent = (err as Error).message }
+          try {
+            await until('the Stop hook to be shown done', async () => !/running Stop hook/i.test(await screenText(pty)), 15_000, 500)
+          } catch (err) { reading.stopHook = (err as Error).message }
         }
       } catch (err) {
         reading.wait = (err as Error).message
       } finally {
         reading.exit = exit ?? null
+        reading.kinds = [...kindsSeen]
         reading.conversation = conversation
         reading.screen = await screenText(pty)
         note('F10-git-hidden', reading)
@@ -581,6 +621,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       const shown = JSON.stringify(reading)
       expect(reading.ready, shown).toBe(true)
       expect(reading.turn, shown).toBe('reached the model')
+      expect(reading.stopHook, shown).toBeUndefined()
       expect(String(reading.screen), shown).not.toMatch(/hook failed|ParserError/i)
       expect(reading.conversation, shown).not.toBeNull()
     }, 300_000)
@@ -693,10 +734,18 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           // it (run 47622189604: none given, the launch refused).
           plan = remoteLaunchOf(codexRemoteLaunch, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' }, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false)
         } catch (err) {
+          // Lane L7 part 2b's third fix round (plan step L6.3): the launch's
+          // hook command takes a Windows drive path (run 47631026768 read it
+          // refused on both legs), so any refusal fails on windows-x64.
           reading.launch = (err as Error).message
-          if (asserted && reading.launch !== WINDOWS_HOOK_REFUSAL) throw err
+          if (asserted) throw err
           return
         }
+        // Its hooks run the helper by its drive path, in the form PowerShell,
+        // where it runs them on Windows, reads alike: from the drive letter.
+        reading.launch = 'made'
+        reading.hook = plan.first.args.find((a) => a.startsWith('hooks.SessionStart=')) ?? null
+        if (asserted) expect(String(reading.hook)).toMatch(/command=(['"])[A-Za-z]:\/[^'"]*\/aicc-helper\.exe hook\1/)
         const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
         inUse = 1
         pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind, log })

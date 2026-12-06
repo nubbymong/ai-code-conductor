@@ -710,7 +710,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const live = read('tests/live/remote-restart.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_RESTART_CLAUDE']) expect(live).toContain(v)
     // The app's own launch, kind, restart and replace; the route's own decision; the never-hosts check.
-    expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
+    // (Lane L7 part 2b's third fix round: by claudeVia, which is the app's own
+    // launch except under the one mutation of F10's run.)
+    expect(live).toContain('remoteLaunchOf(claudeVia, m, ')
+    expect(live).toContain("const claudeVia: ProviderRemoteLaunch = !(GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')) ? claudeRemoteLaunch : {")
     expect(live).toContain("kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {})")
     expect(live).toContain('expect(old.endAtRestart()).toBe(true)')
     expect(live).toContain(".toEqual(['--resume', conversation])")
@@ -1972,10 +1975,14 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(f11.indexOf('reading.version = v.out.trim()')).toBeGreaterThan(f11.indexOf('try {'))
     expect(f11.indexOf('reading.version = v.out.trim()')).toBeLessThan(f11.indexOf('remoteLaunchOf('))
     expect(f11).toContain('reading.launch = (err as Error).message')
-    // Run 47631026768: the refusal measured on both Windows legs is F11's
-    // named reading; any other refusal fails on windows-x64.
-    expect(f11).toContain('if (asserted && reading.launch !== WINDOWS_HOOK_REFUSAL) throw err')
-    expect(check).toContain(`const WINDOWS_HOOK_REFUSAL = "the session helper's path on the host cannot be put in a hook command safely"`)
+    // Lane L7 part 2b's third fix round (plan step L6.3): the launch takes a
+    // Windows drive path (run 47631026768 read it refused on both legs), so
+    // no refusal is a reading on windows-x64 any more, and the launch's hook
+    // entry is asserted there in the form PowerShell reads, from the drive letter.
+    expect(f11).toContain('if (asserted) throw err')
+    expect(check).not.toContain('WINDOWS_HOOK_REFUSAL')
+    expect(f11.indexOf("reading.launch = 'made'")).toBeGreaterThan(f11.indexOf('remoteLaunchOf('))
+    expect(f11).toContain('if (asserted) expect(String(reading.hook)).toMatch(/command=([\'"])[A-Za-z]:\\/[^\'"]*\\/aicc-helper\\.exe hook\\1/)')
     const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
     expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
     // E10 on windows-x64: the key with a passphrase by the script, then the check.
@@ -2011,6 +2018,15 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const check = read('tests/live/remote-restart.live.ts')
     expect(check).toContain("const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'")
     expect(check).not.toMatch(/\.(?:skip|skipIf|todo|only)\(/)
+    // The second recheck's NIT (lane L7 part 2b's third fix round): F10's
+    // screen is read once its Stop hook has run (its event at the app, then
+    // no longer shown running), so a failure of that hook alone is on it.
+    const f10Test = check.slice(check.indexOf("it('F10."), check.indexOf("it('2. a Claude Code tab"))
+    const settled = f10Test.indexOf("until('the Stop hook to be shown done'")
+    expect(settled).toBeGreaterThan(f10Test.indexOf("until('the Stop hook\\'s event at the app'"))
+    expect(settled).toBeGreaterThan(f10Test.indexOf("until('a hook event to name its conversation'"))
+    expect(settled).toBeLessThan(f10Test.indexOf('reading.screen = await screenText(pty)'))
+    expect(f10Test).toContain('expect(reading.stopHook, shown).toBeUndefined()')
   })
 
   it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {
