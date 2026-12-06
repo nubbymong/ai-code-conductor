@@ -1253,8 +1253,9 @@ export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'
 
 /** Lane L7 part 2f: the next step for a tab the usual path cannot take. The
  *  session helper takes the same folders (part 2g), so the step is the
- *  folder. */
-export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and name a folder of those characters, then Restart'
+ *  folder. It does not say "of those characters": a refusal may name none (a
+ *  space at either end, dots alone, a drive with no root, an empty folder). */
+export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and change its remote directory, then Restart'
 
 /** Lane L7 part 2g (item G): why the ssh on this computer would refuse this
  *  tab's login name on the usual SSH path, or null. That path names the

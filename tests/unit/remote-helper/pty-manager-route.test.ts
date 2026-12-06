@@ -311,7 +311,7 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
     return { sent, win: { webContents: { send: (ch: string, data: unknown) => { sent.push([ch, data]) } }, isDestroyed: () => false } as never }
   }
   const takes = 'it takes letters, digits, spaces, an apostrophe and . _ - ~ / only'
-  const STEP = 'Next: edit the tab\'s config and name a folder of those characters, then Restart.'
+  const STEP = 'Next: edit the tab\'s config and change its remote directory, then Restart.'
   const REFUSED: Array<[string, string]> = [
     ['~/a&b', `the remote directory cannot hold & (U+0026): ${takes}`],
     ['~/$HOME', `the remote directory cannot hold $ (U+0024): ${takes}`],
