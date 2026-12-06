@@ -852,6 +852,8 @@ const REFUSED: Record<string, string> = {
   'shared-folder-not-yours': '~/.claude there belongs to another user',
   'cannot-relink': 'a link in the account\'s folder could not be replaced',
   'cannot-link': 'a link in the account\'s folder could not be made',
+  // Lane L8 part 2's NIT round: a Windows account's copy of a shared file (scripts-windows.ts `account`), not a link.
+  'cannot-copy': 'a shared file could not be read, or its copy in the account\'s folder could not be written',
   'settings-is-a-folder': 'a folder there has the name of the account\'s settings file',
   'bad-profile': 'the account\'s id is not one the app makes',
   // 2.1.3-beta.30 (plan steps L5.3 and L5.5): the Windows table's own words (scripts-windows.ts).

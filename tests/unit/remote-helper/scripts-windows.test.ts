@@ -429,8 +429,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // Lane L8 part 2: the field read (part 1's open point G1) and the account scripts (step L8.1), these three loaded.
       field: ['929aa3587761a23db8bc57e2cdc68c436a1e5d7328ca9e22aebe287a11182950', '5fb55de0be2f9fe86924a078a6d1bfe2d774d22a35b5636ca52e1c26e296f5dd'],
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
-      // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it.
-      account: ['dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16', 'dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16'],
+      // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it; its NIT round: a copy that fails refuses as `cannot-copy`.
+      account: ['22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a', '22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
     }
@@ -1014,12 +1014,18 @@ describe('lane L8 part 2\'s account scripts: what the texts do', () => {
     expect(files).toHaveLength(1)
     const f = files[0]
     expect(lines.join('\n')).not.toMatch(/nolink/)
-    // The shared file, by its name in the CLI's own folder; read whole, a read that fails refused as a link that cannot be made.
+    // The shared file, by its name in the CLI's own folder; read whole, a read that fails refused as a copy that cannot be made.
     expect(f).toContain("$tg=$G+'\\'+$nm;$ln=$qa+'\\'+$nm;$rc=$qa+'\\.aicc-copy.'+$nm")
-    expect(f).toContain("$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-link'};$th=AiccHb $bt}")
+    expect(f).toContain("$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-copy'};$th=AiccHb $bt}")
     // Written by a staging file moved over the copy (a Replace when there is one), then the hash recorded; never written through a link.
     expect(f).toContain('[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}')
-    expect(f).toContain('[IO.File]::WriteAllText($rc,$th)')
+    expect(f).toContain("[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-copy'}")
+    expect(f).toContain("[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-copy'}")
+    // NIT round: those three (the shared file's read, the copy's write, its record's write) are the copy's refusals, `cannot-copy`; the junction's make is the only `cannot-link` (the sh table's word for its link).
+    expect(f.match(/AiccNo 'cannot-copy'/g)).toHaveLength(3)
+    expect(f).not.toMatch(/cannot-link/)
+    expect(lines.join('\n').match(/AiccNo 'cannot-link'/g)).toHaveLength(1)
+    expect(lines.find((l) => l.startsWith("foreach($nm in $L.Split(','))"))).toContain("if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}")
     // Ours only when its bytes are the record's or the shared file's; anything else is the account's own, named and left.
     expect(f).toContain("if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}")
     // With no shared file the copy and its record go, as the sh table's link then leads nowhere.

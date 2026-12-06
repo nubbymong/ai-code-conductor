@@ -17,6 +17,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../../src/main/remote-helper/session'
 import { launchHash, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { windowsLoadedText, windowsScriptSpec } from '../../../src/main/remote-helper/scripts-windows'
 import { listKept, scriptHostOf } from '../../../src/main/remote-helper/kept'
 import { readHostForStart } from '../../../src/main/remote-helper/host-reads'
 import { _resetHostAccountsForTest, accountFolder, accountsValues, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../../src/main/remote-helper/host-accounts'
@@ -244,6 +245,32 @@ describe('host-accounts.ts on a Windows machine', () => {
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', 'keep')).toMatchObject({ ok: true })
     expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', null)).toMatchObject({ ok: true })
     expect(ssh.calls.map((c) => [c.values[c.values.length - 1], c.stdin.length])).toEqual([['keep', 0], ['0', 0]])
+  })
+
+  // Lane L8 part 2's NIT round: the account script's copy path has its own refusal word. A shared file that cannot
+  // be read, a copy that cannot be written and its record that cannot be written each read to the user as the
+  // copy's sentence; only a junction that cannot be made reads as the link's. The words are read out of the
+  // script's own text, so a change of a word there reaches this row.
+  it('a Windows account folder\'s copy that fails (its shared file read, the copy, its record) reaches the user as the copy sentence, a link that cannot be made as the link sentence', async () => {
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', '-'])
+    const lines = text.split('\n')
+    const copyLoop = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
+    const linkLoop = lines.filter((l) => l.startsWith("foreach($nm in $L.Split(','))"))
+    expect(copyLoop).toHaveLength(1)
+    expect(linkLoop).toHaveLength(1)
+    // The copy loop's refusals other than a link's removal: the shared file's read, the copy's write, its record's write.
+    const copyWords = [...copyLoop[0].matchAll(/AiccNo '([a-z-]+)'/g)].map((m) => m[1]).filter((w) => w !== 'cannot-relink')
+    expect(copyWords).toEqual(['cannot-copy', 'cannot-copy', 'cannot-copy'])
+    const linkWords = [...linkLoop[0].matchAll(/AiccJn \$ln \$tg\)\)\{AiccNo '([a-z-]+)'\}/g)].map((m) => m[1])
+    expect(linkWords).toEqual(['cannot-link'])
+    const why = async (word: string): Promise<string | undefined> => {
+      const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} end refused ${word}\n` }) })
+      const r = await prepareAccountFolder({ runner: ssh, installId: INSTALL, log: () => {} }, WINDOWS, VIA, 'p1', 'make', 'keep')
+      return r.ok ? undefined : r.why
+    }
+    const lead = "the account's folder on win.lan was not made: "
+    for (const w of new Set(copyWords)) expect(await why(w), w).toBe(lead + "a shared file could not be read, or its copy in the account's folder could not be written")
+    expect(await why(linkWords[0])).toBe(lead + "a link in the account's folder could not be made")
   })
 
   it('an account\'s folder on a Windows machine is under its profile folder, its names joined by backslashes', () => {
