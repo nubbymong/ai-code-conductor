@@ -981,7 +981,7 @@ export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: 
   const cmd = windowsCmdExe(m)
   const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
   const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
-  const start = `cd /d "%${CMD_FOLDER_ENV}%\\" & "${program}"${windowsLineArgs(args)} & exit`
+  const start = `cd /d "%${CMD_FOLDER_ENV}%\\" && ("${program}"${windowsLineArgs(args)} & exit) || (${noFolder})`
   const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
   return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
 }
@@ -1066,7 +1066,7 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
     'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
-    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container)) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
+    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
   ].join('\n')
