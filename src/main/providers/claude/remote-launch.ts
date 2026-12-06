@@ -54,7 +54,7 @@
 // read: Ctrl+V, as when there is no file.
 import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
-import { SHARED_DIR_NAMES } from '../../../shared/account-folder'
+import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
@@ -193,10 +193,10 @@ export const CLAUDE_ACCOUNT_FIELD: RemoteHostField = { file: '.claude.json', key
 export function claudeAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
   if (o.signIn) return null
   if (!o.configDir) return CLAUDE_ACCOUNT_FIELD
-  const home = `${m.home.replace(/\/+$/, '')}/`
-  return o.configDir.startsWith(home) && o.configDir.length > home.length
-    ? { file: `${o.configDir.slice(home.length).replace(/\/+$/, '')}/${CLAUDE_ACCOUNT_FIELD.file}`, key: CLAUDE_ACCOUNT_FIELD.key }
-    : null
+  // 2.1.3-beta.30 (lane L8 part 2): on a Windows machine too, its folder
+  // under the profile folder (the helper's field mode reads it there).
+  const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
+  return rel !== null ? { file: `${rel}/${CLAUDE_ACCOUNT_FIELD.file}`, key: CLAUDE_ACCOUNT_FIELD.key } : null
 }
 
 /** Claude Code's keybindings file, in its config folder. */
@@ -214,23 +214,24 @@ const PLAIN_READ_NAME_RE = /^[A-Za-z0-9._-]{1,255}$/
 export function claudeKeybindingsRead(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostRead | null {
   if (o.signIn) return null
   if (!o.configDir) return { from: 'home', path: `.claude/${CLAUDE_KEYBINDINGS_FILE}` }
-  const home = `${m.home.replace(/\/+$/, '')}/`
-  if (!o.configDir.startsWith(home)) return null
-  const rel = o.configDir.slice(home.length).replace(/\/+$/, '')
+  // 2.1.3-beta.30 (lane L8 part 2): a Windows machine's account folder too.
+  const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
+  if (rel === null) return null
   const names = rel.split('/')
   if (rel === '' || rel.length > 1000 || names.length > 15 || names.some((n) => !PLAIN_READ_NAME_RE.test(n) || n === '.' || n === '..')) return null
   return { from: 'home', path: `${rel}/${CLAUDE_KEYBINDINGS_FILE}` }
 }
 
 /** The session's paste key (RemoteLaunch imagePasteKey) from what the host
- *  reads found: the keybindings file claudeKeybindingsRead names, read as
- *  Claude Code reads it on Linux, its chord through the fixed table. A host
- *  through the session helper is Linux or macOS in this release (Windows
- *  hosts come later, ADR-032), where Claude Code's default is Ctrl+V. */
+ *  reads found: the keybindings file claudeKeybindingsRead names, its chord
+ *  through the fixed table, read as Claude Code reads it on the machine's
+ *  system: on Linux or macOS, whose default is Ctrl+V, and (2.1.3-beta.30,
+ *  lane L8 part 2, step L8.3) on a Windows machine, whose default is Alt+V,
+ *  as Claude Code's own on this computer's Windows (ADR-032). */
 export function claudeRemotePasteKey(o: RemoteLaunchOptions, m: RemoteLaunchMachine, reads: readonly RemoteHostFile[]): PasteKey {
   const want = claudeKeybindingsRead(o, m)
   const text = want ? reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null : null
-  return claudeImagePasteKey('linux', text)
+  return claudeImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux', text)
 }
 
 /** The host user's own settings (the `home` host read) as an account's

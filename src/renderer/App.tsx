@@ -116,6 +116,7 @@ import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedO
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
+import { saveConfigPassword } from './utils/passwordSaved'
 
 import type { ViewType } from './types/views'
 
@@ -1734,7 +1735,7 @@ export default function App() {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
-              if (password) await window.electronAPI.credentials.save(config.id, password)
+              if (password) await saveConfigPassword(config.id, password)
               if (sudoPassword) await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
               if (argSecret) await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
               useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })

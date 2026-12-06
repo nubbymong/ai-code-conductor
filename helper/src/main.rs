@@ -10,7 +10,7 @@
 //! aicc-helper selftest [--nonce <32 hex>]
 //! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach]
 //! aicc-helper list --store <folder>
-//! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (macOS and Linux)
+//! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (every system; Windows from 2.1.3-beta.30)
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>

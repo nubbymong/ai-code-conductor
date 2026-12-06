@@ -72,7 +72,7 @@ const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 /** Each file's own name, as the install takes it (its folder is the script's). */
 const PARTS = WINDOWS_HELPER_FILES.map((f) => f.slice(f.lastIndexOf('\\') + 1))
 /** The two CLI names the Windows probe asks for (C4), Claude Code's first; the record keeps the second's path under its name. */
-const [CLAUDE, SECOND] = WINDOWS_PROBE_CLIS.split(',') as [string, string]
+const [CLAUDE, SECOND, GIT] = WINDOWS_PROBE_CLIS.split(',') as [string, string, string]
 
 /** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
 interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
@@ -234,7 +234,9 @@ describe('C4 and C8: which system, and which row', () => {
     expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
-    expect(WINDOWS_PROBE_CLIS.split(',')).toHaveLength(2)
+    // Lane L8 part 2 (item G4): and git, by the same lookup.
+    expect(WINDOWS_PROBE_CLIS.split(',')).toHaveLength(3)
+    expect(GIT).toBe('git')
     // Each install: its file's name and size, the first one's nonce as the staging key, its bytes as base64 lines.
     const installs = ssh.calls.filter((c) => c.script === 'install')
     const staged = installs[0].values[0]
@@ -560,17 +562,22 @@ describe('Remove on a Windows machine (L5.5)', () => {
     expect(m.list().map((x) => x.did)).toEqual([did])
   })
 
-  // Fix round (review MINOR, the hand-off): the account sign-outs are sh scripts until plan step L8.1
-  // adds the Windows ones, and a Windows ssh server answers none, which stopped every Remove there.
-  it('runs no account sign-out while the Windows table has none, and removes the folder', async () => {
+  // Lane L8 part 2 (step L8.1): the Windows table has the account sign-out, so Remove signs out the
+  // accounts there first, as on a POSIX machine (lane L8 part 1's fix round ran none while it had none).
+  it('signs out the accounts there before it removes the folder; a sign-out that cannot finish stops Remove', async () => {
+    expect(hasWindowsScript('signout')).toBe(true)
     let asked = 0
-    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: false, message: 'no answer' } })
-    expect(hasWindowsScript('signout')).toBe(false)
+    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: true, message: 'Signed out a@example.invalid there first.' } })
     const r = await m.remove(did)
-    expect(r.ok).toBe(true)
-    expect(asked).toBe(0)
+    expect(r).toEqual({ ok: true, message: expect.stringContaining('Signed out a@example.invalid there first.') })
+    expect(asked).toBe(1)
     expect(ssh.scripts().slice(-2)).toEqual(['w:list', 'w:remove'])
     expect(m.list()).toEqual([])
+    const stopped = await removing({}, async () => ({ ok: false, message: 'Nothing more was removed: no answer.' }))
+    const s = await stopped.m.remove(stopped.did)
+    expect(s).toEqual({ ok: false, message: 'Nothing more was removed: no answer.' })
+    expect(stopped.ssh.scripts()).not.toContain('w:remove')
+    expect(stopped.m.list().map((x) => x.did)).toEqual([stopped.did])
   })
 })
 
@@ -696,5 +703,114 @@ describe('the Windows Check reads the reviewing CLI\'s version, then its model l
       expect(none.rec[SECOND as keyof typeof rec]).toEqual({ path: WIN.clis[SECOND], version: null })
       expect(none.ssh.scripts()).not.toContain('w:cliread')
     }
+  })
+})
+
+/**
+ * Lane L8 part 2 (part 1's open point 4): the Windows probe reads no CLI
+ * version, so a Windows machine's card named no Claude Code version, and a
+ * review by Claude Code there stayed refused for an unread version. The Check
+ * now asks Claude Code itself, with its package's version words, through the
+ * helper's run mode (cliread) in a fresh config folder named by the package's
+ * versionConfigVariable, as it asks the reviewing CLI.
+ */
+describe('the Windows Check reads Claude Code\'s version (lane L8 part 2, part 1\'s open point 4)', () => {
+  const claudeOf = (words?: string[], variable?: string): ProviderRemoteReview => ({
+    program: CLAUDE, minVersion: '2.1.0', ...(words ? { versionWords: words } : {}), ...(variable ? { versionConfigVariable: variable } : {}),
+    parseVersion: (l: string) => /^(\d+\.\d+\.\d+) \(Claude Code\)$/.exec(l.trim())?.[1] ?? null,
+    tooOld: () => false,
+  }) as unknown as ProviderRemoteReview
+  const argvOf = (c: Call): string[] => (JSON.parse(c.stdin.toString('utf8').split('\n')[0]) as { argv: string[] }).argv
+  const read = (line: string, hash = 'ok') => (c: Call): Answer => {
+    const n = c.values[0]
+    if (hash !== 'ok') return { stdout: `AICC-HASH ${n} ${hash} ${'e'.repeat(64)}\n`, code: 97 }
+    return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${line}\r\nAICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false })}\n` }
+  }
+  const check = async (claude: ProviderRemoteReview | undefined, cliread: (c: Call) => Answer, w: WinMachine = { ...WIN, clis: { [CLAUDE]: WIN.clis[CLAUDE] } }) => {
+    const ssh = new Ssh(windowsHost(w, { cliread }))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) }, ...(claude ? { claudeReviewer: () => claude } : {}) })
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, rec: m.list()[0] }
+  }
+
+  it('its version from the package\'s words, through cliread in a fresh folder named by its variable, with the record\'s launch hash', async () => {
+    const { ssh, rec } = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('2.1.332 (Claude Code)'))
+    expect(rec.claudePath).toBe(WIN.clis[CLAUDE])
+    expect(rec.claudeVersion).toBe('2.1.332')
+    expect(ssh.scripts().filter((s) => s === 'w:cliread')).toHaveLength(1)
+    const c = ssh.calls.find((x) => x.script === 'cliread')!
+    expect(c.values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'CLAUDE_HOME_VAR'])
+    expect(argvOf(c)).toEqual([WIN.clis[CLAUDE], '--version'])
+  })
+
+  it('a read that does not pass, or a line that names no version: none recorded, one log line for the read, and the Check still passes; a package with no words or no variable reads none', async () => {
+    logs.length = 0
+    const failed = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('2.1.332 (Claude Code)', 'mismatch'))
+    expect(failed.rec.claudeVersion).toBeUndefined()
+    expect(failed.rec.check.ok).toBe(true)
+    expect(logs.filter((l) => l.includes('Claude Code\'s version there was not read'))).toHaveLength(1)
+    const garbled = await check(claudeOf(['--version'], 'CLAUDE_HOME_VAR'), read('something else'))
+    expect(garbled.rec.claudeVersion).toBeUndefined()
+    for (const claude of [claudeOf(undefined, 'CLAUDE_HOME_VAR'), claudeOf(['--version']), undefined]) {
+      const none = await check(claude, read('2.1.332 (Claude Code)'))
+      expect(none.rec.claudeVersion).toBeUndefined()
+      expect(none.ssh.scripts()).not.toContain('w:cliread')
+    }
+  })
+
+  it('the app\'s own Claude Code package names its words and variable: --version, in a folder named by CLAUDE_CONFIG_DIR', async () => {
+    const { claudeRemoteReview } = await import('../../../src/main/providers/claude/remote-review')
+    expect(claudeRemoteReview.versionWords).toEqual(['--version'])
+    expect(claudeRemoteReview.versionConfigVariable).toBe('CLAUDE_CONFIG_DIR')
+    expect(claudeRemoteReview.parseVersion('2.1.332 (Claude Code)')).toBe('2.1.332')
+  })
+})
+
+/**
+ * Lane L8 part 2 (part 1's open point 1, item G4): a Windows record kept no
+ * `git`, so a review of a working tree or a range there was refused before
+ * any read ("git was not found on ... at its last Check"). The Windows probe
+ * now looks for git as it looks for a CLI (WINDOWS_PROBE_CLIS, its own lookup,
+ * no change to its script), and the Check reads its version through the
+ * helper's run mode (cliread), as the POSIX probe reads `git --version`.
+ */
+describe('the Windows Check finds git and reads its version (lane L8 part 2, item G4)', () => {
+  const GIT_EXE = 'C:\\Program Files\\Git\\cmd\\git.exe'
+  const argvOf = (c: Call): string[] => (JSON.parse(c.stdin.toString('utf8').split('\n')[0]) as { argv: string[] }).argv
+  const read = (line: string, hash = 'ok') => (c: Call): Answer => {
+    const n = c.values[0]
+    if (hash !== 'ok') return { stdout: `AICC-HASH ${n} ${hash} ${'e'.repeat(64)}\n`, code: 97 }
+    return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${line}\r\nAICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false })}\n` }
+  }
+  const check = async (cliread: (c: Call) => Answer, gitAt: string | null = GIT_EXE) => {
+    const ssh = new Ssh(windowsHost({ ...WIN, clis: { [CLAUDE]: WIN.clis[CLAUDE], ...(gitAt ? { [GIT]: gitAt } : {}) } }, { cliread }))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) } })
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, rec: m.list()[0] }
+  }
+
+  it('git found by the probe: its version from `git --version`, through cliread in a fresh folder named by XDG_CONFIG_HOME, never a profile-home variable, with the record\'s launch hash', async () => {
+    const { ssh, rec } = await check(read('git version 2.47.1.windows.2'))
+    expect(rec.git).toBe('2.47.1')
+    expect(ssh.calls[0].values[3].split(',')).toContain(GIT)
+    const reads = ssh.calls.filter((x) => x.script === 'cliread')
+    expect(reads).toHaveLength(1)
+    expect(reads[0].values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'XDG_CONFIG_HOME'])
+    expect(argvOf(reads[0])).toEqual([GIT_EXE, '--version'])
+  })
+
+  it('a read that does not pass, or a line that is not git\'s: no git, one log line for the read, and the Check still passes; git not found: no read', async () => {
+    logs.length = 0
+    const failed = await check(read('git version 2.47.1', 'mismatch'))
+    expect(failed.rec.git).toBeUndefined()
+    expect(failed.rec.check.ok).toBe(true)
+    expect(logs.filter((l) => l.includes('git\'s version there was not read'))).toHaveLength(1)
+    const garbled = await check(read('something else'))
+    expect(garbled.rec.git).toBeUndefined()
+    const none = await check(read('git version 2.47.1'), null)
+    expect(none.rec.git).toBeUndefined()
+    expect(none.ssh.scripts()).not.toContain('w:cliread')
   })
 })

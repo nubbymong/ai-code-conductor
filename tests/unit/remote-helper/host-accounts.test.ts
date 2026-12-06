@@ -385,6 +385,22 @@ describe('the launch\'s binding (3.1.7): the config\'s account decides', () => {
     expect(claudeAccountField({ ...o, configDir: '/elsewhere/x' }, MACHINE)).toBeNull()
     expect(claudeAccountField({ ...o, configDir: '/home/dev/.aicc/accounts/p', signIn: {} }, MACHINE)).toBeNull()
   })
+
+  it('on a Windows machine (lane L8 part 2) the account folder is under its profile folder, and its label is read from it by a path with `/` between names', () => {
+    const o = { reconnect: false, cwd: 'C:\\work', settings: null, tools: false }
+    const win = { ...MACHINE, home: 'C:\\Users\\ops', flavour: 'windows' as const }
+    const folder = accountFolder(win, 'profile-personal')
+    expect(folder).toBe('C:\\Users\\ops\\.aicc\\accounts\\profile-personal')
+    expect(claudeRemoteEnv({ ...o, configDir: folder }).CLAUDE_CONFIG_DIR).toBe(folder)
+    expect(claudeAccountField({ ...o, configDir: folder }, win)).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
+    expect(claudeAccountField({ ...o, configDir: `${folder}\\` }, { ...win, home: 'C:\\Users\\ops\\' })).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
+    // Outside the profile folder, or the profile folder itself, or one that only starts with its name: none.
+    for (const bad of ['D:\\elsewhere\\x', 'C:\\Users\\ops', 'C:\\Users\\ops\\', 'C:\\Users\\opsx\\.aicc\\accounts\\p']) expect(claudeAccountField({ ...o, configDir: bad }, win), bad).toBeNull()
+    // A POSIX path on a Windows machine is not under its profile folder.
+    expect(claudeAccountField({ ...o, configDir: '/home/dev/.aicc/accounts/p' }, win)).toBeNull()
+    // And a Windows path on a POSIX machine is not under its home folder.
+    expect(claudeAccountField({ ...o, configDir: 'C:\\Users\\ops\\.aicc\\accounts\\p' }, MACHINE)).toBeNull()
+  })
 })
 
 describe('the account\'s folder (3.1.3): its links only ever point into ~/.claude', () => {

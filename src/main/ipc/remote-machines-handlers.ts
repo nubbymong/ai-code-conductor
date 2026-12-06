@@ -38,7 +38,7 @@ import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exe
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
-import { loadCredential } from '../credential-store'
+import { readCredential } from '../credential-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -180,7 +180,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const signIn = new AskpassBroker({
       platform,
       program: () => bundledHelperPath(where),
-      password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
+      // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not unreadable.
+      password: (t) => savedPasswordFor(readConfig('configs'), t, readCredential),
       names: sshG.names,
       jump: sshG.jump,
       // Probe P2, Windows only: an app folder whose name has a letter outside

@@ -40,13 +40,14 @@ import { registerProvider } from '../../../src/main/providers'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, _resetCodexScreensForTest } from '../../../src/main/providers/codex/session-screen'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { HOST_CLIPBOARD_OLD_HELPER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -385,5 +386,127 @@ describe('an attach to a session kept for a Codex tab reads whether its socket i
       second.kill()
       await until('let go again', () => holder.attached === null)
     }
+  })
+})
+
+// 2.1.3-beta.30 (lane L8 part 2's fix round, review MINOR; step L8.3): on a
+// Windows machine Codex reads a pasted picture from that machine's own
+// clipboard, where its holder puts each picture file.put stores
+// (helper/src/hostclip.rs), so the tab's paste is served through that holder
+// only when it offers `clipboard` (session.ts hostClipboardPaste, the
+// launch's `wayland` ask read as the paste's), never through a socket and
+// never by a typed path. windows-paste-tab.test.ts covers a Claude Code tab
+// there; this is the second CLI's own launch, with its own paste fields
+// (`wayland`, its Windows key). One change to it: its launch on a Windows
+// machine stops today at its hook command and its store variable, which
+// take POSIX paths only (codexRemoteHookCommand, launcher 'sh';
+// codexRemoteEnv; lane L6's open point "its launch there has not been
+// reviewed"), so here it builds its words from POSIX stand-ins for the
+// helper's path and its store. Everything the paste reads is the launch's
+// own.
+describe('a Codex tab on a Windows machine reads its pictures from that machine\'s clipboard', () => {
+  const WINDOWS: RemoteMachineRecord = {
+    did: '0123456789abcdef0123456789abcdef', host: 'win.lan', port: 22, user: 'ops', label: 'Win', addedAt: 1,
+    os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+    claudePath: null, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left',
+    codex: { path: 'C:\\Users\\ops\\.local\\bin\\codex.exe', version: '0.157.1' },
+  }
+  /** What a Windows holder of this build offers; WIN_BEFORE is one from before `clipboard`. */
+  const WIN_OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'clipboard', 'sudo']
+  const WIN_BEFORE = WIN_OFFERS.filter((c) => c !== 'clipboard')
+  const WIN_TAB: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
+  const ESC_V = String.fromCharCode(0x1b) + 'v'
+  let winSsh: FakeWindowsSsh
+
+  beforeEach(() => {
+    const launch: typeof codexRemoteLaunch.launch = (o, m, helper, reads) => codexRemoteLaunch.launch(o, m, { ...helper, helperPath: '/stand-in/aicc-helper', store: '/stand-in/store' }, reads)
+    registerProvider({ ...provider, remoteLaunch: { ...codexRemoteLaunch, launch } } as unknown as SessionProvider)
+    winSsh = new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+    setRemoteHelperDeps({
+      platform: 'win32',
+      settings: () => ({ remoteSessionsThroughHelper: true }),
+      machines: { findByTarget: () => WINDOWS, get: () => WINDOWS, list: () => [WINDOWS], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: winSsh,
+      bundledSha256: () => SHA,
+      systemPrefersDark: () => true,
+      onOutput: () => {},
+      log: (m) => logs.push(m),
+    })
+  })
+
+  /** The Windows host for `holder`: a hold once launched exits 3 and list mode lists it; every other exec answers with nothing to say. */
+  function winHost(holder: FakeHolder): void {
+    const pipe = `\\\\.\\pipe\\aicc-helper-${holder.sid}-${'0123456789abcdef'.repeat(2)}`
+    const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: pipe })
+    const hash = (c: ExecCall): string => `AICC-HASH ${c.values[0]} ok ${SHA}\n`
+    winSsh.host = {
+      answer: (c: ExecCall) => {
+        if (c.script === 'hold') return holder.launch && !holder.ended ? { stdout: hash(c), code: 3 } : { stdout: `${hash(c)}${JSON.stringify(record())}\n` }
+        if (c.script === 'list') return { stdout: `${hash(c)}${JSON.stringify({ v: 1, sessions: holder.launch && !holder.ended ? [record()] : [], removed: 0, skipped: 0 })}\n` }
+        if (c.script === 'field') return { stdout: hash(c) }
+        return { stdout: result(c.values[0], {}) }
+      },
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+  }
+
+  /** The route, with a door that records each key it is asked to type (the session input module's, which would type it). */
+  function winRoute(onClipboard: Buffer) {
+    const typed: Array<{ key: string; sentence: string | null }> = []
+    const r = helperPasteRoute({
+      tab: (sid) => remoteTabPaste(sid),
+      readPicture: async () => picture(onClipboard),
+      readCopiedImage: async () => ({ error: 'no-image' }),
+      write: async () => 'written',
+      door: async (_sid, key, sentence) => { typed.push({ key, sentence }); return { outcome: 'sent' } as never },
+      log: (l) => logs.push(l),
+    })
+    return { r, typed }
+  }
+
+  it('a holder that offers clipboard: the paste is served, the PNG goes by file.put and only Alt+V is typed; no socket and no stand-in is asked for', async () => {
+    const id = 'codex-win-paste-ok'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, WIN_OFFERS)
+    winHost(holder)
+    const pty = remoteHelperPty(win, id, { ssh: WIN_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(winSsh.windows.every((w) => w)).toBe(true)
+    expect(launchOf(holder)).not.toHaveProperty('wayland')
+    expect(holder.attached!.ackedCaps).not.toContain('clipboard')
+    const tab = remoteTabPaste(id)!
+    expect(tab).toMatchObject({ standIn: true, key: { bytes: ESC_V, chord: 'alt+v', from: 'default' } })
+    expect(tab.dataControl).toBeUndefined()
+    expect(tab.notAvailable).toBeUndefined()
+
+    const { r, typed } = winRoute(PNG)
+    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'sent' })
+    expect(holder.pictures.map((p) => p.bytes)).toEqual([PNG])
+    expect(typed).toEqual([{ key: ESC_V, sentence: PASTE_SENTENCE }])
+    expect(winSsh.calls.map((c) => c.script)).not.toContain('wlsock')
+    expect(winSsh.calls.map((c) => c.script)).not.toContain('standin')
+    pty.kill()
+    await pty.ended
+  })
+
+  it('a holder that does not offer clipboard (one from before it): the tab starts, and a paste says the helper there is from an earlier version, sending and typing nothing', async () => {
+    const id = 'codex-win-paste-old'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, WIN_BEFORE)
+    winHost(holder)
+    const pty = remoteHelperPty(win, id, { ssh: WIN_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const notAvailable = `Image paste is not available in this tab: ${HOST_CLIPBOARD_OLD_HELPER}.`
+    const tab = remoteTabPaste(id)!
+    expect(tab.standIn).toBe(false)
+    expect(tab.notAvailable).toBe(notAvailable)
+    const { r, typed } = winRoute(PNG)
+    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: notAvailable })
+    expect(holder.pictures).toEqual([])
+    expect(typed).toEqual([])
+    pty.kill()
+    await pty.ended
   })
 })

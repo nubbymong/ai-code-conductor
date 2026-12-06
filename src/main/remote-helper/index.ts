@@ -79,8 +79,6 @@ import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hos
 import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { hostFlavour } from './host-flavour'
-import { hasWindowsScript } from './scripts-windows'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -1252,37 +1250,11 @@ function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
 /** Where the account execs run. */
 const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.machines.installId(), log: d.log })
 
-/**
- * Lane L6's second fix round (review item 6a): on a Windows machine, while
- * its script table has no account scripts (plan step L8.1), a sign-in tab
- * and the Accounts read say so in the user's words and run no exec, never
- * the table's own sentence (host-scripts.ts hostScriptCommand). Its third
- * round (the recheck's open point): a sign-out and an Adopt say it too,
- * before any exec (a sign-out would list the machine's kept sessions first).
- */
-export const WINDOWS_SIGN_IN_LATER = 'signing in on a Windows machine is not available yet in this build'
-
 /** Lane L6's second fix round (review item 6a): the step a marked or
  *  helper-only tab's note names for a launch this build does not do on a
  *  Windows machine (session.ts WindowsStartRefused `later`), which no
  *  Check mends. A marked one's is MARKED_STEP.end. */
 export const WINDOWS_LAUNCH_LATER_STEP = 'set its config to a Linux or macOS machine, then Restart'
-
-/** Whether machine `m` is a Windows one whose script table has no account
- *  scripts yet (WINDOWS_SIGN_IN_LATER). */
-const windowsAccountsLater = (m: Pick<RemoteMachineRecord, 'flavour'>): boolean =>
-  hostFlavour(m) === 'windows' && !(['accounts', 'account', 'signout'] as const).every((s) => hasWindowsScript(s))
-
-/** A Windows machine's accounts as not read, WINDOWS_SIGN_IN_LATER its why
- *  (lower case, as every other read's why). */
-const windowsAccountsSaid = (a: HostMachineAccounts): HostMachineAccounts => ({ ...a, ok: false, why: WINDOWS_SIGN_IN_LATER })
-
-/** The Accounts read of such a machine: no exec, its accounts not read, and why. */
-async function windowsAccountsNotRead(m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
-  let profiles: readonly HostProfile[] = []
-  try { profiles = await via.profiles() } catch { profiles = [] }
-  return windowsAccountsSaid(machineAccounts(m.did, profiles, via.provider))
-}
 
 /** A sign-in tab that cannot start: a note that says why, never the usual
  *  path (which would start a session, not a sign-in). */
@@ -1336,8 +1308,6 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   }
   if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
   const m = route.machine
-  // Lane L6's second fix round (review item 6a): in the user's words, before any exec.
-  if (windowsAccountsLater(m)) return signInNotStarted(win, sessionId, WINDOWS_SIGN_IN_LATER, cols, rows)
   askingOn(d, m)
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const remote = tryGetProvider(providerId)?.remoteLaunch
@@ -1404,11 +1374,7 @@ export async function remoteAccountsState(): Promise<HostAccountsState> {
   for (const a of remoteAccountsProviders()) {
     let profiles: readonly HostProfile[] = []
     try { profiles = await a.via.profiles() } catch { profiles = [] }
-    // Lane L6's second fix round (review item 6a): a Windows machine's says why in the user's words.
-    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines.map((x) => {
-      const m = d.machines.get(x.did)
-      return m && windowsAccountsLater(m) ? windowsAccountsSaid(x) : x
-    }))
+    machines.push(...hostAccountsState(dids, profiles, a.via.provider).machines)
   }
   return { machines }
 }
@@ -1431,7 +1397,7 @@ export async function readRemoteAccounts(dids?: readonly string[]): Promise<Host
       try { held = (await a.via.profiles()).length } catch { held = 0 }
       if (held === 0) continue
     }
-    for (const m of machines) reads.push(windowsAccountsLater(m) ? windowsAccountsNotRead(m, a.via) : readMachineAccounts(accountsCtx(d), m, a.via))
+    for (const m of machines) reads.push(readMachineAccounts(accountsCtx(d), m, a.via))
   }
   return Promise.all(reads)
 }
@@ -1439,6 +1405,10 @@ export async function readRemoteAccounts(dids?: readonly string[]): Promise<Host
 /** How a sign-out's exit status reads; `cli`, the CLI's name. */
 function signOutExitText(code: number | null, cli = 'Claude Code'): string {
   if (code === 127) return `${cli} was not found there`
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's sign-out
+  // gives 126 for a CLI it found but could not start (scripts-windows.ts
+  // `signout`: a .cmd whose path cmd.exe would read, or a start that fails).
+  if (code === 126) return `${cli} could not be started there`
   if (code === 124) return 'it did not finish within 60 s'
   return code === null ? 'it gave no exit status' : `it exited ${code}`
 }
@@ -1477,8 +1447,6 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   // 2.1.3-beta.25 phase 4: the provider whose account folder that id is.
   const a = accountsOwning(req.profileId)
   if (!a) return { ok: false, message: 'That is not an account of this computer.' }
-  // Lane L6's third round: in the user's words and with no exec (the kept list is one), as a sign-in tab says it.
-  if (windowsAccountsLater(m)) return { ok: false, message: `Nothing was signed out: ${WINDOWS_SIGN_IN_LATER}.`, state: 'not-read' }
   const cli = cliOf(a.via)
   const endIt = endItThereOf(a.via)
   const name = machineName(m)
@@ -1634,8 +1602,6 @@ export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAd
   // owner); an id of another provider's is refused with the rest by its rule.
   const a = accountsOwning(req.profileIds[0] ?? '')
   if (!a || !req.profileIds.every((id) => ownsFolder(a.via, id))) return { ok: false, message: "Nothing was adopted: only a folder the machine's last read names as another install's, for one of this computer's accounts, can be adopted.", adopted: [] }
-  // Lane L6's third round: in the user's words, as a sign-in tab says it; the read it needs was never made.
-  if (windowsAccountsLater(m)) return { ok: false, message: `Nothing was adopted: ${WINDOWS_SIGN_IN_LATER}.`, adopted: [] }
   const r = await adoptAccountFolders(accountsCtx(d), m, a.via, req.profileIds, aliasesNow(d))
   // Final review round 2 (F2-2): main's sentence reaches the log only when some id was not adopted.
   d.log(`[remote-helper] Adopt on ${m.host}: ${r.adopted.length ? r.adopted.join(', ') : 'none'}${r.ok ? '' : ` (${r.message})`}`)

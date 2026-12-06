@@ -79,6 +79,7 @@ import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { isOpaqueId } from '../../../shared/providers/ids'
+import { underHostHome } from '../../../shared/account-folder'
 import type { AccountUsage } from '../../../shared/usage-types'
 import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
@@ -202,7 +203,8 @@ export const CODEX_HOME_VAR = 'CODEX_HOME'
  *  folder that is not an absolute path of plain characters. */
 export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir'>): Record<string, string> {
   if (o.configDir === undefined) return {}
-  if (!o.configDir.startsWith('/') || CONTROL_RE.test(o.configDir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
+  // 2.1.3-beta.30 (lane L8 part 2): or a Windows machine's, a drive path.
+  if (!(o.configDir.startsWith('/') || /^[A-Za-z]:\\/.test(o.configDir)) || CONTROL_RE.test(o.configDir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
   return { [CODEX_HOME_VAR]: o.configDir }
 }
 
@@ -326,10 +328,9 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
 export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
   if (o.signIn) return null
   if (o.configDir === undefined) return { file: CODEX_REMOTE_ACCOUNTS.files.own.identity, key: CODEX_SIGN_IN_KEYS.identity }
-  const home = `${m.home.replace(/\/+$/, '')}/`
-  return o.configDir.startsWith(home) && o.configDir.length > home.length
-    ? { file: `${o.configDir.slice(home.length).replace(/\/+$/, '')}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity }
-    : null
+  // 2.1.3-beta.30 (lane L8 part 2): on a Windows machine too.
+  const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
+  return rel !== null ? { file: `${rel}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity } : null
 }
 
 /** The registry account a tab runs on: the account folder its Codex runs in
@@ -337,7 +338,8 @@ export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine
  *  (the machine's own sign-in, or a sign-in tab). */
 function codexTabAccount(o: RemoteLaunchOptions | undefined): string | undefined {
   if (!o || o.signIn || o.configDir === undefined) return undefined
-  const id = o.configDir.replace(/\/+$/, '').split('/').pop() ?? ''
+  // A Windows machine's folder is joined by \ (2.1.3-beta.30, lane L8 part 2).
+  const id = o.configDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
   return isOpaqueId(id, 'account') ? id : undefined
 }
 
@@ -442,8 +444,11 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // compositor's data-control protocol, so the launch asks the holder for
       // the session's private socket (core asks only a Linux holder that takes
       // it), and the app's image paste presses Codex's own key there, Ctrl+V.
+      // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
+      // reads it from that machine's clipboard, where the holder puts it
+      // (the field asks for nothing there), and its key is its Windows one.
       wayland: true,
-      imagePasteKey: codexImagePasteKey('linux'),
+      imagePasteKey: codexImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the
       // composer rule reading the holder's screen there (remote-helper/index.ts).

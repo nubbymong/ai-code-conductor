@@ -4,10 +4,9 @@
  * table (its script host: kept.ts scriptHostOf, the record's flavour and
  * outer shell) with the one hash its launchers check (machines.ts
  * launchHash, over its three files), never the sh table with the helper's
- * SHA-256 alone. A script the Windows table has no row for yet (the account
- * field) is refused with its sentence before any exec, where the sh text
- * would have gone to a Windows shell; the host reads run its loaded `reads`
- * (lane L8 part 1's fix round). A POSIX record runs as before.
+ * SHA-256 alone; the host reads run its loaded `reads` (lane L8 part 1's fix
+ * round), and the account field and the account scripts theirs (lane L8
+ * part 2). A POSIX record runs as before.
  *
  * PURE: a fake ssh that answers either table (fake-ssh-windows.ts) and a
  * fake holder.
@@ -18,9 +17,10 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../../src/main/remote-helper/session'
 import { launchHash, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { windowsLoadedText, windowsScriptSpec } from '../../../src/main/remote-helper/scripts-windows'
 import { listKept, scriptHostOf } from '../../../src/main/remote-helper/kept'
 import { readHostForStart } from '../../../src/main/remote-helper/host-reads'
-import { _resetHostAccountsForTest, accountsValues, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../../src/main/remote-helper/host-accounts'
+import { _resetHostAccountsForTest, accountFolder, accountsValues, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../../src/main/remote-helper/host-accounts'
 import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remote-launch'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -168,44 +168,115 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     }
   })
 
-  it('an account field, which the Windows table has no row for yet (its field mode reads HOME), is refused before any exec', async () => {
-    const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nsomeone@example.invalid\n` }) })
+  it('an account field runs the Windows table\'s field launcher with the machine\'s launch hash (lane L8 part 2, part 1\'s open point G1), and its one line is the account', async () => {
+    const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${launchHash(WINDOWS)}\nsomeone@example.invalid\n` }) })
     const logs: string[] = []
     const plan = {
       provider: 'claude',
-      via: { accountField: () => ({ file: '.claude.json', key: 'oauthAccount.emailAddress' }) },
+      via: { accountField: () => ({ file: '.aicc/accounts/p1/.claude.json', key: 'oauthAccount.emailAddress' }) },
       options: { cwd: 'C:\\x' },
       reads: [],
     } as unknown as RemoteLaunchPlan
-    const fieldOnly = plan
-    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, fieldOnly, remoteSessionId('win-field'))
+    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, plan, remoteSessionId('win-field'))
+    expect(got.account).toEqual({ account: 'someone@example.invalid' })
+    expect(logs).toEqual([])
+    expect(ssh.windows).toEqual([true])
+    expect(ssh.calls.map((c) => c.script)).toEqual(['field'])
+    expect(ssh.calls[0].values.slice(1)).toEqual([WINDOWS.did, INSTALL, WINDOWS.helper.folder, launchHash(WINDOWS), '.aicc/accounts/p1/.claude.json', 'oauthAccount.emailAddress'])
+  })
+
+  it('an account field longer than the Windows field launcher takes is not read, and says why; no exec', async () => {
+    const ssh = new FakeWindowsSsh({ answer: () => ({ code: 1 }) })
+    const logs: string[] = []
+    const plan = { provider: 'claude', via: { accountField: () => ({ file: `${'a'.repeat(120)}/${'b'.repeat(60)}`, key: 'k' }) }, options: { cwd: 'C:\\x' }, reads: [] } as unknown as RemoteLaunchPlan
+    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, plan, remoteSessionId('win-field-long'))
     expect(got.account).toEqual({ notShown: 'not-read' })
-    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8 part 2\)\)/)
+    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper Windows script field: the field file is not one the session helper takes\)/)
     expect(ssh.calls).toEqual([])
   })
 })
 
 // 2.1.3-beta.30 (lane L6's fix round, review MINOR): an account-bound tab's
 // start reads the machine's sign-ins and brings its account's folder up to
-// date, and Remove and a sign-out sign out there. On a Windows machine each
-// is refused before any exec until its table has the script (plan step
-// L8.1), never sent the sh text; the accounts read names the machine's launch hash.
+// date, and Remove and a sign-out sign out there. Lane L8 part 2 (step L8.1):
+// on a Windows machine each runs the Windows table's loaded script, never the
+// sh text; the accounts read names the machine's launch hash, and the account
+// folder's settings copy is the script's last value, its standard input
+// being its own text.
 describe('host-accounts.ts on a Windows machine', () => {
   const VIA = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => [] }
-  const later = (name: string): string => `remote-helper script ${name} has no Windows script in this build (L8.1)`
   beforeEach(() => _resetHostAccountsForTest())
 
-  it('the accounts read, the account folder\'s write and each sign-out are refused before any exec', async () => {
-    const ssh = new FakeWindowsSsh({ answer: () => ({ code: 1 }) })
+  it('the accounts read, the account folder\'s write and each sign-out run the Windows table\'s loaded scripts, and their answers read as the sh table\'s', async () => {
+    const answer = (c: ExecCall): FakeAnswer => {
+      const n = c.values[0]
+      if (c.script === 'accounts') return { stdout: `AICC-HASH ${n} ok ${launchHash(WINDOWS)}\nAICC-FIELD ${n} own id\n{"oauthAccount":{"emailAddress":"own@example.invalid"}}\nAICC-FIELD ${n} own cr\nAICC-FIELD ${n} p1 id\n{"oauthAccount":{"emailAddress":"p1@example.invalid"}}\nAICC-FIELD ${n} p1 cr\nAICC-RESULT ${n} end ok\n` }
+      if (c.script === 'account') return { stdout: `AICC-RESULT ${n} own CLAUDE.md\nAICC-RESULT ${n} own projects\nAICC-RESULT ${n} end ok\n` }
+      if (c.values[3] === 'own') return { stdout: `AICC-RESULT ${n} logout 0\nAICC-RESULT ${n} end ok\n` }
+      if (c.values[3] === 'folder') return { stdout: `AICC-RESULT ${n} out p1 0\nAICC-RESULT ${n} removed p1\nAICC-RESULT ${n} end ok\n` }
+      return { stdout: `AICC-RESULT ${n} out p1 0\nAICC-RESULT ${n} removed p1\nAICC-RESULT ${n} left p2\nAICC-RESULT ${n} end ok\n` }
+    }
+    const ssh = new FakeWindowsSsh({ answer })
     const logs: string[] = []
     const ctx = { runner: ssh, installId: INSTALL, log: (l: string) => logs.push(l) }
     await readMachineAccounts(ctx, WINDOWS, VIA)
-    expect(logs).toContain(`[remote-helper] the accounts on win.lan were not read (${later('accounts')})`)
-    for (const mode of ['make', 'refresh', 'adopt'] as const) expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', mode, null), mode).toEqual({ ok: false, why: later('account') })
-    expect(await signOutOnMachine(ctx, WINDOWS, VIA, 'own')).toEqual({ ok: false, why: later('signout') })
-    expect(await signOutOnMachine(ctx, WINDOWS, VIA, { profileId: 'p1' })).toEqual({ ok: false, why: later('signout') })
-    expect(await signOutListOnMachine(ctx, WINDOWS, VIA, ['p1'])).toMatchObject({ ok: false, why: later('signout') })
-    expect(ssh.calls).toEqual([])
+    expect(logs.filter((l) => l.includes('were not read'))).toEqual([])
+    expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'make', '{"a":1}\n')).toMatchObject({ ok: true, own: ['CLAUDE.md', 'projects'] })
+    // Lane L8 part 2's fix round (review MAJOR): a shared file is a copy there, so one the account changed is its own,
+    // not a copy; a shared folder is still a link (a junction). No sentence says a file is not given to the account.
+    expect(logs).toContain('[remote-helper] p1: its folder on win.lan keeps its own CLAUDE.md, not a copy of the one in ~/.claude')
+    expect(logs).toContain('[remote-helper] p1: its folder on win.lan keeps its own projects, not a link to ~/.claude')
+    expect(logs.join('\n')).not.toMatch(/no link to|links folders only/)
+    expect(await signOutOnMachine(ctx, WINDOWS, VIA, 'own')).toEqual({ ok: true, logout: 0, removed: false, gone: false })
+    expect(await signOutOnMachine(ctx, WINDOWS, VIA, { profileId: 'p1' })).toEqual({ ok: true, logout: 0, removed: true, gone: false })
+    expect(await signOutListOnMachine(ctx, WINDOWS, VIA, ['p1', 'p2'])).toMatchObject({ ok: true, deviceGone: false, left: ['p2'] })
+    expect(ssh.windows).toEqual([true, true, true, true, true])
+    expect(ssh.calls.map((c) => c.script)).toEqual(['accounts', 'account', 'signout', 'signout', 'signout'])
+    // The sh table's values, read back from each loaded text; the settings copy's bytes as its input.
+    expect(ssh.calls[0].values.slice(3)).toEqual(accountsValues(WINDOWS, VIA))
+    expect(ssh.calls[1].values.slice(3)).toEqual(['p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', '8'])
+    expect(ssh.calls[1].stdin.toString('utf8')).toBe('{"a":1}\n')
+    expect(ssh.calls[2].values.slice(3)).toEqual(['own', '-', VIA.configVar, VIA.signOut.program, VIA.signOut.args.join(',')])
+  })
+
+  it('an account folder\'s write with no settings copy, or one kept, sends `-` as its bytes', async () => {
+    const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} end ok\n` }) })
+    const ctx = { runner: ssh, installId: INSTALL, log: () => {} }
+    expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', 'keep')).toMatchObject({ ok: true })
+    expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'refresh', null)).toMatchObject({ ok: true })
+    expect(ssh.calls.map((c) => [c.values[c.values.length - 1], c.stdin.length])).toEqual([['keep', 0], ['0', 0]])
+  })
+
+  // Lane L8 part 2's NIT round: the account script's copy path has its own refusal word. A shared file that cannot
+  // be read, a copy that cannot be written and its record that cannot be written each read to the user as the
+  // copy's sentence; only a junction that cannot be made reads as the link's. The words are read out of the
+  // script's own text, so a change of a word there reaches this row.
+  it('a Windows account folder\'s copy that fails (its shared file read, the copy, its record) reaches the user as the copy sentence, a link that cannot be made as the link sentence', async () => {
+    const text = windowsLoadedText('account', windowsScriptSpec('account'), ['a'.repeat(32), WINDOWS.did, INSTALL, 'p1', 'make', '.claude', VIA.links.folders.join(','), VIA.links.files.join(','), 'settings.json', 'keep', '-'])
+    const lines = text.split('\n')
+    const copyLoop = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
+    const linkLoop = lines.filter((l) => l.startsWith("foreach($nm in $L.Split(','))"))
+    expect(copyLoop).toHaveLength(1)
+    expect(linkLoop).toHaveLength(1)
+    // The copy loop's refusals other than a link's removal: the shared file's read, the copy's write, its record's write.
+    const copyWords = [...copyLoop[0].matchAll(/AiccNo '([a-z-]+)'/g)].map((m) => m[1]).filter((w) => w !== 'cannot-relink')
+    expect(copyWords).toEqual(['cannot-copy', 'cannot-copy', 'cannot-copy'])
+    const linkWords = [...linkLoop[0].matchAll(/AiccJn \$ln \$tg\)\)\{AiccNo '([a-z-]+)'\}/g)].map((m) => m[1])
+    expect(linkWords).toEqual(['cannot-link'])
+    const why = async (word: string): Promise<string | undefined> => {
+      const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-RESULT ${c.values[0]} end refused ${word}\n` }) })
+      const r = await prepareAccountFolder({ runner: ssh, installId: INSTALL, log: () => {} }, WINDOWS, VIA, 'p1', 'make', 'keep')
+      return r.ok ? undefined : r.why
+    }
+    const lead = "the account's folder on win.lan was not made: "
+    for (const w of new Set(copyWords)) expect(await why(w), w).toBe(lead + "a shared file could not be read, or its copy in the account's folder could not be written")
+    expect(await why(linkWords[0])).toBe(lead + "a link in the account's folder could not be made")
+  })
+
+  it('an account\'s folder on a Windows machine is under its profile folder, its names joined by backslashes', () => {
+    expect(accountFolder(WINDOWS, 'p1')).toBe('C:\\Users\\ops\\.aicc\\accounts\\p1')
+    expect(accountFolder({ ...WINDOWS, home: 'C:\\Users\\ops\\' }, 'p1')).toBe('C:\\Users\\ops\\.aicc\\accounts\\p1')
+    expect(accountFolder(POSIX, 'p1')).toBe('/home/dev/.aicc/accounts/p1')
   })
 
   it('the accounts read\'s launcher is given the machine\'s launch hash; a POSIX record runs the sh table with its helper\'s SHA-256, as before', async () => {

@@ -51,6 +51,10 @@ use std::time::Duration;
 
 /// The hidden mode's name (`main.rs`; askpass.rs HELPER_COMMANDS).
 pub const COMMAND: &str = "__clipboard";
+/// The capability a Windows holder offers in its hello (`serve.rs`
+/// CLIPBOARD_CAP, from 2.1.3-beta.30): it puts a stored picture on its
+/// clipboard, so the app takes a tab's image paste there.
+pub const CAP: &str = "clipboard";
 /// The most pixels a picture put on the clipboard may have: 2^25, an 8K
 /// display's 7680 by 4320 and a little more (128 MiB as CF_DIB).
 pub const MAX_PIXELS: u64 = 1 << 25;
