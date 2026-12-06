@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(path_under_windows(r"C:\Users\u\", ".claude/.credentials.json"), p(r"C:\Users\u\.claude\.credentials.json"));
         assert_eq!(path_under_windows(r"C:\Users\u", r".aicc\accounts\a1\.claude.json"), p(r"C:\Users\u\.aicc\accounts\a1\.claude.json"));
         assert_eq!(path_under_windows(r"C:\Users\u", r"C:\Users\u\.claude.json"), p(r"C:\Users\u\.claude.json"));
-        assert_eq!(path_under_windows("D:\\Profiles\\J\u{e9}r\u{f4}me N", ".codex/auth.json"), p("D:\\Profiles\\J\u{e9}r\u{f4}me N\\.codex\\auth.json"));
+        assert_eq!(path_under_windows("D:\\Profiles\\J\u{e9}r\u{f4}me N", ".tool/auth.json"), p("D:\\Profiles\\J\u{e9}r\u{f4}me N\\.tool\\auth.json"));
         for (home, file) in [
             (r"C:\Users\u", "../v/.claude.json"),
             (r"C:\Users\u", r"..\v\.claude.json"),
