@@ -11,7 +11,9 @@ restored byte for byte.
 ### What the lane built
 
 - A (L4.10). The helper's run mode takes an exact command line on Windows: the request may
-  carry `line` only when `argv` is exactly `<SystemRoot>\System32\cmd.exe`; any other program,
+  carry `line` only when `argv` is exactly `<SystemRoot>\System32\cmd.exe`, SystemRoot read
+  from the helper's own environment there (the app builds that path from the record's
+  SystemRoot, so a record whose SystemRoot is not the machine's is refused); any other program,
   a line on macOS or Linux, or a `line` that is not a string is refused and starts nothing
   (`helper/src/run.rs`, `parse_request_on` and `parse_line`). The protocol doc says so.
   Helper CI proof: the base's three-field request (mutant M1, run 47563917605) failed all six
@@ -52,8 +54,10 @@ restored byte for byte.
   stand-in (step L8.3). `session.ts` `sessionFilesExec` (`:351`) gives the exec its values and
   input by flavour, so `windowsStartGap` now lets a Windows tab through the helper when its
   launch writes the session's files and reads no settings file there, and its record keeps
-  its local folder. The route test shows such a tab built through `helperPtyOf`, which wires
-  `onJobReading`. Mutants C1 to C4 turn 1, 1, 1 and 7 tests red.
+  its local folder. The route test shows such a tab going through the helper; the pin that
+  its `RemoteHelperPty` is built with `onJobReading` is `helper-pty-construction.test.ts`'s
+  (the earlier builder's, which this lane's header now names). Mutants C1 to C4 turn 1, 1, 1
+  and 7 tests red.
 - D. The Git Bash refusal for a CLI tab with a post-connect command is kept, for exactly that
   case (`route.ts:513`, its reason written above it). It cannot be made safe for that start
   alone: Git Bash starts the CLI after the command through its own runtime, whose switches
@@ -75,6 +79,48 @@ restored byte for byte.
   test red on all six Helper entries (run 47568485130), the new one green on all six with
   the gap (run 47568550767). Not re-run: fixed in new commits, then dispatched again.
 
+### The fix round (independent review: 2 MAJOR, 4 MINOR, 6 NIT)
+
+- MAJOR 1. The Windows table gets `reads`, its first LOADED script (plan C3): over the budget
+  and starting no program on the exec's standard input, so the command is a fixed loader
+  within the budget whose values line holds the nonce, the device id, the install id and `J`,
+  the SHA-256 of the script's text. The text comes on standard input as base64 lines with its
+  own input (`Q`, the sh table's standard input as base64url, at most 640 KiB) on its first
+  line, so `J` binds the input too; a text that does not decode or hash to `J` is refused
+  (`bad-text`) before any of it runs, then the text runs in the loader's scope. The session
+  folder counts only as a drive path to a folder no link or junction leads to and not the
+  profile folder or above; the checkout root only when a read asks for it. The app refuses a
+  session folder that is not a drive path, or a read name Windows reads as another one, before
+  any exec (`session-files.ts` `hostReadsInput`). A Claude Code tab on a Windows record that
+  keeps its local folder now goes through the helper, its first exec the Windows host reads
+  (`persistent-spawn-route.test.ts`). Mutants R1 to R4 turn 9, 2, 4 and 1 tests red. A
+  follow-up casts every file attribute kept or compared with -1 to a number first, so a
+  missing path never rests on how PowerShell converts -1 to the enum (I1, 2 red).
+- MAJOR 2. The Windows table gets `reviewread`, loaded the same way, its one value the sh
+  table's request. It keeps the sh table's rules: the project folder a drive path to a real
+  folder no link leads to, not the profile folder or above; named files inside it, no link on
+  the way, one name per file (counted by `fsutil hardlink list` from the system folder), no
+  device name; git by the absolute path the Path finds, the sh table's switches and diff
+  words, every program started by `ProcessStartInfo` with no shell; the working tree's diff
+  through a private git folder in its own folder, `rv-<N>`, removed on every path once made.
+  Mutants V1 to V5 turn 3, 3, 2, 1 and 2 tests red.
+- MINOR 3. `windows-scripts-real-ps.test.ts` (HOST QUARANTINE) runs `files`, `cliread`,
+  `reads` and `reviewread` as the app sends them under the real powershell.exe, on the
+  windows-2025 and windows-11-arm Test legs; skipped elsewhere and never run on this computer.
+- MINOR 4. A Windows Check reads the reviewing CLI's version (by the words its package names,
+  `versionWords`) and then its model list, through `cliread`.
+- MINOR 5. The Windows CLI read's own refusal is read after its hash line.
+- MINOR 6. `cliread` removes `cli-<N>` on every path once it is made (a finally).
+- NIT 7. `files` replaces a file in one step (`File.Replace`) and leaves no staging file.
+- NIT 8. `helper/tests/paste.rs` is carried L4 work, accepted as such; open point 9 is an L4
+  step.
+- NIT 9. Stale comments at `session.ts` (`windowsStartGap`) and the header of
+  `helper-pty-construction.test.ts` reworded; the `onJobReading` credit above corrected.
+- NIT 10. `files`' longest layout in its budget test is exactly 160 characters.
+- NIT 11. The SystemRoot wording above, and open point 4 no longer names F12.
+- NIT 12. Commits b7cfb73a8, 7f3c12df5, 327b7f6b7 and 42644befa are the intentional red
+  mutant commits of the helper proofs; a squash merge keeps them out of `beta`'s history.
+
 ### Notes for #320 (plan section 9; no attack pass at beta time)
 
 - Item 1, Windows command construction: three new PowerShell texts (`run`, `cliread`,
@@ -83,9 +129,21 @@ restored byte for byte.
   the names come from the layout pattern (no separator, no leading dot), a folder with a
   file's name stops it, and each file goes to a staging name first. Its two folder words are
   the session folder's for both levels (see open points).
-- Item 2, launch construction: the run mode's `line` is taken only with cmd.exe from the
-  record's SystemRoot, and the app builds it only through `windowsProgramStart`, whose
-  refused characters stand. The Git Bash CLI refusal is unchanged.
+- Item 1, the fix round's loaded scripts (`reads`, `reviewread`): the command is one fixed
+  loader text (pinned in both forms); what runs is the text on standard input, run only when
+  its SHA-256 is the `J` the command carries, and that text holds its input on its first line,
+  so neither the script nor its input can be swapped in transit without `bad-text`. What the
+  pass should look at: the loader dot-sources the text into its own scope, so the trap and the
+  closing step hold for it; the input is base64url (no quote can reach the text); `reads`
+  writes nothing; `reviewread` writes only inside `rv-<N>` and starts git.exe (found on the
+  Path, every `GIT_` variable removed, the sh table's switches) and `fsutil.exe` (from the
+  system folder) through `ProcessStartInfo` with no shell, each word quoted by the launcher's
+  quoting rule; an exec killed from outside runs no finally, so `cli-<N>` or `rv-<N>` can be
+  left (see open points).
+- Item 2, launch construction: the app builds the run mode's cmd.exe path from the record's
+  SystemRoot and builds `line` only through `windowsProgramStart`, whose refused characters
+  stand; the helper takes `line` only when `argv` is cmd.exe under its own SystemRoot. The Git
+  Bash CLI refusal is unchanged.
 - Item 3, the launch environment: a Windows run sends an empty `env`, so the host account's
   own variables reach the started program. `cliread` sets one variable, whose name is held to
   `CONFIG_VAR_RE`, to a private folder of its own for the helper it starts, and removes it.
@@ -115,20 +173,32 @@ restored byte for byte.
   no result line (exit <code>)", "it did not answer in time", "it exited <code>".
 - Unchanged: the Git Bash refusal's two sentences (`ROUTE_WHY.windowsGitBashCli`,
   `HELPER_ONLY_STEP.windowsGitBashCli`).
+- Fix round. No longer reached in this build (the table has both scripts): the two "needs the
+  session helper to read its settings files" sentences above. A Claude Code tab on a Windows
+  record with no local folder now says the local-folder sentence above, with "press Check on
+  the Machines page, then Restart" as its step for a marked or helper-only tab.
+- Fix round, new refusal words: "the script did not arrive whole there" (`bad-text`); in a
+  review's read, "the session's folder on <machine> is reached through a link or a junction;
+  set the folder it leads to in the session config", "how many names <file> has could not be
+  read, so it is not sent", "<file> could not be opened"; in a host read, "the session folder
+  is not an absolute path the host can be given" now also for a folder that is not a drive
+  path, and "its path names a file Windows reads as another" for a read's name.
+- Fix round, in the log only: "the reviewing CLI's version there was not read (<why>); a
+  review there is refused until a Check reads it", and "another read of it there is under
+  way" as a CLI read's reason.
 
 ### Open points
 
-1. `reviewread` has no Windows script: the hardened working-tree read with a private git
-   folder does not fit the 2,900-character budget, and a loader for a script that reads
-   standard input is a plan change. Reviews on Windows stay refused, first by the proof
-   record (`REMOTE_REVIEW_PROVEN` has no Windows row), then before ssh by the dispatcher.
-2. `reads` has no Windows script (at least about 3,300 characters even simplified), so a
-   Claude Code tab on a Windows machine keeps the usual path with the reworded sentence above.
+1. Fix round: `reviewread` is built, but reviews on Windows stay refused by the proof record
+   (`REMOTE_REVIEW_PROVEN` has no Windows row) until lane L7's probes prove one there; and a
+   Windows record keeps no `git`, so the review tool refuses a working-tree or range review
+   before any read until the Windows probe reads git's path (L5's, new entries only).
+2. Fix round: `reads` is built. An exec killed from outside runs no finally, so `cli-<N>`
+   or `rv-<N>` can be left in the device folder; no Windows sweep removes them yet.
 3. `field` waits for a helper step: the helper's field mode reads HOME, which a Windows logon
    may not set.
-4. The Windows Check reads CLI paths, never versions (plan line 1127), so the Windows
-   model-list read is built and unit-tested but not reached until the probe reads a version
-   (F12).
+4. The Windows Check reads the reviewing CLI's version and model list (fix round, MINOR 4),
+   but not Claude Code's version.
 5. The Windows CLI read waits up to 30 s, the run mode's floor; the sh read's `timeout 15`
    has no equal there.
 6. The Windows `files` script reports `sessions\` failures with the session folder's words
@@ -142,3 +212,8 @@ restored byte for byte.
    re-attach that ended one mid-way can be answered `busy` once. Giving the slot back in the
    same step as the partial file's removal needs partial names no later upload can take, a
    helper (L4) step.
+10. `fsutil hardlink list` is proven on the CI legs, whose account is an administrator; a
+   standard account's run of it is not proven there (a count that does not read refuses the
+   file, `file-links-unread`).
+11. The real-PowerShell test makes its device folder in the runner's local application data
+   folder and checks nothing about a folder that is not private (no access list is changed).
