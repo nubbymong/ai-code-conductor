@@ -229,15 +229,6 @@ export const CLIP_STAND_IN_WRAPPER = 'PATH="$1${PATH:+:$PATH}"; export PATH; shi
 const STAND_IN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
 /**
- * The clipboard stand-in's folder for a launch, `<session folder>/bin`, when
- * the launch asks for the stand-in, machine `m` is a Linux host (where Claude
- * Code reads a picture through `xclip` or `wl-paste`, ADR-032's table; on
- * macOS it reads the pasteboard, which the stand-in does not serve) and the
- * folder can go on PATH and into the stand-in's scripts; null otherwise: then
- * no bin/ is written and PATH is the host account's. `sessionFolder`: the
- * session's own folder on the host (RemoteHelperCommands' `folder`).
- */
-/**
  * 2.1.3-beta.30 (lane L8 part 2, step L8.3; ADR-032 R1 and probe PR4): a
  * launch on machine `m` whose CLI reads its pictures from that machine's own
  * clipboard, through its holder: a Windows machine (its record's flavour),
@@ -258,6 +249,15 @@ export function hostClipboardPaste(m: Pick<RemoteMachineRecord, 'flavour'>, cli:
  *  words, after "Image paste is not available in this tab: ". */
 export const HOST_CLIPBOARD_OLD_HELPER = 'the session helper on that machine is from an earlier version of the app, which does not put a picture on that machine\'s clipboard. Press Check on the Machines page to update it, then Restart this tab'
 
+/**
+ * The clipboard stand-in's folder for a launch, `<session folder>/bin`, when
+ * the launch asks for the stand-in, machine `m` is a Linux host (where Claude
+ * Code reads a picture through `xclip` or `wl-paste`, ADR-032's table; on
+ * macOS it reads the pasteboard, which the stand-in does not serve) and the
+ * folder can go on PATH and into the stand-in's scripts; null otherwise: then
+ * no bin/ is written and PATH is the host account's. `sessionFolder`: the
+ * session's own folder on the host (RemoteHelperCommands' `folder`).
+ */
 export function clipStandInFolder(m: Pick<RemoteMachineRecord, 'os'>, cli: Pick<RemoteLaunch, 'clipStandIn'>, sessionFolder: string | undefined): string | null {
   if (cli.clipStandIn !== true || m.os !== 'Linux' || typeof sessionFolder !== 'string') return null
   const folder = sessionFolder.replace(/\/+$/, '')

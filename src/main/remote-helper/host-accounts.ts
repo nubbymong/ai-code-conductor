@@ -346,8 +346,8 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
   try {
     const nonce = newNonce()
     // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
-    // scriptHostOf), so a Windows machine is refused before any exec until
-    // its table has the script (plan step L8.1), never sent the sh text.
+    // scriptHostOf), so a Windows machine runs the Windows table's loaded
+    // `accounts` (lane L8 part 2, plan step L8.1), never the sh text.
     const values = [nonce, m.did, ctx.installId, ...accountsValues(m, via)]
     const r = await runScript(ctx.runner, targetOf(m), 'accounts', values, { ...windowsLoaded(m, 'accounts', values), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))

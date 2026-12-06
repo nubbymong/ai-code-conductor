@@ -537,12 +537,18 @@ export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShel
 export const WINDOWS_PROBE_CLIS = 'claude,codex,git'
 
 /** Lane L8 part 2 (item G4): a Windows Check's read of git's version, the
- *  POSIX probe's own command (scripts.ts: `git --version`), kept whole as
- *  that line is, so this folder names no lone flag (the guard in
- *  remote-launch.test.ts): the words after the path the probe found, and
- *  the variable `cliread` names its fresh, empty folder by. `git --version`
- *  reads no config; XDG_CONFIG_HOME is a config folder git reads only for a
- *  command that does, so pointing it there changes nothing else, and no
+ *  POSIX probe's own command (scripts.ts: `git --version`): the words after
+ *  the path the probe found, and the variable `cliread` names its fresh,
+ *  empty folder by. The command is written whole, as the probe's line is,
+ *  and its words split from it, because of the guard in
+ *  remote-launch.test.ts ("src/main/remote-helper names no flag or variable
+ *  of a CLI"): it refuses any string in this folder that is exactly one
+ *  flag, by shape, so a provider CLI's flags stay in that provider's
+ *  package. git is not a provider CLI and its version words are not a
+ *  provider's flag; the guard cannot tell whose flag a lone string is, so
+ *  this folder never holds one, git's included. `git --version` reads no
+ *  config; XDG_CONFIG_HOME is a config folder git reads only for a command
+ *  that does, so pointing it there changes nothing else, and no
  *  profile-home variable is named (the WP1 guard in managed-launch.test.ts). */
 const GIT_VERSION_COMMAND = 'git --version'
 export const WINDOWS_GIT_VERSION_READ = Object.freeze({ words: Object.freeze(GIT_VERSION_COMMAND.split(' ').slice(1)), configVariable: 'XDG_CONFIG_HOME' })
