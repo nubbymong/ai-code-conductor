@@ -52,17 +52,21 @@
  *
  * On a Windows app machine (step L7.6's windows-x64 run, lane L7 part 2e)
  * the machine is the runner's own OpenSSH server, signed in to as the
- * Windows set-up's standard account (tests/live/windows-host-setup.ps1): its
+ * Windows set-up's space-name account, `aicc sp` (tests/live/windows-host-setup.ps1;
+ * the standard account up to lane L7 part 2f, which moved the check to a
+ * name with a space, the owner's rule of 6 Dec 2026): its
  * key is named for 127.0.0.1 in this runner's ssh config for the run (put
  * back after), which the app's ssh reads whatever home the app is given
  * (Win32-OpenSSH takes the home folder from the account's profile, not from
  * USERPROFILE); its tabs run in a folder of the run's in that account's
- * profile; the helper's folder is <profile>\AppData\Local\aicc\<device>; the
+ * profile whose name holds a space (`My Work aicc-app-e2e-<run>`), named in
+ * the configs by its drive path, which the spawn's door takes for a Windows
+ * config since lane L7 part 2f; the helper's folder is <profile>\AppData\Local\aicc\<device>; the
  * processes are read through WMI (the runner's account is an
  * administrator); what is typed is in the account's ssh shell's own words
  * (its OpenSSH DefaultShell, read here: cmd.exe or a PowerShell); E2 reads
  * the account's own variable the job set (no rc file there). Its saved
- * password is the standard account's on the set-up's password-only port,
+ * password is the same account's on the set-up's password-only port,
  * and Electron's storage is DPAPI's: its key in a Local State file of the
  * app's Electron folders (read in the folders the start names: its session
  * data folder, then its user-data folder; on Windows Electron keeps Local
@@ -71,7 +75,8 @@
  * start that reads the password back decrypt what the one before saved).
  *
  * What the Windows runs have covered: ONE ssh shell (the runner's, cmd.exe:
- * the readings say 'none (cmd.exe)') and ONE account (the standard one). The
+ * the readings say 'none (cmd.exe)') and ONE account a run (the standard one,
+ * then the space-name one from lane L7 part 2f). The
  * PowerShell and pwsh words of SAY, and readWindowsShell's results for them,
  * have never run, green or red; they are written from the live file's rounds
  * (tests/live/remote-windows-host.live.ts runs every outer shell; the app
@@ -92,7 +97,7 @@
  * What it takes, from the environment:
  *   REMOTE_HELPER_HOSTS        the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... });
  *                              on Windows the set-up's (its accounts, their keys and password
- *                              files, and its password-only port), of which the standard
+ *                              files, and its password-only port), of which the space-name
  *                              account is the machine's, by key and on that port by password
  *   REMOTE_HELPER_OUT          the folder for the readings
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
@@ -148,20 +153,25 @@ const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN
 const KEYCHAIN = process.env.REMOTE_APP_KEYCHAIN ?? ''
 /** The run's own mark: the session folder on the machine and the post-connect command's value. */
 const RUN = randomBytes(6).toString('hex')
+/** Windows: the set-up's account the app signs in as (lane L7 part 2f: a
+ *  name with a space, `aicc sp`; the standard account before). */
+const WIN_ACCOUNT = 'space-name'
 /** The machine account's home on this runner: the runner's own on Linux and
- *  macOS; on Windows the standard account's profile folder (read in beforeAll). */
+ *  macOS; on Windows the WIN_ACCOUNT account's profile folder (read in beforeAll). */
 let machineHome = os.homedir()
-/** The folder the tabs run in on the machine (in the machine account's home: the machine is this runner). */
+/** The folder the tabs run in on the machine (in the machine account's home: the machine is this runner);
+ *  on Windows a name with a space (`My Work aicc-app-e2e-<run>`, set in beforeAll). */
 let FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
 /**
  * That folder as the configs name it: on Linux and macOS the folder itself;
- * on Windows under the home (`~/`), which the machine reads as the profile's
- * folder (session.ts remoteCwd, plan step L6.1). The spawn's door
- * (ipc/pty-handlers.ts, its remote path's characters) refuses a drive path,
- * `:` and `\` both, so a Windows config can name no other form there
- * (lane L7 part 2e's first dispatch: E2's tab never started).
+ * on Windows its drive path, with forward slashes (`C:/Users/aicc sp/My Work
+ * aicc-app-e2e-<run>`). The spawn's door (ipc/pty-handlers.ts) takes a drive
+ * path for a Windows config since lane L7 part 2f (shared/remote-names.ts
+ * remoteFolderProblem); before, it took only `~` and `_ . / -` with letters
+ * and digits, so lane L7 part 2e named `~/aicc-app-e2e-<run>` (its first
+ * dispatch: E2's tab never started on a drive path).
  */
-const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER
+const remoteFolder = (): string => IS_WIN ? FOLDER.split('\\').join('/') : FOLDER
 const PC_MARK = `pc-${RUN}`
 /** Windows: the System32 programs this file runs (the runner's own). */
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows'
@@ -220,7 +230,7 @@ function writeReadings(): boolean {
 // --- the machine (this runner) ---
 type Hosts = { host: string; user: string; port: number }
 let hosts: Hosts
-/** Windows: the set-up's hosts file (tests/live/windows-host-setup.ps1), of which the standard account is the machine's. */
+/** Windows: the set-up's hosts file (tests/live/windows-host-setup.ps1), of which the WIN_ACCOUNT account is the machine's. */
 type WindowsHosts = { host: string; port: number; passwordPort: number; accounts: Array<{ role: string; user: string; sid: string; key: string; passwordFile: string | null }> }
 /** The password-only sshd's port: the job's (Linux, macOS), or on Windows the set-up's. */
 let passwordPort = ''
@@ -235,7 +245,7 @@ function profileOf(sid: string): string {
   const r = spawnSync(REG, ['query', `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, '/v', 'ProfileImagePath'], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
   const raw = /ProfileImagePath\s+REG_\w+\s+(.+)$/m.exec(String(r.stdout ?? ''))?.[1]?.trim()
   const p = raw?.replace(/%([^%]+)%/g, (all, v: string) => process.env[v] ?? all)
-  if (!p || !path.win32.isAbsolute(p) || !fs.existsSync(p)) throw new Error(`the standard account has no profile folder this runner reads (${JSON.stringify(raw ?? null)}): it has not signed in yet`)
+  if (!p || !path.win32.isAbsolute(p) || !fs.existsSync(p)) throw new Error(`the ${WIN_ACCOUNT} account has no profile folder this runner reads (${JSON.stringify(raw ?? null)}): it has not signed in yet`)
   return p
 }
 
@@ -252,7 +262,7 @@ function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
 
 /**
  * What is typed into a shell on the machine, in its words: the POSIX shell's, or the Windows ssh shell's.
- * Run so far on Windows: the cmd.exe words only (the windows-x64 runner's ssh shell, the standard account).
+ * Run so far on Windows: the cmd.exe words only (the windows-x64 runner's ssh shell; the standard account, the space-name one from lane L7 part 2f).
  * The PowerShell and pwsh words below have never run, green or red.
  */
 const SAY = {
@@ -344,7 +354,7 @@ let keychainControl: (Awaited<ReturnType<typeof storageOf>> & { item: ReturnType
 
 /** Whether the device folder `did` is in `user`'s home on this runner; another account's is read as that account. */
 function deviceFolderThere(user: string, did: string): boolean {
-  // Windows: the password-only port signs in the machine's own standard account, whose profile this runner's administrator reads.
+  // Windows: the password-only port signs in the machine's own account (WIN_ACCOUNT), whose profile this runner's administrator reads.
   if (IS_WIN || user === os.userInfo().username) return fs.existsSync(deviceFolder(machineHome, did))
   const r = spawnSync('sudo', ['-n', '-H', '-u', user, 'sh', '-c', 'if [ -d "$HOME/.aicc/$1" ]; then echo THERE; else echo GONE; fi', 'sh', did], { encoding: 'utf8', timeout: 30_000 })
   const said = String(r.stdout ?? '').trim()
@@ -772,21 +782,24 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   test.beforeAll(async () => {
     test.setTimeout(120_000)
     if (IS_WIN) {
-      // The set-up's hosts file: the standard account is the machine's, by its key here and by its password on the password-only port.
+      // The set-up's hosts file: the WIN_ACCOUNT account is the machine's, by its key here and by its password on the password-only port.
       const win = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as WindowsHosts
-      const std = (win.accounts ?? []).find((a) => a.role === 'standard')
-      if (!std || !std.passwordFile) throw new Error('the Windows hosts file names no standard account with a key and a password')
-      hosts = { host: win.host, user: std.user, port: Number(win.port) }
+      const acct = (win.accounts ?? []).find((a) => a.role === WIN_ACCOUNT)
+      if (!acct || !acct.passwordFile) throw new Error(`the Windows hosts file names no ${WIN_ACCOUNT} account with a key and a password`)
+      // Lane L7 part 2f: a name with a space, the case the check is for.
+      if (!/\S \S/.test(acct.user)) throw new Error(`the ${WIN_ACCOUNT} account's name holds no space: ${JSON.stringify(acct.user)}`)
+      hosts = { host: win.host, user: acct.user, port: Number(win.port) }
       passwordPort = String(win.passwordPort)
-      winPasswordFile = std.passwordFile
+      winPasswordFile = acct.passwordFile
       // Its key, for the app's own ssh (it names no key itself): this runner's ssh config, put back after the run.
-      const key = std.key.split('\\').join('/')
-      if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(std.key)}`)
+      const key = acct.key.split('\\').join('/')
+      if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(acct.key)}`)
       sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
       fs.mkdirSync(path.dirname(SSH_CONFIG), { recursive: true })
-      fs.writeFileSync(SSH_CONFIG, `# tests/e2e/remote-app-machine.spec.ts: the standard account's key, for the app's own ssh\nHost ${hosts.host}\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
-      machineHome = profileOf(std.sid)
-      FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
+      fs.writeFileSync(SSH_CONFIG, `# tests/e2e/remote-app-machine.spec.ts: the ${WIN_ACCOUNT} account's key, for the app's own ssh\nHost ${hosts.host}\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
+      machineHome = profileOf(acct.sid)
+      // Lane L7 part 2f: a folder whose name holds a space, named by its drive path (remoteFolder).
+      FOLDER = path.join(machineHome, `My Work aicc-app-e2e-${RUN}`)
       winShell = readWindowsShell()
     } else {
       hosts = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as Hosts

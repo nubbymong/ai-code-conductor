@@ -4769,7 +4769,9 @@ jobs:
       # Plan step L7.6's windows-x64 run (lane L7 part 2e): the real app on
       # this runner as the app machine, built here and run under Playwright's
       # Electron, the runner its own other machine over its OpenSSH server as
-      # the set-up's standard account (tests/e2e/remote-app-machine.spec.ts:
+      # the set-up's space-name account, its tabs in a folder of its profile
+      # named by a drive path with a space in it (lane L7 part 2f; the
+      # standard account and a ~/ folder before) (tests/e2e/remote-app-machine.spec.ts:
       # #519's E1 to E7 through the Machines page and the app's own tabs),
       # then a saved password (step L7.9), saved through the app's own door
       # into Electron's storage (DPAPI on Windows) and read back by its next

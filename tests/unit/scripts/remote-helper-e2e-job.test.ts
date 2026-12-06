@@ -2755,8 +2755,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
 // Plan 2.1.3-beta.30, step L7.6's windows-x64 run (lane L7 part 2e): the
 // real app on the Windows job's windows-x64 entry under PowerShell 7, its
-// machine the set-up's standard account on this runner's OpenSSH server (by
-// its key, and by its password on the password-only port), and the saved
+// machine the set-up's space-name account (lane L7 part 2f; the standard
+// one before) on this runner's OpenSSH server (by its key, and by its
+// password on the password-only port), and the saved
 // password of step L7.9 in Electron's storage, DPAPI on Windows.
 describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, step L7.6, lane L7 part 2e), and its saved password (step L7.9)', () => {
   const winEntry = (leg: string): Entry => winLegs().find((e) => e.leg === leg) as Entry
@@ -2839,15 +2840,19 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(win.env?.REMOTE_HELPER_ROW).toBe('${{ matrix.row }}')
     const spec = read(APP_SPEC)
     for (const k of [...Object.keys(runStep.env ?? {}).filter((x) => x !== 'PLAYWRIGHT_JSON_OUTPUT_NAME'), 'REMOTE_HELPER_ROW']) expect(spec, k).toContain(`process.env.${k}`)
-    // What it reads of the set-up's hosts file is what the set-up writes: the standard account (its key, SID and password file) and the password-only port.
+    // What it reads of the set-up's hosts file is what the set-up writes: the space-name account (lane L7 part 2f: a
+    // name with a space; its key, SID and password file) and the password-only port.
     const setup = read('tests/live/windows-host-setup.ps1')
     expect(setup).toContain("$hosts = [ordered]@{ host = '127.0.0.1'; port = 22; passwordPort = 2223; ")
     expect(setup).toContain('$a = [ordered]@{ role = $role; user = $name; sid = $sid; key = (New-Key $role); passwordFile = $pwFile; ')
-    expect(setup).toMatch(/^ {2}'standard' +=/m)
-    expect(spec).toContain("const std = (win.accounts ?? []).find((a) => a.role === 'standard')")
+    expect(setup).toMatch(/^ {2}'space-name' += 'aicc sp'\r?$/m)
+    expect(spec).toContain("const WIN_ACCOUNT = 'space-name'")
+    expect(spec).toContain('const acct = (win.accounts ?? []).find((a) => a.role === WIN_ACCOUNT)')
+    expect(spec).toContain("if (!/\\S \\S/.test(acct.user)) throw new Error(")
     expect(spec).toContain('passwordPort = String(win.passwordPort)')
-    expect(spec).toContain('winPasswordFile = std.passwordFile')
-    expect(spec).toContain('machineHome = profileOf(std.sid)')
+    expect(spec).toContain('winPasswordFile = acct.passwordFile')
+    expect(spec).toContain('machineHome = profileOf(acct.sid)')
+    expect(spec).not.toContain("a.role === 'standard'")
   })
 
   it('the spec on a Windows app machine: the configs name the system, one Electron user-data folder for every relaunch (DPAPI\'s key read in a Local State of the folders the start names), the key named in this runner\'s ssh config and put back, the typed lines in the ssh shell\'s words', () => {
@@ -2855,11 +2860,13 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("const IS_WIN = process.platform === 'win32'")
     // Plan C12: Add offers a config only the helpers of the system it names.
     expect(spec).toContain("...(IS_WIN ? { remoteOs: 'windows' } : {})")
-    // The configs' folder in a form the spawn's door takes (the real schema; lane L7 part 2f widened
-    // the door, which since takes a drive path too: the row after this one).
-    expect(spec).toContain('const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER')
+    // Lane L7 part 2f: the configs' folder is a drive path whose name holds a space, in the space-name
+    // account's profile, which the spawn's door takes for a Windows config (the real schema, as the app
+    // gives it the config: the account's name and that folder).
+    expect(spec).toContain("const remoteFolder = (): string => IS_WIN ? FOLDER.split('\\\\').join('/') : FOLDER")
+    expect(spec).toContain('FOLDER = path.join(machineHome, `My Work aicc-app-e2e-${RUN}`)')
     expect(spec).toContain('remotePath: remoteFolder(), ')
-    expect(spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc-std', remotePath: '~/aicc-app-e2e-0123456789ab', remoteOs: 'windows' } }).success).toBe(true)
+    expect(spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath: 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab', remoteOs: 'windows' } }).success).toBe(true)
     // The bridge's ssh on Windows: found by what its C1 script names (its mode and session), under the app's
     // main process, not only its child (the part's second dispatch found none as a child; the third read it
     // two steps under), with a reading of every ssh here in E2's readings and message.
@@ -2894,10 +2901,11 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() })")
     expect(spec).toContain('  throw new Error(`the machine\'s ssh shell is ${p}: ')
     // Scope, said where a reader looks (review MINOR 2 and NIT 4): the Windows runs covered ONE ssh shell
-    // (cmd.exe) and ONE account (the standard one), the PowerShell words never ran; and the DPAPI key is in
-    // the session data folder's Local State, not a user-data folder's.
+    // (cmd.exe) and ONE account a run (the standard one, the space-name one from lane L7 part 2f), the
+    // PowerShell words never ran; and the DPAPI key is in the session data folder's Local State, not a
+    // user-data folder's.
     expect(spec).toContain(" * What the Windows runs have covered: ONE ssh shell (the runner's, cmd.exe:")
-    expect(spec).toContain(" * the readings say 'none (cmd.exe)') and ONE account (the standard one). The")
+    expect(spec).toContain(" * the readings say 'none (cmd.exe)') and ONE account a run (the standard one,\n * then the space-name one from lane L7 part 2f). The")
     expect(spec).toContain(' * have never run, green or red; they are written from the live file\'s rounds')
     expect(spec).toContain(' * The PowerShell and pwsh words below have never run, green or red.')
     expect(spec).toContain(' * (#320). On Windows the same holds for DPAPI: the npm Electron\'s key, in the\n * session data folder of the run\'s, is read;')
