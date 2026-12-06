@@ -129,6 +129,45 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     expect(ssh.calls).toHaveLength(1)
   })
 
+  // Lane L8 part 1's second fix round (review MINOR): the config keeps a
+  // session folder as typed, and the helper launches in a folder with a
+  // trailing backslash or on a share, so the settings files' read takes both
+  // as the script does: no new refusal, no new sentence. The script reads no
+  // cwd or checkout file for a folder that is not a drive path.
+  const readFrom = async (cwd: string, reads: Array<{ from: string; path: string }>, answered: (nonce: string) => string): Promise<{ stdin: string; files: Array<{ from: string; path: string; content: string | null }> }> => {
+    const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'reads' ? { stdout: answered(c.values[0]) } : { code: 1 }) })
+    const plan = { provider: 'claude', options: { cwd }, reads } as unknown as RemoteLaunchPlan
+    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: () => {} }, plan, remoteSessionId('win-folder'))
+    expect(ssh.calls).toHaveLength(1)
+    return { stdin: ssh.calls[0].stdin.toString('utf8'), files: got.files }
+  }
+  const SETTINGS = [{ from: 'home', path: '.claude/settings.json' }, { from: 'cwd', path: '.claude/settings.local.json' }]
+  const cwdFileAnswer = (nonce: string): string => `AICC-RESULT ${nonce} f1 ok ${Buffer.from('{}\n').toString('hex')}\nAICC-RESULT ${nonce} end ok\n`
+
+  it('a session folder with a trailing backslash reaches the reads exec without it', async () => {
+    for (const typed of ['C:\\work\\proj\\', 'C:\\work\\proj\\\\\\']) {
+      const got = await readFrom(typed, SETTINGS, cwdFileAnswer)
+      expect(got.stdin, typed).toBe('C:\\work\\proj\nhome .claude/settings.json\ncwd .claude/settings.local.json\n')
+      expect(got.files[1].content, typed).toBe('{}\n')
+    }
+  })
+
+  it('a drive root stays a drive root, its own backslash kept', async () => {
+    for (const typed of ['C:\\', 'C:\\\\']) {
+      expect((await readFrom(typed, SETTINGS, cwdFileAnswer)).stdin, typed).toBe('C:\\\nhome .claude/settings.json\ncwd .claude/settings.local.json\n')
+    }
+  })
+
+  it('a share path reaches the reads exec as it is, and no cwd file comes back for it, only the home ones', async () => {
+    // The script's answer for a folder that is not a drive path: the home reads only.
+    const homeOnly = (nonce: string): string => `AICC-RESULT ${nonce} f0 ok ${Buffer.from('{"a":1}\n').toString('hex')}\nAICC-RESULT ${nonce} end ok\n`
+    for (const [typed, sent] of [['\\\\files.lan\\share\\proj', '\\\\files.lan\\share\\proj'], ['\\\\files.lan\\share\\proj\\', '\\\\files.lan\\share\\proj']] as const) {
+      const got = await readFrom(typed, SETTINGS, homeOnly)
+      expect(got.stdin, typed).toBe(`${sent}\nhome .claude/settings.json\ncwd .claude/settings.local.json\n`)
+      expect(got.files, typed).toEqual([{ ...SETTINGS[0], content: '{"a":1}\n' }, { ...SETTINGS[1], content: null }])
+    }
+  })
+
   it('an account field, which the Windows table has no row for yet (its field mode reads HOME), is refused before any exec', async () => {
     const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nsomeone@example.invalid\n` }) })
     const logs: string[] = []

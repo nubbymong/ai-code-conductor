@@ -36,6 +36,17 @@ export function hostReadProblem(r: RemoteHostRead): string | null {
 /** A control character anywhere, a line end included. */
 const CONTROL_RE = /[\u0000-\u001f\u007f]/
 
+/** A share path's start, as the helper's launch check reads one
+ *  (session-helper/protocol.ts isAbsoluteFor). */
+const WINDOWS_SHARE_RE = /^\\\\[^\\]+\\[^\\]+/
+
+/** A Windows session folder without its trailing backslashes, a drive root
+ *  (`C:`) given its backslash back. */
+function windowsReadsFolder(cwd: string): string {
+  const folder = cwd.replace(/\\+$/, '')
+  return /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder
+}
+
 /**
  * The `reads` script's standard input: the session folder on one line, then
  * one `<from> <path>` line per read. Throws, saying why, when the folder is
@@ -47,15 +58,24 @@ const CONTROL_RE = /[\u0000-\u001f\u007f]/
  * fits (host-flavour.ts hostPathIsAbsolute), and each name of a read is one
  * Windows reads as itself (hostNameFits: no device name, no dot or space at
  * its end). The Windows table's `reads` takes this same text as its value.
+ *
+ * Its second fix round (review MINOR): the config keeps the session folder
+ * as typed (session.ts remoteCwd), so on Windows its trailing backslashes
+ * are dropped here, a drive root kept as `C:\`, as the script's own
+ * `TrimEnd('\')` does; and a share path (`\\server\share\proj`), which the
+ * helper launches in, passes through as it is: the script reads no cwd or
+ * checkout file for a folder that is not a drive path, so none is read.
  */
 export function hostReadsInput(cwd: string, reads: readonly RemoteHostRead[], flavour: HostFlavour = 'posix'): Buffer {
-  if (typeof cwd !== 'string' || !hostPathIsAbsolute(cwd, flavour) || CONTROL_RE.test(cwd)) throw new Error('the session folder is not an absolute path the host can be given')
+  const folder = typeof cwd === 'string' && flavour === 'windows' ? windowsReadsFolder(cwd) : cwd
+  const fits = typeof folder === 'string' && (hostPathIsAbsolute(folder, flavour) || (flavour === 'windows' && WINDOWS_SHARE_RE.test(folder)))
+  if (!fits || CONTROL_RE.test(folder)) throw new Error('the session folder is not an absolute path the host can be given')
   if (reads.length > HOST_READS_MAX) throw new Error(`its provider asks for more than ${HOST_READS_MAX} files on the host`)
   for (const r of reads) {
     const why = hostReadProblem(r) ?? (flavour === 'windows' && !r.path.split('/').every((n) => hostNameFits(n, 'windows')) ? 'its path names a file Windows reads as another' : null)
     if (why) throw new Error(`its provider asks for a host file that cannot be read (${why})`)
   }
-  return Buffer.from(`${cwd}\n${reads.map((r) => `${r.from} ${r.path}\n`).join('')}`, 'utf8')
+  return Buffer.from(`${folder}\n${reads.map((r) => `${r.from} ${r.path}\n`).join('')}`, 'utf8')
 }
 
 /** What the `reads` exec gave: each read's text (null when it was not read),
