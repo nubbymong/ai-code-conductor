@@ -143,7 +143,7 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  commit, undone by the next. `stop-hook-git-bash-form`: in fact F10's run
  *  only, the session's Stop hook alone is written in Git Bash's one-word
  *  form, which PowerShell reads as an expression and fails. */
-const MUTANTS: ReadonlySet<string> = new Set<string>(['stop-hook-git-bash-form'])
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
 note('mutants', [...MUTANTS])
 
 const req = createRequire(__filename)
