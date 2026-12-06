@@ -50,8 +50,9 @@ set on purpose went red where it should, in a mutation run (named below). O: ope
 | a project folder: in the profile, at a drive root | P | P | P | P | P | P |
 | E7 Remove | P | P | P | P | P | P |
 
-Other accounts and checks. F: the run on the lane's final tip, whose result is in the lane's
-return.
+Other accounts and checks. P: passed in run 47622189604. P2: passed in run 47624484088 (head
+1798131f0), after the fix it names. F: the run on the lane's final tip, whose result is in
+the lane's return. O: open (below).
 
 | Leg | Account or check | Scenarios | Result |
 |---|---|---|---|
@@ -62,12 +63,12 @@ return.
 | windows-arm64 | x64 Node as the app side, the standard account | E1, E2, E7 | P (6 of 6) |
 | windows-arm64 | the x64 helper under emulation | version, self-test | P (0x8664, both exit 0) |
 | both | the restart check, the standard account, real Claude Code | E9: Add and Check; a kept tab whose turn reaches the model and whose hook events name its conversation; End and Remove | P |
-| both | the same | E9: Restart resumed by id; a replaceKept start | F |
+| both | the same | E9: Restart resumed by id; a replaceKept start | P2 (5 of 6 on each leg; the sixth is F11) |
 | windows-x64 | the same | F11: the second real CLI's version | P |
-| both | the same | F11: its first screen (on windows-arm64 a reading, fact F12) | F |
+| both | the same | F11: its first screen (on windows-arm64 a reading, fact F12) | O |
 | windows-x64 | Git for Windows hidden, the standard account | F10 | P (3 of 3); a product finding below |
 | windows-x64 | the password check: by password; a wrong password; a typed password; a key with a passphrase; the non-ASCII-name and space-name accounts by a saved password; Remove | E10 | P (10 of 11) |
-| windows-x64 | the same | E10: a name whose host key is not known | F |
+| windows-x64 | the same | E10: a name whose host key is not known | F (in 47624484088 refused with "Host key verification failed", exit 255, but the check's own password source refused the alias, so nothing was observed; fixed after it) |
 
 The administrator account's Check was not proved before this fix round: the builder's accounts
 step skipped that account, so its Check found no CLI and the test did not assert it.
@@ -112,6 +113,12 @@ step skipped that account, so its Check found no CLI and the test did not assert
     on no known_hosts line. The replaceKept test failed after the first, with no CLI under
     the new holder yet. The third, F11's tab given none of its config's own options, is
     open (below).
+- 47624484088, head 1798131f0: no fault set. The live file as in 47622189604 (windows-x64
+  39 of 43, windows-arm64 19 of 21, each failure E8's tool call); the restart check 5 of 6
+  on each leg (F11 open); F10 3 of 3; the x64 Node round 6 of 6; the password check 10 of
+  11, the unknown-key case now refused by its host key as it should be, but the check's
+  own password source did not take the alias's name, so the askpass observed nothing. That
+  test fault is fixed after it and pinned in the job test, the pin shown red without it.
 - The run on the lane's final tip: its result is in the lane's return.
 
 ### What is not proved, and why
