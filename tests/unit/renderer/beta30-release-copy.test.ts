@@ -335,6 +335,8 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     expect(knowledge).toContain('A preview, in the app on Windows, macOS and Linux alike, can run a Claude Code SSH tab through the session helper on a Linux x86-64 or arm64 machine, a Mac with Apple silicon or Intel, or a Windows machine, x86-64 or arm64, that you add on the Machines page')
     expect(knowledge).toContain('On a Mac or a Windows machine, signing a Claude Code account in there has not been tried with a real account yet')
     expect(knowledge).not.toContain('On Windows, a preview can run a Claude Code SSH tab')
+    // The usual-path note (planning #531), in the words the tab shows.
+    expect(knowledge).toContain('With the preview on, a tab that takes the usual SSH path for any reason says why in one line above its terminal: This tab took the usual SSH path, not the session helper, because, and the reason.')
     expect(section('machines')).toContain('with its architecture and its SSH shell. For a Linux machine, the card names the system and its version, as the machine\'s os-release file says it')
   })
 
