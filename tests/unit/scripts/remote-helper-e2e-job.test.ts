@@ -10,6 +10,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
+import { userNameFits } from '../../../src/main/remote-helper/ssh-exec'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -2791,13 +2792,13 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     // Plan C12: Add offers a config only the helpers of the system it names.
     expect(spec).toContain("...(IS_WIN ? { remoteOs: 'windows' } : {})")
     // The configs' folder in a form the spawn's door takes: on Windows under the home, as the door
-    // refuses a drive path (the part's first dispatch: E2's tab never started).
+    // refuses a drive path (the part's first dispatch: E2's tab never started; the refusal itself
+    // is pinned as a tripwire in the row after this one).
     expect(spec).toContain('const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER')
     expect(spec).toContain('remotePath: remoteFolder(), ')
     const door = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(read('src/main/ipc/pty-handlers.ts'))?.[1]
     expect(door).toBeDefined()
     expect(new RegExp(door!).test('~/aicc-app-e2e-0123456789ab')).toBe(true)
-    expect(new RegExp(door!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab')).toBe(false)
     // The bridge's ssh on Windows: found by what its C1 script names (its mode and session), under the app's
     // main process, not only its child (the part's second dispatch found none as a child; the third read it
     // two steps under), with a reading of every ssh here in E2's readings and message.
@@ -2842,6 +2843,22 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain(' * all of them, as a user\'s own starts share theirs. It is NOT what keeps the\n * DPAPI-protected key: Electron keeps Local State in the session data folder')
     expect(spec).not.toContain('so the start that reads a saved password back has the Electron folders of the start that saved it')
     expect(spec).not.toContain("the npm Electron's key, in a\n * user-data folder of the run's")
+  })
+
+  // TRIPWIRE (lane L7 part 2e's product findings 1 and 2, left to lane L6 and the orchestrator): the
+  // spawn's IPC door still refuses what the Windows spec works around. This row is red the day the door
+  // takes them, and says what to do then; it is not a requirement that the door refuse them.
+  it('TRIPWIRE: the spawn door still refuses a Windows drive path as a config\'s folder and a space in a user name, the two findings the spec works around (red means the door was widened: see the message)', () => {
+    const door = read('src/main/ipc/pty-handlers.ts')
+    const folder = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(door)?.[1]
+    expect(folder).toBeDefined()
+    expect(new RegExp(folder!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab'), 'WHEN RED: the door takes a drive path (finding 1 is fixed): name the Windows folder by its drive path in the spec\'s remoteFolder() and drop this half').toBe(false)
+    const field = /const sshFieldRe = \/(.+)\/\n/.exec(door)?.[1]
+    expect(field).toBeDefined()
+    expect(door).toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
+    expect(new RegExp(field!).test('aicc sp'), 'WHEN RED: the door takes a space in a user name (finding 2 is fixed): the space-name machines can open tabs through the app; drop this half and the fragment\'s finding 2').toBe(false)
+    // The session helper's own rule takes that name: the door is the one place that refuses it (plan section 9 item 15).
+    expect(userNameFits('aicc sp'), 'WHEN RED: the session helper no longer takes a space in a user name: the plan section 12 hold rule is then what keeps it out, with its sentence').toBe(true)
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {
