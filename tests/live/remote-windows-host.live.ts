@@ -685,26 +685,34 @@ beforeAll(async () => {
   if (!consoleVersion) throw new Error(`no console files under ${consoleRoot}`)
   const consoleDir = path.join(consoleRoot, consoleVersion, LEG.id === 'windows-arm64' ? 'win10-arm64' : 'win10-x64')
   const bundle = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'aicc-windows-bundle-'))
-  fs.mkdirSync(path.join(bundle, 'conpty'))
-  fs.copyFileSync(need('REMOTE_HELPER_BIN'), path.join(bundle, 'aicc-helper.exe'))
-  for (const f of ['conpty.dll', 'OpenConsole.exe']) fs.copyFileSync(path.join(consoleDir, f), path.join(bundle, 'conpty', f))
-  const { hostHelperManifest } = await import('../../scripts/write-helper-manifest.mjs')
-  const { HOST_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
-  const packaged = (HOST_HELPERS as ReadonlyArray<{ id: string; source: string; extraFiles?: ReadonlyArray<{ path: string; source: string }> }>).find((h) => h.id === LEG.id)
-  if (!packaged) throw new Error(`the packaging script lists no host helper for the ${LEG.id} leg`)
-  const files: Record<string, Buffer> = { [packaged.source]: fs.readFileSync(path.join(bundle, 'aicc-helper.exe')) }
-  for (const x of packaged.extraFiles ?? []) files[x.source] = fs.readFileSync(path.join(bundle, ...x.path.split('/').slice(1)))
-  const made = hostHelperManifest(files, fs.readFileSync(path.join(__dirname, '../../helper/Cargo.toml'), 'utf8'), { onlyPresent: true }) as { problems: string[]; text?: string }
-  if (made.problems.length > 0 || !made.text) throw new Error(`the bundle's manifest was not written: ${made.problems.join('; ')}`)
-  fs.writeFileSync(path.join(bundle, 'manifest.json'), made.text)
-  const read = await readBundledHostHelper({ manifest: path.join(bundle, 'manifest.json'), file: path.join(bundle, 'aicc-helper.exe') }, LEG.row)
-  if (!read.ok) throw new Error(`the bundle does not read: ${read.why}`)
-  helper = read.helper
-  note('bundle', { version: helper.version, sha256: helper.sha256, folder: helper.folder, extras: helper.extras?.map((x) => ({ path: x.path, sha256: x.sha256 })), consoleVersion })
-  fakeCli = path.win32.join(need('REMOTE_HELPER_FAKE_CLI_DIR'), 'claude.exe')
-  shellAsFound = readDefaultShell()
-  note('default-shell-as-found', shellAsFound)
-  configAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
+  // Removed after the file's tests (the teardown this hook returns), or at once when the hook fails.
+  const dropBundle = (): void => fs.rmSync(bundle, { recursive: true, force: true })
+  try {
+    fs.mkdirSync(path.join(bundle, 'conpty'))
+    fs.copyFileSync(need('REMOTE_HELPER_BIN'), path.join(bundle, 'aicc-helper.exe'))
+    for (const f of ['conpty.dll', 'OpenConsole.exe']) fs.copyFileSync(path.join(consoleDir, f), path.join(bundle, 'conpty', f))
+    const { hostHelperManifest } = await import('../../scripts/write-helper-manifest.mjs')
+    const { HOST_HELPERS } = await import('../../scripts/verify-bundled-helper.mjs')
+    const packaged = (HOST_HELPERS as ReadonlyArray<{ id: string; source: string; extraFiles?: ReadonlyArray<{ path: string; source: string }> }>).find((h) => h.id === LEG.id)
+    if (!packaged) throw new Error(`the packaging script lists no host helper for the ${LEG.id} leg`)
+    const files: Record<string, Buffer> = { [packaged.source]: fs.readFileSync(path.join(bundle, 'aicc-helper.exe')) }
+    for (const x of packaged.extraFiles ?? []) files[x.source] = fs.readFileSync(path.join(bundle, ...x.path.split('/').slice(1)))
+    const made = hostHelperManifest(files, fs.readFileSync(path.join(__dirname, '../../helper/Cargo.toml'), 'utf8'), { onlyPresent: true }) as { problems: string[]; text?: string }
+    if (made.problems.length > 0 || !made.text) throw new Error(`the bundle's manifest was not written: ${made.problems.join('; ')}`)
+    fs.writeFileSync(path.join(bundle, 'manifest.json'), made.text)
+    const read = await readBundledHostHelper({ manifest: path.join(bundle, 'manifest.json'), file: path.join(bundle, 'aicc-helper.exe') }, LEG.row)
+    if (!read.ok) throw new Error(`the bundle does not read: ${read.why}`)
+    helper = read.helper
+    note('bundle', { version: helper.version, sha256: helper.sha256, folder: helper.folder, extras: helper.extras?.map((x) => ({ path: x.path, sha256: x.sha256 })), consoleVersion })
+    fakeCli = path.win32.join(need('REMOTE_HELPER_FAKE_CLI_DIR'), 'claude.exe')
+    shellAsFound = readDefaultShell()
+    note('default-shell-as-found', shellAsFound)
+    configAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
+  } catch (e) {
+    dropBundle()
+    throw e
+  }
+  return dropBundle
 })
 
 afterAll(() => {
