@@ -2583,10 +2583,6 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 
-  it('the password check\'s live file says it runs on the macos-arm64 entry too, its askpass the leg\'s own helper', () => {
-    const live = read('tests/live/remote-password.live.ts')
-    expect(live).not.toContain('the static Linux helper')
-    expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
   // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no
   // holder left, no helper process left), so each of its two reads is first shown finding a live
   // holder, in E4, where the kept session's holder runs after the quit. The Windows patterns were new
@@ -2621,6 +2617,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(e7).toContain("expect(left, 'a helper process of the machine is still running').toEqual([])")
   })
 
+  it('the password check\'s live file says it runs on the macos-arm64 entry too, its askpass the leg\'s own helper', () => {
+    const live = read('tests/live/remote-password.live.ts')
+    expect(live).not.toContain('the static Linux helper')
+    expect(live).toContain("`remote-helper-e2e-macos` job's macos-arm64 entry")
     expect(live).toContain("program: () => path.resolve(need('REMOTE_HELPER_BIN')),")
   })
 
