@@ -25,9 +25,10 @@
  * `-l`, or the `user@host` destination of the old path), never part of a
  * command a shell reads; a folder is a field of the helper's launch, or one
  * argument of the sh wrapper (`cd -- "$1"`), or carried in a variable of a
- * cmd.exe line, or a single-quoted PowerShell string. Each of those sinks
- * quotes it for its own reader (remote-helper/session.ts), a second layer
- * behind the folder rule.
+ * cmd.exe line, or a single-quoted PowerShell string (remote-helper/
+ * session.ts); on the usual SSH path it is one operand of its setup line's
+ * `cd --`, quoted (posixFolderOperand). Each of those sinks quotes it for
+ * its own reader, a second layer behind the folder rule.
  */
 
 /** The most characters (code points) a remote user name may hold. */
@@ -203,7 +204,24 @@ export function launchFolderProblem(folder: unknown, windowsHost: boolean): stri
 }
 
 
-/** The folders the old SSH path takes (ssh-shim.ts SAFE_REMOTE_PATH_RE, which
- *  interpolates the folder into its setup line's `cd`): letters, digits and
- *  `_ . / - ~`. A folder outside it starts only through the session helper. */
-export const USUAL_PATH_FOLDER_RE = /^[~A-Za-z0-9_./-]+$/
+/** A folder word that a POSIX shell reads as itself, left bare: `~`, `~/`
+ *  then such a word, or a word of ASCII letters, digits and `_ . / -` with
+ *  no `~` in it. */
+const BARE_FOLDER_OPERAND_RE = /^(?:~(?:\/[A-Za-z0-9_./-]*)?|[A-Za-z0-9_./-]+)$/
+
+/** Lane L7 part 2g (item F): a session folder of the folder rule's set
+ *  (remoteFolderProblem) as one operand of a POSIX shell's `cd --`, for the
+ *  usual SSH path's setup line (ssh-shim.ts getRemoteSetupCommand) and its
+ *  partner shell's line (ssh-partner-folder.ts partnerFolderLine). A folder
+ *  of the old bare set stays bare (`/srv/app`, `~/repo`). Any other is
+ *  single-quoted, a single quote in it closed, given escaped and opened
+ *  again (`'\''`), with a leading `~/` left outside the quotes, so the shell
+ *  still reads it as the home: `~/my work` is `~/'my work'`. A `~` anywhere
+ *  else is the character itself (`~bob/x` is `'~bob/x'`, under the home),
+ *  as the session helper's path and the setup's own trust mark read it
+ *  (remote-helper/session.ts remoteCwd). */
+export function posixFolderOperand(folder: string): string {
+  if (BARE_FOLDER_OPERAND_RE.test(folder)) return folder
+  const word = (s: string): string => `'${s.split("'").join("'\\''")}'`
+  return folder.startsWith('~/') ? `~/${word(folder.slice(2))}` : word(folder)
+}

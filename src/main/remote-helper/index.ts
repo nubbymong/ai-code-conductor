@@ -86,7 +86,7 @@ import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachin
 import type { SshRunner, SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
-import { USUAL_PATH_FOLDER_RE } from '../../shared/remote-names'
+import { remoteFolderProblem } from '../../shared/remote-names'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -633,16 +633,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
   if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
   if (!ssh) return null
-  // Lane L7 part 2f (the owner's rule of 6 Dec 2026): the spawn's door takes
-  // any folder a machine may hold (shared/remote-names.ts); the usual path
-  // takes only its own narrow set, so a tab whose folder is outside it never
-  // reaches that path's setup line, and says why (usualPathRefusal).
+  // Lane L7 part 2g (item F): the usual path takes the folders the spawn's
+  // door and the session helper take (shared/remote-names.ts
+  // remoteFolderProblem), quoted into its setup line's `cd`. This mirror
+  // keeps any other from reaching that line, whose own check throws from
+  // inside a timer (#188), and says why (usualPathRefusal).
   const folderRefused = usualPathRefusal(ssh)
-  if (!d) return folderRefused ? usualPathNotStarted(win, sessionId, folderRefused, 'Restart in a moment', cols, rows) : null
+  if (!d) return folderRefused ? usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows) : null
   const usual = (why: string): IPty | null => {
     if (folderRefused) {
       d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
-      return usualPathNotStarted(win, sessionId, `${folderRefused}, and it would take that path because ${why}`, USUAL_PATH_FOLDER_STEP, cols, rows)
+      return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
     }
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
     return null
@@ -1224,19 +1225,23 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
 
-/** Lane L7 part 2f: why the usual SSH path cannot take this tab's folder, or
- *  null when it can. That path (pty-manager.ts, ssh-shim.ts) puts the folder
- *  into its remote setup line's `cd` unquoted, and its shim's own check
- *  throws from inside a timer, which would end the app (#188); it takes
- *  letters, digits and `_ . / - ~` only (USUAL_PATH_FOLDER_RE). Its default,
- *  no folder, is the home folder (`~`). */
-export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath'>): string | null {
-  const folder = ssh.remotePath || '~'
-  return USUAL_PATH_FOLDER_RE.test(folder) ? null : 'its folder on the machine holds a character the usual SSH path cannot take (it takes letters, digits and _ . / - ~ only)'
+/** Lane L7 part 2f, narrowed in part 2g (item F): why the usual SSH path
+ *  cannot take this tab's folder, or null when it can. That path
+ *  (pty-manager.ts, ssh-shim.ts) puts the folder into its remote setup
+ *  line's `cd`, quoted (shared/remote-names.ts posixFolderOperand), and its
+ *  shim's own check throws from inside a timer, which would end the app
+ *  (#188). It takes the folders every gate takes (remoteFolderProblem), by
+ *  the system the config names: the config's, as that path's own setup line
+ *  is picked by it (pty-manager.ts isWindowsRemote). The sentence names the
+ *  character. Its default, no folder, is the home folder (`~`). */
+export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'>): string | null {
+  return remoteFolderProblem(ssh.remotePath || '~', ssh.remoteOs === 'windows')
 }
 
-/** Lane L7 part 2f: the next step for a tab the usual path cannot take. */
-export const USUAL_PATH_FOLDER_STEP = 'turn on Remote sessions through the session helper in Settings, General, and Add the machine on the Machines page, or name a folder of those characters in its config, then Restart'
+/** Lane L7 part 2f: the next step for a tab the usual path cannot take. The
+ *  session helper takes the same folders (part 2g), so the step is the
+ *  folder. */
+export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and name a folder of those characters, then Restart'
 
 /** Lane L7 part 2f: a tab whose folder the usual SSH path cannot take starts
  *  nothing there and says why in the tab, as one through the helper only

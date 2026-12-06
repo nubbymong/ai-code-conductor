@@ -13,10 +13,12 @@
 //     the partner's block to the saved config before it spawns,
 //     spawn-credential-binding.ts), and on every spawn path it is limited to
 //     what the remote `cd` of the session's own setup line accepts (the ssh
-//     schema's charset, then the same check as ssh-shim's
-//     assertSafeRemotePath, PARTNER_SAFE_REMOTE_PATH_RE below: letters,
-//     digits, "_", ".", "/", "-", "~"), so it is never more than a path; `--`
-//     keeps a path that starts with "-" an operand;
+//     schema's folder rule, then the same rule again here, the one ssh-shim's
+//     assertSafeRemotePath asks: shared/remote-names.ts remoteFolderProblem,
+//     letters of any script, digits, a space, an apostrophe and
+//     "." "_" "-" "~" "/"), and it reaches the `cd` as one quoted operand
+//     (posixFolderOperand, lane L7 part 2g), so it is never more than a
+//     path; `--` keeps a path that starts with "-" an operand;
 //   - not for a Windows host (the line is POSIX sh), nor for home itself.
 // pty-manager types it only when the partner reaches its shell by a prompt
 // match: a read that ends in a shell prompt (partnerPromptTail,
@@ -29,16 +31,8 @@
 // line up for that connection, so it never lands on a line they are typing
 // and the partner stays where they are.
 import { isPartnerPtyId } from '../shared/multi-spawn-rule'
+import { posixFolderOperand, remoteFolderProblem } from '../shared/remote-names'
 import { stripAnsiForSentinel } from './ansi-strip'
-
-/** What a remote folder may be made of for the partner's folder line: the
- *  set the session's own setup line accepts for its `cd` (ssh-shim.ts
- *  assertSafeRemotePath): letters, digits, "_", ".", "/", "-", "~". Written
- *  out here rather than imported: this module is not part of a provider
- *  package, and a shared module reaching into the Claude package breaks the
- *  package boundaries (tests/wp1/dependency-boundaries.test.ts R2 and R4).
- *  pty-ssh-partner-folder.test.ts pins the two checks to agree. */
-const PARTNER_SAFE_REMOTE_PATH_RE = /^[~A-Za-z0-9_./-]+$/
 
 /** A shell prompt, for the partner's folder line only: the session's own
  *  pattern (`$`, `#`, `>`, `~` at the end) plus zsh's `%` as macOS's default
@@ -189,6 +183,8 @@ export function partnerFolderLine(
   if (ssh.remoteOs === 'windows') return null
   const path = typeof ssh.remotePath === 'string' ? ssh.remotePath : ''
   if (path === '' || path === '~' || path === '~/') return null
-  if (!PARTNER_SAFE_REMOTE_PATH_RE.test(path)) return null
-  return `cd -- ${path}\r`
+  // The session's own setup line's rule and quoting (ssh-shim.ts
+  // assertSafeRemotePath, getRemoteSetupCommand), from the shared module.
+  if (remoteFolderProblem(path, false) !== null) return null
+  return `cd -- ${posixFolderOperand(path)}\r`
 }

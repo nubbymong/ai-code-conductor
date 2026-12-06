@@ -7,9 +7,7 @@
  * forms the app already took stay taken (DOMAIN\user, user@domain).
  */
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { REMOTE_USER_MAX, REMOTE_USER_RULE, USUAL_PATH_FOLDER_RE, launchFolderProblem, remoteFolderProblem, remoteFolderRefusal, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
+import { REMOTE_USER_MAX, REMOTE_USER_RULE, launchFolderProblem, posixFolderOperand, remoteFolderProblem, remoteFolderRefusal, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
 
 const C = (n: number): string => String.fromCharCode(n)
 
@@ -159,18 +157,53 @@ describe('launchFolderProblem: the whole folder a launch starts in, the machine\
   })
 })
 
-describe('USUAL_PATH_FOLDER_RE: the old SSH path\'s own folder rule, kept', () => {
-  it('is the rule of the old path\'s setup line (ssh-shim.ts SAFE_REMOTE_PATH_RE) and its partner line, character for character in what it takes', () => {
-    const shim = /const SAFE_REMOTE_PATH_RE = \/(.+)\/\r?\n/.exec(readFileSync(resolve(__dirname, '../../../src/main/providers/claude/ssh-shim.ts'), 'utf8'))?.[1]
-    const partner = /const PARTNER_SAFE_REMOTE_PATH_RE = \/(.+)\/\r?\n/.exec(readFileSync(resolve(__dirname, '../../../src/main/ssh-partner-folder.ts'), 'utf8'))?.[1]
-    expect(shim).toBeDefined()
-    expect(partner).toBeDefined()
-    for (let c = 0; c < 0x2100; c++) {
-      const s = `~/a${String.fromCharCode(c)}`
-      expect(USUAL_PATH_FOLDER_RE.test(s), `U+${c.toString(16)}`).toBe(new RegExp(shim!).test(s))
-      expect(USUAL_PATH_FOLDER_RE.test(s), `U+${c.toString(16)}`).toBe(new RegExp(partner!).test(s))
+describe('posixFolderOperand: a folder of the rule\'s set as one operand of the usual SSH path\'s `cd --` (lane L7 part 2g, item F)', () => {
+  it.each([
+    ['~', '~'],
+    ['~/', '~/'],
+    ['~/repo', '~/repo'],
+    ['/srv/app', '/srv/app'],
+    ['./rel/path', './rel/path'],
+    ['-dash', '-dash'],
+    ['/srv/foo-bar_1.2', '/srv/foo-bar_1.2'],
+  ])('leaves %j bare, as the old bare set wrote it', (folder, operand) => {
+    expect(posixFolderOperand(folder)).toBe(operand)
+  })
+
+  it.each([
+    ['~/My Work', "~/'My Work'"],
+    ["~/Sean's work", "~/'Sean'\\''s work'"],
+    ['/home/zoë/x', "'/home/zoë/x'"],
+    ['~/日本語', "~/'日本語'"],
+    ['~bob/work', "'~bob/work'"],
+    ['~/a~b', "~/'a~b'"],
+    ['my work', "'my work'"],
+    ["'", "''\\'''"],
+  ])('quotes %j as %s', (folder, operand) => {
+    expect(posixFolderOperand(folder)).toBe(operand)
+  })
+
+  it('gives every folder of the rule\'s set (a POSIX machine) back whole when a shell reads it: a model of sh\'s quote removal', () => {
+    /** sh's reading of one word made of bare characters and '...' runs, with a leading ~ or ~/ left as the home. */
+    const read = (w: string): string => {
+      let out = ''
+      for (let i = 0; i < w.length;) {
+        if (w[i] === "'") { const j = w.indexOf("'", i + 1); expect(j, w).toBeGreaterThan(i); out += w.slice(i + 1, j); i = j + 1 }
+        else if (w[i] === '\\') { out += w[i + 1]; i += 2 }
+        else { expect(/[A-Za-z0-9_./~-]/.test(w[i]), `${w}: ${w[i]} bare`).toBe(true); out += w[i]; i++ }
+      }
+      return out
     }
-    expect(USUAL_PATH_FOLDER_RE.test('~/My Work')).toBe(false)
-    expect(USUAL_PATH_FOLDER_RE.test('~/proj-1/a_b.c')).toBe(true)
+    for (let c = 0x20; c < 0x3100; c++) {
+      if (c >= 0xd800 && c <= 0xdfff) continue
+      for (const folder of [`~/a${C(c)}b`, `a${C(c)}b`, `/x/${C(c)}y`]) {
+        if (remoteFolderProblem(folder, false) !== null) continue
+        const op = posixFolderOperand(folder)
+        expect(read(op), `U+${c.toString(16)}`).toBe(folder)
+        // `~` keeps its meaning only bare at the start, before a `/` or the end.
+        if (folder.startsWith('~/')) expect(op.startsWith('~/'), folder).toBe(true)
+        else expect(op.startsWith('~'), folder).toBe(false)
+      }
+    }
   })
 })

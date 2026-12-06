@@ -4,6 +4,7 @@ import { buildHooksBlock } from '../../hooks/session-hooks-writer'
 import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from './statusline-gather'
 import { CONTAINER_NAME_RE, ENTRY_NONCE_RE, readContainerName, containerSessionStopScript } from '../../../shared/container-command'
 import { quoteArgForShell } from '../../../shared/shell-quote'
+import { posixFolderOperand, remoteFolderProblem } from '../../../shared/remote-names'
 import { stripAnsiForSentinel } from '../../ansi-strip'
 import { REMOTE_ATTENTION_NOTIFICATIONS, REMOTE_ATTENTION_CLEAR_EVENTS, REMOTE_ATTENTION_HOOK_EVENTS, remoteAttentionKey } from '../../ssh-attention'
 import type { SshRuntime } from '../../../shared/types'
@@ -1456,22 +1457,22 @@ export function parseEndSudoSentinel(output: string, nonce: string): boolean {
  * the SSH session — the user can still use Claude, just without statusline.
  */
 /**
- * Allowed characters in a remote SSH path. The path is interpolated raw into
- * a shell `cd` command, so we restrict to a character set that has no shell
- * meaning: alphanumerics, "_", ".", "/", "-", "~". This deliberately rejects
- * spaces -- a path with a space would need quoting that breaks "~" expansion,
- * and the trade-off isn't worth the surface area on a per-host config field.
- * Users with spaces in their remote root can symlink.
+ * The remote folder this setup line takes. Lane L7 part 2g (item F): the
+ * shared folder rule of a POSIX machine (shared/remote-names.ts
+ * remoteFolderProblem), the one the spawn's door asks: letters of any
+ * script with their marks, digits of any script, a space, an apostrophe and
+ * `. _ - ~ /`; never a space at either end or a folder of dots alone. Before
+ * this lane it was `[~A-Za-z0-9_./-]`, written bare into the `cd`. The
+ * folder now reaches the `cd` as one quoted operand (posixFolderOperand:
+ * `~/my work` is `~/'my work'`, so `~` is still the home), proved byte for
+ * byte on real /bin/sh, bash, dash and zsh
+ * (tests/unit/remote-helper/session-folder-real-shell.test.ts). The rule
+ * stays a second layer behind the quoting: what a shell acts on (`$`, a
+ * backtick, `&`, `;`, a quote mark, a line end) is never taken.
  */
-const SAFE_REMOTE_PATH_RE = /^[~A-Za-z0-9_./\-]+$/
-
 export function assertSafeRemotePath(remotePath: string): void {
-  if (!SAFE_REMOTE_PATH_RE.test(remotePath)) {
-    throw new Error(
-      `Refusing to build SSH setup command: remotePath contains characters that ` +
-      `could be interpreted by the remote shell. Allowed: A-Z, a-z, 0-9, "_", ".", "/", "-", "~".`,
-    )
-  }
+  const problem = remoteFolderProblem(remotePath, false)
+  if (problem) throw new Error(`Refusing to build SSH setup command: ${problem}`)
 }
 
 export function getRemoteSetupCommand(
@@ -1484,8 +1485,9 @@ export function getRemoteSetupCommand(
   assertSafeRemotePath(remotePath)
   const script = generateRemoteSetupScript(sessionId, hooksConfig, opts, nonce, remotePath)
   const b64 = Buffer.from(script).toString('base64')
-  // `cd --` so a path beginning with "-" is treated as an operand, not an option.
-  return `stty -echo 2>/dev/null; echo '${b64}' | base64 -d | node 2>/dev/null; stty echo 2>/dev/null; cd -- ${remotePath} && clear`
+  // `cd --` so a path beginning with "-" is treated as an operand, not an
+  // option; the folder one quoted operand (posixFolderOperand).
+  return `stty -echo 2>/dev/null; echo '${b64}' | base64 -d | node 2>/dev/null; stty echo 2>/dev/null; cd -- ${posixFolderOperand(remotePath)} && clear`
 }
 
 /**
