@@ -86,10 +86,15 @@ const ONE_SHELL_ONLY_RE = /[[\]]/
  * name works end to end; Sean O'Brien's profile folder holds an apostrophe):
  * a quote mark PowerShell reads as a single quote (SINGLE_QUOTE_MARK_RE) is
  * given by `mark`: by default in double quotes (`"'"`), which Git Bash and
- * PowerShell each read as that one character, inside the word. Claude Code
- * starts Git Bash with the command as one argument (`bash.exe -c <command>`),
- * which Node quotes for the Windows command line, a double quote included
- * (the real-shell rows and the live job run it).
+ * PowerShell each read as that one character, inside the word. What was
+ * run: real Claude Code 2.1.332 on windows-x64, as an account whose profile
+ * folder holds an apostrophe, took a turn with its hook and status line
+ * commands in this form, through Git Bash with Git for Windows there and
+ * through PowerShell with it hidden (the restart check's F10 runs, lane L7
+ * part 2f's fix round, run 47684267626: SessionStart, UserPromptSubmit and
+ * Stop at the app, no hook shown failed); the real-shell rows
+ * (windows-scripts-real-ps.test.ts) run it in Git Bash, started with the
+ * command as one argument Node quotes, and in each PowerShell.
  */
 function bothShellsWord(p: string, mark: (q: string) => string = (q) => `"${q}"`): string | null {
   if (ONE_SHELL_ONLY_RE.test(p)) return null
@@ -117,8 +122,7 @@ function commandWords(paths: readonly string[], launcher: HookLauncher): string[
  * A path as the launcher takes it, or null when it cannot take it safely.
  * Git Bash: a drive path, its backslashes made forward slashes (bash reads a
  * backslash as an escape, and MSYS leaves a `C:/` argument as it is), and no
- * double quote, which would end Claude Code's own quoting of the command on
- * the Windows command line it builds for bash.exe. /bin/sh: an absolute path.
+ * double quote (a Windows path cannot hold one). /bin/sh: an absolute path.
  * Neither takes a control character.
  */
 function launcherPath(p: string, launcher: HookLauncher): string | null {

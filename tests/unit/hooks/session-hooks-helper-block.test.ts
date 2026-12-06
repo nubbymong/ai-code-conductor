@@ -170,8 +170,9 @@ describe('the hook mode command, quoted for the launcher', () => {
   // Claude Code starts Git Bash with the command as one argument, which Node
   // quotes for the Windows command line (a double quote as \", which bash.exe
   // reads back); the real-shell rows (windows-scripts-real-ps.test.ts) start
-  // it so, and the live job runs Claude Code's hooks as an account whose
-  // profile folder holds an apostrophe.
+  // it so, and the live job's F10 runs run real Claude Code's hooks in this
+  // form as an account whose profile folder holds an apostrophe, with Git
+  // for Windows there (Git Bash) and hidden (PowerShell).
   it('on Windows no backslash, and a double quote only around a quote mark; none for a path without one', () => {
     const cmd = helperHookCommand(win)!
     expect(cmd).not.toContain('\\')
