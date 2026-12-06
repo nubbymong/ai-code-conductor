@@ -416,4 +416,20 @@ describe('SessionDialog validation gates (#188)', () => {
     expect(taken).toHaveBeenCalledTimes(1)
     expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe(remotePath)
   })
+
+  // Lane L7 part 2g's fix round (the independent review's NIT 7): the dialog trims the folder it
+  // saves, as it trims every field (host, user, command), so a space pasted at either end is not
+  // saved and the door never meets one from the dialog; the door (and the mirrors) still refuse a
+  // folder with a space at either end that reaches them another way (remote-folder-gates.test.ts).
+  // Refusing it in the dialog instead would flash the sentence at every word break typed in
+  // "My Work" ("My " is a folder with a trailing space), as the footer validates on every keystroke.
+  it.each([[' ~/My Work', '~/My Work'], ['/srv/app ', '/srv/app'], ['  ~/Zo\u00eb O\'Brien  ', "~/Zo\u00eb O'Brien"]])('takes the SSH remote directory %j and saves it trimmed, as %j', (typed, saved) => {
+    const taken = vi.fn()
+    renderFolder(typed, taken)
+    expect(container.textContent).not.toContain('The remote directory')
+    expect(saveBtn().disabled).toBe(false)
+    submit(container)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe(saved)
+  })
 })
