@@ -81,7 +81,7 @@ import { archName, boardName, machineKind, systemName, type HostRelease } from '
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
 import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
-import { WINDOWS_HELPER_FILES, hasWindowsScript, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
+import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 // review.ts imports this file too; both use the other's only inside functions.
 import { hostRunRequest, parseRunResult } from './review'
@@ -1316,12 +1316,10 @@ export class RemoteMachines {
       if (listing.sessions.length > 0) return { ok: false, message: MACHINE_TEXT.holds(listing.sessions.length) }
     }
     // 2.1.3-beta.20 section 3.1.8: the accounts signed in there, signed out first.
-    // 2.1.3-beta.30: not on a Windows machine while its table has no account
-    // scripts (plan step L8.1 adds them): no account can be signed in there
-    // through the app before then, and the sh ones it would run get no answer
-    // from a Windows ssh server, which would stop every Remove there.
+    // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine too,
+    // by the Windows table's own sign-out (scripts-windows.ts `signout`).
     let signedOut = ''
-    if (this.deps.signOutAccounts && !(m.flavour === 'windows' && !hasWindowsScript('signout'))) {
+    if (this.deps.signOutAccounts) {
       const s = await this.deps.signOutAccounts(m)
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''

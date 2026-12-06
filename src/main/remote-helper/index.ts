@@ -1439,6 +1439,10 @@ export async function readRemoteAccounts(dids?: readonly string[]): Promise<Host
 /** How a sign-out's exit status reads; `cli`, the CLI's name. */
 function signOutExitText(code: number | null, cli = 'Claude Code'): string {
   if (code === 127) return `${cli} was not found there`
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's sign-out
+  // gives 126 for a CLI it found but could not start (scripts-windows.ts
+  // `signout`: a .cmd whose path cmd.exe would read, or a start that fails).
+  if (code === 126) return `${cli} could not be started there`
   if (code === 124) return 'it did not finish within 60 s'
   return code === null ? 'it gave no exit status' : `it exited ${code}`
 }

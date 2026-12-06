@@ -81,8 +81,10 @@ let sent: Array<[string, unknown]>
 let logs: string[]
 let switchOn: boolean
 let methods: Record<string, string>
-/** Folders whose CLI sign-out there does not finish (it exits 1); the folder still goes. */
+/** Folders whose CLI sign-out there does not finish (it exits 1, or untoldExit); the folder still goes. */
 let untold: Set<string>
+/** The exit status an untold folder's sign-out gives (lane L8 part 2: 126, 127 and 124 are worded). */
+let untoldExit = 1
 /** Final review round 3 (F3-1): Remove's list stops after this many folders (null: it does not). */
 let stopListAfter: number | null
 const INSTALL = 'f'.repeat(32)
@@ -149,7 +151,7 @@ function answer(c: ExecCall): FakeAnswer {
         if (kind === 'list' && stopListAfter !== null && removed === stopListAfter) return { stdout: `${lines.join('\n')}\nAICC-RESULT ${n} end refused account-folder-busy\n` }
         folders.delete(x)
         removed++
-        lines.push(`AICC-RESULT ${n} out ${x} ${untold.has(x) ? 1 : 0}`, `AICC-RESULT ${n} removed ${x}`)
+        lines.push(`AICC-RESULT ${n} out ${x} ${untold.has(x) ? untoldExit : 0}`, `AICC-RESULT ${n} removed ${x}`)
       }
       if (kind === 'list') for (const x of folders.keys()) lines.push(`AICC-RESULT ${n} ${ownerOf(x) === install ? 'left' : ownerOf(x) === OLD ? 'old' : 'elsewhere'} ${x}`)
       return { stdout: `${lines.join('\n')}${lines.length ? '\n' : ''}AICC-RESULT ${n} end ok\n` }
@@ -214,6 +216,7 @@ beforeEach(() => {
   deviceGone = false
   methods = {}
   untold = new Set()
+  untoldExit = 1
   stopListAfter = null
   extraProfiles = []
   aliases = undefined
@@ -581,6 +584,23 @@ describe('final review round 2 (F2-1): main\'s answers name accounts as the Mach
     expect((await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-blank' })).message).toBe(`An account with no name is not signed in on ${ROCKY}.`)
     untold.add('profile-lab')
     expect((await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-lab' })).message).toBe(`Removed the sign-in of Lab from ${ROCKY}. Claude Code's sign-out there did not finish (it exited 1), so to end that sign-in everywhere, sign it out ${END}.`)
+  })
+
+  // Lane L8 part 2 (step L8.1): a Windows machine's sign-out gives 126 when
+  // the CLI it found could not be started (a .cmd whose path cmd.exe would
+  // read, or a start that fails); 127 and 124 are the sh table's too.
+  it('a sign-out that did not finish says why: not found (127), not started (126), past 60 s (124), any other exit', async () => {
+    untold.add('profile-lab')
+    const said = async (code: number): Promise<string> => {
+      untoldExit = code
+      folders.set('profile-lab', signedIn('lab@example.com'))
+      return (await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-lab' })).message
+    }
+    const end = (why: string): string => `Removed the sign-in of Lab from ${ROCKY}. Claude Code's sign-out there did not finish (${why}), so to end that sign-in everywhere, sign it out ${END}.`
+    expect(await said(127)).toBe(end('Claude Code was not found there'))
+    expect(await said(126)).toBe(end('Claude Code could not be started there'))
+    expect(await said(124)).toBe(end('it did not finish within 60 s'))
+    expect(await said(3)).toBe(end('it exited 3'))
   })
 
   it('Remove: the accounts it signed out, and the one whose sign-out there did not finish', async () => {
