@@ -94,7 +94,7 @@ describe.skipIf(!POSIX)('the session\'s folder through the sh family\'s wrapper,
         const r = spawnSync(spec.argv[0], spec.argv.slice(2), { cwd: spec.cwd, env: { HOME: base, PATH: '/usr/bin:/bin', [POST_CONNECT_ENV]: spec.env[POST_CONNECT_ENV], AICC_E2E_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
         expect(readOut(), `${r.stdout}${r.stderr}`).toBe(folder)
         expect(r.status).toBe(0)
-      })
+      }, 60_000)
     }
   }
 })
@@ -131,6 +131,8 @@ describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a
   for (const [outer, present] of shells) {
     for (const via of ['an .exe', 'a command file'] as const) {
       for (const name of WINDOWS_NAMES) {
+        // Each row's time is above its shell's 90 s: Windows PowerShell starts slowly on a busy
+        // runner (in the mutation run 47675119948 rows on plain names ran past the default 30 s).
         it.skipIf(!present)(`${outer}, ${via}: ${JSON.stringify(name)} is where the CLI starts, byte for byte`, () => {
           const cli = via === 'an .exe' ? { program: process.execPath, args: [script], env: {} } : { program: shim, args: [], env: {} }
           const folder = path.join(base, name)
@@ -143,7 +145,7 @@ describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a
           const r = start(spec)
           expect(readOut(), `${r.stdout}${r.stderr}${r.error ? String(r.error) : ''}`).toBe(folder)
           expect(r.status).toBe(0)
-        })
+        }, 120_000)
       }
     }
   }
@@ -153,5 +155,5 @@ describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a
     const r = start(spec)
     expect(readOut()).toBe('(the CLI wrote nothing)')
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
-  })
+  }, 120_000)
 })
