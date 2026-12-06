@@ -12,7 +12,9 @@
  *
  * For each account of the hosts file, by key on the key port, a trivial
  * script in the plan's C1 wrapper (who signed in, the profile folder). Then,
- * for each throwaway account, the folder ACCOUNT_BIN put first on its own
+ * for each account (the runner's own administrator account too, since lane
+ * L7 part 2b's fix round, review MINOR 7: its Check finds the fake CLI as
+ * the throwaway accounts' Checks do), the folder ACCOUNT_BIN put first on its own
  * Path and each of ACCOUNT_VARIABLES set as its own variable, both read back
  * in a second sign-in, with each command of ACCOUNT_COMMANDS found on that
  * Path and run there. For the standard account: the password port refuses a
@@ -136,7 +138,6 @@ for (const a of hosts.accounts) {
     ;(must ? problems : warnings).push(`${a.role} (${a.user}) did not sign in by key: ${JSON.stringify(brief(first))}`)
     continue
   }
-  if (a.role === 'administrator') continue
   const set = await run(a, setVariables())
   row.set = brief(set)
   const back = await run(a, readBack())

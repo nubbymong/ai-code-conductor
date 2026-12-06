@@ -59,8 +59,24 @@
  *   5. On windows-x64 only, the accounts of fact F16 and the administrator,
  *      under cmd.exe: E1, E2 and E7 for each (plan C14, step L7.4).
  *
- * Not here (said in the readings): E8 and E11 (lane L7 part 2b's open
- * points), E9 and E10 (their own files and steps).
+ * Lane L7 part 2b's fix round adds to each round (native Node only): E8, a
+ * Claude Code tab on the fake CLI whose status line command and hook
+ * command, run there through Git for Windows' bash as Claude Code on
+ * Windows runs them, and whose tool server, started there as Claude Code
+ * starts it, each reach this side once, as the tab's, and whose program
+ * sees each name of plan C11's required set; E11, the scrollback reading,
+ * the fake CLI's flood of 200 lines under the bundled console (OpenConsole
+ * there) and under the system console as the control, each counted in a
+ * terminal of this side with a scrollback; and a tab started in a project
+ * folder, one under the profile and one under the drive root, with what
+ * the host reads took from each (lane L8 part 1's hand-off: a project under
+ * a drive root reads as `mode`). The process reads have their positive
+ * controls: a command line that holds the round's word is found, and the
+ * holder of a tab is found by its session while it runs.
+ *
+ * E9 (the restart check, a real Claude Code turn) and E10 (a saved
+ * password) run in their own files on these legs: remote-restart.live.ts
+ * and remote-password.live.ts.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -80,6 +96,8 @@ import { listKept } from '../../src/main/remote-helper/kept'
 import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
 import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
 import type { SSHOptions } from '../../src/main/ssh-options'
+import type { RemoteSignalDeps } from '../../src/main/remote-helper'
+import { Terminal } from '@xterm/headless'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -109,11 +127,9 @@ const SCENARIOS: ReadonlyArray<{ readonly id: string; readonly what: string }> =
   { id: 'E12', what: 'a session ended on the machine reads as gone' },
 ]
 
-/** The scenarios no test of this file runs yet, and why. */
-const NOT_HERE: Readonly<Record<string, string>> = {
-  E8: 'not run yet: lane L7 part 2b leaves it open (the status line and hook commands run through Git for Windows\' bash there, step L6.3)',
-  E11: 'not run yet: lane L7 part 2b leaves it open (a scrollback reading needs a program that repaints, under each console)',
-}
+/** The scenarios no test of this file runs yet, and why: none since lane L7
+ *  part 2b's fix round (E9 and E10 have files of their own). */
+const NOT_HERE: Readonly<Record<string, string>> = {}
 
 const OUT = process.env.REMOTE_HELPER_OUT
 /** Each scenario's rounds that passed, by scenario id. */
@@ -266,8 +282,8 @@ async function closeTab(t: Tab, file: string): Promise<void> {
 }
 
 /** The tab's route, as the app takes it for this machine (route.ts). */
-function routeOf(m: RemoteMachineRecord, a: Account, o: { shellOnly: boolean; persistent: boolean; postCommand?: string; partner?: boolean }): Route {
-  const ssh = { host: hosts.host, port: hosts.port, username: a.user, remotePath: '', detachable: o.persistent, ...(o.postCommand ? { postCommand: o.postCommand } : {}) } as SSHOptions
+function routeOf(m: RemoteMachineRecord, a: Account, o: { shellOnly: boolean; persistent: boolean; postCommand?: string; partner?: boolean; remotePath?: string }): Route {
+  const ssh = { host: hosts.host, port: hosts.port, username: a.user, remotePath: o.remotePath ?? '', detachable: o.persistent, ...(o.postCommand ? { postCommand: o.postCommand } : {}) } as SSHOptions
   return routeSshTab({ platform: 'win32', switchOn: true, ssh, shellOnly: o.shellOnly, machine: m, bundledSha256: () => helper.sha256, ...(o.partner ? { partner: true } : {}) })
 }
 
@@ -318,14 +334,13 @@ async function addOn(name: string, a: Account, shell: ShellId): Promise<Round> {
   expect([m.flavour, m.os, m.arch, m.outerShell]).toEqual(['windows', 'Windows', LEG.arch, shell])
   expect(m.helper.sha256).toBe(helper.sha256)
   if (shell === 'pwsh' || shell === 'git-bash') expect(m.outerShellPath?.toLowerCase()).toBe(SHELLS[shell].path?.toLowerCase())
-  // The fake CLI, first on each throwaway account's own Path: the probe finds it there.
-  if (a.role !== 'administrator') {
-    expect(m.check.ok, m.check.detail).toBe(true)
-    expect(m.claudePath?.toLowerCase()).toBe(fakeCli.toLowerCase())
-  }
+  // The fake CLI, on each account's own Path (the administrator's too, since
+  // lane L7 part 2b's fix round): the probe finds it there, and Check passes.
+  expect(m.check.ok, m.check.detail).toBe(true)
+  expect(m.claudePath?.toLowerCase()).toBe(fakeCli.toLowerCase())
   const checked = await machines.check(m.did)
   note(`${name}-check`, checked)
-  expect(checked.ok || a.role === 'administrator', checked.message).toBe(true)
+  expect(checked.ok, checked.message).toBe(true)
   // The three files there are the bundle's, by their hashes.
   const { dev, files } = deviceOf(machines.list()[0])
   if (mutant('file-changed', name)) expect(onHost(a, [`[IO.File]::WriteAllText(${psLiteral(files[1].path)}, 'x')`]).status).toBe(0)
@@ -366,14 +381,16 @@ async function cliTabOn(r: Round, dropLink: boolean): Promise<void> {
     t.pty.write('pwd\r')
     await until('its folder', () => t.text().includes(`cwd: ${m.home}`))
     // The host account's own environment (plan C11): its variable (the
-    // accounts step gives one to each throwaway account, not to the
-    // runner's own administrator account), and Windows' own names.
-    if (r.a.role !== 'administrator') {
-      t.pty.write('env ANTHROPIC_BASE_URL\r')
-      await until('the account\'s variable', () => /env ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/.test(t.text()))
-    }
+    // accounts step gives one to each account, the runner's own
+    // administrator account too since lane L7 part 2b's fix round), and
+    // Windows' own names.
+    t.pty.write('env ANTHROPIC_BASE_URL\r')
+    await until('the account\'s variable', () => /env ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/.test(t.text()))
     t.pty.write('env SystemRoot\r')
     await until('SystemRoot', () => /env SystemRoot=[A-Za-z]:\\/i.test(t.text()))
+    // The positive control of the holder reads that follow: while it runs,
+    // the holder is found by its session.
+    expect(processesWith(plan.helper.sid).length, 'the holder found by its session while it runs').toBeGreaterThan(0)
     if (dropLink) {
       // E3: the link's ssh on this computer killed at rest; the tab comes back on a new link by itself.
       const link = t.pty.linkPid
@@ -447,11 +464,22 @@ async function keptTabOn(r: Round): Promise<void> {
       process.kill(second.pty.linkPid!)
       await until('the tab to end', () => second!.exit() !== undefined, 30_000)
     }
-    const killed = onHost(account('administrator'), TOOLS.killTree(Number(rec!.pid)))
+    // What is ended there: the holder's tree. The fix round's two E12 faults
+    // reach the tab's own reading: only the program under the holder ended
+    // (the holder runs on), and the tab's link dropped as the holder goes.
+    const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
+    expect(under.status, under.err).toBe(0)
+    const family = TOOLS.readTree(under.out)
+    note(`${r.name}-kept-tree`, family)
+    const program = family.find((p) => p.parent !== 0 && p.name.toLowerCase() === path.win32.basename(fakeCli).toLowerCase())
+    expect(program, JSON.stringify(family)).toBeDefined()
+    const victim = mutant('child-not-holder', r.name) ? program!.pid : Number(rec!.pid)
+    if (mutant('link-tried', r.name)) process.kill(second.pty.linkPid!)
+    const killed = onHost(account('administrator'), TOOLS.killTree(victim))
     const tree = TOOLS.readKillTree(killed.out)
     note(`${r.name}-kept-killed`, { status: killed.status, ...tree, err: killed.err })
     expect(killed.status, killed.err).toBe(0)
-    expect(tree.killed).toContain(Number(rec!.pid))
+    expect(tree.killed).toContain(victim)
     expect(tree.left).toEqual([])
     await until('the tab\'s end', () => second!.exit() !== undefined)
     expect(second.text()).toContain(`This tab's session on ${hosts.host} is over: no session helper holds it there any more`)
@@ -535,11 +563,32 @@ const SHELL_TEXTS: Readonly<Record<ShellId, ShellTexts>> = {
   },
 }
 
+/** The mutation run's `wrapper-keeps-variable` fault, in each shell's own
+ *  wrapper: the step that clears the wrapper's variable taken out (cmd.exe's
+ *  `set`, PowerShell's `Remove-Item` in its encoded script, Git Bash's
+ *  `unset` of its wrapper's variable). Throws when the text is not there, so
+ *  the fault is never a silent no-op. */
+function keepsItsVariable(spec: ReturnType<typeof remotePlainLaunchSpec>): ReturnType<typeof remotePlainLaunchSpec> {
+  const cut = (text: string, part: string): string => {
+    if (!text.includes(part)) throw new Error(`the wrapper fault finds no ${JSON.stringify(part)}`)
+    return text.replace(part, '')
+  }
+  if (spec.line) return { ...spec, line: cut(spec.line, 'set "AICC_POST_CONNECT=" & ') }
+  const at = spec.argv.indexOf('-EncodedCommand')
+  if (at >= 0) {
+    const text = cut(Buffer.from(spec.argv[at + 1], 'base64').toString('utf16le'), '; Remove-Item -LiteralPath Env:AICC_POST_CONNECT')
+    return { ...spec, argv: [...spec.argv.slice(0, at + 1), Buffer.from(text, 'utf16le').toString('base64'), ...spec.argv.slice(at + 2)] }
+  }
+  const wrapperText = spec.env?.AICC_POST_CONNECT_WRAPPER
+  if (wrapperText) return { ...spec, env: { ...spec.env, AICC_POST_CONNECT_WRAPPER: cut(wrapperText, 'unset AICC_POST_CONNECT_WRAPPER; ') } }
+  throw new Error('the wrapper fault finds no wrapper in the tab\'s launch')
+}
+
 /** A Terminal only tab (or a partner) through the route and the helper. */
 function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: string): { t: Tab; sid: string } {
   const route = helperRoute(routeOf(r.m, r.a, { shellOnly: true, persistent: false, postCommand, partner: partnerFolder !== undefined }))
   const made = remotePlainLaunchSpec(r.m, plainTerminalOf(id, postCommand ? { postCommand } : {}), {}, mutant('partner-in-home', r.name) ? undefined : partnerFolder, 200, 30)
-  const spec = mutant('wrapper-keeps-variable', r.name) && made.line ? { ...made, line: made.line.replace('set "AICC_POST_CONNECT=" & ', '') } : made
+  const spec = mutant('wrapper-keeps-variable', r.name) && postCommand ? keepsItsVariable(made) : made
   note(`${id}-argv`, { argv: spec.argv, line: spec.line ?? null, cwd: spec.cwd })
   inUse = 1
   const pty = new RemoteHelperPty({ appPtyId: id, machine: r.m, installId: r.machines.installId(), runner, spec, kind: route.kind, log })
@@ -568,10 +617,20 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
   //    the variable, the wrapper's own variable is gone, and the command is
   //    on no process's command line.
   {
+    // The positive control (review MAJOR 5): a command line that holds the
+    // round's word is found by the same read.
+    const control = onHost(account('administrator'), TOOLS.controlWith(token))
+    expect(control.status, control.err).toBe(0)
+    const controlPid = TOOLS.readControl(control.out)
+    readingsOf.control = { pid: controlPid, found: TOOLS.readProcessesWith(control.out) }
+    expect(TOOLS.readProcessesWith(control.out).map((p) => p.pid), 'the control\'s cmd.exe, found by the word on its command line').toContain(controlPid)
+    await untilHost('the control to end', () => processesWith(token), (v) => v.length === 0)
     const { t, sid } = plainTab(r, `e2e-${r.name}-pc-sets`, x.sets(token))
     try {
       await until('the command to run', () => t.text().includes(`T5:${token}`))
       await askUntil(t, x.readsBack, x.readBack(home), 'the shell after the command')
+      // And the holder, by its session, while the tab runs.
+      expect(processesWith(sid).length, 'the holder found by its session while it runs').toBeGreaterThan(0)
       expect(processesWith(token)).toEqual([])
       if (shell === 'git-bash') {
         // The shell after it is `$BASH -i`: interactive, not a login shell (GIT_BASH_PLAIN_WRAPPER).
@@ -600,6 +659,8 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
       expect(t.exit()).toBeUndefined()
       const left = onHost(r.a, TOOLS.processesNamed(x.program))
       readingsOf.stopped = { programsBefore: program, programsAfter: TOOLS.readProcessesNamed(left.out).length }
+      // A read that did not answer would list nothing (review MINOR 6).
+      expect(left.status, left.err).toBe(0)
       expect(TOOLS.readProcessesNamed(left.out)).toEqual([])
     } finally {
       await closeTab(t, `e2e-${r.name}-pc-stop`)
@@ -662,6 +723,230 @@ async function partnerOn(r: Round, shell: ShellId): Promise<void> {
   }
   await untilHost('its holder to end', () => processesWith(sid), (v) => v.length === 0)
   ran('E6', r.name)
+}
+
+// ---------------------------------------------------------------- E8, E11 and a project folder (lane L7 part 2b's fix round)
+
+type StatusLine = Parameters<RemoteSignalDeps['status']>[1]
+type HookEvent = Parameters<RemoteSignalDeps['event']>[1]
+/** What reached the app's side, by tab, as the device check keeps it. */
+const got = { status: [] as Array<{ id: string; line: StatusLine }>, events: [] as Array<{ id: string; e: HookEvent }>, served: [] as Array<{ id: string; provider: string }> }
+/** The app's side of a tab, with no Electron: a status strip and a hook sink
+ *  that keep what they are given, and a tool host that answers each call
+ *  with the tab and provider its stream was served for and the word sent. */
+const signals: RemoteSignalDeps = {
+  toolsServed: () => true,
+  status: (id, line) => { got.status.push({ id, line }) },
+  event: (id, e) => { got.events.push({ id, e }) },
+  serve: (id, provider, link) => {
+    got.served.push({ id, provider })
+    link.take((m) => {
+      if (Array.isArray(m) || typeof m.method !== 'string' || m.id === undefined) return
+      const word = (m.params as { arguments?: { word?: unknown } } | undefined)?.arguments?.word
+      link.send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `served for ${id} as ${provider}: ${String(word)}` }] } })
+    }, () => { /* the stream ended */ })
+    return true
+  },
+  ended: () => {},
+}
+const statusOf = (id: string) => got.status.filter((s) => s.id === id).map((s) => s.line)
+const eventsOf = (id: string) => got.events.filter((x) => x.id === id).map((x) => x.e)
+
+/** Git for Windows' bash, which Claude Code on Windows runs its status line
+ *  and hook commands with (plan step L6.3). */
+const GIT_BASH = `${PROGRAM_FILES}\\Git\\bin\\bash.exe`
+
+/** The required names of plan C11: each a program started there sees. */
+const C11_NAMES = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'Path', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramData', 'ALLUSERSPROFILE', 'ProgramFiles', 'CommonProgramFiles', 'USERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS']
+
+/** A tab's own session files there, read as its account. */
+function sessionFiles(r: Round, folder: string): { status: string; hook: (kind: string) => string; hooks: Record<string, string[]>; conductor: { command: string; args: string[] } } {
+  const files = [`${folder}\\settings.json`, `${folder}\\mcp.json`]
+  const read = onHost(r.a, TOOLS.text(files))
+  expect(read.status, read.err).toBe(0)
+  const text = TOOLS.readText(read.out)
+  const settings = JSON.parse(text.get(files[0]) ?? 'null') as { statusLine: { command: string }; hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
+  const mcp = JSON.parse(text.get(files[1]) ?? 'null') as { mcpServers: { conductor: { command: string; args: string[] } } }
+  const hooks = Object.fromEntries(Object.entries(settings.hooks).map(([k, v]) => [k, v.flatMap((e) => e.hooks.map((h) => h.command))]))
+  return { status: settings.statusLine.command, hook: (kind) => settings.hooks[kind].at(-1)!.hooks[0].command, hooks, conductor: mcp.mcpServers.conductor }
+}
+
+/** A status line or hook command run there as Claude Code on Windows runs
+ *  it (Git for Windows' bash, `-c`), the JSON on its standard input. Each
+ *  mode exits 0 and prints nothing, whatever happens. */
+function post(r: Round, command: string, payload: object): void {
+  const ran = onHost(r.a, TOOLS.runWith(GIT_BASH, ['-c', command], JSON.stringify(payload), 30_000))
+  expect(ran.status, ran.err).toBe(0)
+  const res = TOOLS.readRunWith(ran.out)
+  expect([res.code, res.out], `${command}: ${res.err}`).toEqual([0, ''])
+}
+
+/** E8: parity with the fake CLI (plan section 5): a status line field, one
+ *  hook event, one tool call, each reaching this side once as the tab's,
+ *  and the environment names the program sees (C11). */
+async function parityOn(r: Round): Promise<void> {
+  const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+  const id = `e2e-${r.name}-parity`
+  const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+  inUse = 1
+  const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+  const seen: Record<string, unknown> = {}
+  try {
+    await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
+    if (!fs.existsSync(GIT_BASH)) throw new Error(`${GIT_BASH} is not on this runner: Claude Code on Windows runs its status line and hook commands with it`)
+    const cmd = sessionFiles(r, plan.helper.folder)
+    seen.commands = { status: cmd.status, stop: cmd.hook('Stop'), conductor: cmd.conductor }
+    // The status line: cut to the keep-list and mapped by the Claude package.
+    const status = { session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', cwd: 'C:\\Users\\someone', model: { id: 'e2e-model-1', display_name: 'E2E Model 1' }, context_window: { used_percentage: 11, context_window_size: 200000, current_usage: { input_tokens: 1000, output_tokens: 10 } }, cost: { total_cost_usd: 0.01 }, rate_limits: { five_hour: { used_percentage: 21, resets_at: 1_900_000_000 } }, not_kept: { secret: 'never kept' } }
+    post(r, cmd.status, status)
+    await until('the status line', () => statusOf(id).length === 1)
+    expect(statusOf(id)[0]).toEqual({ model: 'E2E Model 1', modelId: 'e2e-model-1', contextUsedPercent: 11, contextWindowSize: 200000, inputTokens: 1000, outputTokens: 10, costUsd: 0.01, rateLimitCurrent: 21, rateLimitCurrentResets: '2030-03-17T17:46:40.000Z' })
+    // A hook event: cut to the keep-list (no prompt), for the tab.
+    post(r, cmd.hook('Stop'), { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', prompt: 'never kept', stop_hook_active: false })
+    await until('the hook event', () => eventsOf(id).length === 1)
+    expect([eventsOf(id)[0].kind, eventsOf(id)[0].payload]).toEqual(['Stop', { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl' }])
+    // A tool call: the tool server started there as Claude Code starts it
+    // (the command and arguments of the session's mcp.json, no shell),
+    // served as the tab's, its provider's.
+    const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'e2e_echo', arguments: { word: 'first' } } })
+    const relay = onHost(r.a, TOOLS.exchange(cmd.conductor.command, cmd.conductor.args, call, '"id":1', 30_000))
+    expect(relay.status, relay.err).toBe(0)
+    const x = TOOLS.readExchange(relay.out)
+    seen.tool = x
+    const answers = x.lines.flatMap((l) => { try { return [JSON.parse(l) as { id?: unknown; result?: { content?: Array<{ text?: string }> } }] } catch { return [] } }).filter((a) => a.id === 1)
+    expect(answers.map((a) => a.result?.content?.[0]?.text), JSON.stringify(x)).toEqual([`served for ${id} as claude: first`])
+    expect(got.served.filter((s) => s.id === id)).toEqual([{ id, provider: 'claude' }])
+    // A tool server whose input ends exits 0.
+    expect(x.code, x.err).toBe(0)
+    // The names the program sees (C11): each of the required set, set.
+    const names: Record<string, string> = {}
+    for (const name of C11_NAMES) {
+      t.pty.write(`env ${name}\r`)
+      const set = new RegExp(`env ${name}=([^\\r\\n]*)`)
+      await until(`the program's ${name}`, () => set.test(t.text()) || t.text().includes(`env ${name} unset`), 20_000)
+      names[name] = set.exec(t.text())?.[1] ?? '(unset)'
+    }
+    seen.names = Object.fromEntries(Object.entries(names).map(([k, v]) => [k, k === 'Path' ? `${v.split(';').length} folders` : v]))
+    expect(Object.entries(names).filter(([, v]) => v === '(unset)' || v === '').map(([k]) => k)).toEqual([])
+    expect(names.PROCESSOR_ARCHITECTURE).toBe(LEG.arch)
+    expect(names.USERPROFILE.toLowerCase()).toBe(m.home.toLowerCase())
+  } finally {
+    note(`${r.name}-parity`, seen)
+    await closeTab(t, id)
+  }
+  await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  ran('E8', r.name)
+}
+
+/** A launch without `conpty`: the system console there (E11's control). */
+function systemConsoleOf(spec: ReturnType<typeof remotePlainLaunchSpec>): ReturnType<typeof remotePlainLaunchSpec> {
+  const { conpty, ...rest } = spec
+  void conpty
+  return rest
+}
+
+/** The fake CLI's flood lines a terminal of this side kept, counted. */
+function keptLines(term: Terminal): number {
+  const kept = new Set<string>()
+  const b = term.buffer.active
+  for (let i = 0; i < b.length; i++) {
+    const m = /^line (\d{6})\s*$/.exec(b.getLine(i)?.translateToString(true) ?? '')
+    if (m) kept.add(m[1])
+  }
+  return kept.size
+}
+
+/** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
+ *  in one write, under the bundled console (the launch as the app makes it,
+ *  OpenConsole there) and under the system console (the same launch without
+ *  `conpty`), each kept by a terminal of this side with a scrollback. */
+async function scrollbackOn(r: Round): Promise<void> {
+  const reading: Record<string, unknown> = {}
+  for (const kind of ['bundled', 'system'] as const) {
+    const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+    const id = `e2e-${r.name}-scroll-${kind}`
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+    expect(plan.spec.conpty, 'a Windows launch asks for the bundled console').toBe('bundled')
+    const asSystem = kind === 'system' || mutant('bundled-as-system', r.name)
+    const spec = asSystem ? systemConsoleOf(plan.spec) : plan.spec
+    const term = new Terminal({ cols: 200, rows: 30, scrollback: 10_000, allowProposedApi: true })
+    inUse = 1
+    const before = logs.length
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec, plan, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    t.pty.onData((d) => term.write(d))
+    try {
+      await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
+      // Which console runs there: OpenConsole under the bundled one only.
+      const consoles = onHost(r.a, TOOLS.processesNamed('OpenConsole'))
+      expect(consoles.status, consoles.err).toBe(0)
+      const openConsole = TOOLS.readProcessesNamed(consoles.out).length
+      t.pty.write('flood 200\r')
+      await until('the flood to end', () => t.text().includes('flood done'), 60_000)
+      await new Promise((res) => setTimeout(res, 1500))
+      await new Promise<void>((res) => term.write('', res))
+      reading[kind] = { kept: keptLines(term), openConsole, fellBack: logs.slice(before).filter((l) => l.includes('cannot be used')) }
+      if (kind === 'bundled') {
+        expect(openConsole, 'OpenConsole runs there under the bundled console').toBeGreaterThan(0)
+        expect(logs.slice(before).filter((l) => l.includes('cannot be used'))).toEqual([])
+        expect(keptLines(term), 'the bundled console passes every scrolled line through').toBe(200)
+      }
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  note(`${r.name}-scrollback`, reading)
+  ran('E11', r.name)
+}
+
+/** A tab on the fake CLI started in project folder `folder` there, whose
+ *  `.claude\settings.json` names a Stop hook of its own: the folder the
+ *  program runs in, whether that hook is in the session's settings, and the
+ *  lines the tab logged for a host file it did not read. */
+async function projectTab(r: Round, name: string, folder: string): Promise<{ cwd: boolean; read: boolean; skipped: string[] }> {
+  const hook = `echo aicc-e2e-${name}-hook`
+  const settings = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: hook }] }] } })
+  const made = onHost(r.a, [`$null = [IO.Directory]::CreateDirectory(${psLiteral(`${folder}\\.claude`)}); [IO.File]::WriteAllText(${psLiteral(`${folder}\\.claude\\settings.json`)}, ${psLiteral(settings)})`])
+  expect(made.status, made.err).toBe(0)
+  const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+  const id = `e2e-${r.name}-${name}`
+  const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false, remotePath: folder }))
+  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { host: hosts.host, port: hosts.port, username: r.a.user, remotePath: folder } as SSHOptions }, null, () => true, remoteSessionId(id), 200, 30, true)
+  const before = logs.length
+  inUse = 1
+  const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+  try {
+    await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
+    t.pty.write('pwd\r')
+    await until('its folder', () => /cwd: /.test(t.text()))
+    const cwd = t.text().toLowerCase().includes(`cwd: ${folder}`.toLowerCase())
+    const cmd = sessionFiles(r, plan.helper.folder)
+    const skipped = logs.slice(before).filter((l) => l.includes('was not read'))
+    return { cwd, read: (cmd.hooks.Stop ?? []).includes(hook), skipped }
+  } finally {
+    await closeTab(t, id)
+    onHost(r.a, [`$d = ${psLiteral(folder)}; if ([IO.Directory]::Exists($d)) { [IO.Directory]::Delete($d, $true) }`])
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+}
+
+/** The host reads' cwd path end to end (lane L8 part 1's hand-off, NIT 1):
+ *  a project in the profile folder, which only the account, SYSTEM and the
+ *  Administrators group can write, is read. A project made under the drive
+ *  root inherits that root's entries; lane L8 part 1 expects Authenticated
+ *  Users' Modify among them, so a skip as `mode` (AiccOw, the port of the
+ *  POSIX ownership rule). That one is a reading: it is recorded as found,
+ *  and only a silent drop (not read, and no line naming why) fails. */
+async function projectsOn(r: Round): Promise<void> {
+  const inProfile = await projectTab(r, 'proj-profile', `${r.m.home}\\aicc-e2e-proj`)
+  const drive = `${SYSTEM_ROOT.slice(0, 2)}\\aicc-e2e-root-${Date.now().toString(36)}`
+  const atRoot = await projectTab(r, 'proj-root', drive)
+  note(`${r.name}-projects`, { inProfile, atRoot, driveRootFolder: drive })
+  expect([inProfile.cwd, inProfile.read], JSON.stringify(inProfile)).toEqual([true, true])
+  expect(atRoot.cwd, JSON.stringify(atRoot)).toBe(true)
+  expect(atRoot.read || atRoot.skipped.some((l) => l.includes('.claude/settings.json')), JSON.stringify(atRoot)).toBe(true)
 }
 
 /** A PowerShell single-quoted literal. */
@@ -827,6 +1112,15 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         }, 300_000)
         it(`E4 and E12 an SSH Persistent tab under ${SHELLS[shell].name}: kept through a quit, then ended on the machine and read as gone`, async () => {
           await keptTabOn(round())
+        }, 300_000)
+        it(`E8 parity with the fake CLI under ${SHELLS[shell].name}: a status line, a hook event and a tool call each reach this side once, and the program sees plan C11's names`, async () => {
+          await parityOn(round())
+        }, 300_000)
+        it(`E11 the scrollback reading under ${SHELLS[shell].name}: the bundled console keeps every scrolled line, the system console as the control`, async () => {
+          await scrollbackOn(round())
+        }, 300_000)
+        it(`a tab in a project folder under ${SHELLS[shell].name}: one in the profile is read, one under the drive root is skipped as mode (lane L8 part 1's hand-off)`, async () => {
+          await projectsOn(round())
         }, 300_000)
         }
         it(`E7 Remove under ${SHELLS[shell].name}: nothing of it is left there`, async () => {
