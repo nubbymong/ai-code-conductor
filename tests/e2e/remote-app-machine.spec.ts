@@ -63,9 +63,11 @@
  * (its OpenSSH DefaultShell, read here: cmd.exe or a PowerShell); E2 reads
  * the account's own variable the job set (no rc file there). Its saved
  * password is the standard account's on the set-up's password-only port,
- * and Electron's storage is DPAPI's: its key in the Local State file of the
- * app's user-data folder, so the start that reads the password back uses
- * the folder of the start that saved it, as a user's starts do.
+ * and Electron's storage is DPAPI's: its key in a Local State file of the
+ * app's Electron folders (read in the folders the start names: its session
+ * data folder, then its user-data folder), so the start that reads the
+ * password back has the folders of the start that saved it, as a user's
+ * starts do.
  *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
  * their linux-x64, macos-arm64 and windows-x64 entries, after every module
@@ -158,7 +160,7 @@ const POWERSHELL = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0
 const REG = path.join(SYSTEM_ROOT, 'System32', 'reg.exe')
 /** Windows: the machine's ssh shell (its OpenSSH DefaultShell, none: cmd.exe), read in beforeAll; what is typed there is in its words. */
 let winShell: 'cmd' | 'powershell' | 'pwsh' = 'cmd'
-/** Windows: the app's user-data folder of every start after the first, so the start that reads a saved password back has the DPAPI-protected key the start that saved it made (its Local State). */
+/** Windows: the app's user-data folder of every start after the first, so the start that reads a saved password back has the Electron folders of the start that saved it, the one whose Local State holds the DPAPI-protected key among them. */
 const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
@@ -291,9 +293,16 @@ function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args
       return 0
     }
     const found = all.filter((p) => under(p.pid) > 0 && isSshLine(p.args) && scriptNames(p.args).mode === 'bridge' && scriptNames(p.args).session === helperSid)
+    const program = new Map(all.map((p) => [p.pid, /([^\\/"\s]+\.exe)/i.exec(p.args)?.[1] ?? '?']))
+    /** The programs between the app's main process and `pid`, the nearest the app first. */
+    const between = (pid: number): string[] => {
+      const names: string[] = []
+      for (let at = parent.get(pid); at !== undefined && at !== appPid && names.length < 4; at = parent.get(at)) names.unshift(program.get(at) ?? '?')
+      return names
+    }
     bridgeReading = {
       appPid,
-      found: found.map((p) => ({ pid: p.pid, under: under(p.pid) })),
+      found: found.map((p) => ({ pid: p.pid, under: under(p.pid), between: between(p.pid) })),
       ssh: all.filter((p) => isSshLine(p.args)).map((p) => ({ pid: p.pid, ppid: p.ppid, under: under(p.pid), ...scriptNames(p.args), args: p.args.replace(/-EncodedCommand\s+"?[A-Za-z0-9+/=]+/, '-EncodedCommand <script>').slice(0, 240) })),
     }
     return found
@@ -469,17 +478,22 @@ async function storageOf(app: ElectronApplication) {
 }
 
 /**
- * Windows: the key of Electron's storage as Chromium keeps it there, in the
- * user-data folder's Local State (`os_crypt.encrypted_key`: base64 of a
- * prefix naming what protects it, then the protected key): that prefix,
+ * Windows: the key of Electron's storage as Chromium keeps it there, in a
+ * Local State file (`os_crypt.encrypted_key`: base64 of a prefix naming what
+ * protects it, then the protected key): the first of `folders` (each a name
+ * for messages and the folder) whose Local State names one, and that prefix,
  * never the key.
  */
-function localStateKey(file: string): { found: true; protectedBy: string } | { found: false; why: string } {
-  let state: { os_crypt?: { encrypted_key?: unknown } }
-  try { state = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (err) { return { found: false, why: `${path.basename(file)} did not read (${(err as Error).message.slice(0, 120)})` } }
-  const b64 = state.os_crypt?.encrypted_key
-  if (typeof b64 !== 'string' || b64 === '') return { found: false, why: 'it names no os_crypt.encrypted_key' }
-  return { found: true, protectedBy: /^[A-Za-z0-9]+/.exec(Buffer.from(b64, 'base64').subarray(0, 8).toString('latin1'))?.[0] ?? 'an unnamed prefix' }
+function localStateKey(folders: ReadonlyArray<readonly [string, string]>): { found: true; folder: string; protectedBy: string } | { found: false; why: string } {
+  const why: string[] = []
+  for (const [name, folder] of folders) {
+    let state: { os_crypt?: { encrypted_key?: unknown } }
+    try { state = JSON.parse(fs.readFileSync(path.join(folder, 'Local State'), 'utf8')) } catch (err) { why.push(`the ${name} folder's did not read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message.slice(0, 80)})`); continue }
+    const b64 = state.os_crypt?.encrypted_key
+    if (typeof b64 !== 'string' || b64 === '') { why.push(`the ${name} folder's names no os_crypt.encrypted_key`); continue }
+    return { found: true, folder: name, protectedBy: /^[A-Za-z0-9]+/.exec(Buffer.from(b64, 'base64').subarray(0, 8).toString('latin1'))?.[0] ?? 'an unnamed prefix' }
+  }
+  return { found: false, why: why.join('; ') || 'no folder to read' }
 }
 
 /** Open the app again at the same data dir (a fresh Electron user-data dir, on Windows the one every relaunch takes; the app's own data is in the data dir). */
@@ -490,7 +504,7 @@ async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: 
   // next `-r`, takes them away (--use-mock-keychain on macOS, where it would keep the app off the Keychain).
   const keep = SAVED_PASSWORD_CASE ? ['-r', KEEP_STORE_CHOICE] : []
   const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
-  // On Windows every start after the first takes one user-data folder: Electron's storage key is in its Local State (DPAPI).
+  // On Windows every start after the first takes one user-data folder: Electron's storage key is in a Local State file of the start's folders (DPAPI).
   const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)
   const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${userData}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
   watch(app)
@@ -993,9 +1007,13 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
         expect(storage.mockKeychain, "Playwright's --use-mock-keychain is still on the app's command line: keep-store-choice.cjs did not take it away").toBe(false)
         expect(storage.available, "Electron's storage says it cannot encrypt: the app found no Keychain it could use").toBe(true)
       }
+      /** Windows: the folders this start keeps Electron's files in, as it names them; Local State is read in them after the quit. */
+      let electronFolders: { userData: string; sessionData: string } | null = null
       if (IS_WIN) {
         note('storage', storage)
         expect(storage.available, "Electron's storage says it cannot encrypt: DPAPI was not there for the app").toBe(true)
+        electronFolders = await live!.app.evaluate(({ app }) => ({ userData: app.getPath('userData'), sessionData: app.getPath('sessionData') }))
+        note('electron-folders', electronFolders)
       }
       expect(storage.roundTrip, "Electron's storage did not read back what it wrote").toBe(true)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
@@ -1012,13 +1030,13 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       // The next start reads the password back: the app quits (no tab is open, so it asks nothing) and
       // starts again, with nothing of Electron's storage in memory, and that start signs in with it.
       await quitWithNoTabs('password-save')
-      if (IS_WIN) {
-        // The key Electron's storage encrypted the password with: in the user-data folder's Local State, as
-        // Chromium keeps it on Windows ("DPAPI" then the key protected for this account). Recorded, not judged:
-        // the next start's sign-in with the password is the proof.
-        const key = localStateKey(path.join(dataDir, WIN_RELAUNCH_USER_DATA, 'Local State'))
+      if (IS_WIN && electronFolders) {
+        // The key Electron's storage encrypted the password with: in a Local State file, as Chromium keeps it on
+        // Windows ("DPAPI" then the key protected for this account), read in the session data folder the start
+        // named, then in its user-data folder. Recorded, not judged: the next start's sign-in with the password is the proof.
+        const key = localStateKey([['session data', electronFolders.sessionData], ['user-data', electronFolders.userData]])
         note('local-state-key', key)
-        backendLine = `DPAPI: Electron's storage key in the app's user-data folder's Local State (${key.found ? `protected by ${key.protectedBy}` : `not found: ${key.why}`}; encryption available: ${storage.available}); the next start, on the same folder, reads the password back`
+        backendLine = `DPAPI: Electron's storage key in the Local State of the app's ${key.found ? `${key.folder} folder, protected by ${key.protectedBy}` : `folders, not found: ${key.why}`} (encryption available: ${storage.available}); the next start, with the same folders, reads the password back`
         if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\n`)
       }
       live = await relaunch('3')

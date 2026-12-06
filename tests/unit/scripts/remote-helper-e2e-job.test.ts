@@ -1833,7 +1833,9 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // the recheck's MINOR 4), with the reason and the jobs' real times beside it in ci.yml.
     expect(win['timeout-minutes']).toBe(60)
     expect(read('.github/workflows/ci.yml')).toContain('    # 60, not the first 40 (lane L7 part 2b\'s fix round, review NIT 11, and\n')
-    expect(read('.github/workflows/ci.yml')).toContain('    # 31 s and 15 min 38 s in run 47631026768; 60 leaves room for a slow\n')
+    expect(read('.github/workflows/ci.yml')).toContain('    # 31 s and 15 min 38 s in run 47631026768. With it, in run 47651022575:\n')
+    // Lane L7 part 2e: with the app's build and the app machine check on windows-x64, the real times beside it too.
+    expect(read('.github/workflows/ci.yml')).toContain('    # 16 min 19 s (x64: the build 30 s, the app machine check 69 s) and\n')
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
@@ -2749,7 +2751,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain('machineHome = profileOf(std.sid)')
   })
 
-  it('the spec on a Windows app machine: the configs name the system, one Electron user-data folder for every relaunch (DPAPI\'s key in its Local State), the key named in this runner\'s ssh config and put back, the typed lines in the ssh shell\'s words', () => {
+  it('the spec on a Windows app machine: the configs name the system, one Electron user-data folder for every relaunch (DPAPI\'s key read in a Local State of the folders the start names), the key named in this runner\'s ssh config and put back, the typed lines in the ssh shell\'s words', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const IS_WIN = process.platform === 'win32'")
     // Plan C12: Add offers a config only the helpers of the system it names.
@@ -2762,13 +2764,24 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(door).toBeDefined()
     expect(new RegExp(door!).test('~/aicc-app-e2e-0123456789ab')).toBe(true)
     expect(new RegExp(door!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab')).toBe(false)
-    // The start that reads the password back has the key the start that saved it made.
+    // The bridge's ssh on Windows: found by what its C1 script names (its mode and session), under the app's
+    // main process, not only its child (the part's second dispatch found none as a child; the third read it
+    // two steps under), with a reading of every ssh here in E2's readings and message.
+    expect(spec).toContain("const found = all.filter((p) => under(p.pid) > 0 && isSshLine(p.args) && scriptNames(p.args).mode === 'bridge' && scriptNames(p.args).session === helperSid)")
+    expect(spec).toContain("if (IS_WIN) note('E2-bridge', bridgeReading)")
+    // The start that reads the password back has the Electron folders of the start that saved it.
     expect(spec).toContain("const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)")
     expect(spec).toContain('`--user-data-dir=${userData}`')
+    // The key's Local State read in the folders the saving start names (the part's third dispatch read none
+    // in the user-data folder alone): their names read before the save, the files after the quit.
+    const folders = spec.indexOf("electronFolders = await live!.app.evaluate(({ app }) => ({ userData: app.getPath('userData'), sessionData: app.getPath('sessionData') }))")
+    expect(folders).toBeGreaterThan(0)
+    expect(folders).toBeLessThan(spec.indexOf('const saved = await page.evaluate('))
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
-    const keyRead = pwCase.indexOf("const key = localStateKey(path.join(dataDir, WIN_RELAUNCH_USER_DATA, 'Local State'))")
+    const keyRead = pwCase.indexOf("const key = localStateKey([['session data', electronFolders.sessionData], ['user-data', electronFolders.userData]])")
     expect(keyRead).toBeGreaterThan(pwCase.indexOf("await quitWithNoTabs('password-save')"))
     expect(keyRead).toBeLessThan(pwCase.indexOf("live = await relaunch('3')"))
+    expect(spec).toContain("try { state = JSON.parse(fs.readFileSync(path.join(folder, 'Local State'), 'utf8')) }")
     // DPAPI there for the app before the save.
     const dpapi = spec.indexOf("expect(storage.available, \"Electron's storage says it cannot encrypt: DPAPI was not there for the app\").toBe(true)")
     expect(dpapi).toBeGreaterThan(0)

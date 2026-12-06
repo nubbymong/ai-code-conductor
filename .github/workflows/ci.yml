@@ -4405,8 +4405,10 @@ jobs:
     # app machine check (the real app, its minutes in the leg's summary).
     # Whole jobs before that part: 8 min 45 s (x64) and 12 min 5 s (arm64) in run
     # 47613067048, 15 min 42 s and 15 min 28 s in run 47626235469, 15 min
-    # 31 s and 15 min 38 s in run 47631026768; 60 leaves room for a slow
-    # runner and ends a hung step within the hour.
+    # 31 s and 15 min 38 s in run 47631026768. With it, in run 47651022575:
+    # 16 min 19 s (x64: the build 30 s, the app machine check 69 s) and
+    # 15 min 49 s (arm64). 60 leaves room for a slow runner and ends a hung
+    # step within the hour.
     timeout-minutes: 60
     permissions:
       contents: read

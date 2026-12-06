@@ -870,11 +870,8 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           reading.launch = 'made'
           reading.hook = plan.first.args.find((x) => x.startsWith('hooks.SessionStart=')) ?? null
           reading.line = plan.spec.line ?? null
-          // Through the npm shim: cmd.exe's exact line, the hook value on it a
-          // TOML multi-line literal, with the helper's path quoted runs inside.
+          // Through the npm shim: cmd.exe's exact line.
           expect(plan.spec.argv[0]).toMatch(/\\cmd\.exe$/i)
-          expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\/[^"]*'[^"]*\/aicc-helper\.exe hook''',/)
-          expect(String(plan.spec.line)).toContain(` "${String(reading.hook)}"`)
           const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
           ownInUse = 1
           pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: own.installId(), runner, spec: plan.spec, plan, kind: route.kind, log })
@@ -888,6 +885,11 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           reading.exit = exit ?? null
           expect(exit, JSON.stringify(reading)).toBeUndefined()
           expect((reading.screen as string[]).join('\n')).toMatch(/codex|openai|sign in|api key/i)
+          // The hook value on that line a TOML multi-line literal, with the helper's path
+          // quoted runs inside; read after Codex has read it, so a value it cannot read
+          // shows as its own refusal (a mutation run's toml-unreadable).
+          expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\/[^"]*'[^"]*\/aicc-helper\.exe hook''',/)
+          expect(String(plan.spec.line)).toContain(` "${String(reading.hook)}"`)
           await pty.end()
           pty = undefined
           ownInUse = 0
