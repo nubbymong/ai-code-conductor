@@ -72,7 +72,7 @@ const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
 /** Each file's own name, as the install takes it (its folder is the script's). */
 const PARTS = WINDOWS_HELPER_FILES.map((f) => f.slice(f.lastIndexOf('\\') + 1))
 /** The two CLI names the Windows probe asks for (C4), Claude Code's first; the record keeps the second's path under its name. */
-const [CLAUDE, SECOND] = WINDOWS_PROBE_CLIS.split(',') as [string, string]
+const [CLAUDE, SECOND, GIT] = WINDOWS_PROBE_CLIS.split(',') as [string, string, string]
 
 /** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
 interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
@@ -234,7 +234,9 @@ describe('C4 and C8: which system, and which row', () => {
     expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
-    expect(WINDOWS_PROBE_CLIS.split(',')).toHaveLength(2)
+    // Lane L8 part 2 (item G4): and git, by the same lookup.
+    expect(WINDOWS_PROBE_CLIS.split(',')).toHaveLength(3)
+    expect(GIT).toBe('git')
     // Each install: its file's name and size, the first one's nonce as the staging key, its bytes as base64 lines.
     const installs = ssh.calls.filter((c) => c.script === 'install')
     const staged = installs[0].values[0]
@@ -762,5 +764,53 @@ describe('the Windows Check reads Claude Code\'s version (lane L8 part 2, part 1
     expect(claudeRemoteReview.versionWords).toEqual(['--version'])
     expect(claudeRemoteReview.versionConfigVariable).toBe('CLAUDE_CONFIG_DIR')
     expect(claudeRemoteReview.parseVersion('2.1.332 (Claude Code)')).toBe('2.1.332')
+  })
+})
+
+/**
+ * Lane L8 part 2 (part 1's open point 1, item G4): a Windows record kept no
+ * `git`, so a review of a working tree or a range there was refused before
+ * any read ("git was not found on ... at its last Check"). The Windows probe
+ * now looks for git as it looks for a CLI (WINDOWS_PROBE_CLIS, its own lookup,
+ * no change to its script), and the Check reads its version through the
+ * helper's run mode (cliread), as the POSIX probe reads `git --version`.
+ */
+describe('the Windows Check finds git and reads its version (lane L8 part 2, item G4)', () => {
+  const GIT_EXE = 'C:\\Program Files\\Git\\cmd\\git.exe'
+  const argvOf = (c: Call): string[] => (JSON.parse(c.stdin.toString('utf8').split('\n')[0]) as { argv: string[] }).argv
+  const read = (line: string, hash = 'ok') => (c: Call): Answer => {
+    const n = c.values[0]
+    if (hash !== 'ok') return { stdout: `AICC-HASH ${n} ${hash} ${'e'.repeat(64)}\n`, code: 97 }
+    return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${line}\r\nAICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false })}\n` }
+  }
+  const check = async (cliread: (c: Call) => Answer, gitAt: string | null = GIT_EXE) => {
+    const ssh = new Ssh(windowsHost({ ...WIN, clis: { [CLAUDE]: WIN.clis[CLAUDE], ...(gitAt ? { [GIT]: gitAt } : {}) } }, { cliread }))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) } })
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, rec: m.list()[0] }
+  }
+
+  it('git found by the probe: its version from `git --version`, through cliread in a fresh folder named by HOME, with the record\'s launch hash', async () => {
+    const { ssh, rec } = await check(read('git version 2.47.1.windows.2'))
+    expect(rec.git).toBe('2.47.1')
+    expect(ssh.calls[0].values[3].split(',')).toContain(GIT)
+    const reads = ssh.calls.filter((x) => x.script === 'cliread')
+    expect(reads).toHaveLength(1)
+    expect(reads[0].values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'HOME'])
+    expect(argvOf(reads[0])).toEqual([GIT_EXE, '--version'])
+  })
+
+  it('a read that does not pass, or a line that is not git\'s: no git, one log line for the read, and the Check still passes; git not found: no read', async () => {
+    logs.length = 0
+    const failed = await check(read('git version 2.47.1', 'mismatch'))
+    expect(failed.rec.git).toBeUndefined()
+    expect(failed.rec.check.ok).toBe(true)
+    expect(logs.filter((l) => l.includes('git\'s version there was not read'))).toHaveLength(1)
+    const garbled = await check(read('something else'))
+    expect(garbled.rec.git).toBeUndefined()
+    const none = await check(read('git version 2.47.1'), null)
+    expect(none.rec.git).toBeUndefined()
+    expect(none.ssh.scripts()).not.toContain('w:cliread')
   })
 })
