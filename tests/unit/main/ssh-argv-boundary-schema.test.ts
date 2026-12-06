@@ -48,10 +48,11 @@ describe('sshSchema charset-gates host/username at the IPC boundary (#265 findin
 })
 
 // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
-// name works end to end). The door asks the shared rule
-// (shared/remote-names.ts) for the username: remoteUserNameProblem. The host
-// keeps its own gate. These parse the REAL schema.
-describe('sshSchema: any legal Windows account name (lane L7 part 2f)', () => {
+// name and folder works end to end). The door asks the shared rules
+// (shared/remote-names.ts): the username by remoteUserNameProblem, the remote
+// path by remoteFolderProblem with the config's remoteOs. The host keeps its
+// own gate. These parse the REAL schema.
+describe('sshSchema: any legal Windows account name and folder (lane L7 part 2f)', () => {
   it.each([
     "Sean O'Brien", 'Space Name', 'aicc sp', 'Zo\u00eb Br\u00ebn', '\u7528\u6237', 'CORP\\Sean O\'Brien', 'a$b%c!d^e&f(g)h{i}j`k#l~m', 'dev@corp',
   ])('takes the username %j', (username) => {
@@ -68,5 +69,65 @@ describe('sshSchema: any legal Windows account name (lane L7 part 2f)', () => {
     const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, username } })
     expect(r.success).toBe(false)
     if (!r.success) expect(r.error.issues[0].message).toMatch(/^username has invalid characters: /)
+  })
+
+  it.each([
+    '~/My Work', "~/Sean's work", '~/Zo\u00eb', '/srv/a b/c', "/srv/$HOME `x` & y; (z) %PATH% !e ^f 'g'", '~', 'relative folder', '-leading dash',
+  ])('takes the remote path %j on any machine', (remotePath) => {
+    for (const remoteOs of [undefined, 'auto', 'unix', 'windows'] as const) {
+      expect(sshAccepts({ remotePath, ...(remoteOs ? { remoteOs } : {}) }), String(remoteOs)).toBe(true)
+    }
+  })
+
+  it.each([
+    'C:/Users/aicc sp/My Work', 'C:\\Users\\aicc sp\\My Work', "C:/Users/Sean O'Brien/Projects", 'D:\\a $b %c% !d ^e &f (g) {h} `i` ;j', '\\\\server\\share\\x',
+  ])('takes the Windows drive path or share %j on a machine named Windows', (remotePath) => {
+    expect(sshAccepts({ remotePath, remoteOs: 'windows' })).toBe(true)
+  })
+
+  it.each([
+    ['a line end', '~/a\nb'], ['NUL', `~/a${String.fromCharCode(0)}b`], ['a tab', '~/a\tb'], ['DEL', `~/a${String.fromCharCode(127)}b`], ['a C1 control', '~/a\u0085b'], ['empty', ''],
+  ])('refuses a remote path with %s on any machine', (_what, remotePath) => {
+    for (const remoteOs of [undefined, 'windows'] as const) {
+      expect(sshAccepts({ remotePath, ...(remoteOs ? { remoteOs } : {}) }), String(remoteOs)).toBe(false)
+    }
+  })
+
+  it.each([
+    ['<', 'C:/a<b'], ['>', 'C:/a>b'], ['"', 'C:/a"b'], ['|', 'C:/a|b'], ['?', 'C:/a?b'], ['*', 'C:/a*b'], ['a second colon', 'C:/a:b'], ['a colon not after a drive letter', 'ab:c'],
+  ])('refuses %s in a remote path on a machine named Windows, and takes it on any other', (_what, remotePath) => {
+    const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, remotePath, remoteOs: 'windows' } })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues[0]).toMatchObject({ path: ['ssh', 'remotePath'], message: expect.stringMatching(/^remote path has invalid characters: /) })
+    expect(sshAccepts({ remotePath, remoteOs: 'unix' })).toBe(true)
+  })
+})
+
+describe('sessionIdSchema charset-gate (#265 finding 3)', () => {
+  const accepts = (v: string): boolean => sessionIdSchema.safeParse(v).success
+
+  it.each([
+    "a'b",                    // breaks the single-quoted JS literal in the setup script
+    'a b',                    // whitespace splits the sh -c command
+    'a;rm -rf ~',             // shell metacharacters
+    'a/b',                    // path separator into a remote filename
+    'a.b',                    // dot — not in the real (hex) charset
+    '$(id)',
+    '`whoami`',
+  ])('rejects an injection-shaped id %j', (v) => {
+    expect(accepts(v)).toBe(false)
+  })
+
+  it.each([
+    '9f1f147ea02f2cf7d1eec041',           // a real 24-hex CSPRNG id (generateId())
+    'ABCdef0123456789',
+    'sess_1-2_3',                          // alnum + underscore + dash
+  ])('accepts a path-safe id %j', (v) => {
+    expect(accepts(v)).toBe(true)
+  })
+
+  it('rejects empty and over-long ids', () => {
+    expect(accepts('')).toBe(false)
+    expect(accepts('a'.repeat(201))).toBe(false)
   })
 })

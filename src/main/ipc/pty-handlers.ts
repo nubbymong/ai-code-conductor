@@ -34,7 +34,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
-import { remoteUserNameProblem } from '../../shared/remote-names'
+import { remoteFolderProblem, remoteUserNameProblem } from '../../shared/remote-names'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -112,13 +112,20 @@ const sshSchema = z.object({
     const problem = remoteUserNameProblem(u)
     if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })
   }),
-  // Charset-gated at the IPC boundary (mirrors ssh-shim SAFE_REMOTE_PATH_RE):
-  // the remote path is interpolated into the remote setup command, and the
-  // shim's own assertSafeRemotePath throws from inside a setTimeout — which the
-  // global handler re-throws, crashing main. Rejecting here means a bad stored
-  // config fails the spawn cleanly instead of taking the process down
-  // (adversarial review, #188).
-  remotePath: z.string().min(1).regex(/^[~A-Za-z0-9_./-]+$/, 'remote path has invalid characters'),
+  // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2f; the owner's
+  // rule of 6 Dec 2026): by the shared rule (shared/remote-names.ts
+  // remoteFolderProblem, asked with remoteOs below): a folder with spaces, an
+  // apostrophe, letters outside ASCII and the other characters a folder may
+  // hold is taken, and on a machine named Windows a drive path; a control
+  // character (a line end, NUL) never, nor on a machine named Windows what
+  // Windows forbids in a path. Each sink of the session helper quotes the
+  // folder for the shell that reads it (remote-helper/session.ts). The old
+  // SSH path interpolates it into its remote setup line unquoted, and its
+  // shim's assertSafeRemotePath throws from inside a setTimeout, which would
+  // crash main (adversarial review, #188): so a folder outside that path's
+  // own narrow rule (USUAL_PATH_FOLDER_RE) never starts there; the tab says
+  // why instead (remote-helper/index.ts usualPathRefusal), before any of it runs.
+  remotePath: z.string().min(1),
   postCommand: z.string().optional(),
   reconnect: z.boolean().optional(),
   detachable: z.boolean().optional(),
@@ -150,6 +157,9 @@ const sshSchema = z.object({
     // interpolated into the composed entry command (rc.15 review R1).
     shell: z.enum(['bash', 'sh']).optional(),
   }).optional(),
+}).superRefine((s, ctx) => {
+  const problem = remoteFolderProblem(s.remotePath, s.remoteOs === 'windows')
+  if (problem) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: `remote path has invalid characters: ${problem}` })
 }).optional()
 
 /** Spawn-option fields that only MAIN may set -- the deferred re-entry of a

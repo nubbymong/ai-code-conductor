@@ -2795,14 +2795,11 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("const IS_WIN = process.platform === 'win32'")
     // Plan C12: Add offers a config only the helpers of the system it names.
     expect(spec).toContain("...(IS_WIN ? { remoteOs: 'windows' } : {})")
-    // The configs' folder in a form the spawn's door takes: on Windows under the home, as the door
-    // refuses a drive path (the part's first dispatch: E2's tab never started; the refusal itself
-    // is pinned as a tripwire in the row after this one).
+    // The configs' folder in a form the spawn's door takes (the real schema; lane L7 part 2f widened
+    // the door, which since takes a drive path too: the row after this one).
     expect(spec).toContain('const remoteFolder = (): string => IS_WIN ? `~/aicc-app-e2e-${RUN}` : FOLDER')
     expect(spec).toContain('remotePath: remoteFolder(), ')
-    const door = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(read('src/main/ipc/pty-handlers.ts'))?.[1]
-    expect(door).toBeDefined()
-    expect(new RegExp(door!).test('~/aicc-app-e2e-0123456789ab')).toBe(true)
+    expect(spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc-std', remotePath: '~/aicc-app-e2e-0123456789ab', remoteOs: 'windows' } }).success).toBe(true)
     // The bridge's ssh on Windows: found by what its C1 script names (its mode and session), under the app's
     // main process, not only its child (the part's second dispatch found none as a child; the third read it
     // two steps under), with a reading of every ssh here in E2's readings and message.
@@ -2849,15 +2846,19 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).not.toContain("the npm Electron's key, in a\n * user-data folder of the run's")
   })
 
-  // TRIPWIRE (lane L7 part 2e's product finding 1, left to lane L6 and the orchestrator): the spawn's
-  // IPC door still refuses a drive path as a config's folder, which the Windows spec works around. This
-  // row is red the day the door takes it, and says what to do then; it is not a requirement that the
-  // door refuse it.
-  it('TRIPWIRE: the spawn door still refuses a Windows drive path as a config\'s folder, the finding the spec works around (red means the door was widened: see the message)', () => {
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026; replaces part 2e's TRIPWIRE row, which went red by
+  // design when the door was widened): the spawn's IPC door takes a Windows drive path as a Windows
+  // config's folder, a space and an apostrophe in it, by the shared rule (shared/remote-names.ts), and
+  // still refuses what Windows forbids in a path and a control character.
+  it('the spawn door takes a Windows drive path as a Windows config\'s folder, with a space and an apostrophe, and refuses what Windows forbids in a path (lane L7 part 2f)', () => {
     const door = read('src/main/ipc/pty-handlers.ts')
-    const folder = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(door)?.[1]
-    expect(folder).toBeDefined()
-    expect(new RegExp(folder!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab'), 'WHEN RED: the door takes a drive path (finding 1 is fixed): name the Windows folder by its drive path in the spec\'s remoteFolder() and drop this half').toBe(false)
+    expect(door).toContain("const problem = remoteFolderProblem(s.remotePath, s.remoteOs === 'windows')")
+    expect(door).not.toContain("'remote path has invalid characters')")
+    const parse = (remotePath: string, remoteOs?: 'windows') => spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath, ...(remoteOs ? { remoteOs } : {}) } })
+    for (const folder of ['C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab', 'C:/Users/aicc sp/My Work', "C:\\Users\\aicc O'Brien\\My Work"]) {
+      expect(parse(folder, 'windows').success, folder).toBe(true)
+    }
+    for (const folder of ['C:/Users/a|b', 'C:/Users/a*b', 'C:/a:b', 'C:/a\nb']) expect(parse(folder, 'windows').success, JSON.stringify(folder)).toBe(false)
   })
 
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026, and the orchestrator's decision on part 2e's

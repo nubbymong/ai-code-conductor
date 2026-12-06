@@ -297,6 +297,65 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   })
 })
 
+// Lane L7 part 2f (the owner's rule of 6 Dec 2026): the spawn's door takes any
+// folder a machine may hold; the usual SSH path puts the folder into its setup
+// line's cd unquoted (ssh-shim.ts, which its own check guards by throwing from a
+// timer), so a tab whose folder is outside that path's narrow rule never reaches
+// it: node-pty is not started, and the tab says why, with the next step, with
+// the switch off, on, and before the session helper's deps are plugged in.
+describe('a folder the usual SSH path cannot take (lane L7 part 2f)', () => {
+  /** A window that keeps what each tab was sent. */
+  function recordingWin(): { win: never; sent: Array<[string, unknown]> } {
+    const sent: Array<[string, unknown]> = []
+    return { sent, win: { webContents: { send: (ch: string, data: unknown) => { sent.push([ch, data]) } }, isDestroyed: () => false } as never }
+  }
+  const WIDE = ['~/My Work', "~/Sean's work", 'C:/Users/aicc sp/My Work']
+  const cases: Array<[string, () => void, string]> = [
+    ['the switch off', () => plugIn(false), ROUTE_WHY.off],
+    ['the switch on, the machine not added', () => plugIn(true, null), ROUTE_WHY.notAdded],
+  ]
+  for (const remotePath of WIDE) {
+    for (const [name, plug, why] of cases) {
+      it(`${JSON.stringify(remotePath)}, ${name}: node-pty is not started, and the tab says why and what to do`, async () => {
+        const id = `route-wide-${cases.findIndex((c) => c[0] === name)}`
+        forgetRemoteHelperTab(id)
+        plug()
+        const { win: w, sent } = recordingWin()
+        captured = null
+        spawnPty(w, id, { ssh: { ...SSH_TAB, remotePath }, cols: 100, rows: 30 })
+        expect(captured, 'the usual path was not reached').toBeNull()
+        expect(ssh.calls).toHaveLength(0)
+        expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
+        await until(() => sent.some(([ch]) => ch === `pty:data:${id}`))
+        const text = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+        expect(text).toContain(`This tab cannot start: its folder on the machine holds a character the usual SSH path cannot take (it takes letters, digits and _ . / - ~ only), and it would take that path because ${why}. Next: turn on Remote sessions through the session helper in Settings, General, and Add the machine on the Machines page, or name a folder of those characters in its config, then Restart.`)
+        expect(text).not.toContain(remotePath)
+        expect(isRemoteHelperTab(id)).toBe(true)
+        forgetRemoteHelperTab(id)
+      })
+    }
+  }
+
+  it('before the session helper\'s deps are plugged in: the same, with no log of the helper', async () => {
+    setRemoteHelperDeps(null)
+    const { win: w, sent } = recordingWin()
+    captured = null
+    spawnPty(w, 'route-wide-early', { ssh: { ...SSH_TAB, remotePath: '~/My Work' }, cols: 100, rows: 30 })
+    expect(captured).toBeNull()
+    await until(() => sent.some(([ch]) => ch === 'pty:data:route-wide-early'))
+    expect(sent.filter(([ch]) => ch === 'pty:data:route-wide-early').map(([, d]) => String(d)).join('')).toContain('This tab cannot start: its folder on the machine holds a character the usual SSH path cannot take (it takes letters, digits and _ . / - ~ only). Next: Restart in a moment.')
+    forgetRemoteHelperTab('route-wide-early')
+  })
+
+  it('the control: a folder of the usual path\'s own characters still reaches node-pty, with the switch off and on', () => {
+    for (const [name, plug] of cases) {
+      forgetRemoteHelperTab('route-narrow')
+      plug()
+      expect(spawnSsh('route-narrow', { ...SSH_TAB, remotePath: '~/proj-1/a_b.c' }), name).not.toBeNull()
+    }
+  })
+})
+
 describe('the launch carries the app\'s light or dark scheme, as the usual SSH launch line does (COLORFGBG)', () => {
   const dark = () => true
   const light = () => false

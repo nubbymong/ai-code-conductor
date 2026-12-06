@@ -14,6 +14,7 @@ import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
+import { remoteFolderProblem } from '../../shared/remote-names'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -428,10 +429,15 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     }
     return p.startsWith('/')  // POSIX absolute
   }
-  // Mirror ssh-shim.ts SAFE_REMOTE_PATH_RE: main THROWS on a bad remote path
-  // (inside a setTimeout → crashes the main process), so a freely-typed space or
-  // shell char must be caught here, not just at spawn (adversarial review, #188).
-  const safeRemotePath = (p: string) => /^[~A-Za-z0-9_./-]+$/.test(p)
+  // The spawn door's own rule (shared/remote-names.ts remoteFolderProblem), so
+  // a folder Save takes is one the door takes. 2.1.3-beta.30 (lane L7 part 2f;
+  // the owner's rule of 6 Dec 2026): any folder a machine may hold, a space and
+  // an apostrophe included, and on a machine the config names Windows a drive
+  // path; never a control character, nor on such a machine what Windows forbids
+  // in a path. The old SSH path keeps its narrow set: a tab whose folder is
+  // outside it starts through the session helper only, and says so (main,
+  // remote-helper/index.ts usualPathRefusal), so main never crashes on it (#188).
+  const remotePathProblem = (p: string): string | null => remoteFolderProblem(p, initial?.sshConfig?.remoteOs === 'windows')
 
   // The footer's validation slot: names the next step in a fixed order instead
   // of letting Save silently no-op (the old dialog's worst habit).
@@ -482,7 +488,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       return 'Working directory must be a full path (e.g. C:\\projects\\app)'
     }
     if (sessionType === 'ssh' && !sshHost.trim()) return 'Add a host to save'
-    if (sessionType === 'ssh' && sshRemotePath.trim() && !safeRemotePath(sshRemotePath.trim())) return 'Remote directory can only use letters, numbers and _ . / - ~'
+    if (sessionType === 'ssh' && sshRemotePath.trim() && remotePathProblem(sshRemotePath.trim())) return `Remote directory: ${remotePathProblem(sshRemotePath.trim())}`
     if (sessionType === 'ssh' && runtimeType === 'container') {
       const name = rtContainer.trim()
       if (!name) return 'Name the container to save'

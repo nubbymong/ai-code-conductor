@@ -373,20 +373,36 @@ describe('SessionDialog validation gates (#188)', () => {
     expect(onConfirm).not.toHaveBeenCalled()
   })
 
-  it('rejects an SSH remote directory with a space (would crash main at spawn)', () => {
-    const onConfirm = vi.fn()
-    act(() => {
-      root.render(React.createElement(SessionDialog, {
-        initial: {
-          id: 'r', provider: 'claude', sessionType: 'ssh', label: 'x', workingDirectory: '/srv/my project',
-          sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath: '/srv/my project' },
-        },
-        onConfirm, onCancel: vi.fn(),
-      }))
-    })
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026): the dialog asks the spawn
+  // door's own folder rule (shared/remote-names.ts), so a space and an
+  // apostrophe save (the old path refuses such a tab in main, with a sentence,
+  // instead of crashing), and a control character does not.
+  it('takes an SSH remote directory with a space and an apostrophe, and still refuses one with a line end', () => {
+    const render = (remotePath: string, onConfirm: ReturnType<typeof vi.fn>): void => {
+      act(() => {
+        root.render(React.createElement(SessionDialog, {
+          // A new dialog per folder (the dialog keeps its fields while it is open).
+          key: remotePath,
+          initial: {
+            id: 'r', provider: 'claude', sessionType: 'ssh', label: 'x', workingDirectory: '/srv/my project',
+            sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath },
+          },
+          onConfirm, onCancel: vi.fn(),
+        }))
+      })
+    }
+    const refused = vi.fn()
+    render('/srv/my\nproject', refused)
     expect(saveBtn().disabled).toBe(true)
-    expect(container.textContent).toContain('Remote directory can only use')
+    expect(container.textContent).toContain('Remote directory: it holds a control character (a line end, a tab, NUL or the like)')
     submit(container)
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(refused).not.toHaveBeenCalled()
+    const taken = vi.fn()
+    render("/srv/Sean's project", taken)
+    expect(container.textContent).not.toContain('Remote directory:')
+    expect(saveBtn().disabled).toBe(false)
+    submit(container)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(taken.mock.calls[0][0].sshConfig.remotePath).toBe("/srv/Sean's project")
   })
 })
