@@ -284,7 +284,8 @@ if (POSIX) describe('the usual SSH path\'s cd on the real sh family (lane L7 par
     bin = path.join(base, 'usual-cd-bin')
     fs.mkdirSync(bin)
     fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\ncat > /dev/null\n')
-    fs.writeFileSync(path.join(bin, 'clear'), '#!/bin/sh\npwd > "$AICC_CLEAR_OUT"\n')
+    // The folder alone, with no line end after it (`$(...)` drops pwd's own).
+    fs.writeFileSync(path.join(bin, 'clear'), '#!/bin/sh\nprintf \'%s\' "$(pwd)" > "$AICC_CLEAR_OUT"\n')
     fs.chmodSync(path.join(bin, 'node'), 0o755)
     fs.chmodSync(path.join(bin, 'clear'), 0o755)
   })
