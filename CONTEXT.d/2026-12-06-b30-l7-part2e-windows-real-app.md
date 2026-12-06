@@ -91,7 +91,52 @@ The check is E1, E2, E6, E3, E5, E4, E7 and the saved password: 8 tests.
   restart 8/8 on windows-x64, both L6.3 rows green, MUTANTS empty). The Local State reading: the
   key in the session data folder's, protected by DPAPI. Job times: 17 min 27 s on windows-x64
   (the build 32 s, the app check 71 s), 12 min 38 s on windows-arm64.
-- The fragment's own commit adds this file only; its run is named in the lane's return.
+- 47657288154 (8a9f679f3, the first delivery's last commit, this fragment's first version):
+  every leg passed, with the counts of 47651022575 on every leg (app check 8/8 on linux-x64
+  0.4 min, macos-arm64 1.4 min and windows-x64 1.2 min). Job time: 17 min 23 s on windows-x64.
+- The fix round after the independent review (below): 47661871406 (1b78d8281, its mutation
+  commit): the expected reds and no other. On linux-x64, macos-arm64 and windows-x64 the app
+  check ran 5 passed (E1, E2, E6, E3, E5), 1 failed (E4, by the new control: both of E7's
+  none-left reads named blind, the holder's command line in the message) and 2 did not run (E7,
+  the saved password), and the check's verdict step failed; linux-arm64, macos-x64 and
+  windows-arm64 (no app check) passed; no other step failed. The tip's own run, with the code of
+  6e839c66a (the mutation undone), is named in the lane's return: the fragment cannot name the run
+  of the commit it is in.
+
+### Fix round after the independent review (one round, new commits on top)
+
+Seven findings, each answered; none was wrong.
+
+- MINOR 1 (E7's none-left reads had no positive control): fixed. `heldOf(did)` is the one read of
+  a machine's holders; E4 now asserts that it and `helperProcessesOf` each find the kept session's
+  holder while it runs, on every leg that runs the app check. The readings of 47657288154 show the
+  holder's line holding both patterns on all three legs (`.aicc/<device>/store` on POSIX, the
+  folder in backslashes on Windows). Red: on CI in 47661871406 (above), on all three legs; locally
+  each job-test pin was red under its mutant (five of them).
+- MINOR 2 (the PowerShell branches never ran, and the fragment did not say the app check ran under
+  cmd.exe with the standard account only): fixed in words. The scope section above, the spec's
+  header and SAY's comment say it; the branches are kept (the live file's rounds run every shell;
+  a PowerShell DefaultShell would be their first proof), not removed. Pinned, red under mutants.
+- MINOR 3 (finding 2 conflicts with the plan): fixed. Finding 2 now cites plan section 9 item 15
+  against section 12's hold rule and goes to the orchestrator as a plan conflict. The optional unit
+  row is a tripwire row in the job test: it shows from the sources that the door refuses 'aicc sp'
+  while the session helper's rule takes it. Red under three mutants (the door taking a space, the
+  door taking a drive path, the helper's rule no longer taking a space).
+- NIT 4 (two comments said the key is in a user-data folder): fixed. Both comments say the session
+  data folder; `WIN_RELAUNCH_USER_DATA` is kept and described as harmless, not load-bearing, since a
+  user's starts share one user-data folder; its pin stays and its comment is true.
+- NIT 5 (a pin asserted a known defect with no word on why): fixed. The acceptance half stays in
+  the Windows spec row; the refusals are in their own row named TRIPWIRE, whose messages start WHEN
+  RED and say what to do.
+- NIT 6 (run times understated): fixed. ci.yml's timeout comment names the longest of the runs up
+  to 47657288154 (17 min 27 s, run 47655196861; 17 min 23 s in 47657288154), checked against CI's
+  job start and end times; part 2b's fragment says its 8 to 16 minutes held when it was written. The
+  60-minute timeout stands. (The timeout comment is true for the runs up to 47657288154; later
+  runs' times are in this fragment's list, not in the comment.)
+- NIT 7 (a plan-scope item in the runner's list): fixed. It has its own short list.
+- A staging slip, owned: the first commit of the round put two hunks at the wrong lines (its tree
+  did not work); the next commit is the whole repair and nothing else. The branch's tip is the
+  checked one.
 
 ### What the runner cannot run
 
