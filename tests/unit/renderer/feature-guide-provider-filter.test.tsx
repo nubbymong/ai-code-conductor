@@ -82,8 +82,10 @@ describe('stepsForAssistants', () => {
     expect(text('session-options')).not.toMatch(/\/effort/)
     expect(text('session-options')).toMatch(/model pill/)
     // 2.1.3-beta.25 phase 2: Codex sessions can also run on a Linux machine
-    // through the session helper, so "this computer only" is gone.
-    expect(text('session-options')).toMatch(/Codex sessions run on this computer, or on a Linux machine through the session helper/)
+    // through the session helper, so "this computer only" is gone. 2.1.3-beta.30
+    // (plan section 7, L9): on a Windows machine and a Mac too, so the card says
+    // "another machine".
+    expect(text('session-options')).toMatch(/Codex sessions run on this computer, or on another machine through the session helper/)
     expect(text('session-options')).not.toMatch(/run on this computer only/)
     expect(text('settings')).not.toMatch(/dynamic workflows/i)
     expect(text('tips')).not.toMatch(/over SSH, it asks/)
