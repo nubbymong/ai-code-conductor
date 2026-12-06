@@ -25,6 +25,8 @@ import type { RemoteAccountNotShown } from '../../shared/types'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
 import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { hostReadsInput, hostReadsOf } from './session-files'
+import { hostFlavour } from './host-flavour'
+import { windowsLoadedExec } from './scripts-windows'
 import { launchFailure, launchHash, refusalText, type RemoteMachineRecord } from './machines'
 import { scriptHostOf } from './kept'
 import type { RemoteLaunchPlan } from './session'
@@ -83,15 +85,23 @@ export function fieldAnswerOf(stdout: string, nonce: string): { value: string } 
 async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: RemoteLaunchPlan, sid: string): Promise<RemoteHostFile[]> {
   const host = ctx.machine.host
   if (plan.reads.length === 0) return []
-  let stdin: Buffer
+  const nonce = newNonce()
+  const head = [nonce, ctx.machine.did, ctx.installId] as const
+  let exec: { values: string[]; stdin: Buffer }
   try {
-    stdin = hostReadsInput(plan.options.cwd, plan.reads)
+    // 2.1.3-beta.30 (lane L8 part 1's fix round, review MAJOR 1): on a
+    // Windows machine the Windows table's `reads`, a loaded script (C3)
+    // whose one value is this same input (scripts-windows.ts
+    // windowsLoadedExec), so a Claude Code tab there reads its settings
+    // files as on a POSIX one.
+    const windows = hostFlavour(ctx.machine) === 'windows'
+    const input = hostReadsInput(plan.options.cwd, plan.reads, windows ? 'windows' : 'posix')
+    exec = windows ? windowsLoadedExec('reads', head, input) : { values: [...head], stdin: input }
   } catch (err) {
     throw new Error(`the session's settings files on ${host} cannot be read: ${(err as Error).message}`)
   }
-  const nonce = newNonce()
   // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table (scriptHostOf).
-  const r = await runScript(ctx.runner, target, 'reads', [nonce, ctx.machine.did, ctx.installId], { stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
+  const r = await runScript(ctx.runner, target, 'reads', exec.values, { stdin: exec.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
   if (failed) throw new Error(`${host} could not be reached: ${failed}`)

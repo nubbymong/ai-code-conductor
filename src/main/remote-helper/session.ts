@@ -312,10 +312,10 @@ export interface RemoteLaunchPlan {
  * Windows machine cannot go through the session helper in this build, or
  * null. Before the holder starts, a launch reads the host files its provider
  * names (the `reads` script) and writes the session's own files (`files`);
- * the Windows table has neither yet (scripts-windows.ts WINDOWS_LATER), so
- * such a start would fail at its first exec with no CLI started. Read from
- * that table (`has`: hasWindowsScript), so that sentence goes when its
- * scripts come.
+ * a table without one of them would fail such a start at its first exec
+ * with no CLI started. Read from that table (`has`: hasWindowsScript). Lane
+ * L8 part 1 added both (`files`, then `reads` in its fix round), so in this
+ * build only a `has` that lacks one says that sentence.
  *
  * Lane L6's second fix round (the recheck's MINOR): the scripts alone never
  * lift it. Such a launch names the helper, its store and the session's

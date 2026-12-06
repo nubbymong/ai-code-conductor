@@ -841,6 +841,8 @@ const REFUSED: Record<string, string> = {
   'no-stdin-reader': 'PowerShell there gave no way to read the upload',
   'file-in-use': 'a file in the helper\'s folder there is in use',
   'language-mode': 'PowerShell there does not run in FullLanguage',
+  // Lane L8 part 1's fix round: a loaded script's text that did not match its hash (C3).
+  'bad-text': 'the script did not arrive whole there',
 }
 
 /** A refusal word a script printed, as a sentence. */

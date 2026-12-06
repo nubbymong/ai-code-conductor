@@ -5,12 +5,13 @@
  * machine's record ends the start and corrects the record).
  *
  * index.ts starts a tab in three places (the CLI, the plain terminal and the
- * sign-in). In this build the CLI start and the sign-in on a Windows machine
- * are refused before any hold (windowsStartGap, windowsAccountsLater), so a
- * start that built RemoteHelperPty itself, with no `onJobReading`, behaves
- * the same today and no flow test can tell it from the helper. Once a later
- * lane lifts those refusals, that start would run a hold whose reading
- * nobody takes. This test pins the shape instead: index.ts names the class
+ * sign-in). Lane L6 wrote this while the CLI start on a Windows machine was
+ * still refused before any hold (windowsStartGap); lane L8 part 1 lifted
+ * that (the Windows `files` and `reads` scripts), and the sign-in there is
+ * still refused (windowsAccountsLater). A start that built RemoteHelperPty
+ * itself, with no `onJobReading`, would run a hold whose reading nobody
+ * takes, and a flow test sees only the starts it drives. This test pins the
+ * shape instead: index.ts names the class
  * RemoteHelperPty as a value only inside helperPtyOf (its import apart), so
  * no start can bypass the wiring.
  *

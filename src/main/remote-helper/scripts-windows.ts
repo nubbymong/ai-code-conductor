@@ -92,11 +92,27 @@
  * input of its own, on that reader; a script that can do neither is a plan
  * change.
  *
+ * Lane L8 part 1's fix round (2.1.3-beta.30, plan step L8.2): the host
+ * reads of a launch (`reads`) are well over the budget and start no
+ * program that takes the exec's standard input, so its text is LOADED (C3). The command is a fixed
+ * loader within the budget (W_LOADER), whose values line holds the nonce,
+ * the device id, the install id and `J`, the SHA-256 of the script's text.
+ * The loader reads that text from standard input as base64 lines with
+ * W_READER (as the upload's bytes come), refuses one whose hash is not `J`
+ * (`bad-text`: nothing of it runs) and runs it in its own scope. The input
+ * the sh table's script takes on standard input goes on the loaded text's
+ * own values line instead, as base64url of its bytes (`Q`; C2: a value that
+ * needs any other character goes as base64; windowsInputValue), so the same
+ * hash binds it. The text that runs is exactly the one the app built, and
+ * the same rules hold for it as for every script: its values checked
+ * against their patterns and the fixed ASCII set, no cmdlet, no exit of its
+ * own, and one way out, the loader's closing step.
+ *
  * Pure: no files, no Electron, nothing read from a host.
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -158,10 +174,13 @@ export interface WindowsValue {
   readonly re: RegExp
 }
 
-/** A script of the Windows table: its values after N, D and I, and its body. */
+/** A script of the Windows table: its values after N, D and I, and its body.
+ *  `loaded`: its text goes on standard input, run by the loader (C3,
+ *  W_LOADER), its own values on the text's first line. */
 export interface WindowsScriptSpec {
   readonly values: readonly WindowsValue[]
   readonly body: readonly string[]
+  readonly loaded?: boolean
 }
 
 /** The three values every script takes first (as the sh table's do). */
@@ -211,20 +230,53 @@ export const WINDOWS_OUT_HELPERS: readonly string[] = Object.freeze([
 /** The values line (C2): each value checked against its own pattern and the
  *  fixed ASCII set. Throws, naming the value, when one breaks either. */
 export function windowsValuesLine(script: string, spec: Pick<WindowsScriptSpec, 'values'>, values: readonly string[]): string {
+  return valueAssignments(script, spec, values).join('; ')
+}
+
+/** Each value's assignment (`$X = '...'`), the first three included, after
+ *  windowsValuesLine's checks. */
+function valueAssignments(script: string, spec: Pick<WindowsScriptSpec, 'values'>, values: readonly string[]): string[] {
   const all = [...WINDOWS_FIRST_VALUES, ...spec.values]
   if (values.length !== all.length) throw new Error(`remote-helper Windows script ${script} takes ${all.length} values, not ${values.length}`)
   return all.map((d, i) => {
     const v = values[i]
     if (typeof v !== 'string' || !d.re.test(v) || !WINDOWS_VALUE_RE.test(v)) throw new Error(`remote-helper Windows script ${script}: the ${d.name} is not one the session helper takes`)
     return `$${d.variable} = ${literal(v)}`
-  }).join('; ')
+  })
 }
+
+/** Only these characters in a loaded text (C3: its text goes on standard
+ *  input as ASCII): printable ASCII and the line end. */
+const LOADED_TEXT_RE = /^[\n\x20-\x7e]*$/
+
+/**
+ * A loaded script's text (C3), the one its exec sends on standard input:
+ * its own values (after N, D and I, which the loader's values line holds)
+ * on its first line, each checked as windowsValuesLine checks it, then its
+ * body. It holds no closing step of its own: the loader's runs after it.
+ * Throws when a value breaks its pattern, when the spec is not a loaded
+ * one, or when the text holds a character outside printable ASCII.
+ */
+export function windowsLoadedText(script: string, spec: WindowsScriptSpec, values: readonly string[]): string {
+  if (!spec.loaded) throw new Error(`remote-helper Windows script ${script} is not a loaded one`)
+  const own = valueAssignments(script, spec, values).slice(WINDOWS_FIRST_VALUES.length)
+  const text = [...(own.length > 0 ? [own.join('; ')] : []), ...spec.body].join('\n')
+  if (!LOADED_TEXT_RE.test(text)) throw new Error(`remote-helper Windows script ${script} holds a character outside printable ASCII`)
+  return text
+}
+
+/** The SHA-256 of a loaded text's bytes (ASCII), lower case hex: the
+ *  loader's `J`. */
+export const windowsLoadedHash = (text: string): string => createHash('sha256').update(text, 'ascii').digest('hex')
 
 /** A script's whole text, in C3's order, joined with line ends, with its
  *  helper start (WINDOWS_LAUNCH_MARK) in `form` (C1's form table: 1 unless
  *  the machine's outer shell's row says 2). Throws when a value breaks its
- *  pattern or the text is over WINDOWS_SCRIPT_MAX. */
+ *  pattern or the text is over WINDOWS_SCRIPT_MAX. A loaded script's (C3)
+ *  is its loader's text, with the nonce, device id and install id and its
+ *  text's hash (windowsLoadedText, windowsLoadedHash). */
 export function buildWindowsScript(script: string, spec: WindowsScriptSpec, values: readonly string[], form: 1 | 2 = 1): string {
+  if (spec.loaded) return buildWindowsScript(script, W_LOADER_SPEC, [...values.slice(0, WINDOWS_FIRST_VALUES.length), windowsLoadedHash(windowsLoadedText(script, spec, values))], form)
   const valuesLine = windowsValuesLine(script, spec, values)
   const nonce = values[0]
   let launches = 0
@@ -501,6 +553,158 @@ export function windowsLaunchLines(form: 1 | 2, at = 0): string[] {
 const W_READER = [
   "$v=[Object].Assembly.GetType('Microsoft.Win32.Win32Native');if($v){$v=$v.GetMethod('GetStdHandle',40)};if(!$v){AiccNo 'no-stdin-reader'};$m=[IntPtr]$v.Invoke($null,@(-10))",
   "try{$r=[IO.FileStream]::new($m,'Read',0,4096,1)}catch{$r=[IO.FileStream]::new($m,'Read',0,4096,0)};$r=[IO.StreamReader]::new($r).ReadToEnd()",
+]
+
+/**
+ * C3's loader (lane L8 part 1's fix round): the command of a loaded script.
+ * After the header every script has, its values line holds the nonce, the
+ * device id, the install id and `J`, the SHA-256 of the script's text. It
+ * reads the text from standard input as base64 lines (W_READER, as the
+ * upload's bytes come: ASCII lines survive an outer shell that treats the
+ * stream as text, plan C1), decodes it whole and checks its hash; a text
+ * that does not decode, or whose hash is not `J`, is refused (`bad-text`)
+ * and nothing of it runs. Then it runs the text in this scope, so the text
+ * has the header's closing step, error trap and refusal (`AiccNo`), and the
+ * loader's closing step ends every path. The dot runs a script block, which
+ * is a language operator, not a command: no cmdlet is named
+ * (`Invoke-Expression` would be one).
+ */
+const W_LOADER: readonly string[] = [
+  W_NO,
+  ...W_READER,
+  `try{$r=[Convert]::FromBase64String($r)}catch{$r=[byte[]]@()};$c=[Security.Cryptography.SHA256]::Create();if((${hexOf('$r')} -replace '-').ToLower() -cne $J){AiccNo 'bad-text'}`,
+  '. ([ScriptBlock]::Create([Text.Encoding]::ASCII.GetString($r)))',
+]
+
+/** The loader as a script of the table, its one value the text's hash. */
+const W_LOADER_SPEC: WindowsScriptSpec = { values: [{ name: 'text hash', variable: 'J', re: SHA256_RE }], body: W_LOADER }
+
+/** A loaded script's standard input (C3): its text as base64 lines, as the
+ *  upload's are (windowsUploadLines). */
+export function windowsLoadedInput(script: string, spec: WindowsScriptSpec, values: readonly string[]): Buffer {
+  return windowsUploadLines(Buffer.from(windowsLoadedText(script, spec, values), 'ascii'))
+}
+
+/** The most bytes a loaded script's input value carries (`Q`): a review's
+ *  named files at their bound (REVIEW_DIFF_MAX_BYTES, review.ts) with room
+ *  for the folder and the mode. */
+export const WINDOWS_INPUT_MAX_BYTES = 640 * 1024
+
+/** A loaded script's input value (C2: a value that needs any other
+ *  character goes as base64 of its bytes): base64url with no padding, whose
+ *  letters, digits, `-` and `_` are all in the fixed ASCII set. */
+export const WINDOWS_INPUT_RE = new RegExp(`^[A-Za-z0-9_-]{2,${Math.ceil((WINDOWS_INPUT_MAX_BYTES * 4) / 3)}}$`)
+
+/** `input` (bytes, or a text's UTF-8 bytes) as a loaded script's input
+ *  value. Throws for an empty input or one over WINDOWS_INPUT_MAX_BYTES. */
+export function windowsInputValue(input: string | Buffer): string {
+  const b = typeof input === 'string' ? Buffer.from(input, 'utf8') : input
+  if (b.length === 0 || b.length > WINDOWS_INPUT_MAX_BYTES) throw new Error(`the request is ${b.length} bytes, not 1 to ${WINDOWS_INPUT_MAX_BYTES}`)
+  return b.toString('base64url')
+}
+
+/** The input value `Q` decoded on the host into its lines (`$l`), the sh
+ *  table's standard input: base64url made base64 again, its padding put
+ *  back, then UTF-8. The last item is what follows the last line end. */
+const W_INPUT = "$t=$Q.Replace('-','+').Replace('_','/');$t+='='*((4-$t.Length%4)%4);$l=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($t)).Split([char]10)"
+
+/** `$h`, the account's profile folder, as the probe reads it (`home`): by the
+ *  SpecialFolder enum, never by its name as a string (the WP1 profile-home
+ *  guard, tests/wp1/managed-launch.test.ts). */
+const W_HOME = String.raw`$h=[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile).TrimEnd('\')`
+
+/**
+ * The loaded scripts' path helpers. `AiccAb`: the first folder is the second
+ * or a folder above it (the sh table's `ab`; names compared with no case, as
+ * Windows compares them). `AiccLk`: a folder or a folder above it, up to its
+ * drive, is a link or a junction (a reparse point): a Windows path has no
+ * `pwd -P` here, so a folder reached through one is not taken where the sh
+ * table follows it and checks where it lands. `AiccFp`: a path git printed
+ * (`/` between names), made absolute against the folder `$r` when it is not,
+ * and full; '' when it does not read. `AiccOn`: the path is owned by the
+ * account, or by the Administrators group, which owns what an elevated
+ * account makes (fact F9).
+ */
+const W_PATHS: readonly string[] = [
+  String.raw`function AiccAb($a,$b){($b.TrimEnd('\')+'\').StartsWith($a.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)}`,
+  "function AiccLk($p){$k=0;while($p.Length -gt 3){$a=([IO.FileInfo]$p).Attributes;if($a -ne -1 -and ($a -band 1024)){$k=1};$p=[IO.Path]::GetDirectoryName($p)};$k}",
+  String.raw`function AiccFp($p,$r){$p=([string]$p).Replace('/','\');if($p -notlike '?:\*' -and $p -notlike '\\*'){$p=$r+'\'+$p};try{[IO.Path]::GetFullPath($p).TrimEnd('\')}catch{''}}`,
+  "function AiccOn($p){try{$g=[IO.File]::GetAccessControl($p,4).GetOwner([Security.Principal.SecurityIdentifier]).Value}catch{$g=''};$g -eq $u.Value -or $g -eq 'S-1-5-32-544'}",
+]
+
+/** `$gx`, git.exe by the first drive folder of the logon's Path that holds
+ *  one (the sh table's `command -v git`: an absolute path), '' for none; and
+ *  every GIT_ variable removed from this exec's environment, which each git
+ *  it starts takes. */
+const W_GIT_FIND: readonly string[] = [
+  String.raw`$gx='';foreach($p in ([string]$env:Path).Split(';')){$t=$p.TrimEnd('\')+'\git.exe';if(!$gx -and $p -like '?:\*' -and [IO.File]::Exists($t)){$gx=$t}}`,
+  "foreach($v in @([Environment]::GetEnvironmentVariables().Keys)){if($v -like 'GIT_*'){[Environment]::SetEnvironmentVariable($v,$null)}}",
+]
+
+/** `AiccPx`: a program `$f` with the words `$a` (one command line, its
+ *  paths quoted by AiccQt) in the folder `$wd`, with no shell, no window and
+ *  its standard input closed: its exit code (`c`), its standard output's
+ *  bytes up to `$lim`+1 (`o`; past that it is ended), and the first line of
+ *  its standard error (`e`), read alongside so neither stream can fill. */
+const W_PROCESS = "function AiccPx($f,$a,$wd,$lim){$si=[Diagnostics.ProcessStartInfo]::new($f,$a);$si.WorkingDirectory=$wd;$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$si.StandardErrorEncoding=[Text.Encoding]::UTF8;$px=[Diagnostics.Process]::Start($si);$px.StandardInput.Close();$er=$px.StandardError.ReadToEndAsync();$st=$px.StandardOutput.BaseStream;$ms=[IO.MemoryStream]::new();$bu=[byte[]]::new(65536);$go=1;while($go){$rn=$st.Read($bu,0,65536);if($rn -le 0){$go=0}else{if($ms.Length+$rn -gt $lim+1){$rn=$lim+1-$ms.Length;$go=0};$ms.Write($bu,0,$rn)}};if(!$px.HasExited){try{$px.Kill()}catch{}};$px.WaitForExit();@{'c'=$px.ExitCode;'o'=$ms.ToArray();'e'=([string]$er.Result).Split([char]10)[0].TrimEnd([char]13)}}"
+
+/**
+ * `AiccOw`, the host reads' `ow` on Windows: 0 for a path owned by the
+ * account (or by the Administrators group, fact F9) that no one else may
+ * write, 1 for another's (or one whose security does not read), 2 for one
+ * someone else may write: an entry that allows any write, delete or
+ * ownership right (WINDOWS_WRITE_RIGHTS) to anyone but the account, SYSTEM,
+ * the Administrators group and OWNER RIGHTS, on the path itself (an entry
+ * only for what is made in it later does not count). `$f`: the path is a
+ * file (else a folder).
+ */
+export const WINDOWS_WRITE_RIGHTS = 0x500d0156
+const W_OWN = `function AiccOw($p,$f){$e=1;try{if($f){$s=[IO.File]::GetAccessControl($p,6)}else{$s=[IO.Directory]::GetAccessControl($p,6)};$g=$s.GetOwner([Security.Principal.SecurityIdentifier]).Value;if($g -eq $u.Value -or $g -eq 'S-1-5-32-544'){$e=0;foreach($r in $s.GetAccessRules(1,1,[Security.Principal.SecurityIdentifier])){if($r.AccessControlType -eq 0 -and !($r.PropagationFlags -band 2) -and ($r.IdentityReference.Value -notin ($u.Value,'S-1-5-18','S-1-5-32-544','S-1-3-4')) -and ([long]$r.FileSystemRights -band ${WINDOWS_WRITE_RIGHTS})){$e=2}}}}catch{$e=1};$e}`
+
+/**
+ * `AiccOne <i> <base> <path> <home>`, the host reads' `one` on Windows: the
+ * read `i`, `path` (names joined by `/`) under `base`. Prints `f<i> ok
+ * <hex>` (its bytes as lower case hex), or `f<i> skip <why>` for one that
+ * is there and is not taken; nothing for one that is not there. A home read
+ * (`$hm`) is read as Claude Code reads the account's own file, links
+ * followed; a project read is taken only when every folder on the way and
+ * the file are no link (`link`), each a folder but the last (`type`), and
+ * each passes AiccOw (`owner`, `mode`). Either way the file must be a file
+ * (`type`) of at most HOST_READ_MAX bytes, as its open stream reads it
+ * (`size`; a link's own size is not its file's). A file that does not open
+ * reads as no bytes, as the sh table's `od` gives none.
+ */
+const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$v=''}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
+
+/**
+ * The checkout root (`$ck`) on Windows, the sh table's `cr` (scripts.ts
+ * CHECKOUT_ROOT), run once, before the reads, when one of them is a
+ * `checkout` read and the session folder counts. git (W_GIT_FIND) is asked
+ * in the session folder (`AiccGt`: its first line of output, as a full path,
+ * '' when it fails) with every GIT_ variable removed and discovery across
+ * file systems allowed. Its top level must be the session folder or above
+ * it. A `.git` folder or file strictly below it, nearest the session folder
+ * and no link, is the root instead; a linked worktree is followed to its
+ * main checkout only when its git folder sits in the common folder's
+ * `worktrees` and its `gitdir` file (a plain file of at most 4 KiB) points
+ * back at the worktree's `.git`. No root when it is the session folder, the
+ * profile folder or a folder above it, or when it, its `.git` or its
+ * `.claude` is not the account's (AiccOn).
+ */
+const W_CHECKOUT_ROOT: readonly string[] = [
+  "$ck='';if($w -and ($l -clike 'checkout *')){",
+  ...W_GIT_FIND,
+  'if($gx){',
+  "[Environment]::SetEnvironmentVariable('GIT_DISCOVERY_ACROSS_FILESYSTEM','1')",
+  "function AiccGt($a){$y='';try{$y=AiccPx $gx $a $w 65536;if($y['c']){$y=''}else{$y=([Text.Encoding]::UTF8.GetString($y['o'])).Split([char]10)[0].TrimEnd([char]13)}}catch{$y=''};if($y){AiccFp $y $w}else{''}}",
+  "$t=AiccGt 'rev-parse --show-toplevel'",
+  'if($t -and [IO.Directory]::Exists($t) -and (AiccAb $t $w)){',
+  "$gd=AiccGt 'rev-parse --git-dir';$gc=AiccGt 'rev-parse --git-common-dir';$rt=$t;$wk=$w",
+  String.raw`while($wk.Length -gt 3 -and $wk -ne $t -and $rt -eq $t){$a=([IO.FileInfo]($wk+'\.git')).Attributes;if($a -ne -1 -and !($a -band 1024)){$rt=$wk}else{$wk=[IO.Path]::GetDirectoryName($wk)}}`,
+  String.raw`$z=0;if($rt -eq $t -and $gd -and $gc -and $gd -ne $gc -and [IO.Path]::GetDirectoryName($gd) -eq $gc+'\worktrees'){$y=$gd+'\gitdir';$a=([IO.FileInfo]$y).Attributes;if($a -ne -1 -and !($a -band 1040) -and ([IO.FileInfo]$y).Length -le 4096){if((AiccFp ([IO.File]::ReadAllText($y).TrimEnd([char]10,[char]13)) $gd) -eq $t+'\.git'){$z=1}}}`,
+  String.raw`if($z){if($gc -like '*\.git'){$rt=[IO.Path]::GetDirectoryName($gc)}elseif(([IO.FileInfo]($gc+'\.git')).Attributes -eq -1){$rt=''}}`,
+  String.raw`if($rt -and $rt -ne $w -and !(AiccAb $rt $h) -and (AiccOn $rt) -and (AiccOn ($rt+'\.git')) -and ((([IO.FileInfo]($rt+'\.claude')).Attributes -eq -1) -or (AiccOn ($rt+'\.claude')))){$ck=$rt}`,
+  '}}}',
 ]
 
 /** The longest helper folder name a Windows script takes (its version and
@@ -864,6 +1068,38 @@ const WINDOWS_SPECS = {
       "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
     ],
   },
+  /**
+   * Plan step L8.2 (lane L8 part 1's fix round, review MAJOR 1): the host
+   * files a session's launch reads first, the sh table's `reads`, printed as
+   * data and written nowhere. LOADED (C3). `Q` is the sh table's standard
+   * input as base64 (session-files.ts hostReadsInput): the session folder on
+   * one line, then one `<from> <path>` line per read. The session folder
+   * counts only when it is a drive path to a folder that no link or junction
+   * leads to (AiccLk) and is not the profile folder or a folder above it,
+   * and the checkout root only then (W_CHECKOUT_ROOT). Each read is
+   * AiccOne's: a `home` one as Claude Code reads the account's own file, the
+   * others as project files.
+   */
+  reads: {
+    loaded: true,
+    values: [{ name: 'reads input', variable: 'Q', re: WINDOWS_INPUT_RE }],
+    body: [
+      W_OUT,
+      ...W_PRIVATE,
+      W_LAYOUT,
+      W_EXISTING,
+      W_INPUT,
+      W_HOME,
+      ...W_PATHS,
+      W_PROCESS,
+      W_OWN,
+      W_ONE,
+      String.raw`$w='';$c=$l[0];if($c -like '?:\*'){try{$c=[IO.Path]::GetFullPath($c).TrimEnd('\');if([IO.Directory]::Exists($c) -and !(AiccLk $c)){$w=$c}}catch{}};if($w -and (AiccAb $w $h)){$w=''}`,
+      ...W_CHECKOUT_ROOT,
+      "$ix=0;foreach($e in $l){if($ix -ge 1 -and $ix -lt $l.Length-1){$k,$p=$e.Split(' ',2);$bs='';$hm=0;if($k -ceq 'home'){$bs=$h;$hm=1}elseif($k -ceq 'cwd'){$bs=$w}elseif($k -ceq 'checkout'){$bs=$ck};if($bs -and $p){AiccOne ($ix-1) $bs $p $hm}};$ix++}",
+      'AiccOut end ok',
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
@@ -878,7 +1114,8 @@ export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptNam
   account: 'L8.1',
   signout: 'L8.1',
   reviewread: 'L8.2',
-  reads: 'L8.2',
+  // The helper's field mode reads HOME, which a Windows logon may not set: a
+  // helper step comes first (lane L8 part 1's open points).
   field: 'L8.2',
   standin: 'L8.3',
   wlsock: 'L8.3',
@@ -914,6 +1151,32 @@ export function windowsScriptCommand(name: WindowsScriptName, values: readonly s
 /** Whether a Windows script starts the helper (a launcher). */
 export function windowsScriptLaunches(name: WindowsScriptName): boolean {
   return windowsScriptSpec(name).body.includes(WINDOWS_LAUNCH_MARK)
+}
+
+/** Whether a Windows script is loaded (C3): its exec's standard input is
+ *  its text (windowsScriptInput), never the caller's. */
+export function windowsScriptLoaded(name: WindowsScriptName): boolean {
+  return windowsScriptSpec(name).loaded === true
+}
+
+/** A loaded script's standard input with these values: its text as base64
+ *  lines (C3). Throws for a script that is not loaded, and as
+ *  windowsLoadedText does. */
+export function windowsScriptInput(name: WindowsScriptName, values: readonly string[]): Buffer {
+  return windowsLoadedInput(name, windowsScriptSpec(name), values)
+}
+
+/**
+ * A loaded script's exec (C3) for `input`, what the sh table's script takes
+ * as its standard input: its values, `head` (the nonce, the device id and
+ * the install id) then the input as its one value (windowsInputValue), and
+ * its standard input, its own text (windowsScriptInput). The caller's input
+ * never reaches the outer shell or the script's standard input as it is.
+ * Throws as windowsInputValue and windowsLoadedText do.
+ */
+export function windowsLoadedExec(name: WindowsScriptName, head: readonly [string, string, string], input: Buffer): { values: string[]; stdin: Buffer } {
+  const values = [...head, windowsInputValue(input)]
+  return { values, stdin: windowsScriptInput(name, values) }
 }
 
 // ── the status line ──────────────────────────────────────────────────────────

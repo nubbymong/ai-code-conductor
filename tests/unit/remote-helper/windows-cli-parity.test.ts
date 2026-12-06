@@ -17,7 +17,7 @@ import { RemoteMachines, launchHash, type MachineStore, type RemoteMachineRecord
 import { readHostReviewMaterial, runOnHost, runModeSaid, hostRunRequest, type HostReviewCtx } from '../../../src/main/remote-helper/review'
 import { hostRunEnv, sessionFilesExec, windowsStartGap } from '../../../src/main/remote-helper/session'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, hasWindowsScript, WINDOWS_STATUS_MARKER, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeChild } from './fake-ssh'
@@ -259,12 +259,16 @@ describe('a session\'s own files on a Windows machine (L8.2)', () => {
     expect(sessionFilesExec(POSIX, HEAD, FILES, false).values.at(-1)).toBe('none')
   })
 
-  it('a launch that only writes the session\'s files is let through on a Windows record that keeps its local folder; one that reads settings files there still waits', () => {
+  // Lane L8 part 1's fix round (review MAJOR 1): one that reads settings
+  // files there is let through too, now the table has `reads`.
+  it('a launch that writes the session\'s files, or reads settings files there too, is let through on a Windows record that keeps its local folder', () => {
     const files = { name: 'Tool', reads: [], first: { files: FILES } } as unknown as Parameters<typeof windowsStartGap>[1]
     expect(windowsStartGap(WINDOWS, files)).toBeNull()
     const { local: _local, ...noLocal } = WINDOWS
     expect(windowsStartGap(noLocal, files)).toBe('Tool\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
     const reads = { name: 'Tool', reads: [{ from: 'home', path: '.tool/settings.json' }], first: { files: FILES } } as unknown as Parameters<typeof windowsStartGap>[1]
-    expect(windowsStartGap(WINDOWS, reads)).toBe('Tool\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, reads)).toBeNull()
+    expect(windowsStartGap(noLocal, reads)).toMatch(/its record does not keep where that folder is/)
+    expect(hasWindowsScript('reads')).toBe(true)
   })
 })
