@@ -98,6 +98,7 @@ import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
 import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
 import type { SSHOptions } from '../../src/main/ssh-options'
 import type { RemoteSignalDeps } from '../../src/main/remote-helper'
+import { HolderConnection } from '../../src/main/session-helper/connection'
 import { Terminal } from '@xterm/headless'
 
 const need = (name: string): string => {
@@ -756,6 +757,28 @@ const signals: RemoteSignalDeps = {
 const statusOf = (id: string) => got.status.filter((s) => s.id === id).map((s) => s.line)
 const eventsOf = (id: string) => got.events.filter((x) => x.id === id).map((x) => x.e)
 
+/** Lane L7 part 2b's second fix round (E8's tool call, the recheck's
+ *  BLOCKER 0): what each connection the app's side opened to a holder was
+ *  offered and acked, and what it was sent and when (ms since the epoch),
+ *  by the holder's session. A reading only: the connection is the app's
+ *  own, these listeners added beside the app's, nothing else changed. */
+const conns = new Map<string, Array<{ at: number; caps: string[]; acked: { mcp: boolean; hooks: boolean; status: boolean }; seen: Array<[number, string]> }>>()
+const openConnection = HolderConnection.open.bind(HolderConnection)
+HolderConnection.open = async (opts) => {
+  const conn = await openConnection(opts)
+  const one = { at: Date.now(), caps: [...conn.hello.caps], acked: { mcp: conn.mcp, hooks: conn.hooks, status: conn.status }, seen: [] as Array<[number, string]> }
+  conns.set(opts.record.session, [...(conns.get(opts.record.session) ?? []), one])
+  const mark = (what: string): void => { if (one.seen.length < 100) one.seen.push([Date.now(), what]) }
+  conn.on('mcpOpen', (s) => mark(`mcp.open ${s}`))
+  conn.on('mcp', (s) => mark(`mcp ${s}`))
+  conn.on('mcpClose', (s) => mark(`mcp.close ${s}`))
+  conn.on('status', () => mark('status'))
+  conn.on('event', (e) => mark(`event ${e.kind}`))
+  conn.on('notice', (code, text) => mark(`notice ${code}: ${text}`))
+  conn.on('close', () => mark('close'))
+  return conn
+}
+
 /** Git for Windows' bash, which Claude Code on Windows runs its status line
  *  and hook commands with (plan step L6.3). */
 const GIT_BASH = `${PROGRAM_FILES}\\Git\\bin\\bash.exe`
@@ -792,10 +815,23 @@ async function parityOn(r: Round): Promise<void> {
   const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
   const id = `e2e-${r.name}-parity`
   const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
-  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+  const made = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+  // Mutation runs only (the second fix round, the recheck's MINOR 5): a
+  // keep-list fault in the provider's launch, the one the tab's signals are
+  // routed by (its first launch, and the one asked again with the host's
+  // reads): a kept status field cut, or the hook event's prompt kept; and a
+  // launch that empties one of plan C11's names.
+  type Launch = typeof made.first
+  const keeps = (l: Launch): Launch => mutant('status-keep-cut', r.name)
+    ? { ...l, statusKeep: l.statusKeep.filter((k) => k !== 'model.display_name') }
+    : mutant('hook-keeps-prompt', r.name) ? { ...l, hookKeep: [...l.hookKeep, 'prompt'] } : l
+  const plan = mutant('status-keep-cut', r.name) || mutant('hook-keeps-prompt', r.name)
+    ? { ...made, first: keeps(made.first), via: { ...made.via, launch: (...a: Parameters<typeof made.via.launch>) => keeps(made.via.launch(...a)) } }
+    : made
+  const spec = mutant('c11-name-emptied', r.name) ? { ...plan.spec, env: { ...plan.spec.env, TEMP: '' } } : plan.spec
   inUse = 1
   const logsBefore = logs.length
-  const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+  const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
   const seen: Record<string, unknown> = {}
   try {
     await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
@@ -828,7 +864,23 @@ async function parityOn(r: Round): Promise<void> {
     // (the command and arguments of the session's mcp.json, no shell),
     // served as the tab's, its provider's.
     const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'e2e_echo', arguments: { word: 'first' } } })
-    const relay = onHost(r.a, TOOLS.exchange(cmd.conductor.command, cmd.conductor.args, call, '"id":1', 30_000))
+    // The second fix round's diagnosis (the recheck's BLOCKER 0): the
+    // exchange waits 40 s, past the relay's HOLD (helper/src/relay.rs: 30 s,
+    // and 4 s in the debug build these legs run), so a stream the holder
+    // kept for an app that is away shows the relay's fixed answer; and short
+    // of the holder's IDLE_TIMEOUT (helper/src/serve.rs, 60 s) with the app's
+    // 15 s pings. What the tab's connections acked and were sent, and the
+    // streams served for it, are read once this process's event loop, where
+    // the app's side runs, has run again after the exchange.
+    const startedAt = Date.now()
+    const relay = onHost(r.a, TOOLS.exchange(cmd.conductor.command, cmd.conductor.args, call, '"id":1', 40_000))
+    const endedAt = Date.now()
+    await new Promise((res) => setTimeout(res, 3000))
+    seen.toolCall = {
+      ms: endedAt - startedAt,
+      conns: (conns.get(plan.helper.sid) ?? []).map((c) => ({ openedMsBeforeCall: startedAt - c.at, caps: c.caps, acked: c.acked, seen: c.seen.map(([at, what]) => `${at < startedAt ? 'before the call' : at <= endedAt ? `${at - startedAt} ms into the call` : `${at - endedAt} ms after the call ended`}: ${what}`) })),
+      servedAfter: got.served.filter((s) => s.id === id),
+    }
     expect(relay.status, relay.err).toBe(0)
     const x = TOOLS.readExchange(relay.out)
     seen.tool = x
