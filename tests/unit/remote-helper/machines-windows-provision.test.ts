@@ -560,17 +560,22 @@ describe('Remove on a Windows machine (L5.5)', () => {
     expect(m.list().map((x) => x.did)).toEqual([did])
   })
 
-  // Fix round (review MINOR, the hand-off): the account sign-outs are sh scripts until plan step L8.1
-  // adds the Windows ones, and a Windows ssh server answers none, which stopped every Remove there.
-  it('runs no account sign-out while the Windows table has none, and removes the folder', async () => {
+  // Lane L8 part 2 (step L8.1): the Windows table has the account sign-out, so Remove signs out the
+  // accounts there first, as on a POSIX machine (lane L8 part 1's fix round ran none while it had none).
+  it('signs out the accounts there before it removes the folder; a sign-out that cannot finish stops Remove', async () => {
+    expect(hasWindowsScript('signout')).toBe(true)
     let asked = 0
-    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: false, message: 'no answer' } })
-    expect(hasWindowsScript('signout')).toBe(false)
+    const { m, ssh, did } = await removing({}, async () => { asked++; return { ok: true, message: 'Signed out a@example.invalid there first.' } })
     const r = await m.remove(did)
-    expect(r.ok).toBe(true)
-    expect(asked).toBe(0)
+    expect(r).toEqual({ ok: true, message: expect.stringContaining('Signed out a@example.invalid there first.') })
+    expect(asked).toBe(1)
     expect(ssh.scripts().slice(-2)).toEqual(['w:list', 'w:remove'])
     expect(m.list()).toEqual([])
+    const stopped = await removing({}, async () => ({ ok: false, message: 'Nothing more was removed: no answer.' }))
+    const s = await stopped.m.remove(stopped.did)
+    expect(s).toEqual({ ok: false, message: 'Nothing more was removed: no answer.' })
+    expect(stopped.ssh.scripts()).not.toContain('w:remove')
+    expect(stopped.m.list().map((x) => x.did)).toEqual([stopped.did])
   })
 })
 

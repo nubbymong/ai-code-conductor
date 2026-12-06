@@ -50,6 +50,8 @@ import { ACCOUNT_PROFILE_RE, HOST_READ_MAX } from './scripts'
 import { afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { launchHash, refusalText, type RemoteMachineRecord } from './machines'
 import { scriptHostOf } from './kept'
+import { hostFlavour } from './host-flavour'
+import { windowsInputValue, windowsScriptInput } from './scripts-windows'
 
 /** Where an exec runs, and where its log lines go. */
 export interface HostAccountsContext {
@@ -346,7 +348,8 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
     // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
     // scriptHostOf), so a Windows machine is refused before any exec until
     // its table has the script (plan step L8.1), never sent the sh text.
-    const r = await runScript(ctx.runner, targetOf(m), 'accounts', [nonce, m.did, ctx.installId, ...accountsValues(m, via)], { host: scriptHostOf(m) })
+    const values = [nonce, m.did, ctx.installId, ...accountsValues(m, via)]
+    const r = await runScript(ctx.runner, targetOf(m), 'accounts', values, { ...windowsLoaded(m, 'accounts', values), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
@@ -362,10 +365,23 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
   }
 }
 
-/** An account's folder on machine `m`: absolute, under the home folder its check read. */
-export function accountFolder(m: Pick<RemoteMachineRecord, 'home'>, profileId: string): string {
+/** An account's folder on machine `m`: absolute, under the home folder its
+ *  check read. 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows
+ *  machine its names are joined by `\`, under the profile folder its probe
+ *  read, as the Windows table's account scripts make it
+ *  (scripts-windows.ts W_ACCOUNTS). */
+export function accountFolder(m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, profileId: string): string {
   if (!ACCOUNT_PROFILE_RE.test(profileId)) throw new Error('that is not an account id the app makes')
+  if (hostFlavour(m) === 'windows') return [m.home.replace(/\\+$/, ''), ...HOST_ACCOUNTS_FOLDER.split('/'), profileId].join('\\')
   return `${m.home.replace(/\/+$/, '')}/${HOST_ACCOUNTS_FOLDER}/${profileId}`
+}
+
+/** 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's account
+ *  scripts are loaded (C3), so the exec's standard input is the script's own
+ *  text (scripts-windows.ts windowsScriptInput), never the caller's; a POSIX
+ *  machine's take none here. */
+function windowsLoaded(m: Pick<RemoteMachineRecord, 'flavour'>, name: 'accounts' | 'account' | 'signout', values: readonly string[]): { stdin?: Buffer } {
+  return hostFlavour(m) === 'windows' ? { stdin: windowsScriptInput(name, values) } : {}
 }
 
 /** How a launch on an account runs on a machine (section 3.1.7): in the
@@ -425,7 +441,7 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * the app's account aliases (accountAliasesOf), so the account is named as
  * the renderer names it (final review round 2, F2-1).
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -490,7 +506,12 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const name = via.settingsCopy ? via.settingsCopy([]).name : KEPT_SETTINGS_NAME
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
-    const r = await runScript(ctx.runner, targetOf(m), 'account', values, { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
+    // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine the
+    // settings copy's bytes are the loaded script's last value (base64url,
+    // `-` for none), since its standard input is its own text.
+    const windows = hostFlavour(m) === 'windows'
+    if (windows) values.push(stdin && stdin.length > 0 ? windowsInputValue(stdin) : '-')
+    const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
@@ -501,6 +522,9 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     // `own <name>`: a real folder or file where a link goes, left as it is.
     const own = r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-RESULT ${nonce} own `)).map((l) => l.slice(`AICC-RESULT ${nonce} own `.length))
     for (const n of own) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} keeps its own ${stripSpoofableText(n, 128)}, not a link to ~/${via.links.home}`)
+    // A Windows machine links folders only (scripts-windows.ts `account`): each file it did not link is named.
+    const nolink = r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-RESULT ${nonce} nolink `)).map((l) => l.slice(`AICC-RESULT ${nonce} nolink `.length))
+    for (const n of nolink) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} has no link to ${stripSpoofableText(n, 128)} in its ${via.links.home} folder: on a Windows machine the app links folders only, as this computer's own Windows accounts do`)
     // Round 2 (R1): its marker rewritten as this install's: one of the builds before the install id was in it, or (Adopt) another install's.
     const adopted = result.values.get('adopted')
     if (adopted === 'old' || adopted === 'elsewhere') {
@@ -573,7 +597,7 @@ async function runSignOut(ctx: HostAccountsContext, m: RemoteMachineRecord, via:
   try {
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, kind, profileIds, via.configVar, via.signOut.program, via.signOut.args.join(',')]
-    const r = await runScript(ctx.runner, targetOf(m), 'signout', values, { timeoutMs: kind === 'list' ? REMOVE_SIGN_OUT_EXEC_MS : SIGN_OUT_EXEC_MS, host: scriptHostOf(m) })
+    const r = await runScript(ctx.runner, targetOf(m), 'signout', values, { ...windowsLoaded(m, 'signout', values), timeoutMs: kind === 'list' ? REMOVE_SIGN_OUT_EXEC_MS : SIGN_OUT_EXEC_MS, host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, folders: [] }
