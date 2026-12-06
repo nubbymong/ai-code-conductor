@@ -285,7 +285,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       for (const share of [viaShare, `${viaShare}\\`]) {
         const n = nonce()
         const r = await loaded('reads', n, lines(share))
-        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', 'end ok'])
+        expect(results(r, n), `${share}\n${said(r)}`).toEqual(['f0 skip type', `f1 ok ${hex('{"local":true}\n')}`, 'end ok'])
         expect(statusOf(r, n), said(r)).toBe(0)
       }
       const c = nonce()
