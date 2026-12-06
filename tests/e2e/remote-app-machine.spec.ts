@@ -1,6 +1,6 @@
 /**
- * The remote preview from a macOS or Linux app machine, through the REAL app
- * (plan 2.1.3-beta.30, steps L7.6 and L7.9; aicc_planning#491, #519). The
+ * The remote preview from a macOS, Linux or Windows app machine, through the
+ * REAL app (plan 2.1.3-beta.30, steps L7.6 and L7.9; aicc_planning#491, #519). The
  * built app (out/main/index.js, under Playwright's Electron) adds the CI
  * runner as another machine on the Machines page, starts tabs on it through
  * the session helper, and removes it, as a user does. #519's scenarios E1 to
@@ -50,17 +50,39 @@
  * helpers/keep-store-choice.cjs right after it (a second `-r`), which takes
  * them away, so the app's storage is chosen as a user's start chooses it.
  *
+ * On a Windows app machine (step L7.6's windows-x64 run, lane L7 part 2e)
+ * the machine is the runner's own OpenSSH server, signed in to as the
+ * Windows set-up's standard account (tests/live/windows-host-setup.ps1): its
+ * key is named for 127.0.0.1 in this runner's ssh config for the run (put
+ * back after), which the app's ssh reads whatever home the app is given
+ * (Win32-OpenSSH takes the home folder from the account's profile, not from
+ * USERPROFILE); its tabs run in a folder of the run's in that account's
+ * profile; the helper's folder is <profile>\AppData\Local\aicc\<device>; the
+ * processes are read through WMI (the runner's account is an
+ * administrator); what is typed is in the account's ssh shell's own words
+ * (its OpenSSH DefaultShell, read here: cmd.exe or a PowerShell); E2 reads
+ * the account's own variable the job set (no rc file there). Its saved
+ * password is the standard account's on the set-up's password-only port,
+ * and Electron's storage is DPAPI's: its key in the Local State file of the
+ * app's user-data folder, so the start that reads the password back uses
+ * the folder of the start that saved it, as a user's starts do.
+ *
  * Where it runs: ONLY the dispatch-only Remote helper e2e jobs of ci.yml, on
- * their linux-x64 and macos-arm64 entries, after every module check of the
- * entry (the machine is the runner itself, over its localhost sshd; nothing
- * else is reached). The job puts the entry's helper, its manifest and the
+ * their linux-x64, macos-arm64 and windows-x64 entries, after every module
+ * check of the entry (the machine is the runner itself, over its localhost
+ * sshd; nothing else is reached). The job puts the entry's helper (on
+ * Windows the row's helper and its two console files), its manifest and the
  * app's own helper where this unpackaged app reads them (beside out/main),
- * and gives the account the fake CLI as `claude` on its login PATH. With no
- * REMOTE_HELPER_HOSTS (any other run) it is skipped; in the job it fails,
- * never skips, when anything else it needs is not there.
+ * and gives the account the fake CLI as `claude` on its login PATH (on
+ * Windows its own Path). With no REMOTE_HELPER_HOSTS (any other run) it is
+ * skipped; in the job it fails, never skips, when anything else it needs is
+ * not there.
  *
  * What it takes, from the environment:
- *   REMOTE_HELPER_HOSTS        the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... })
+ *   REMOTE_HELPER_HOSTS        the job's hosts file ({ "host": "127.0.0.1", "user": ..., "port": ... });
+ *                              on Windows the set-up's (its accounts, their keys and password
+ *                              files, and its password-only port), of which the standard
+ *                              account is the machine's, by key and on that port by password
  *   REMOTE_HELPER_OUT          the folder for the readings
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
  *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
@@ -79,15 +101,17 @@
  *
  * What it cannot reach, each with the check that holds it: a host other than
  * the app machine itself (the jobs have one runner; the module checks run
- * each host row); the Windows app machine (step L7.6's windows-x64 run waits
- * for lane L6); a packaged app (the release dry run); a real Claude Code turn
- * (the restart check, with the model stand-in); the macOS Local Network
- * permission (localhost is exempt, #448). The app's read of a saved password
+ * each host row); a Windows app machine on Arm (the windows-arm64 entry runs
+ * the module checks only); a packaged app (the release dry run); a real
+ * Claude Code turn (the restart check, with the model stand-in); the macOS
+ * Local Network permission (localhost is exempt, #448). The app's read of a saved password
  * from the macOS Keychain (credential-store.ts through Electron's safeStorage)
  * is proved here, by the app as Electron runs it from npm, in a keychain of the
  * run's; what it does not reach is the packaged, signed app's own item in a
  * user's login keychain, which stays with the pre-stable pass on a real Mac
- * (#320).
+ * (#320). On Windows the same holds for DPAPI: the npm Electron's key, in a
+ * user-data folder of the run's, is read; the packaged app's own, in a
+ * user's profile, stays with the pre-stable pass.
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'child_process'
@@ -105,15 +129,28 @@ const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
 const OUT = process.env.REMOTE_HELPER_OUT ?? ''
 const IS_LINUX = process.platform === 'linux'
 const IS_MAC = process.platform === 'darwin'
-/** The saved password case runs on a Linux and a macOS app machine (step L7.9). */
-const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC
+/** A Windows app machine (step L7.6's windows-x64 run, lane L7 part 2e). */
+const IS_WIN = process.platform === 'win32'
+/** The saved password case runs on a Linux, a macOS and a Windows app machine (step L7.9; Windows from lane L7 part 2e). */
+const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN
 /** macOS: the keychain of the run's that the job made the account's default (its path). */
 const KEYCHAIN = process.env.REMOTE_APP_KEYCHAIN ?? ''
 /** The run's own mark: the session folder on the machine and the post-connect command's value. */
 const RUN = randomBytes(6).toString('hex')
-/** The folder the tabs run in on the machine (the runner's own home: the machine is this runner). */
-const FOLDER = path.join(os.homedir(), `aicc-app-e2e-${RUN}`)
+/** The machine account's home on this runner: the runner's own on Linux and
+ *  macOS; on Windows the standard account's profile folder (read in beforeAll). */
+let machineHome = os.homedir()
+/** The folder the tabs run in on the machine (in the machine account's home: the machine is this runner). */
+let FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
 const PC_MARK = `pc-${RUN}`
+/** Windows: the System32 programs this file runs (the runner's own). */
+const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows'
+const POWERSHELL = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+const REG = path.join(SYSTEM_ROOT, 'System32', 'reg.exe')
+/** Windows: the machine's ssh shell (its OpenSSH DefaultShell, none: cmd.exe), read in beforeAll; what is typed there is in its words. */
+let winShell: 'cmd' | 'powershell' | 'pwsh' = 'cmd'
+/** Windows: the app's user-data folder of every start after the first, so the start that reads a saved password back has the DPAPI-protected key the start that saved it made (its Local State). */
+const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
@@ -155,21 +192,80 @@ function writeReadings(): boolean {
 // --- the machine (this runner) ---
 type Hosts = { host: string; user: string; port: number }
 let hosts: Hosts
+/** Windows: the set-up's hosts file (tests/live/windows-host-setup.ps1), of which the standard account is the machine's. */
+type WindowsHosts = { host: string; port: number; passwordPort: number; accounts: Array<{ role: string; user: string; sid: string; key: string; passwordFile: string | null }> }
+/** The password-only sshd's port: the job's (Linux, macOS), or on Windows the set-up's. */
+let passwordPort = ''
+/** Windows: the password file of the account the password-only port signs in. */
+let winPasswordFile = ''
+/** Windows: this runner's ssh config as found, put back after the run (null: there was none). */
+const SSH_CONFIG = path.join(os.homedir(), '.ssh', 'config')
+let sshConfigAsFound: Buffer | null | undefined
 
-/** Every process on this runner: its id, its parent's and its command line, whole. */
+/** Windows: a profile folder by its account's SID, from the machine's own profile list. */
+function profileOf(sid: string): string {
+  const r = spawnSync(REG, ['query', `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, '/v', 'ProfileImagePath'], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
+  const raw = /ProfileImagePath\s+REG_\w+\s+(.+)$/m.exec(String(r.stdout ?? ''))?.[1]?.trim()
+  const p = raw?.replace(/%([^%]+)%/g, (all, v: string) => process.env[v] ?? all)
+  if (!p || !path.win32.isAbsolute(p) || !fs.existsSync(p)) throw new Error(`the standard account has no profile folder this runner reads (${JSON.stringify(raw ?? null)}): it has not signed in yet`)
+  return p
+}
+
+/** Windows: the machine's ssh shell, as its OpenSSH DefaultShell names it (none: cmd.exe). */
+function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
+  const r = spawnSync(REG, ['query', 'HKLM\\SOFTWARE\\OpenSSH', '/v', 'DefaultShell'], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
+  const p = r.status === 0 ? /DefaultShell\s+REG_\w+\s+(.+)$/m.exec(String(r.stdout ?? ''))?.[1]?.trim() ?? null : null
+  note('ssh-shell', p ?? 'none (cmd.exe)')
+  if (p === null || /\\cmd\.exe$/i.test(p)) return 'cmd'
+  if (/\\powershell\.exe$/i.test(p)) return 'powershell'
+  if (/\\pwsh\.exe$/i.test(p)) return 'pwsh'
+  throw new Error(`the machine's ssh shell is ${p}: a post-connect command before a CLI does not run through the session helper under it (route.ts windowsGitBashCli), so this run needs cmd.exe or a PowerShell`)
+}
+
+/** What is typed into a shell on the machine, in its words: the POSIX shell's, or the Windows ssh shell's. */
+const SAY = {
+  /** E5's post-connect command: the run's mark exported for the CLI after it. */
+  postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set AICC_APP_PC=${PC_MARK}` : `$env:AICC_APP_PC = '${PC_MARK}'`,
+  /** E6: the partner's folder (and on POSIX a sum, so the typed line is not the answer). */
+  partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
+  /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
+  password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
+}
+
+/** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
 function processes(): Array<{ pid: number; ppid: number; args: string }> {
+  if (IS_WIN) {
+    const read = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
+    const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', read], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+    let got: unknown
+    try { got = JSON.parse(String(r.stdout ?? '')) } catch { throw new Error(`the process list did not read (exit ${r.status}): ${String(r.stderr ?? '').slice(0, 300)}`) }
+    return (Array.isArray(got) ? got : [got]).map((p) => ({ pid: Number((p as { pid: unknown }).pid), ppid: Number((p as { ppid: unknown }).ppid), args: String((p as { args: unknown }).args ?? '') }))
+  }
   const r = spawnSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='], { encoding: 'utf8', timeout: 15_000 })
   return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] }))
 }
 
-/** The ssh this computer runs for a helper session's bridge: a child of the app's main process. */
+/** Whether a command line holds `word` as one word of its own. */
+const hasWord = (args: string, word: string): boolean => new RegExp(`(^|[\\s"])${escape(word)}([\\s"]|$)`).test(args)
+
+/** Windows: the script a command line's `-EncodedCommand` carries (the plan's C1 wrapper), as text; '' for none. */
+function encodedScript(args: string): string {
+  const b64 = /-EncodedCommand\s+"?([A-Za-z0-9+/=]+)/.exec(args)?.[1]
+  return b64 ? Buffer.from(b64, 'base64').toString('utf16le') : ''
+}
+
+/** The ssh this computer runs for a helper session's bridge: a child of the app's main process (on Windows, the C1 wrapper's bridge script for that session). */
 function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args: string }> {
+  if (IS_WIN) return processes().filter((p) => p.ppid === appPid && /(^|[\\/"\s])ssh(\.exe)?"?\s/i.test(p.args) && encodedScript(p.args).includes("$g='bridge'") && encodedScript(p.args).includes(`'${helperSid}'`))
   return processes().filter((p) => p.ppid === appPid && /(^|\/)ssh\s/.test(p.args) && p.args.includes(' bridge --store ') && p.args.trimEnd().endsWith(` ${helperSid}`))
 }
 
+/** The device folder `did` in the home `home`: ~/.aicc/<did>, or on Windows <profile>\AppData\Local\aicc\<did>. */
+const deviceFolder = (home: string, did: string): string => IS_WIN ? path.join(home, 'AppData', 'Local', 'aicc', did) : path.join(home, '.aicc', did)
+
 /** The helper's processes on the machine for device `did` (they run from its folder). */
-const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(`.aicc/${did}`))
+const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(IS_WIN ? `\\aicc\\${did}\\` : `.aicc/${did}`))
 
 /** The account the password-only sshd signs in: the hosts file's, or on macOS the job's throwaway one. */
 let passwordUser = ''
@@ -178,7 +274,8 @@ let keychainControl: (Awaited<ReturnType<typeof storageOf>> & { item: ReturnType
 
 /** Whether the device folder `did` is in `user`'s home on this runner; another account's is read as that account. */
 function deviceFolderThere(user: string, did: string): boolean {
-  if (user === os.userInfo().username) return fs.existsSync(path.join(os.homedir(), '.aicc', did))
+  // Windows: the password-only port signs in the machine's own standard account, whose profile this runner's administrator reads.
+  if (IS_WIN || user === os.userInfo().username) return fs.existsSync(deviceFolder(machineHome, did))
   const r = spawnSync('sudo', ['-n', '-H', '-u', user, 'sh', '-c', 'if [ -d "$HOME/.aicc/$1" ]; then echo THERE; else echo GONE; fi', 'sh', did], { encoding: 'utf8', timeout: 30_000 })
   const said = String(r.stdout ?? '').trim()
   if (said !== 'THERE' && said !== 'GONE') throw new Error(`the device folder of ${user} could not be read: ${String(r.stderr ?? '').slice(0, 300)}`)
@@ -274,16 +371,17 @@ function seed(dir: string): void {
     terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
     gpuDefaultOnMigrated: true,
   }, null, 2))
-  const ssh = (port: number, extra: Record<string, unknown> = {}) => ({ host: hosts.host, port, username: hosts.user, remotePath: FOLDER, ...extra })
+  // On Windows the config names its remote OS (plan C12): Add offers a config only the helpers of the system it names.
+  const ssh = (port: number, extra: Record<string, unknown> = {}) => ({ host: hosts.host, port, username: hosts.user, remotePath: FOLDER, ...(IS_WIN ? { remoteOs: 'windows' } : {}), ...extra })
   const base = { workingDirectory: FOLDER, color: '#89b4fa', sessionType: 'ssh', provider: 'claude' }
   const configs: Array<Record<string, unknown>> = [
     // SSH Persistent (no `detachable`): kept by the helper until it is ended.
     { ...base, id: KEY.id, label: KEY.label, sshConfig: ssh(hosts.port) },
-    // SSH (detachable off), with a post-connect command.
-    { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: `export AICC_APP_PC=${PC_MARK}` }) },
+    // SSH (detachable off), with a post-connect command (in the machine's ssh shell's words).
+    { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() }) },
   ]
-  // Linux and macOS: a Terminal only config on the password-only sshd, its password saved by the app (below).
-  if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(need('REMOTE_APP_PASSWORD_PORT')), { username: passwordUser, detachable: false, hasPassword: true }) })
+  // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
+  if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
@@ -330,7 +428,21 @@ async function storageOf(app: ElectronApplication) {
   }), "Electron's storage")
 }
 
-/** Open the app again at the same data dir (a fresh Electron user-data dir; the app's own data is in the data dir). */
+/**
+ * Windows: the key of Electron's storage as Chromium keeps it there, in the
+ * user-data folder's Local State (`os_crypt.encrypted_key`: base64 of a
+ * prefix naming what protects it, then the protected key): that prefix,
+ * never the key.
+ */
+function localStateKey(file: string): { found: true; protectedBy: string } | { found: false; why: string } {
+  let state: { os_crypt?: { encrypted_key?: unknown } }
+  try { state = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (err) { return { found: false, why: `${path.basename(file)} did not read (${(err as Error).message.slice(0, 120)})` } }
+  const b64 = state.os_crypt?.encrypted_key
+  if (typeof b64 !== 'string' || b64 === '') return { found: false, why: 'it names no os_crypt.encrypted_key' }
+  return { found: true, protectedBy: /^[A-Za-z0-9]+/.exec(Buffer.from(b64, 'base64').subarray(0, 8).toString('latin1'))?.[0] ?? 'an unnamed prefix' }
+}
+
+/** Open the app again at the same data dir (a fresh Electron user-data dir, on Windows the one every relaunch takes; the app's own data is in the data dir). */
 async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: Page }> {
   // On Linux, Chromium's log on for its storage lines (which back end it tried, and why it gave one up).
   // On Linux and macOS the storage chosen as a user's start chooses it: Playwright's loader (its own `-r`,
@@ -338,7 +450,9 @@ async function relaunch(tag: string): Promise<{ app: ElectronApplication; page: 
   // next `-r`, takes them away (--use-mock-keychain on macOS, where it would keep the app off the Keychain).
   const keep = SAVED_PASSWORD_CASE ? ['-r', KEEP_STORE_CHOICE] : []
   const log = IS_LINUX ? ['--vmodule=key_storage*=1,libsecret*=1,os_crypt*=1'] : []
-  const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
+  // On Windows every start after the first takes one user-data folder: Electron's storage key is in its Local State (DPAPI).
+  const userData = path.join(dataDir, IS_WIN ? WIN_RELAUNCH_USER_DATA : `electron-userdata-${tag}`)
+  const app = await electron.launch({ args: [...keep, APP_PATH, ...log, `--user-data-dir=${userData}`], env: isolatedLaunchEnv(dataDir, IS_LINUX ? { ELECTRON_ENABLE_LOGGING: '1' } : {}) })
   watch(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -351,6 +465,8 @@ function hardKill(app: ElectronApplication | undefined): void {
   let pid: number | undefined
   try { pid = app?.process().pid } catch { return }
   if (!pid) return
+  // Windows has no process groups: its tree by taskkill.
+  if (IS_WIN) { spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 }); return }
   try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
 }
 
@@ -557,7 +673,8 @@ async function closeTab(page: Page, label: string, kept: boolean): Promise<void>
 
 /** Wait until no session holder of the machine `did` runs (its tabs closed); what is left, if any. */
 async function holdersGone(did: string, ms: number): Promise<string[]> {
-  const held = () => processes().filter((p) => p.args.includes(`.aicc/${did}/store`) && / hold /.test(p.args)).map((p) => p.args.replace(os.homedir(), '~').slice(0, 300))
+  const store = IS_WIN ? `\\aicc\\${did}\\store` : `.aicc/${did}/store`
+  const held = () => processes().filter((p) => p.args.includes(store) && / hold /.test(p.args)).map((p) => p.args.replace(machineHome, '~').slice(0, 300))
   const until = Date.now() + ms
   while (Date.now() < until && held().length > 0) await sleep(1000)
   return held()
@@ -568,24 +685,45 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS or Linux app machine, through the real app (#519 E1 to E7)', () => {
-  test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64 and macos-arm64 entries only: it needs their localhost sshd')
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E7)', () => {
+  test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 
   test.beforeAll(async () => {
     test.setTimeout(120_000)
-    hosts = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as Hosts
+    if (IS_WIN) {
+      // The set-up's hosts file: the standard account is the machine's, by its key here and by its password on the password-only port.
+      const win = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as WindowsHosts
+      const std = (win.accounts ?? []).find((a) => a.role === 'standard')
+      if (!std || !std.passwordFile) throw new Error('the Windows hosts file names no standard account with a key and a password')
+      hosts = { host: win.host, user: std.user, port: Number(win.port) }
+      passwordPort = String(win.passwordPort)
+      winPasswordFile = std.passwordFile
+      // Its key, for the app's own ssh (it names no key itself): this runner's ssh config, put back after the run.
+      const key = std.key.split('\\').join('/')
+      if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(std.key)}`)
+      sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
+      fs.mkdirSync(path.dirname(SSH_CONFIG), { recursive: true })
+      fs.writeFileSync(SSH_CONFIG, `# tests/e2e/remote-app-machine.spec.ts: the standard account's key, for the app's own ssh\nHost ${hosts.host}\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
+      machineHome = profileOf(std.sid)
+      FOLDER = path.join(machineHome, `aicc-app-e2e-${RUN}`)
+      winShell = readWindowsShell()
+    } else {
+      hosts = JSON.parse(fs.readFileSync(HOSTS, 'utf8')) as Hosts
+      if (SAVED_PASSWORD_CASE) passwordPort = need('REMOTE_APP_PASSWORD_PORT')
+    }
     // The machine is this runner itself, over its localhost sshd, and nothing else.
     if (hosts.host !== '127.0.0.1') throw new Error('this spec runs against the CI job\'s own sshd on 127.0.0.1 only')
     need('REMOTE_HELPER_OUT')
     note('leg', { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null, port: hosts.port })
     passwordUser = process.env.REMOTE_APP_PASSWORD_USER || hosts.user
     if (SAVED_PASSWORD_CASE) {
-      password = fs.readFileSync(need('REMOTE_APP_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
+      password = fs.readFileSync(IS_WIN ? winPasswordFile : need('REMOTE_APP_PASSWORD_FILE'), 'utf8').replace(/\r?\n$/, '')
       if (password.length < 16) throw new Error('the password file holds no password of the run')
       if (IS_LINUX) need('REMOTE_APP_SECRET_SERVICE')
       if (IS_MAC && !fs.existsSync(need('REMOTE_APP_KEYCHAIN'))) throw new Error(`the run's keychain is not there: ${KEYCHAIN}`)
     }
+    // On Windows made by this runner's administrator in the account's profile, whose access it takes on.
     fs.mkdirSync(FOLDER, { recursive: true })
     run.folderReal = fs.realpathSync(FOLDER)
     const first = await launchIsolatedApp({ seedExtra: (dir) => seed(dir) })
@@ -594,7 +732,11 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     watch(first.app)
     // The unpackaged app reads the host helpers and its own helper beside out/main (app.getAppPath()); the job puts them there.
     const appPath = await first.app.evaluate(({ app }) => app.getAppPath())
-    const placed = ['helper/target/helper-manifest/manifest.json', 'helper/target/release/aicc-helper'].map((f) => ({ f, there: fs.existsSync(path.join(appPath, f)) }))
+    const row = process.env.REMOTE_HELPER_ROW ?? ''
+    const placedFiles = IS_WIN
+      ? ['helper/target/helper-manifest/manifest.json', 'helper/target/release/aicc-helper.exe', ...['aicc-helper.exe', 'conpty/conpty.dll', 'conpty/OpenConsole.exe'].map((f) => `helper/target/helper-${row}/${f}`)]
+      : ['helper/target/helper-manifest/manifest.json', 'helper/target/release/aicc-helper']
+    const placed = placedFiles.map((f) => ({ f, there: fs.existsSync(path.join(appPath, f)) }))
     note('app', { appPath: path.relative(path.resolve(__dirname, '../..'), appPath), placed })
     for (const p of placed) expect(p.there, `the job did not put ${p.f} where the app reads it (${appPath})`).toBe(true)
     // macOS, the control: this first start keeps Playwright's --use-mock-keychain (no keep-store-choice.cjs).
@@ -616,6 +758,11 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     for (const d of [dataDir, FOLDER]) {
       try { if (d) fs.rmSync(d, { recursive: true, force: true }) } catch { /* best effort */ }
     }
+    // Windows: this runner's ssh config as it was found.
+    if (sshConfigAsFound !== undefined) {
+      if (sshConfigAsFound) fs.writeFileSync(SSH_CONFIG, sshConfigAsFound)
+      else fs.rmSync(SSH_CONFIG, { force: true })
+    }
     if (leaked) throw new Error('the password was found in a main-process line or a reading')
   })
 
@@ -623,12 +770,12 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     test.setTimeout(240_000)
     const page = pageOf()
     run.did = await addMachine(page, KEY.id, 'key')
-    expect(fs.existsSync(path.join(os.homedir(), '.aicc', run.did)), 'the helper\'s folder is not on the machine after Add').toBe(true)
+    expect(fs.existsSync(deviceFolder(machineHome, run.did)), 'the helper\'s folder is not on the machine after Add').toBe(true)
     await checkMachine(page, run.did, 'key')
     note('E1', { did: run.did.slice(0, 8), card: (await cardOf(page, run.did).innerText()).split('\n').filter((l) => l.trim()) })
   })
 
-  test('E2: a Claude Code tab starts through the session helper, kept until it is ended; its program answers, in its folder, with what the rc file exported', async () => {
+  test('E2: a Claude Code tab starts through the session helper, kept until it is ended; its program answers, in its folder, with what its login gives it (the rc file\'s export; on Windows the account\'s own variable)', async () => {
     test.setTimeout(180_000)
     const page = pageOf()
     const from = mainLines.length
@@ -643,9 +790,16 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     await type(page, id, 'hello\r')
     await shows(page, id, 'echo: hello', 'E2-echo')
     await type(page, id, 'pwd\r')
-    await shows(page, id, new RegExp(`cwd: (${escape(FOLDER)}|${escape(run.folderReal!)})$`, 'm'), 'E2-folder')
-    await type(page, id, 'env AICC_RC_MARK\r')
-    await shows(page, id, 'env AICC_RC_MARK=from-rc', 'E2-rc')
+    // A Windows path's letters in either case.
+    await shows(page, id, new RegExp(`cwd: (${escape(FOLDER)}|${escape(run.folderReal!)})$`, IS_WIN ? 'mi' : 'm'), 'E2-folder')
+    if (IS_WIN) {
+      // No rc file on a Windows machine: the account's own variable the job's accounts step set (plan C11).
+      await type(page, id, 'env ANTHROPIC_BASE_URL\r')
+      await shows(page, id, /env ANTHROPIC_BASE_URL=http:\/\/127\.0\.0\.1:\d+/, 'E2-account-variable')
+    } else {
+      await type(page, id, 'env AICC_RC_MARK\r')
+      await shows(page, id, 'env AICC_RC_MARK=from-rc', 'E2-rc')
+    }
     expect(bridgeSsh(appPid(), route.helperSid), 'no bridge ssh of this tab runs on this computer').toHaveLength(1)
   })
 
@@ -659,9 +813,11 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
     expect(route.line).toContain(`${partner}: a partner terminal through the session helper on ${hosts.user}@127.0.0.1:${hosts.port}`)
-    await sleep(1500)
-    await type(page, partner, 'echo "PARTNER:$((6*7)):$(pwd -P)"\r')
-    await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
+    await sleep(IS_WIN ? 3000 : 1500)
+    await type(page, partner, `${SAY.partner()}\r`)
+    // On Windows the folder as the shell names it (the typed line names none), its letters in either case.
+    if (IS_WIN) await shows(page, partner, new RegExp(`PARTNER:(${escape(FOLDER)}|${escape(run.folderReal!)})\\\\?$`, 'mi'), 'E6-partner')
+    else await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
     await page.locator('[data-testid="partner-toggle"]').click()
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
@@ -724,8 +880,8 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
     live = null
     // The session outlives the app on the machine: its holder still runs there.
-    const holders = processes().filter((p) => p.args.includes(` ${sid} `) && / hold /.test(p.args))
-    note('E4-holder-after-quit', holders.map((p) => p.args.replace(os.homedir(), '~').slice(0, 300)))
+    const holders = processes().filter((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `)) && / hold /.test(p.args))
+    note('E4-holder-after-quit', holders.map((p) => p.args.replace(machineHome, '~').slice(0, 300)))
     expect(holders.length, 'the kept session\'s holder is not running on the machine after the quit').toBe(1)
     const from = mainLines.length
     live = await relaunch('2')
@@ -758,17 +914,17 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
     const until = Date.now() + 30_000
     while (Date.now() < until && helperProcessesOf(did).length > 0) await sleep(500)
     const left = helperProcessesOf(did)
-    note('E7', { folder: fs.existsSync(path.join(os.homedir(), '.aicc', did)), processes: left.map((p) => p.args.replace(os.homedir(), '~').slice(0, 300)) })
-    expect(fs.existsSync(path.join(os.homedir(), '.aicc', did)), 'the helper\'s folder is still on the machine').toBe(false)
+    note('E7', { folder: fs.existsSync(deviceFolder(machineHome, did)), processes: left.map((p) => p.args.replace(machineHome, '~').slice(0, 300)) })
+    expect(fs.existsSync(deviceFolder(machineHome, did)), 'the helper\'s folder is still on the machine').toBe(false)
     expect(left, 'a helper process of the machine is still running').toEqual([])
   })
 
   if (SAVED_PASSWORD_CASE) {
-    test('a saved password (a Linux or macOS app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
+    test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
       test.setTimeout(420_000)
       let page = pageOf()
       const storage = await storageOf(live!.app)
-      const port = need('REMOTE_APP_PASSWORD_PORT')
+      const port = passwordPort
       /** What the app's storage is, in one line for the job's summary (written once the storage is known). */
       let backendLine = ''
       if (IS_LINUX) {
@@ -794,6 +950,10 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
         expect(storage.mockKeychain, "Playwright's --use-mock-keychain is still on the app's command line: keep-store-choice.cjs did not take it away").toBe(false)
         expect(storage.available, "Electron's storage says it cannot encrypt: the app found no Keychain it could use").toBe(true)
       }
+      if (IS_WIN) {
+        note('storage', storage)
+        expect(storage.available, "Electron's storage says it cannot encrypt: DPAPI was not there for the app").toBe(true)
+      }
       expect(storage.roundTrip, "Electron's storage did not read back what it wrote").toBe(true)
       const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
       expect(saved, `the app did not save the password; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
@@ -809,6 +969,15 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
       // The next start reads the password back: the app quits (no tab is open, so it asks nothing) and
       // starts again, with nothing of Electron's storage in memory, and that start signs in with it.
       await quitWithNoTabs('password-save')
+      if (IS_WIN) {
+        // The key Electron's storage encrypted the password with: in the user-data folder's Local State, as
+        // Chromium keeps it on Windows ("DPAPI" then the key protected for this account). Recorded, not judged:
+        // the next start's sign-in with the password is the proof.
+        const key = localStateKey(path.join(dataDir, WIN_RELAUNCH_USER_DATA, 'Local State'))
+        note('local-state-key', key)
+        backendLine = `DPAPI: Electron's storage key in the app's user-data folder's Local State (${key.found ? `protected by ${key.protectedBy}` : `not found: ${key.why}`}; encryption available: ${storage.available}); the next start, on the same folder, reads the password back`
+        if (OUT) fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), `${backendLine}\n`)
+      }
       live = await relaunch('3')
       page = live.page
       await sleep(2000)
@@ -827,9 +996,10 @@ test.describe('the remote preview from a macOS or Linux app machine, through the
       const route = await routeOf(id, from)
       note('password-route', route.line)
       expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${passwordUser}@127.0.0.1:${port}`)
-      await sleep(1500)
-      await type(page, id, 'echo "PW:$((6*7))"\r')
-      await shows(page, id, 'PW:42', 'password-shell')
+      await sleep(IS_WIN ? 3000 : 1500)
+      await type(page, id, `${SAY.password()}\r`)
+      // On Windows the account's name as its shell says it (the typed line names it not), its letters in either case.
+      await shows(page, id, IS_WIN ? new RegExp(`PW:${escape(passwordUser)}$`, 'mi') : 'PW:42', 'password-shell')
       await closeTab(page, PASSWORD.label, false)
       note('password-held-before-remove', await holdersGone(did, 180_000))
       await removeMachine(page, did, 'password')

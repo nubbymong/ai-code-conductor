@@ -2491,9 +2491,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
-    // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c).
-    expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC')
-    expect(spec).toContain("  if (SAVED_PASSWORD_CASE) {\n    test('a saved password (a Linux or macOS app machine)")
+    // The case runs on a Linux and a macOS app machine, and the password one start saved is read back by the next (lane L7 part 2c);
+    // from lane L7 part 2e on a Windows app machine too.
+    expect(spec).toContain('const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN\n')
+    expect(spec).toContain("  if (SAVED_PASSWORD_CASE) {\n    test('a saved password (a Linux, macOS or Windows app machine)")
     expect(spec).not.toMatch(/if \(IS_LINUX\) \{\s*test\(/)
     const quit = pwCase.indexOf("await quitWithNoTabs('password-save')")
     expect(quit).toBeGreaterThan(0)
