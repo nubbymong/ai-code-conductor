@@ -263,7 +263,10 @@ export function windowsLoadedText(script: string, spec: WindowsScriptSpec, value
   const own = valueAssignments(script, spec, values).slice(WINDOWS_FIRST_VALUES.length)
   // 2.1.3-beta.30 (lane L8 part 2): a loaded text that starts the helper
   // starts it in form 1, every row's form (C1), whatever the command's row:
-  // the text is the loader's to run, and its hash (`J`) pins one text.
+  // the text is the loader's to run, and its hash (`J`) pins one text. Its
+  // fix round (review NIT): scripts-windows.test.ts fails if a row of
+  // WINDOWS_FORMS (or WINDOWS_FORM_UNREAD) is not form 1, so a row moved to
+  // form 2 brings this line with it.
   let launches = 0
   const body = spec.body.flatMap((line) => (line === WINDOWS_LAUNCH_MARK ? windowsLaunchLines(1, launches++) : [line]))
   const text = [...(own.length > 0 ? [own.join('; ')] : []), ...body].join('\n')

@@ -765,6 +765,23 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     }
   })
 
+  // Lane L8 part 2's fix round (review NIT): a loaded text starts the helper
+  // in form 1 whatever the machine's row (windowsLoadedText: its hash `J`
+  // pins one text), which is right only while every row of the form table is
+  // form 1. A row moved to form 2 must take the loaded texts with it.
+  it('a loaded text that starts the helper does so in form 1, and every row of the form table is form 1, so no machine\'s row disagrees with it', () => {
+    const launching = loaded().filter((n) => windowsScriptLaunches(n))
+    expect(launching.length).toBeGreaterThan(0)
+    for (const n of launching) {
+      const lines = textOf(n).split('\n')
+      expect(lines.filter((l) => l === WINDOWS_FORM1_LAUNCH).length, n).toBe(windowsScriptSpec(n).body.filter((l) => l === WINDOWS_LAUNCH_MARK).length)
+      expect(lines, n).not.toContain(WINDOWS_FORM2_START)
+      expect(lines, n).not.toContain(WINDOWS_FORM2_LAUNCH)
+    }
+    for (const [shell, row] of Object.entries(WINDOWS_FORMS)) expect(row.form, `${shell}: a loaded text starts the helper in form 1 (windowsLoadedText); a form 2 row needs it in form 2`).toBe(1)
+    expect(WINDOWS_FORM_UNREAD.form).toBe(1)
+  })
+
   it('a loaded script that starts the helper checks the folders, hashes the three files and prints the hash line before its first start, and hashes them again before each start after it', () => {
     for (const n of loaded().filter((x) => windowsScriptLaunches(x))) {
       const lines = textOf(n).split('\n')
