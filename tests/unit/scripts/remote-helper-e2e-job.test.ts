@@ -2834,8 +2834,9 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     const liveHeader = joinWrappedComment(live.slice(0, live.indexOf('*/')))
     expect(liveHeader).toContain("the app's read of a saved password from the macOS Keychain is proved by that app machine check")
     expect(liveHeader).not.toMatch(/does not prove the app's read|runs with a mock keychain/)
-    // The check still hands the askpass its password itself, as its header says.
-    expect(live).toContain("if (typed || (t.host !== target.host && t.host !== 'localhost') || t.port !== target.port) return { none: true }")
+    // The check still hands the askpass its password itself, as its header says,
+    // for the unknown-key case's alias too (run 47624484088: refused, nothing observed).
+    expect(live).toContain("if (typed || (t.host !== target.host && t.host !== 'localhost' && t.host !== UNKNOWN_KEY_ALIAS) || t.port !== target.port) return { none: true }")
     expect(live).toContain('if (t.user === target.user) return { password: saved }')
     // ci.yml: no comment or summary line says the Keychain read is not proved, or that the app runs with a mock keychain.
     const workflow = read('.github/workflows/ci.yml').replace(/\n[ \t]*#[ \t]?/g, ' ')

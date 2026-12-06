@@ -264,10 +264,11 @@ beforeAll(async () => {
   broker = new AskpassBroker({
     platform: process.platform,
     program: () => path.resolve(need('REMOTE_HELPER_BIN')),
-    // The run's configs: this machine's, and one that names it `localhost` (the unknown host key case).
+    // The run's configs: this machine's, and one that names it `localhost` (the unknown host key case),
+    // or on a Windows leg its alias (run 47624484088: refused here, no password session, nothing observed).
     // On a Windows leg also the saved-password accounts' configs (plan step L7.4).
     password: (t) => {
-      if (typed || (t.host !== target.host && t.host !== 'localhost') || t.port !== target.port) return { none: true }
+      if (typed || (t.host !== target.host && t.host !== 'localhost' && t.host !== UNKNOWN_KEY_ALIAS) || t.port !== target.port) return { none: true }
       if (t.user === target.user) return { password: saved }
       const other = [...others.values()].find((o) => o.user === t.user)
       return other ? { password: other.password } : { none: true }
