@@ -31,6 +31,15 @@
  * no dispatch ran before (the `test` job does not start on one). And a
  * folder that is there but cannot be entered starts no CLI on cmd.exe and
  * the two PowerShells, and says why.
+ *
+ * Lane L7 part 2g (the orchestrator's decision of 6 Dec 2026): a config's
+ * folder takes letters of any script, digits, spaces, an apostrophe and
+ * `. _ - ~ /` (on a Windows machine `\` and a drive) only
+ * (shared/remote-names.ts remoteFolderProblem). A name of that set is the
+ * config's folder in its row; a name with what a shell acts on is the
+ * machine's own HOME (the record's, as Add and Check read it), which may hold
+ * what its account's name holds and reaches the same sinks: the quoting is
+ * the second layer, proved here for both.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -39,6 +48,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { remoteFolderProblem } from '../../../src/shared/remote-names'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -46,10 +56,19 @@ const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/b
 
 /** A name every system allows, with what each shell acts on. */
 const HOSTILE = "Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb"
+/** Lane L7 part 2g: names a config's folder may be (letters of any script, digits, spaces, an apostrophe, . _ - ~ /). */
+const TAKEN = ["Zo\u00eb O'Brien \u65e5\u672c\u8a9e", "Sean's work_1.2 ~x", '\u0645\u062c\u0644\u062f a\u0301']
 /** Names a POSIX system allows and Windows does not (a space at the end is not one: remoteCwd trims the config's folder). */
 const POSIX_ONLY = ['a "q" \\b *c ?d [e] |f <g> :h', '-dash first', ' a space first']
 /** Names Windows allows, as a Windows account's folders may be named. */
-const WINDOWS_NAMES = [HOSTILE, 'aicc sp', 'My Work', "Zo\u00eb O'Brien", "a %b% !c ^d &e (f) [g] ,h =i +j ;k 'l'"]
+const WINDOWS_NAMES = [HOSTILE, 'aicc sp', 'My Work', "Zo\u00eb O'Brien", "a %b% !c ^d &e (f) [g] ,h =i +j ;k 'l'", ...TAKEN]
+
+/** Lane L7 part 2g: where a row's name goes. A config's folder when the
+ *  door's rule takes it (`asked`, the config's folder as typed); else the
+ *  machine's own home, which may hold what its account's name holds. */
+function placeOf(name: string, asked: string, windowsHost: boolean): 'folder' | 'home' {
+  return remoteFolderProblem(asked, windowsHost) === null ? 'folder' : 'home'
+}
 
 const SHA = 'a'.repeat(64)
 const POSIX_RECORD: RemoteMachineRecord = {
@@ -89,7 +108,7 @@ beforeAll(() => {
     shim = path.join(base, 'print-cwd.cmd')
     fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${script}"\r\n`)
   }
-  for (const name of WIN ? WINDOWS_NAMES : [HOSTILE, ...POSIX_ONLY]) fs.mkdirSync(path.join(base, name))
+  for (const name of WIN ? WINDOWS_NAMES : [HOSTILE, ...POSIX_ONLY, ...TAKEN]) fs.mkdirSync(path.join(base, name))
 })
 afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
 
@@ -104,11 +123,12 @@ if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on 
   })
 
   for (const sh of SHELLS) {
-    for (const name of [HOSTILE, ...POSIX_ONLY]) {
-      it(`${sh}: ${JSON.stringify(name)} is the wrapper's argument byte for byte, and the CLI starts in it`, () => {
-        const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: sh }
-        const spec = remoteLaunchSpec(m, { program: posixNode, args: [script], env: {} }, {}, `~/${name}`, 80, 24, undefined, { command: 'true', name: 'Claude Code' })
+    for (const name of [HOSTILE, ...POSIX_ONLY, ...TAKEN]) {
+      const place = placeOf(name, `~/${name}`, false)
+      it(`${sh}: ${JSON.stringify(name)} (the ${place === 'folder' ? 'config\'s folder' : 'machine\'s home'}) is the wrapper's argument byte for byte, and the CLI starts in it`, () => {
         const folder = path.join(base, name)
+        const m: RemoteMachineRecord = { ...POSIX_RECORD, home: place === 'folder' ? base : folder, shell: sh }
+        const spec = remoteLaunchSpec(m, { program: posixNode, args: [script], env: {} }, {}, place === 'folder' ? `~/${name}` : '~', 80, 24, undefined, { command: 'true', name: 'Claude Code' })
         expect(spec.argv.slice(0, 6)).toEqual([sh, '-il', '-c', POST_CONNECT_CLI_WRAPPER, sh, folder])
         const r = spawnSync(spec.argv[0], spec.argv.slice(2), { cwd: spec.cwd, env: { HOME: base, PATH: '/usr/bin:/bin', [POST_CONNECT_ENV]: spec.env[POST_CONNECT_ENV], AICC_E2E_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
         expect(readOut(), `${r.stdout}${r.stderr}`).toBe(folder)
@@ -120,8 +140,8 @@ if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on 
 
 if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {
   /** A Windows record whose home is the test's folder, its ssh shell `outer`. */
-  const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh'): RemoteMachineRecord => ({
-    ...POSIX_RECORD, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: base, logind: undefined,
+  const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh', home = base): RemoteMachineRecord => ({
+    ...POSIX_RECORD, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home, logind: undefined,
     shell: POWERSHELL, shellIsSh: false, claudePath: process.execPath, path: '', lang: null,
     helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
     flavour: 'windows', outerShell: outer, systemRoot: SYSTEM_ROOT, jobReading: 'left', ...(outer === 'pwsh' ? { outerShellPath: PWSH } : {}),
@@ -150,13 +170,17 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
   for (const [outer, present] of shells) {
     for (const via of ['an .exe', 'a command file'] as const) {
       for (const name of WINDOWS_NAMES) {
+        // Lane L7 part 2g: the config's folder when the door takes it (by its drive path), else the machine's home.
+        const place = placeOf(name, `C:/x/${name}`, true)
         // Each row's time is above its shell's 90 s: Windows PowerShell starts slowly on a busy
         // runner (in the mutation run 47675119948 rows on plain names ran past the default 30 s).
-        it.skipIf(!present)(`${outer}, ${via}: ${JSON.stringify(name)} is where the CLI starts, byte for byte`, () => {
+        it.skipIf(!present)(`${outer}, ${via}: ${JSON.stringify(name)} (the ${place === 'folder' ? 'config\'s folder' : 'machine\'s home'}) is where the CLI starts, byte for byte`, () => {
           const cli = via === 'an .exe' ? { program: process.execPath, args: [script], env: {} } : { program: shim, args: [], env: {} }
           const folder = path.join(base, name)
           // The config names it by its drive path with forward slashes, as a user may type it.
-          const spec = remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+          const spec = place === 'folder'
+            ? remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+            : remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
           if (outer === 'cmd') {
             expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
             expect(spec.line).not.toContain(name)
@@ -170,7 +194,8 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
   }
 
   it('cmd.exe: a folder that is not there starts no CLI and says why', () => {
-    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there %PATH%'), 80, 24, undefined, { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
+    // Lane L7 part 2g: a config's folder takes no `%`; the name keeps a space and a letter outside ASCII.
+    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there Zoë'), 80, 24, undefined, { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
     const r = start(spec)
     expect(readOut()).toBe('(the CLI wrote nothing)')
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
