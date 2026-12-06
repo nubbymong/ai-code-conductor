@@ -4584,7 +4584,10 @@ jobs:
       # turns against the model stand-in, whose address is the account's own
       # variable (forwarded by the check to the stand-in's port), and a
       # Restart keeps the conversation; then fact F11, real Codex's version
-      # and first screen (on windows-arm64 readings, fact F12).
+      # and first screen (on windows-arm64 readings, fact F12); then on
+      # windows-x64 plan step L6.3 (lane L7 part 2e): real Codex through its
+      # npm shim as the space-name and non-ascii-profile accounts, its hook
+      # value a TOML multi-line literal on cmd.exe's line, its first screen.
       - name: Run the restart check on the Windows host (E9, fact F11)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -4787,7 +4790,7 @@ jobs:
           $rr = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings.json'
           if (Test-Path -LiteralPath $rr) {
             $r = Get-Content -Raw -LiteralPath $rr | ConvertFrom-Json
-            foreach ($k in @('claude-version', 'card-versions', "F11-codex-$env:REMOTE_HELPER_ROW", 'account-address-connections')) { if ($r.readings.$k) { $lines += "- $k`: $($r.readings.$k | ConvertTo-Json -Compress -Depth 6)" } }
+            foreach ($k in @('claude-version', 'card-versions', "F11-codex-$env:REMOTE_HELPER_ROW", 'L63-codex-space-name', 'L63-codex-non-ascii-profile', 'account-address-connections')) { if ($r.readings.$k) { $lines += "- $k`: $($r.readings.$k | ConvertTo-Json -Compress -Depth 6)" } }
           }
           $gh = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden.json'
           if (Test-Path -LiteralPath $gh) { $r = Get-Content -Raw -LiteralPath $gh | ConvertFrom-Json; $lines += "- F10, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }

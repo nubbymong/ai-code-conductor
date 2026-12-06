@@ -67,6 +67,11 @@
  *      is ended first and the CLI launched again (generation 3), never
  *      attached to.
  *   5. End and Remove.
+ *   6. On windows-x64 (plan step L6.3, carried by lane L7 part 2e): for the
+ *      space-name and non-ascii-profile accounts, each its own machine
+ *      Added here, real Codex started through its npm shim with its hook
+ *      value a TOML multi-line literal on cmd.exe's line: its first screen
+ *      drawn, still running; then Remove.
  *
  * What it cannot reach (each named in the job's comment): Claude Code's own
  * "Update installed" notice (auto-update is off here, and nothing is
@@ -142,7 +147,12 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  recheck's NIT), each by name: empty except in a mutation run's own
  *  commit, undone by the next. `stop-hook-git-bash-form`: in fact F10's run
  *  only, the session's Stop hook alone is written in Git Bash's one-word
- *  form, which PowerShell reads as an expression and fails. */
+ *  form, which PowerShell reads as an expression and fails. Plan step
+ *  L6.3's check (lane L7 part 2e), each for one account's run:
+ *  `hook-basic-string@<role>`: the hook entries' value written as the
+ *  TOML basic string the fix replaced (double quotes on the npm shim's
+ *  line); `toml-unreadable@<role>`: the multi-line literal left open, so
+ *  the CLI cannot read the value. */
 const MUTANTS: ReadonlySet<string> = new Set<string>([])
 note('mutants', [...MUTANTS])
 
@@ -173,6 +183,14 @@ let admin: { user: string; key: string } | undefined
 let forward: { close(): Promise<void>; connections(): number } | undefined
 const SSH_CONFIG = path.join(os.homedir(), '.ssh', 'config')
 let configAsFound: Buffer | null | undefined
+/** On a Windows leg: the hosts file's accounts (tests/live/windows-host-setup.ps1). */
+let accounts: Array<{ role: string; user: string; key: string }> = []
+/** On a Windows leg: this computer's ssh config names one account's key, for the app's own ssh. */
+function useKey(role: string, file: string): void {
+  const key = file.split('\\').join('/')
+  if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(file)}`)
+  fs.writeFileSync(SSH_CONFIG, `# tests/live/remote-restart.live.ts: the ${role} account's key, for the app's own ssh\nHost ${target.host}\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
+}
 let dropBundle: (() => void) | undefined
 /** The conversation the tab's hook events named (the package's conversationOf). */
 let conversation: string | null = null
@@ -349,6 +367,23 @@ const claudeVia: ProviderRemoteLaunch = !(GIT_HIDDEN && MUTANTS.has('stop-hook-g
   },
 }
 
+/** Plan step L6.3's launch for account `role`: Codex's own, but under a
+ *  mutation (`hook-basic-string@<role>`, `toml-unreadable@<role>`) its hook
+ *  entries' TOML value rewritten. */
+function codexVia(role: string): ProviderRemoteLaunch {
+  const basic = MUTANTS.has(`hook-basic-string@${role}`)
+  const open = MUTANTS.has(`toml-unreadable@${role}`)
+  if (!basic && !open) return codexRemoteLaunch
+  const rewrite = (a: string): string => a.replace(/command='''(.*?)''',/, (_all, c: string) => basic ? `command="${c.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}",` : `command='''${c},`)
+  return {
+    ...codexRemoteLaunch,
+    launch: (o, m, h, reads) => {
+      const l = codexRemoteLaunch.launch(o, m, h, reads)
+      return { ...l, args: l.args.map((a) => (a.startsWith('hooks.') ? rewrite(a) : a)) }
+    },
+  }
+}
+
 /** The tab, launched as the app launches an SSH Persistent one there
  *  (remoteLaunchOf: its config folder, the project folder, `resumes` and the
  *  conversation as the start after a Restart hands them), kept until it is
@@ -427,10 +462,9 @@ beforeAll(async () => {
   target = { host: String(hosts.host), user: std ? std.user : String(hosts.user), port: Number(hosts.port ?? 22) }
   if (std) {
     if (typeof hosts.ssh === 'string' && hosts.ssh) ssh = hosts.ssh
-    const key = std.key.split('\\').join('/')
-    if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(std.key)}`)
+    accounts = (hosts.accounts ?? []).flatMap((x) => typeof x.role === 'string' && typeof x.user === 'string' && typeof x.key === 'string' ? [{ role: x.role, user: x.user, key: x.key }] : [])
     configAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
-    fs.writeFileSync(SSH_CONFIG, `# tests/live/remote-restart.live.ts: the standard account's key, for the app's own ssh\nHost ${target.host}\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
+    useKey('standard', std.key)
   }
   const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
@@ -787,4 +821,89 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     note('remove', removed)
     expect(removed.ok, JSON.stringify(removed)).toBe(true)
   }, 180_000)
+
+  if (WINDOWS && !GIT_HIDDEN && LEG.row?.id === 'windows-x64') {
+    // Plan step L6.3 (lane L6's step, carried by lane L7 part 2e): real Codex
+    // started through its npm shim as an account whose profile folder holds
+    // a space (space-name) or a letter outside ASCII (non-ascii-profile),
+    // each its own machine, Added and Removed here. The helper's drive path
+    // has those runs single-quoted, so the hook entries' value is a TOML
+    // multi-line literal string: the shim's cmd.exe line carries it (before,
+    // a basic string's double quotes made the launch refused) and Codex
+    // reads it: its first screen drawn, and it still runs. Its hooks running
+    // there stays a reading: the runner has no account for Codex, so no
+    // session starts and no hook fires.
+    for (const role of ['space-name', 'non-ascii-profile'] as const) {
+      it(`L6.3. real Codex through its npm shim as ${role}: its hook value a TOML multi-line literal on cmd.exe's line, its first screen drawn`, async () => {
+        const codex = need('REMOTE_RESTART_CODEX')
+        const a = accounts.find((x) => x.role === role)
+        if (!a) throw new Error(`the Windows hosts file names no ${role} account`)
+        const reading: Record<string, unknown> = { user: a.user }
+        const id = `e2e-l63-${role}`
+        let own: RemoteMachines | undefined
+        let did: string | undefined
+        let pty: RemoteHelperPty | undefined
+        let ownInUse = 0
+        useKey(role, a.key)
+        try {
+          own = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => ownInUse, log, reviewer: () => codexRemoteReview, claudeReviewer: () => claudeRemoteReview })
+          const q = await own.prepare([{ id, label: `L6.3 ${role}`, sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: a.user, remoteOs: 'windows' } }], id)
+          if (!q.ok) throw new Error(q.message)
+          const added = await own.add(q.token)
+          reading.add = { ok: added.ok, message: added.message }
+          expect(added.ok, JSON.stringify(added)).toBe(true)
+          const rec = own.list()[0]
+          did = rec.did
+          reading.home = rec.home
+          // The case it is for: a profile folder with a space or a letter outside ASCII.
+          expect(rec.home, 'the profile folder holds a space or a letter outside ASCII').toMatch(/[^\x21-\x7e]/)
+          const m: RemoteMachineRecord = { ...rec, codex: { path: codex, version: CODEX_VERSION }, check: { ...rec.check, at: Date.now(), ok: true } }
+          const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: a.user, remotePath: '~' }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
+          if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
+          let plan: ReturnType<typeof remoteLaunchOf>
+          try {
+            plan = remoteLaunchOf(codexVia(role), m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } }, null, () => true, remoteSessionId(id), 120, 40, false)
+          } catch (err) {
+            reading.launch = (err as Error).message
+            throw err
+          }
+          reading.launch = 'made'
+          reading.hook = plan.first.args.find((x) => x.startsWith('hooks.SessionStart=')) ?? null
+          reading.line = plan.spec.line ?? null
+          // Through the npm shim: cmd.exe's exact line, the hook value on it a
+          // TOML multi-line literal, with the helper's path quoted runs inside.
+          expect(plan.spec.argv[0]).toMatch(/\\cmd\.exe$/i)
+          expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\/[^"]*'[^"]*\/aicc-helper\.exe hook''',/)
+          expect(String(plan.spec.line)).toContain(` "${String(reading.hook)}"`)
+          const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
+          ownInUse = 1
+          pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: own.installId(), runner, spec: plan.spec, plan, kind: route.kind, log })
+          let exit: number | undefined
+          pty.onData((x) => term.write(x))
+          pty.onExit((e) => { exit = e.exitCode })
+          const screen = async (): Promise<string[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term).map((l) => l.text).filter((t) => t.trim() !== '') }
+          await until('Codex\'s first screen', async () => exit !== undefined || (await screen()).length >= 3, 90_000, 500)
+          await sleep(3000)
+          reading.screen = await screen()
+          reading.exit = exit ?? null
+          expect(exit, JSON.stringify(reading)).toBeUndefined()
+          expect((reading.screen as string[]).join('\n')).toMatch(/codex|openai|sign in|api key/i)
+          await pty.end()
+          pty = undefined
+          ownInUse = 0
+          const removed = await own.remove(did)
+          did = undefined
+          reading.remove = removed
+          expect(removed.ok, JSON.stringify(removed)).toBe(true)
+        } finally {
+          note(`L63-codex-${role}`, reading)
+          await pty?.end().catch(() => undefined)
+          ownInUse = 0
+          if (own && did) await own.remove(did).catch(() => undefined)
+          const std = accounts.find((x) => x.role === 'standard')
+          if (std) useKey('standard', std.key)
+        }
+      }, 300_000)
+    }
+  }
 })
