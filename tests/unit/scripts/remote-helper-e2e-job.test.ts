@@ -1313,9 +1313,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].uses)).toMatch(/^actions\/setup-python@/)
+    // Then the session folder's real-shell rows (lane L7 part 2f's fix round, pinned below), the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -2358,7 +2360,9 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    const start = ids.indexOf('Fail the logind check when no test ran, or one did not pass') + 1
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the logind check (pinned below).
+    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 3).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
     expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
@@ -2370,7 +2374,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    const start = ids.indexOf('Fail the restart check when no test ran, or one did not pass') + 1
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the restart check (pinned below).
+    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 3).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -3294,5 +3300,48 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(back.indexOf('security delete-keychain "$K/app.keychain-db" || echo "::warning::the run\'s keychain was not deleted"')).toBeGreaterThan(back.indexOf('security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"'))
     // The upload takes neither keychain folder.
     expect(String(macStep('Upload the two programs, the manifest and the readings').with?.path)).not.toMatch(/aicc-(app-)?keychain/)
+  })
+})
+
+// Lane L7 part 2f's fix round (the independent review: item B's sh-family sink proof never ran,
+// because the `test` job does not start on a dispatch): the session folder's real-shell file on
+// every Linux and Mac entry, right after a module check and before the app check's build, then its
+// own verdict and its row in the leg's summary. The file registers each system's rows on that
+// system only, so a run on one counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac entry (lane L7 part 2f\'s fix round)', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/session-folder-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-folder-real-shell.json"'
+  const rows: Array<[string, () => Job, string, () => Entry[]]> = [
+    ['Linux', () => job, 'Fail the logind check when no test ran, or one did not pass', () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, 'Fail the restart check when no test ran, or one did not pass', () => macLegs()],
+  ]
+  for (const [name, j, after, legs] of rows) {
+    it(`runs on every ${name} entry right after "${after}", whenever the job was not cancelled, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf(after) + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
+      expect(ids[at + 1]).toBe('Fail the real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json")
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), and registers each system\'s rows on that system only', () => {
+    const file = read('tests/unit/remote-helper/session-folder-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain(String.raw`if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {`)
+    expect(file).toContain(String.raw`if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {`)
+    expect(file).not.toMatch(/describe\.skipIf/)
   })
 })
