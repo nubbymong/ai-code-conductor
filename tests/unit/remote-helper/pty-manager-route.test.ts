@@ -59,7 +59,7 @@ import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remo
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
-import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
@@ -304,7 +304,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
 // refuse, reaching the route another way) never reaches that path: node-pty is
 // not started, and the tab says why, naming the character, with the next step,
 // with the switch off, on, and before the session helper's deps are plugged in.
-describe('a folder the usual SSH path cannot take (lane L7 parts 2f and 2g)', () => {
+describe('a folder or a login name the usual SSH path cannot take (lane L7 parts 2f and 2g)', () => {
   /** A window that keeps what each tab was sent. */
   function recordingWin(): { win: never; sent: Array<[string, unknown]> } {
     const sent: Array<[string, unknown]> = []
@@ -368,6 +368,51 @@ describe('a folder the usual SSH path cannot take (lane L7 parts 2f and 2g)', ()
         forgetRemoteHelperTab('route-narrow')
         plug()
         expect(spawnSsh('route-narrow', tab), `${name}: ${tab.remotePath}`).not.toBeNull()
+      }
+    }
+  })
+
+  // Lane L7 part 2g (item G): a login name the ssh on this computer refuses on
+  // its command line (an apostrophe, a backtick, & ( ) { }) never reaches it on
+  // the usual path: the tab gives the session helper's own sentence and a step.
+  const USER_STEP = 'Next: edit the tab\'s config and name an account whose user name holds none of them, then Restart.'
+  for (const username of ["Sean O'Brien", 'a`b', 'a&b', 'a(b)', 'a{b}']) {
+    for (const [name, plug, why] of cases) {
+      it(`a login name ${JSON.stringify(username)}, ${name}: node-pty is not started, and the tab says why`, async () => {
+        const id = `route-user-${cases.findIndex((c) => c[0] === name)}`
+        forgetRemoteHelperTab(id)
+        plug()
+        const { win: w, sent } = recordingWin()
+        captured = null
+        spawnPty(w, id, { ssh: { ...SSH_TAB, username }, cols: 100, rows: 30 })
+        expect(captured, 'the usual path was not reached').toBeNull()
+        expect(ssh.calls).toHaveLength(0)
+        expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
+        await until(() => sent.some(([ch]) => ch === `pty:data:${id}`))
+        const text = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+        expect(text).toContain(`This tab cannot start: ${USER_SSH_REFUSED}. ${USER_STEP}`)
+        forgetRemoteHelperTab(id)
+      })
+    }
+  }
+
+  it('a login name the ssh refuses, before the session helper\'s deps are plugged in: the same', async () => {
+    setRemoteHelperDeps(null)
+    const { win: w, sent } = recordingWin()
+    captured = null
+    spawnPty(w, 'route-user-early', { ssh: { ...SSH_TAB, username: "Sean O'Brien" }, cols: 100, rows: 30 })
+    expect(captured).toBeNull()
+    await until(() => sent.some(([ch]) => ch === 'pty:data:route-user-early'))
+    expect(sent.filter(([ch]) => ch === 'pty:data:route-user-early').map(([, d]) => String(d)).join('')).toContain(`This tab cannot start: ${USER_SSH_REFUSED}. ${USER_STEP}`)
+    forgetRemoteHelperTab('route-user-early')
+  })
+
+  it('the control: a login name with a space, letters outside ASCII, + or $ still reaches node-pty ($ is left to ssh\'s own words)', () => {
+    for (const [name, plug] of cases) {
+      for (const username of ['aicc sp', 'Zoë', 'CORP+jdoe', 'a$b']) {
+        forgetRemoteHelperTab('route-user-ok')
+        plug()
+        expect(spawnSsh('route-user-ok', { ...SSH_TAB, username }), `${name}: ${username}`).not.toBeNull()
       }
     }
   })

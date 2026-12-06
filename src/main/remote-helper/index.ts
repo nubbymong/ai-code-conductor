@@ -83,7 +83,7 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
-import type { SshRunner, SshTarget } from './ssh-exec'
+import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
@@ -639,11 +639,22 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // keeps any other from reaching that line, whose own check throws from
   // inside a timer (#188), and says why (usualPathRefusal).
   const folderRefused = usualPathRefusal(ssh)
-  if (!d) return folderRefused ? usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows) : null
+  // Lane L7 part 2g (item G): a login name the ssh on this computer refuses
+  // on its command line stops the usual path here too, with the app's
+  // sentence, before ssh starts (usualPathUserRefusal).
+  const userRefused = usualPathUserRefusal(ssh)
+  if (!d) {
+    if (folderRefused) return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    return userRefused ? usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows) : null
+  }
   const usual = (why: string): IPty | null => {
     if (folderRefused) {
       d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
       return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    }
+    if (userRefused) {
+      d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
+      return usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows)
     }
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
     return null
@@ -1242,6 +1253,25 @@ export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'
  *  session helper takes the same folders (part 2g), so the step is the
  *  folder. */
 export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and name a folder of those characters, then Restart'
+
+/** Lane L7 part 2g (item G): why the ssh on this computer would refuse this
+ *  tab's login name on the usual SSH path, or null. That path names the
+ *  user on ssh's command line (`<user>@<host>`, one argv entry; ssh-args.ts),
+ *  where OpenSSH refuses an apostrophe, a backtick and & ( ) { } in it, and
+ *  every ssh the app may meet is taken to (ssh-exec.ts sshUserProblem, the
+ *  same sentence the session helper's path gives, USER_SSH_REFUSED). The
+ *  ssh's version is not read here, as a tab starts at once, so `$` and a
+ *  backslash, which OpenSSH refuses from 10.6 only, are left to ssh's own
+ *  words. Naming the user in a generated ssh config's User line instead,
+ *  which that check does not read, is not done in this beta (the
+ *  orchestrator's decision of 6 Dec 2026): the refusal stays clear. */
+export function usualPathUserRefusal(ssh: Pick<SSHOptions, 'username'>): string | null {
+  return typeof ssh.username === 'string' ? sshUserProblem(ssh.username, null) : null
+}
+
+/** Lane L7 part 2g (item G): the next step for a tab whose login name the
+ *  usual path's ssh refuses. */
+export const USUAL_PATH_USER_STEP = 'edit the tab\'s config and name an account whose user name holds none of them, then Restart'
 
 /** Lane L7 part 2f: a tab whose folder the usual SSH path cannot take starts
  *  nothing there and says why in the tab, as one through the helper only
