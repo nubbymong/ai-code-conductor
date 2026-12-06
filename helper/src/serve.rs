@@ -2915,10 +2915,13 @@ mod tests {
     fn hooks_is_offered_and_an_ack_of_it_allows_hook_events() {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
-        // and from 2.1.3-beta.26 one on every system `sudo` last.
+        // from 2.1.3-beta.30 one on Windows `clipboard` there instead, and
+        // from 2.1.3-beta.26 one on every system `sudo` last.
         #[cfg(target_os = "linux")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo"]);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo"]);
+        #[cfg(not(any(target_os = "linux", windows)))]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
@@ -3321,7 +3324,7 @@ mod tests {
     #[test]
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
@@ -3354,6 +3357,32 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"wayland"));
+        }
+    }
+
+    /// `clipboard` (2.1.3-beta.30; plan step L4.6, carried in lane L8 part 2)
+    /// is offered after `app`, on Windows only: a holder there puts a stored
+    /// picture on its window station's clipboard (`hostclip.rs`), and the app
+    /// takes a Windows tab's image paste only from a holder that offers it.
+    /// An ack of it is taken and allows nothing more; no helper mode acks it.
+    /// Elsewhere it is not offered, so an ack of it is refused.
+    #[test]
+    fn clipboard_is_offered_on_windows_only_and_an_ack_of_it_changes_nothing() {
+        let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"clipboard\"]}");
+        #[cfg(windows)]
+        {
+            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+            assert_eq!(HOLDER_CAPS[10], "clipboard");
+            assert_eq!(HOLDER_CAPS.len(), 12);
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(!HOLDER_CAPS.contains(&"clipboard"));
+            assert!(ack.is_err(), "an ack of a capability not offered was taken");
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&"clipboard"));
         }
     }
 
