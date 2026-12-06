@@ -335,7 +335,7 @@ function bridgeSsh(appPid: number, helperSid: string): Array<{ pid: number; args
 const deviceFolder = (home: string, did: string): string => IS_WIN ? path.join(home, 'AppData', 'Local', 'aicc', did) : path.join(home, '.aicc', did)
 
 /** The helper's processes on the machine for device `did` (they run from its folder). */
-const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(IS_WIN ? `\\aicc\\${did}/` : `.aicc/${did}\\`))
+const helperProcessesOf = (did: string) => processes().filter((p) => p.args.includes(IS_WIN ? `\\aicc\\${did}\\` : `.aicc/${did}`))
 
 /** The account the password-only sshd signs in: the hosts file's, or on macOS the job's throwaway one. */
 let passwordUser = ''
@@ -748,7 +748,7 @@ async function closeTab(page: Page, label: string, kept: boolean): Promise<void>
 
 /** The session holders of the machine `did` running on this runner: a `hold` of its store (E4 reads one live, so E7's "none left" is a read that can find one). */
 const heldOf = (did: string) => {
-  const store = IS_WIN ? `\\aicc\\${did}/store` : `.aicc/${did}\\store`
+  const store = IS_WIN ? `\\aicc\\${did}\\store` : `.aicc/${did}/store`
   return processes().filter((p) => p.args.includes(store) && / hold /.test(p.args))
 }
 
