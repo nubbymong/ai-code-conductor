@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
-  USER_BACKSLASH_REFUSED, USER_NAME_REFUSED, USER_MAX, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, userNameFits,
+  USER_BACKSLASH_REFUSED, USER_DOLLAR_REFUSED, USER_NAME_REFUSED, USER_MAX, USER_SSH_96_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
@@ -509,28 +509,33 @@ describe('ssh exec: the local ssh version', () => {
 
 // ── 2.1.3-beta.30, plan C14 and C1, step L5.7 (planning #492) ────────────────
 
-// The user names the session helper takes, for every machine: letters and
-// digits of any script, a space and one backslash inside the name. Still a
-// positive list, still never a leading dash, still one argument after -l.
+// The user names the session helper takes, for every machine. Lane L7 part
+// 2f (the owner's rule of 6 Dec 2026): any legal Windows account name, by the
+// shared rule (shared/remote-names.ts): a space inside it, an apostrophe,
+// letters outside ASCII and what else Windows allows; still never a leading
+// dash, still one argument after -l.
 describe('ssh exec: the user name rule (C14)', () => {
   const TAKEN = [
     'dev', 'a', '_svc', 'dev.ops', 'dev@corp', 'dev-01', '9to5', 'aicc-\u00e9l\u00e9ve', 'aicc sp', 'aicc-pr\u00f8f', 'CORP\\dev', 'CORP\\aicc sp',
     '\u7528\u6237', '\u03a9mega', 'Jose\u0301', '\u0905\u0928\u093f', '\u0663\u0664', 'a b c', 'a'.repeat(USER_MAX), '\u00e9'.repeat(USER_MAX), '\u{20000}'.repeat(USER_MAX),
     // A dash before a space is ssh's to take (only white space then a dash is not).
     'dev- ops',
+    // Lane L7 part 2f: what Windows allows in a user name, the owner's example first.
+    "Sean O'Brien", "aicc O'Brien", 'Space Name', 'a\u00a0b', 'a`b', 'a$b', 'a%b', 'a\u2019b', 'a\u{1F600}b', '\u0301a', '.dev', 'a!b', 'a^b', 'a&b', 'a(b)', 'a{b}', 'a#b', 'a~b',
   ]
   const REFUSED: Array<[string, unknown]> = [
     ['empty', ''], ['a leading dash', '-l'], ['an option', '-oProxyCommand=x'], ['a leading space', ' dev'], ['a trailing space', 'dev '],
     ['a leading backslash', '\\dev'], ['a trailing backslash', 'dev\\'], ['a second backslash', 'A\\B\\c'], ['a tab', 'a\tb'], ['a line end', 'a\nb'],
-    ['a no-break space', 'a\u00a0b'], ['a zero-width space', 'a\u200bb'], ['a direction mark', 'a\u202eb'], ['a NUL', 'a\u0000b'], ['a quote', "a'b"],
-    ['a double quote', 'a"b'], ['a backtick', 'a`b'], ['a quote look-alike', 'a\u2019b'], ['a semicolon', 'a;b'], ['a dollar', 'a$b'], ['a slash', 'a/b'],
-    ['a colon', 'a:b'], ['a percent', 'a%b'], ['an emoji', 'a\u{1F600}b'], ['a combining mark first', '\u0301a'], ['a dot first', '.dev'], ['an @ first', '@dev'],
+    ['a zero-width space', 'a\u200bb'], ['a direction mark', 'a\u202eb'], ['a NUL', 'a\u0000b'], ['a C1 control', 'a\u0085b'], ['a line separator', 'a\u2028b'],
+    ['a double quote', 'a"b'], ['a semicolon', 'a;b'], ['a slash', 'a/b'], ['a colon', 'a:b'], ['a bracket', 'a[b'], ['a closing bracket', 'a]b'], ['a pipe', 'a|b'],
+    ['an equals sign', 'a=b'], ['a comma', 'a,b'], ['a plus', 'a+b'], ['a star', 'a*b'], ['a question mark', 'a?b'], ['a less-than', 'a<b'], ['a greater-than', 'a>b'],
+    ['an @ first', '@dev'], ['dots alone', '...'], ['a leading no-break space', '\u00a0dev'],
     ['65 code points', 'a'.repeat(USER_MAX + 1)], ['65 code points outside the BMP', '\u{20000}'.repeat(USER_MAX + 1)], ['not a string', 42], ['null', null],
     // The review's NIT: OpenSSH (from 9.6, ssh_valid_ruser) refuses white space then a dash in a command-line user name.
     ['a dash right after a space', 'a -b'], ['a dash right after a space, behind a backslash', 'CORP\\aicc -sp'],
   ]
 
-  it('takes letters and digits of any script, combining marks, . _ @ -, and inside the name spaces and one backslash, up to 64 code points', () => {
+  it('takes any legal Windows account name: letters of any script, spaces and one backslash inside it, an apostrophe and the other characters Windows allows, up to 64 code points', () => {
     for (const user of TAKEN) {
       expect(userNameFits(user), JSON.stringify(user)).toBe(true)
       expect(targetProblem({ ...T, user }), JSON.stringify(user)).toBeNull()
@@ -543,7 +548,7 @@ describe('ssh exec: the user name rule (C14)', () => {
       expect(targetProblem({ ...T, user }), what).toBe(USER_NAME_REFUSED)
       expect(() => execArgv({ ...T, user } as never, { version: [9, 6] }, 'C'), what).toThrow(`The machine cannot be reached through the session helper: ${USER_NAME_REFUSED}.`)
     }
-    expect(USER_NAME_REFUSED).toBe('its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, never a dash right after a space, and starts with a letter, a digit or _)')
+    expect(USER_NAME_REFUSED).toBe('its user name is not one the session helper takes (a user name may hold up to 64 characters: letters of any script, digits, spaces inside it, an apostrophe and the other characters Windows allows in a user name; never a control or invisible character, white space at either end, a dash first or right after a space, more than one backslash or one at either end, @ first, a name of dots alone, or a character Windows forbids in one (" / [ ] : ; | = , + * ? < >))')
   })
 
   it('a name that is taken is one argument of its own after -l, with -- and the host after it, whatever system the app runs on', () => {
@@ -552,7 +557,8 @@ describe('ssh exec: the user name rule (C14)', () => {
       for (const platform of ['win32', 'darwin', 'linux']) {
         Object.defineProperty(process, 'platform', { value: platform, configurable: true })
         for (const user of TAKEN) {
-          const a = execArgv({ ...T, user }, { version: [9, 6] }, 'CMD')
+          // Lane L7 part 2f: an ssh before 9.6 takes every name of TAKEN (9.6 refuses some: the describe below).
+          const a = execArgv({ ...T, user }, { version: [9, 5] }, 'CMD')
           expect(a.slice(-7), `${platform} ${user}`).toEqual(['-p', '2222', '-l', user, '--', 'rocky.lan', 'CMD'])
           expect(a.indexOf(user), `${platform} ${user}`).toBe(a.indexOf('-l') + 1)
           expect(a.filter((x) => x === user), `${platform} ${user}`).toHaveLength(1)
@@ -708,5 +714,40 @@ describe('ssh exec: a backslash in a user name and the ssh on this computer', ()
     // A name with no backslash is untouched by 10.6.
     expect(execArgv({ ...T, user: 'dev@corp' }, { version: [10, 6] }, 'C')).toContain('dev@corp')
     expect(USER_BACKSLASH_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too')
+  })
+})
+
+// Lane L7 part 2f: OpenSSH from 9.6 refuses a user name named on its command
+// line that holds ' ` & ( ) { } (ssh.c valid_ruser: "remote username contains
+// invalid characters"), and from 10.6 a $ too. The shared rule takes those
+// (Windows allows them), so the app says why, by the version, before ssh
+// starts; an ssh before 9.6 (the one Windows ships, 9.5) takes the name as one
+// argument after -l.
+describe('ssh exec: an apostrophe and the other characters OpenSSH 9.6 refuses, and the ssh on this computer', () => {
+  it('each is one argument after -l before 9.6, and refused in the app\'s words, before anything starts, from 9.6', () => {
+    for (const user of ["Sean O'Brien", 'a`b', 'a&b', 'a(b', 'a)b', 'a{b', 'a}b', "CORP\\Sean O'Brien"]) {
+      expect(userNameFits(user), user).toBe(true)
+      for (const version of [[9, 5], [8, 9], null] as Array<[number, number] | null>) {
+        expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBeNull()
+        expect(execArgv({ ...T, user }, { version }, 'C').slice(-5), `${user} ${String(version)}`).toEqual(['-l', user, '--', 'rocky.lan', 'C'])
+      }
+      for (const version of [[9, 6], [9, 9], [10, 5]] as Array<[number, number]>) {
+        expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBe(USER_SSH_96_REFUSED)
+        expect(() => execArgv({ ...T, user }, { version }, 'C'), `${user} ${String(version)}`).toThrow(`The machine cannot be reached through the session helper: ${USER_SSH_96_REFUSED}.`)
+      }
+    }
+    // A space, a letter outside ASCII, ! ^ % # ~: every version takes them.
+    for (const user of ['Space Name', 'aicc-\u00e9l\u00e9ve', 'a!b', 'a^b', 'a%b', 'a#b', 'a~b']) {
+      for (const version of [[9, 5], [9, 6], [10, 6], [11, 0]] as Array<[number, number]>) expect(sshUserProblem(user, version), `${user} ${String(version)}`).toBeNull()
+    }
+    expect(USER_SSH_96_REFUSED).toBe('the ssh on this computer (OpenSSH 9.6 or later) refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named to it, so this account cannot be reached through it; an ssh before 9.6 can reach it')
+  })
+
+  it('a $ is taken before 10.6 and refused from 10.6, in the app\'s words', () => {
+    expect(sshUserProblem('a$b', [10, 5])).toBeNull()
+    expect(execArgv({ ...T, user: 'a$b' }, { version: [9, 6] }, 'C').slice(-5)).toEqual(['-l', 'a$b', '--', 'rocky.lan', 'C'])
+    expect(sshUserProblem('a$b', [10, 6])).toBe(USER_DOLLAR_REFUSED)
+    expect(sshUserProblem('a$b', null)).toBeNull()
+    expect(USER_DOLLAR_REFUSED).toBe('the ssh on this computer (OpenSSH 10.6 or later) refuses a $ in a user name, so this account cannot be reached through it; an ssh before 10.6 can reach it')
   })
 })

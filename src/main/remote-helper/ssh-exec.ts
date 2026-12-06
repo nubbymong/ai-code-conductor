@@ -66,6 +66,7 @@ import type { ScriptName } from './scripts'
 import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
+import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -80,39 +81,39 @@ export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
 /**
  * The user names the session helper takes (2.1.3-beta.30, plan C14, step
  * L5.7; planning #492), for every machine: the rule runs before the system is
- * known. Windows account names often hold a letter outside ASCII or a space,
- * and a domain account is written `DOMAIN\user`. Still a positive list:
+ * known. Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+ * account name works end to end) made it the shared rule
+ * (shared/remote-names.ts remoteUserNameProblem), which the spawn's IPC door
+ * and the old path's argv builder ask too: a NEGATIVE list, what Windows
+ * forbids in a user name and what no name needs:
  *   - 1 to USER_MAX characters, counted as code points;
- *   - the first a letter or decimal digit of any script, or `_`, so never a
- *     dash;
- *   - the others letters, decimal digits and combining marks of any script,
- *     `. _ @ -`, a space, and at most one `\`;
- *   - a space or `\` never first or last;
- *   - a dash never right after a space: OpenSSH from 9.6 refuses a user name
- *     given on its command line with white space then `-` ("remote username
- *     contains invalid characters"), so such a name is refused here, in the
- *     app's words, before ssh starts.
- * Nothing else: no control or format character, no other white space, no
- * quote, no other punctuation. OpenSSH from 10.6 refuses `\` (and `$`) in a
- * user name on its command line as well, so with such an ssh a domain
- * account signs in by the `user@domain` form, which this rule takes; the
- * backslash stays in the rule for the older clients (plan C14). The name
- * stays one argument of ssh's after `-l`, with `--` before the host
- * (execArgv; askpass.ts's `ssh -G`), ssh starts with no shell, and the name
- * is never part of a command sent to a host nor a value of a script. The old
- * SSH path keeps its own gates.
+ *   - never a control, format (invisible, direction) or line separator
+ *     character, nor white space at either end;
+ *   - never a dash first (ssh reads it as an option), nor right after white
+ *     space: OpenSSH from 9.6 refuses a user name given on its command line
+ *     with white space then `-` ("remote username contains invalid
+ *     characters"), so such a name is refused here, in the app's words;
+ *   - never what Windows forbids in a user name (" / [ ] : ; | = , + * ? < >),
+ *     but `\` once inside it (DOMAIN\user) and `@` not first (user@domain);
+ *   - never a name of dots alone.
+ * So a space inside it, an apostrophe (Sean O'Brien), letters outside ASCII
+ * and the other characters Windows allows are taken. OpenSSH from 9.6 refuses
+ * some of those on its command line in its own words (sshUserProblem says
+ * which, by the version, before ssh starts). The name stays one argument of
+ * ssh's after `-l`, with `--` before the host (execArgv; askpass.ts's `ssh
+ * -G`), ssh starts with no shell, and the name is never part of a command
+ * sent to a host nor a value of a script.
  */
-export const USER_RE = /^[\p{L}\p{Nd}_](?:[\p{L}\p{Nd}\p{M}._@ \\-]*[\p{L}\p{Nd}\p{M}._@-])?$/u
 /** The most code points a user name may hold. */
-export const USER_MAX = 64
+export const USER_MAX = REMOTE_USER_MAX
 
-/** Whether `user` is a user name the session helper takes (USER_RE). */
+/** Whether `user` is a user name the session helper takes (the shared rule). */
 export function userNameFits(user: unknown): user is string {
-  return typeof user === 'string' && USER_RE.test(user) && [...user].length <= USER_MAX && user.split('\\').length <= 2 && !user.includes(' -')
+  return remoteUserNameProblem(user) === null
 }
 
-/** targetProblem's words for a user name outside USER_RE: what a name may hold. */
-export const USER_NAME_REFUSED = 'its user name is not one the session helper takes (it may hold 1 to 64 letters or digits of any script, combining marks and . _ @ -, with spaces or one backslash inside it, never a dash right after a space, and starts with a letter, a digit or _)'
+/** targetProblem's words for a user name the shared rule refuses: what a name may hold. */
+export const USER_NAME_REFUSED = `its user name is not one the session helper takes (${REMOTE_USER_RULE})`
 
 /** Why this target cannot be handed to ssh, or null when it can. */
 export function targetProblem(t: { host?: unknown; port?: unknown; user?: unknown }): string | null {
@@ -135,14 +136,33 @@ const atLeast = (v: [number, number] | null, major: number, minor: number): bool
 /** 2.1.3-beta.30 (plan C14; part 1's recheck, MINOR): OpenSSH from 10.6
  *  refuses a backslash in a user name given on its command line, in its own
  *  words, which read as the machine's. The app says why before ssh starts;
- *  the user@domain form, which USER_RE takes too, signs in. */
+ *  the user@domain form, which the shared user name rule takes too, signs in. */
 export const USER_BACKSLASH_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too'
+
+/** Lane L7 part 2f: the characters the shared rule takes that OpenSSH from
+ *  9.6 refuses in a user name given on its command line (`-l`, `user@host`,
+ *  `-o User=`: ssh.c valid_ruser, "remote username contains invalid
+ *  characters"); `" ; < > |` it refuses too, and the shared rule already
+ *  does. A user name from ssh's own config file, not expanded, is not read
+ *  by that check, but the app names the user on the command line. */
+const SSH_96_USER_REFUSED_RE = /['`&(){}]/
+
+/** Lane L7 part 2f: what the app says before such an ssh would refuse. */
+export const USER_SSH_96_REFUSED = 'the ssh on this computer (OpenSSH 9.6 or later) refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named to it, so this account cannot be reached through it; an ssh before 9.6 can reach it'
+
+/** Lane L7 part 2f: OpenSSH from 10.6 refuses `$` in a user name on its
+ *  command line too (the C14 note with the backslash). */
+export const USER_DOLLAR_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a $ in a user name, so this account cannot be reached through it; an ssh before 10.6 can reach it'
 
 /** Why the ssh on this computer (its `major.minor`, or null where `ssh -V`
  *  gave none) cannot take this target's user name, or null when it can. A
- *  version that did not read is not taken as 10.6: ssh says its own words. */
+ *  version that did not read is not taken as 9.6 or 10.6: ssh says its own
+ *  words. */
 export function sshUserProblem(user: string, version: [number, number] | null): string | null {
-  return atLeast(version, 10, 6) && user.includes('\\') ? USER_BACKSLASH_REFUSED : null
+  if (atLeast(version, 10, 6) && user.includes('\\')) return USER_BACKSLASH_REFUSED
+  if (atLeast(version, 10, 6) && user.includes('$')) return USER_DOLLAR_REFUSED
+  if (atLeast(version, 9, 6) && SSH_96_USER_REFUSED_RE.test(user)) return USER_SSH_96_REFUSED
+  return null
 }
 
 /** One fixed option and the ssh version that brought it. */

@@ -1,6 +1,7 @@
 // argv builder for spawning `ssh`/`ssh.exe` for an SSH-backed session. Kept in
 // its own module with no electron/node-pty imports so the exact flag list is
 // unit-testable without loading pty-manager's native dependencies.
+import { remoteUserNameProblem } from '../shared/remote-names'
 
 /** Connection target — the subset of SshConfig the argv needs. */
 export interface SshArgsTarget {
@@ -26,10 +27,26 @@ export interface SshArgsTarget {
  * schema cannot rebuild the primitive. Reject a leading `-` and any whitespace;
  * an internal `-` (real hostnames, usernames) is fine, so this is a targeted gate
  * for the argv context, not the full shell-safe allowlist `remotePath` needs.
+ *
+ * 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
+ * Windows account name works): the USER NAME takes the shared rule instead
+ * (shared/remote-names.ts remoteUserNameProblem, which the IPC door asks too):
+ * a space inside it, an apostrophe and letters outside ASCII are taken; a
+ * leading `-`, white space at either end, a control or invisible character and
+ * what Windows forbids in a user name are still refused. The destination stays
+ * ONE argv entry (`${username}@${host}`; ssh splits it at its last `@`), and no
+ * shell reads it: node-pty and libuv quote an entry with a space for the
+ * Windows command line, and ssh.exe reads it back whole. The host keeps this
+ * gate.
  */
 const SAFE_SSH_FIELD_RE = /^[^-\s]\S*$/
 
 function assertSafeSshField(name: 'username' | 'host', value: string): void {
+  if (name === 'username') {
+    const problem = remoteUserNameProblem(value)
+    if (problem) throw new Error(`Refusing to build SSH args: the username is refused: ${problem}.`)
+    return
+  }
   if (!SAFE_SSH_FIELD_RE.test(value)) {
     throw new Error(
       `Refusing to build SSH args: ${name} must not be empty, begin with "-", or contain whitespace.`,

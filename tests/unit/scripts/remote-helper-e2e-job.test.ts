@@ -11,6 +11,7 @@ import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
 import { userNameFits } from '../../../src/main/remote-helper/ssh-exec'
+import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -2848,20 +2849,30 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).not.toContain("the npm Electron's key, in a\n * user-data folder of the run's")
   })
 
-  // TRIPWIRE (lane L7 part 2e's product findings 1 and 2, left to lane L6 and the orchestrator): the
-  // spawn's IPC door still refuses what the Windows spec works around. This row is red the day the door
-  // takes them, and says what to do then; it is not a requirement that the door refuse them.
-  it('TRIPWIRE: the spawn door still refuses a Windows drive path as a config\'s folder and a space in a user name, the two findings the spec works around (red means the door was widened: see the message)', () => {
+  // TRIPWIRE (lane L7 part 2e's product finding 1, left to lane L6 and the orchestrator): the spawn's
+  // IPC door still refuses a drive path as a config's folder, which the Windows spec works around. This
+  // row is red the day the door takes it, and says what to do then; it is not a requirement that the
+  // door refuse it.
+  it('TRIPWIRE: the spawn door still refuses a Windows drive path as a config\'s folder, the finding the spec works around (red means the door was widened: see the message)', () => {
     const door = read('src/main/ipc/pty-handlers.ts')
     const folder = /remotePath: z\.string\(\)\.min\(1\)\.regex\(\/(.+)\/, 'remote path has invalid characters'\)/.exec(door)?.[1]
     expect(folder).toBeDefined()
     expect(new RegExp(folder!).test('C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab'), 'WHEN RED: the door takes a drive path (finding 1 is fixed): name the Windows folder by its drive path in the spec\'s remoteFolder() and drop this half').toBe(false)
-    const field = /const sshFieldRe = \/(.+)\/\n/.exec(door)?.[1]
-    expect(field).toBeDefined()
-    expect(door).toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
-    expect(new RegExp(field!).test('aicc sp'), 'WHEN RED: the door takes a space in a user name (finding 2 is fixed): the space-name machines can open tabs through the app; drop this half and the fragment\'s finding 2').toBe(false)
-    // The session helper's own rule takes that name: the door is the one place that refuses it (plan section 9 item 15).
-    expect(userNameFits('aicc sp'), 'WHEN RED: the session helper no longer takes a space in a user name: the plan section 12 hold rule is then what keeps it out, with its sentence').toBe(true)
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026, and the orchestrator's decision on part 2e's
+  // finding 2: widen the door): the user names the Windows legs make, a space and an apostrophe among
+  // them, are taken by the spawn's door (the REAL schema) and by the session helper's rule, one rule.
+  it('the spawn door and the session helper take the user names of the Windows legs\' accounts, a space and an apostrophe among them (lane L7 part 2f)', () => {
+    const door = read('src/main/ipc/pty-handlers.ts')
+    expect(door).toContain('const problem = remoteUserNameProblem(u)')
+    expect(door).toContain("if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })")
+    expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
+    for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof']) {
+      const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: name, remotePath: '~' } })
+      expect(parsed.success, `the door refuses ${JSON.stringify(name)}`).toBe(true)
+      expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
+    }
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {

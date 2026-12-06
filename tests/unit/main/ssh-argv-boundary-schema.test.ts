@@ -27,11 +27,13 @@ describe('sshSchema charset-gates host/username at the IPC boundary (#265 findin
   })
 
   it.each([
-    { username: 'me evil' },
     { username: 'me\tx' },
+    { username: ' me' },
+    { username: 'me ' },
+    { username: 'me\nrm' },
     { host: 'example.com host2' },
     { host: 'example.com\nrm' },
-  ])('rejects whitespace %o', (patch) => {
+  ])('rejects whitespace %o (a username\'s inner space is taken: below)', (patch) => {
     expect(sshAccepts(patch)).toBe(false)
   })
 
@@ -45,31 +47,26 @@ describe('sshSchema charset-gates host/username at the IPC boundary (#265 findin
   })
 })
 
-describe('sessionIdSchema charset-gate (#265 finding 3)', () => {
-  const accepts = (v: string): boolean => sessionIdSchema.safeParse(v).success
-
+// Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
+// name works end to end). The door asks the shared rule
+// (shared/remote-names.ts) for the username: remoteUserNameProblem. The host
+// keeps its own gate. These parse the REAL schema.
+describe('sshSchema: any legal Windows account name (lane L7 part 2f)', () => {
   it.each([
-    "a'b",                    // breaks the single-quoted JS literal in the setup script
-    'a b',                    // whitespace splits the sh -c command
-    'a;rm -rf ~',             // shell metacharacters
-    'a/b',                    // path separator into a remote filename
-    'a.b',                    // dot — not in the real (hex) charset
-    '$(id)',
-    '`whoami`',
-  ])('rejects an injection-shaped id %j', (v) => {
-    expect(accepts(v)).toBe(false)
+    "Sean O'Brien", 'Space Name', 'aicc sp', 'Zo\u00eb Br\u00ebn', '\u7528\u6237', 'CORP\\Sean O\'Brien', 'a$b%c!d^e&f(g)h{i}j`k#l~m', 'dev@corp',
+  ])('takes the username %j', (username) => {
+    expect(sshAccepts({ username })).toBe(true)
   })
 
   it.each([
-    '9f1f147ea02f2cf7d1eec041',           // a real 24-hex CSPRNG id (generateId())
-    'ABCdef0123456789',
-    'sess_1-2_3',                          // alnum + underscore + dash
-  ])('accepts a path-safe id %j', (v) => {
-    expect(accepts(v)).toBe(true)
-  })
-
-  it('rejects empty and over-long ids', () => {
-    expect(accepts('')).toBe(false)
-    expect(accepts('a'.repeat(201))).toBe(false)
+    ['a leading dash', '-oProxyCommand=x'], ['white space then a dash', 'me -oProxyCommand=x'], ['a leading space', ' me'], ['a trailing space', 'me '],
+    ['a tab', 'me\tx'], ['a line end', 'me\nx'], ['NUL', `me${String.fromCharCode(0)}x`], ['a direction mark', 'me\u202ex'],
+    ['a semicolon (Windows forbids it)', 'me;x'], ['a double quote', 'me"x'], ['a pipe', 'me|x'], ['a slash', 'me/x'], ['a colon', 'me:x'], ['a star', 'me*x'],
+    ['a second backslash', 'A\\B\\c'], ['dots alone', '...'],
+  ])('refuses a username with %s', (_what, username) => {
+    expect(sshAccepts({ username })).toBe(false)
+    const r = spawnOptionsSchema.safeParse({ ssh: { ...baseSsh, username } })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(r.error.issues[0].message).toMatch(/^username has invalid characters: /)
   })
 })

@@ -34,6 +34,7 @@ import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
+import { remoteUserNameProblem } from '../../shared/remote-names'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -91,15 +92,26 @@ interface RendererSSHOptions {
 // host/username are fused into `${username}@${host}` and handed to ssh as
 // argv[0]. ssh parses any argv entry beginning with `-` as an OPTION, so a
 // leading dash (e.g. `-oProxyCommand=...`) is an argument-injection primitive.
-// Charset-gate both here — reject a leading `-` and any whitespace — matching
-// the remotePath precedent from #188; the ssh-args builder re-asserts the same
-// as a sink-side backstop (#265). `[^-\s]` first char excludes a leading dash
-// and whitespace; `\S*` keeps IPv6 (`[::1]`), internal `-`, and `DOMAIN\user`.
+// The host is charset-gated here -- no leading `-`, no whitespace -- and the
+// ssh-args builder re-asserts the same as a sink-side backstop (#265).
+// `[^-\s]` first char excludes a leading dash and whitespace; `\S*` keeps
+// IPv6 (`[::1]`) and internal `-`.
+//
+// 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any legal
+// Windows account name and folder works): the user name takes the shared
+// rule (shared/remote-names.ts remoteUserNameProblem), which every other gate
+// asks too: a space inside it, an apostrophe and letters outside ASCII are
+// taken; a leading dash, white space at either end, a control or invisible
+// character and what Windows forbids in a user name are still refused. It
+// stays one argv entry wherever it goes (ssh-args.ts, remote-helper/ssh-exec.ts).
 const sshFieldRe = /^[^-\s]\S*$/
 const sshSchema = z.object({
   host: z.string().min(1).regex(sshFieldRe, 'host has invalid characters'),
   port: z.number().int().min(1).max(65535),
-  username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters'),
+  username: z.string().min(1).superRefine((u, ctx) => {
+    const problem = remoteUserNameProblem(u)
+    if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })
+  }),
   // Charset-gated at the IPC boundary (mirrors ssh-shim SAFE_REMOTE_PATH_RE):
   // the remote path is interpolated into the remote setup command, and the
   // shim's own assertSafeRemotePath throws from inside a setTimeout — which the
