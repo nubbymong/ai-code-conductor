@@ -69,7 +69,8 @@ describe('setup script plumbing', () => {
 
   it('Windows statusLine command carries the sidecar PATH as argv[3], not the URL', () => {
     const script = generateWindowsRemoteSetupScript('abc123', { remoteMcpPort: 45111, includeConductorMcp: true }, 'nonceA1')
-    expect(script).toContain(`+' '+JSON.stringify(urlPath)`)
+    // Lane L7 part 2g's fix round: the path is made a word at runtime (`stUrl`, JSON.stringify'd unless it holds what a shell acts on).
+    expect(script).toContain(`+' '+stUrl`)
     expect(script).toContain(`fs.writeFileSync(urlPath,"http://127.0.0.1:45111/status?cccSessionId=abc123&token=`)
     expect(script).not.toContain(`' abc123 "http://`)
   })

@@ -259,7 +259,8 @@ if (POSIX) describe('the usual SSH path\'s lines on the real sh family (lane L7 
   const statusCommand = new Function('tmuxPath', 'urlPath', 'shimPath', `${SETUP_SHELL_WORD_JS};return ${posixStatusLineCommandJs('s1', true)}`) as (t: string, u: string, s: string) => string
 
   for (const sh of SHELLS) {
-    for (const name of [HOSTILE, ...POSIX_ONLY, ...TAKEN]) {
+    // The fix round: a plain home is the bytes the command always had, bare; the others are one quoted word.
+    for (const name of ['plain_home-1.2', HOSTILE, ...POSIX_ONLY, ...TAKEN]) {
       it(`${sh}: the status line command under a home named ${JSON.stringify(name)} gives node the shim's path byte for byte`, () => {
         const home = path.join(base, name)
         const shim = path.join(home, '.claude', 'conductor-ssh-statusline.js')

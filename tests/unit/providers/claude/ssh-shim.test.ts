@@ -951,7 +951,7 @@ describe('generateWindowsRemoteSetupScript (item 3)', () => {
     // Mutation to prove this can fail: interpolate `statusUrl` back into argv.
     const script = generateWindowsRemoteSetupScript('winsid', { includeStatusLine: true }, NONCE)
     expect(script).toContain(
-      `command:'node '+JSON.stringify(shimPath)+' winsid'+' '+JSON.stringify(urlPath)`,
+      `command:'node '+stShim+' winsid'+' '+stUrl`,
     )
     // The URL (and its token) is written to the sidecar, not the command.
     expect(script).toContain(`fs.writeFileSync(urlPath,"http://127.0.0.1:19333/status?cccSessionId=winsid&token=tok-winsid",{flag:'wx'})`)
@@ -963,8 +963,8 @@ describe('generateWindowsRemoteSetupScript (item 3)', () => {
   })
   it('argv carries only the sid when the conductor MCP is off (no tunnel ⇒ CONOUT$ ladder)', () => {
     const script = generateWindowsRemoteSetupScript('winsid', { includeStatusLine: true, includeConductorMcp: false }, NONCE)
-    // `node "<shimPath>" <safeSid>` — shimPath JSON.stringify'd at runtime.
-    expect(script).toContain(`command:'node '+JSON.stringify(shimPath)+' winsid'`)
+    // `node <shimPath> <safeSid>` — shimPath made a word of the command at runtime (stW).
+    expect(script).toContain(`command:'node '+stShim+' winsid'`)
     expect(script).not.toContain('/status?')
   })
   it('rejects a bad nonce (charset guard, fail-closed like the POSIX generator)', () => {
