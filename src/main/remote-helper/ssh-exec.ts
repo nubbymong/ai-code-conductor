@@ -97,9 +97,9 @@ export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
  *     but `\` once inside it (DOMAIN\user) and `@` not first (user@domain);
  *   - never a name of dots alone.
  * So a space inside it, an apostrophe (Sean O'Brien), letters outside ASCII
- * and the other characters Windows allows are taken. OpenSSH from 9.6 refuses
- * some of those on its command line in its own words (sshUserProblem says
- * which, by the version, before ssh starts). The name stays one argument of
+ * and the other characters Windows allows are taken by the rule. The ssh on
+ * this computer refuses some of those on its command line in its own words
+ * (sshUserProblem says which, before ssh starts). The name stays one argument of
  * ssh's after `-l`, with `--` before the host (execArgv; askpass.ts's `ssh
  * -G`), ssh starts with no shell, and the name is never part of a command
  * sent to a host nor a value of a script.
@@ -139,29 +139,34 @@ const atLeast = (v: [number, number] | null, major: number, minor: number): bool
  *  the user@domain form, which the shared user name rule takes too, signs in. */
 export const USER_BACKSLASH_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a backslash in a user name; use the user@domain form (for example dev@CORP), which the session helper takes too'
 
-/** Lane L7 part 2f: the characters the shared rule takes that OpenSSH from
- *  9.6 refuses in a user name given on its command line (`-l`, `user@host`,
+/** Lane L7 part 2f: the characters the shared rule takes that OpenSSH
+ *  refuses in a user name given on its command line (`-l`, `user@host`,
  *  `-o User=`: ssh.c valid_ruser, "remote username contains invalid
  *  characters"); `" ; < > |` it refuses too, and the shared rule already
- *  does. A user name from ssh's own config file, not expanded, is not read
- *  by that check, but the app names the user on the command line. */
-const SSH_96_USER_REFUSED_RE = /['`&(){}]/
+ *  does. OpenSSH 9.6 brought the check, and builds before 9.6 carry it too:
+ *  the 9.5p2 Windows ships refuses an apostrophe so (read on Windows 11 with
+ *  `ssh -G -l`, no connection), as do the distributions' patched ones. So it
+ *  is not read by the version: every ssh is taken to refuse them. A user name
+ *  from ssh's own config file is not read by that check, but the app names
+ *  the user on the command line. */
+const SSH_USER_REFUSED_RE = /['`&(){}]/
 
 /** Lane L7 part 2f: what the app says before such an ssh would refuse. */
-export const USER_SSH_96_REFUSED = 'the ssh on this computer (OpenSSH 9.6 or later) refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named to it, so this account cannot be reached through it; an ssh before 9.6 can reach it'
+export const USER_SSH_REFUSED = 'the ssh on this computer refuses a user name that holds an apostrophe, a backtick, & ( ) { or } when it is named on its command line, as the app names it (OpenSSH 9.6 and later, and the earlier builds with the same fix, the 9.5p2 Windows ships among them), so this account cannot be reached through it yet'
 
 /** Lane L7 part 2f: OpenSSH from 10.6 refuses `$` in a user name on its
  *  command line too (the C14 note with the backslash). */
 export const USER_DOLLAR_REFUSED = 'the ssh on this computer (OpenSSH 10.6 or later) refuses a $ in a user name, so this account cannot be reached through it; an ssh before 10.6 can reach it'
 
 /** Why the ssh on this computer (its `major.minor`, or null where `ssh -V`
- *  gave none) cannot take this target's user name, or null when it can. A
- *  version that did not read is not taken as 9.6 or 10.6: ssh says its own
- *  words. */
+ *  gave none) cannot take this target's user name, or null when it can. The
+ *  characters of SSH_USER_REFUSED_RE whatever the version; a backslash and a
+ *  `$` from 10.6, where a version that did not read is not taken as 10.6:
+ *  ssh says its own words then. */
 export function sshUserProblem(user: string, version: [number, number] | null): string | null {
   if (atLeast(version, 10, 6) && user.includes('\\')) return USER_BACKSLASH_REFUSED
   if (atLeast(version, 10, 6) && user.includes('$')) return USER_DOLLAR_REFUSED
-  if (atLeast(version, 9, 6) && SSH_96_USER_REFUSED_RE.test(user)) return USER_SSH_96_REFUSED
+  if (SSH_USER_REFUSED_RE.test(user)) return USER_SSH_REFUSED
   return null
 }
 
