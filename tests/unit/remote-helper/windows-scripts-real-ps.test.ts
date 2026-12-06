@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts the real powershell.exe, git.exe and fsutil.exe, and makes folders in the account's local application data and profile folders. [CI] Windows legs only -- never run on the owner's machine.
+// HOST QUARANTINE: starts the real powershell.exe, git.exe and fsutil.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
 /**
  * Lane L8 part 1's fix round (review MINOR 3): the Windows table's scripts
  * that this lane wrote or changed (`files`, `cliread`, and the loaded `reads`
@@ -10,10 +10,13 @@
  * every pull request labelled ci-run); skipped everywhere else.
  *
  * The device folder is a throwaway one, `aicc\<random device id>\` in the
- * account's local application data folder (where every script finds it),
- * removed at the end with everything the scripts made in it. The project
- * folders are under the temporary folder; a home read reads a throwaway
- * folder in the profile folder. The helper of `cliread` is a copy of this
+ * local application data folder every script finds (under the test's own
+ * home, which tests/helpers/home-isolation.ts points the home variables
+ * at), removed at the end with everything the scripts made in it. The
+ * project folders are under the temporary folder. The profile folder is the
+ * real one (.NET reads it from the logon, not the variables), so this test
+ * writes nothing there: a home read reads only what is there anyway (its
+ * AppData folder, which is not a file). The helper of `cliread` is a copy of this
  * Node (its three files' launch hash the one the script is given), which
  * runs a small script in place of the run mode and says what it was given.
  */
@@ -93,8 +96,9 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
   let A = ''
   let madeB = false
   let root = ''
-  let homeDir = ''
-  let homeName = ''
+  /** The real profile folder, read only (the scripts' `$h`). */
+  let PROFILE = ''
+  const homeName = `.aicc-ps-${randomBytes(6).toString('hex')}`
   /** No run's own folder (cli-<N>, rv-<N>) is left in the device folder. */
   const noRunFolders = (): string[] => fs.readdirSync(A).filter((n) => /^(cli|rv)-/.test(n))
 
@@ -108,13 +112,11 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
     fs.writeFileSync(path.join(A, 'owner'), `aicc-owner 1 ${DID} ${INSTALL}`)
     root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-ps-')))
     fs.writeFileSync(path.join(root, 'package.json'), '{"type":"commonjs"}\n')
-    homeName = `.aicc-ps-${randomBytes(6).toString('hex')}`
-    homeDir = path.join(profile, homeName)
-    write(path.join(homeDir, 'settings.json'), '{"home":true}\n')
+    PROFILE = profile
   })
 
   afterAll(() => {
-    for (const p of [A, root, homeDir]) if (p) fs.rmSync(p, { recursive: true, force: true })
+    for (const p of [A, root]) if (p) fs.rmSync(p, { recursive: true, force: true })
     if (madeB && B && fs.existsSync(B) && fs.readdirSync(B).length === 0) fs.rmdirSync(B)
   })
 
@@ -225,12 +227,12 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       git(repo, 'init', '-q')
     })
 
-    it('reads the home, cwd and checkout files the sh table reads; one through a junction or not a file is skipped with why; one not there says nothing', async () => {
+    it('reads the cwd and checkout files the sh table reads; one through a junction or not a file is skipped with why (a home one too); one not there says nothing', async () => {
       const n = nonce()
-      const input = [proj, `home ${homeName}/settings.json`, 'cwd .claude/settings.local.json', 'cwd .claude/linked/x.json', 'cwd .claude/folder.json', 'cwd .claude/none.json', `home ${homeName}/none.json`, ''].join('\n')
+      const input = [proj, 'home AppData', 'cwd .claude/settings.local.json', 'cwd .claude/linked/x.json', 'cwd .claude/folder.json', 'cwd .claude/none.json', `home ${homeName}/none.json`, ''].join('\n')
       const r = await loaded('reads', n, input)
       expect(results(r, n), said(r)).toEqual([
-        `f0 ok ${hex('{"home":true}\n')}`,
+        'f0 skip type',
         `f1 ok ${hex('{"local":true}\n')}`,
         'f2 skip link',
         'f3 skip type',
@@ -249,7 +251,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       const linked = await loaded('reads', n, [path.join(root, 'proj-link'), 'cwd .claude/settings.local.json', ''].join('\n'))
       expect(results(linked, n), said(linked)).toEqual(['end ok'])
       const h = nonce()
-      const home = await loaded('reads', h, [path.dirname(homeDir), `cwd ${homeName}/settings.json`, ''].join('\n'))
+      const home = await loaded('reads', h, [PROFILE, 'cwd AppData', ''].join('\n'))
       expect(results(home, h), said(home)).toEqual(['end ok'])
       // The loader with another text on standard input: refused, nothing read.
       const b = nonce()
@@ -323,7 +325,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
 
     it('a project folder through a junction, or the profile folder, is refused; a range that is not one, or a mode that is not one, too; no folder is left', async () => {
       expect((await read(path.join(root, 'review-link'), 'working')).lines).toEqual(['end refused project-through-link'])
-      expect((await read(path.dirname(homeDir), 'working')).lines).toEqual(['end refused project-is-home'])
+      expect((await read(PROFILE, 'working')).lines).toEqual(['end refused project-is-home'])
       expect((await read(repo, 'range', '--output=x')).lines).toEqual(['end refused bad-range'])
       expect((await read(repo, 'blame')).lines).toEqual(['end refused bad-mode'])
       expect(noRunFolders()).toEqual([])
