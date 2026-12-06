@@ -88,7 +88,8 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   hold: [N, D, I, LONG_F, H, LONG_X, LONG_L, 'until-ended'], anchor: [N, D, I, LONG_F, H, LONG_X, LONG_L], bridge: [N, D, I, LONG_F, H, LONG_X],
   unsession: [N, D, I, LONG_X], sweep: [N, D, I, LONG_F],
   run: [N, D, I, LONG_F, H, '900'], cliread: [N, D, I, LONG_F, H, `C${'O'.repeat(63)}`],
-  files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(28)}:999999999`).join(',')],
+  // Exactly WINDOWS_FILES_LAYOUT_MAX characters (review NIT, lane L8 part 1's fix round): the first name is one longer.
+  files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -656,7 +657,8 @@ describe('lane L8 part 1\'s scripts (L8.2)', () => {
   it('files takes the sh layout in at most WINDOWS_FILES_LAYOUT_MAX characters, for the budget', () => {
     expect(WINDOWS_FILES_LAYOUT_MAX).toBe(160)
     for (const ok of ['settings.json:0', 'a:1,b.json:999999999', VALUES.files[4], LONGEST.files[4]]) expect(WINDOWS_FILES_LAYOUT_RE.test(ok), ok).toBe(true)
-    expect(LONGEST.files[4].length).toBeLessThanOrEqual(WINDOWS_FILES_LAYOUT_MAX)
+    expect(LONGEST.files[4]).toHaveLength(WINDOWS_FILES_LAYOUT_MAX)
+    expect(WINDOWS_FILES_LAYOUT_RE.test(`n${LONGEST.files[4]}`), 'one character more').toBe(false)
     for (const bad of ['', '.x:1', 'a:01', 'a/b:1', 'a\\b:1', '..:1', 'a:1,', `${'n'.repeat(156)}:1234`]) expect(WINDOWS_FILES_LAYOUT_RE.test(bad), bad).toBe(false)
   })
 })
