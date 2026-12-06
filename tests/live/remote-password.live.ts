@@ -145,7 +145,7 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  own commit, undone by the next. `other-account-password`: the saved
  *  password of the other saved-password account is released under this
  *  one's name. */
-const MUTANTS: ReadonlySet<string> = new Set<string>(['other-account-password@non-ascii-name'])
+const MUTANTS: ReadonlySet<string> = new Set<string>([])
 note('mutants', [...MUTANTS])
 
 let target: SshTarget
