@@ -118,15 +118,26 @@ describe('a Windows launch that needs a script the Windows table does not have y
     return { name: 'Claude Code', reads, first: claudeRemoteLaunch.launch(o, m, helper, reads.map((r) => ({ from: r.from, path: r.path, content: null }))) }
   }
 
-  it('Claude Code\'s launch: refused, naming both the host reads and the session files', () => {
-    expect(windowsStartGap(WINDOWS, planOf(WINDOWS))).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview')
+  /** The table before lane L8 part 1: neither script. */
+  const neither = (n: string): boolean => n !== 'reads' && n !== 'files'
+  /** The table after lane L8 part 1's build and before its fix round: the session files' script alone. */
+  const noReads = (n: string): boolean => n !== 'reads'
+
+  // Lane L8 part 1's fix round (review MAJOR 1): this build's table has both
+  // scripts, so Claude Code's launch passes the scripts' gap; the record must
+  // still keep its local folder.
+  it('Claude Code\'s launch: with this build\'s table, only the local folder is asked for; a table with no host reads names them, and with neither script, both', () => {
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS))).toBe('Claude Code\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, planOf(WINDOWS))).toBeNull()
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS), noReads)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS), neither)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview')
   })
 
   it('each alone names only itself; a provider with no name is Claude Code', () => {
     const plan = planOf(WINDOWS)
-    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } })).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
-    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first })).toBe('Other\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine in this preview')
-    expect(windowsStartGap(WINDOWS, { reads: plan.reads, first: { ...plan.first, files: [] } })).toMatch(/^Claude Code's launch needs/)
+    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } }, noReads)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first }, neither)).toBe('Other\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { reads: plan.reads, first: { ...plan.first, files: [] } }, noReads)).toMatch(/^Claude Code's launch needs/)
   })
 
   it('a launch that needs neither (a sign-in), no plan, and a POSIX machine\'s launch: none', () => {
@@ -147,7 +158,7 @@ describe('a Windows launch that needs a script the Windows table does not have y
     expect(windowsStartGap(WINDOWS, plan, all)).toBe('Claude Code\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
     expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan, all)).toBeNull()
     // The scripts' gap is said first, with or without the folder.
-    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan)).toMatch(/^Claude Code's launch needs the session helper to read its settings files/)
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan, noReads)).toMatch(/^Claude Code's launch needs the session helper to read its settings files/)
     // Each needs the folder alone; a launch that names none (a sign-in) does not.
     expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } }, all)).toMatch(/does not keep where that folder is/)
     expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first }, all)).toMatch(/^Other's launch names files in the session helper's folder on win\.lan/)

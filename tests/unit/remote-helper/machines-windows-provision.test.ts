@@ -43,6 +43,7 @@ import { WINDOWS_FORMS, WINDOWS_HELPER_FILES, WINDOWS_SCRIPT_NAMES, hasWindowsSc
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
 import { WINDOWS_OUTER_SHELLS, type WindowsOuterShell } from '../../../src/main/remote-helper/host-flavour'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
 import { FakeChild } from './fake-ssh'
 
@@ -598,11 +599,12 @@ describe('the small readers', () => {
 
   // Lane L6's second fix round: one script host for every exec (review NIT
   // F12: kept.ts's is machines.ts's own), and the second CLI's model read
-  // from the machine's own table (review MINOR F6): a Windows record is
-  // refused before any exec while that table has no `cliread` (L8.2), never
-  // sent the sh text; a POSIX record runs the sh one, as before. The read is
-  // found by its shape (the one `read...Models` method), since this file is
-  // outside the WP1 legacy ledger and names no legacy provider.
+  // from the machine's own table (review MINOR F6): a Windows record runs
+  // the Windows table's `cliread` (lane L8 part 1, step L8.2; until then it
+  // was refused before any exec), never the sh text; a POSIX record runs the
+  // sh one, as before. The read is found by its shape (the one
+  // `read...Models` method), since this file is outside the WP1 legacy
+  // ledger and names no legacy provider.
   it('one script host: kept.ts\'s is machines.ts\'s; the second CLI\'s model read runs from the record\'s own table', async () => {
     const record = (): RemoteMachineRecord => ({
       did: 'd'.repeat(32), host: 'render.lan', port: 22, user: 'dev', label: 'render-box', addedAt: 1, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev',
@@ -614,16 +616,85 @@ describe('the small readers', () => {
     expect(scriptHostOf({})).toEqual({ flavour: 'posix' })
     const reviewer = { program: 'second-cli', modelListRead: { words: ['debug', 'models', '--bundled'], configVariable: 'SECOND_CLI_HOME' }, parseModelList: () => [{ id: 'model-x', label: 'Model X' }] }
     const target = { host: 'render.lan', port: 22, user: 'dev' }
-    type Read = (t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer) => Promise<unknown>
+    type Read = (t: typeof target, m: RemoteMachineRecord, install: string, version: string, r: typeof reviewer, program: string) => Promise<unknown>
     const names = Object.getOwnPropertyNames(RemoteMachines.prototype).filter((n) => /^read[A-Za-z]*Models$/.test(n))
     expect(names).toHaveLength(1)
     const ssh = new Ssh(() => ({ code: 1 }))
     const m = machines(ssh)
     const read = ((m as unknown as Record<string, Read>)[names[0]]).bind(m)
-    expect(await read(target, record(), 'f'.repeat(32), '0.1.0', reviewer)).toBeNull()
-    expect(ssh.calls).toEqual([])
-    expect(logs.join('\n')).toContain(' model list there was not read (remote-helper script cliread has no Windows script in this build (L8.2))')
-    await read(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer)
-    expect(ssh.scripts()).toEqual(['cliread'])
+    expect(await read(target, record(), 'f'.repeat(32), '0.1.0', reviewer, 'C:\\Users\\dev\\.local\\bin\\second-cli.exe')).toBeNull()
+    expect(ssh.scripts()).toEqual(['w:cliread'])
+    expect(logs.join('\n')).toContain(' model list there was not read (')
+    await read(target, { ...record(), flavour: undefined, os: 'Linux' }, 'f'.repeat(32), '0.1.0', reviewer, '/usr/bin/second-cli')
+    expect(ssh.scripts()).toEqual(['w:cliread', 'cliread'])
+  })
+})
+
+/**
+ * Lane L8 part 1's fix round (review MINOR 4): the Windows probe reads no CLI
+ * version, so the Windows Check's model read had no caller (the reviewing
+ * CLI's record kept `version: null`, and the model read runs only for a
+ * version the app runs). The Check now asks that CLI for its version with
+ * its package's version words, through the helper's run mode (cliread), then
+ * reads its model list for a version that is not too old.
+ */
+describe('the Windows Check reads the reviewing CLI\'s version, then its model list (lane L8 part 1\'s fix round)', () => {
+  /** The words a cliread's run request starts the CLI with (a command file's exact line, or a program's argv). */
+  const wordsOf = (c: Call): string => {
+    const r = JSON.parse(c.stdin.toString('utf8').split('\n')[0]) as { argv: string[]; line?: string }
+    return r.line ?? r.argv.join(' ')
+  }
+  /** A reviewing package; its version words are its own (`--print-version` here, so none is core's). */
+  const reviewerOf = (versionWords?: string[]): ProviderRemoteReview => ({
+    program: SECOND, minVersion: '0.100.0', ...(versionWords ? { versionWords } : {}),
+    parseVersion: (l: string) => /^tool (\d+\.\d+\.\d+)$/.exec(l.trim())?.[1] ?? null,
+    tooOld: (v: string) => v.startsWith('0.0.'),
+    modelListRead: { words: ['debug', 'models'], configVariable: 'SECOND_HOME' },
+    parseModelList: (t: string) => (t.startsWith('MODELS ') ? t.slice(7).trim().split(',').map((id) => ({ id, label: id })) : null),
+  }) as unknown as ProviderRemoteReview
+  /** The machine's cliread: its version line for the version words, a list for the model words. */
+  const cliread = (version: string, hash = 'ok') => (c: Call): Answer => {
+    const n = c.values[0]
+    if (hash !== 'ok') return { stdout: `AICC-HASH ${n} ${hash} ${'e'.repeat(64)}\n`, code: 97 }
+    const w = wordsOf(c)
+    const out = w.includes('"--print-version"') ? `tool ${version}\r\n` : w.includes('"models"') ? 'MODELS m1,m2\n' : 'usage\n'
+    return { stdout: `AICC-HASH ${n} ok ${c.values[4]}\n${out}AICC-RESULT ${n} ${JSON.stringify({ code: 0, signal: null, timeout: false, cut: false })}\n` }
+  }
+  const check = async (reviewer: ProviderRemoteReview | undefined, read: (c: Call) => Answer) => {
+    const ssh = new Ssh(windowsHost(WIN, { cliread: read }))
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [POSIX_HELPER, WIN_X64, WIN_ARM64] }), readFile: async (f) => bytesOf(f), inUse: () => 0, log: (l) => { logs.push(l) }, ...(reviewer ? { reviewer: () => reviewer } : {}) })
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, rec: m.list()[0] }
+  }
+
+  it('a version the app runs: its version from the package\'s words, then its model list, both through cliread with the record\'s launch hash', async () => {
+    const { ssh, rec } = await check(reviewerOf(['--print-version']), cliread('0.160.0'))
+    expect(rec[SECOND as keyof typeof rec]).toEqual({ path: WIN.clis[SECOND], version: '0.160.0', models: { version: '0.160.0', models: [{ id: 'm1', label: 'm1' }, { id: 'm2', label: 'm2' }] } })
+    expect(ssh.scripts().slice(-2)).toEqual(['w:cliread', 'w:cliread'])
+    const [version, models] = ssh.calls.slice(-2)
+    for (const c of [version, models]) expect(c.values.slice(3)).toEqual([WIN_X64.folder, launchOf(WIN_X64), 'SECOND_HOME'])
+    // A command file: through cmd.exe's exact line, the package's words in it.
+    const cmd = String.raw`C:\Windows\System32\cmd.exe`
+    expect(wordsOf(version)).toBe(`"${cmd}" /d /v:off /s /c ""${WIN.clis[SECOND]}" "--print-version""`)
+    expect(wordsOf(models)).toBe(`"${cmd}" /d /v:off /s /c ""${WIN.clis[SECOND]}" "debug" "models""`)
+  })
+
+  it('a version that is too old: recorded, and no model list is read', async () => {
+    const { ssh, rec } = await check(reviewerOf(['--print-version']), cliread('0.0.9'))
+    expect(rec[SECOND as keyof typeof rec]).toEqual({ path: WIN.clis[SECOND], version: '0.0.9' })
+    expect(ssh.scripts().filter((s) => s === 'w:cliread')).toHaveLength(1)
+  })
+
+  it('a version read that does not pass: no version, one log line, the Check still passes; a package with no version words reads none', async () => {
+    const failed = await check(reviewerOf(['--print-version']), cliread('0.160.0', 'mismatch'))
+    expect(failed.rec[SECOND as keyof typeof rec]).toEqual({ path: WIN.clis[SECOND], version: null })
+    expect(failed.rec.check.ok).toBe(true)
+    expect(logs.filter((l) => l.includes('the reviewing CLI\'s version there was not read'))).toHaveLength(1)
+    for (const r of [reviewerOf(), undefined]) {
+      const none = await check(r, cliread('0.160.0'))
+      expect(none.rec[SECOND as keyof typeof rec]).toEqual({ path: WIN.clis[SECOND], version: null })
+      expect(none.ssh.scripts()).not.toContain('w:cliread')
+    }
   })
 })

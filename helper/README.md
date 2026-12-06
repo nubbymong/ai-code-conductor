@@ -198,7 +198,10 @@ node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
 
 It fails if the program imports a C runtime DLL (`VCRUNTIME140.dll`,
 `api-ms-win-crt-*` and the like), imports a window-manager DLL at load time
-rather than delay-loading it, names no DLL at all, or is not x64. CI runs it
+rather than delay-loading it, names no DLL at all, or is not of the machine
+type it is checked for: x64, unless `--machine arm64` names the arm64 Windows
+helper (`node scripts/check-pe-imports.mjs --machine arm64 <program.exe>`;
+`--machine x64` is the default said out loud). CI runs it
 after the Windows release build in the Helper job, before the release/* test
 installer is packaged, and `release.yml` runs it before the Windows installer is
 signed and packaged. `npm run verify:helper`, which every package script and

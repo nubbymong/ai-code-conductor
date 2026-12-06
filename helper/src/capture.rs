@@ -36,8 +36,9 @@
 //! The window-manager DLLs this mode calls (user32, gdi32, shcore) are
 //! delay-loaded (helper/.cargo/config.toml): they load only when a mode that
 //! calls one runs, this mode (all three) or the clipboard mode (`__clipboard`,
-//! src/hostclip.rs: user32 alone, in its own short-lived process), and no
-//! other mode loads them. scripts/check-pe-imports.mjs fails a build that
+//! src/hostclip.rs, in its own short-lived process: its own code calls user32
+//! alone, and that process also loads gdi32, which user32 itself imports),
+//! and no other mode loads them. scripts/check-pe-imports.mjs fails a build that
 //! imports one at load time.
 #![allow(unsafe_code)]
 

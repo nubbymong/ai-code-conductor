@@ -346,6 +346,12 @@ describe('a Check reads Codex, its model list and the git there', () => {
     if ('refused' in local) throw new Error(local.refused)
     expect([...codexRemoteReview.modelListRead.words]).toEqual(local.args)
     expect(codexRemoteReview.modelListRead.configVariable).toBe('CODEX_HOME')
+    // 2.1.3-beta.30 (lane L8 part 1's fix round): the version words a
+    // Windows Check asks it with are the runner's own version constant too.
+    const version = codexCommandLine('/x/codex', 'version', 'linux', {})
+    if ('refused' in version) throw new Error(version.refused)
+    expect([...(codexRemoteReview.versionWords ?? [])]).toEqual(version.args)
+    expect(version.args.length).toBeGreaterThan(0)
     expect(() => scriptCommand('cliread', ['0'.repeat(32), MACHINE.did, INSTALL, 'codex', 'debug,models;id', 'CODEX_HOME'])).toThrow(/words/)
   })
 })

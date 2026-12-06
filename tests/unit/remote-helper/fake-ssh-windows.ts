@@ -10,15 +10,16 @@
  * table, so a test reads which table each exec used.
  */
 import type { ChildProcess } from 'child_process'
+import { createHash } from 'crypto'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptSpec, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptLoaded, windowsScriptSpec, windowsScriptText, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeSsh, type FakeChild, type FakeHost } from './fake-ssh'
 
 /** The script, values and form a Windows table command runs, or null for
  *  any other command. Throws for an encoded command no script of the table
  *  gives. */
-export function readWindowsCommand(command: string): { script: ScriptName; values: string[]; form: 1 | 2 } | null {
+export function readWindowsCommand(command: string): { script: ScriptName; values: string[]; form: 1 | 2; loader?: string } | null {
   const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(command)
   if (!b64) return null
   const text = Buffer.from(b64[1], 'base64').toString('utf16le')
@@ -31,7 +32,34 @@ export function readWindowsCommand(command: string): { script: ScriptName; value
       try { if (windowsScriptText(name, values, form) === text) return { script: name, values, form } } catch { break }
     }
   }
+  // Lane L8 part 1's fix round: a loaded script's loader (C3). Which script
+  // it runs is read from its text, on standard input (readLoadedScript).
+  if (values.length === 4 && text.includes("AiccNo 'bad-text'")) {
+    const form = text.includes('function AiccGo') ? 2 : 1
+    return { script: WINDOWS_SCRIPT_NAMES.find((n) => windowsScriptLoaded(n))!, values, form, loader: text }
+  }
   throw new Error('an unknown Windows script')
+}
+
+/**
+ * Lane L8 part 1's fix round: a loaded script's exec read back from its
+ * loader's text and its standard input (its own text as base64 lines,
+ * C3): the text must hash to the loader's `J`, and the loader must be the one
+ * the table makes for its script with the text's input value (`Q`). Its
+ * script, the sh table's values (the nonce, the device id and the install
+ * id), and the input the sh script would take on standard input (`Q`
+ * decoded). Throws for any other.
+ */
+export function readLoadedScript(loader: string, values: readonly string[], form: 1 | 2, stdin: Buffer): { script: WindowsScriptName; values: string[]; input: Buffer; text: string } {
+  const text = Buffer.from(stdin.toString('ascii').replace(/\n/g, ''), 'base64').toString('ascii')
+  if (createHash('sha256').update(text, 'ascii').digest('hex') !== values[3]) throw new Error('a loaded text whose hash is not its loader\'s')
+  const q = /^\$Q = '([^']*)'/.exec(text)?.[1]
+  if (q === undefined) throw new Error('a loaded text with no input value')
+  const head = values.slice(0, 3)
+  for (const name of WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLoaded(n))) {
+    if (windowsScriptText(name, [...head, q], form) === loader) return { script: name, values: head, input: Buffer.from(q, 'base64url'), text }
+  }
+  throw new Error('an unknown loaded script')
 }
 
 export class FakeWindowsSsh extends FakeSsh {
@@ -50,6 +78,17 @@ export class FakeWindowsSsh extends FakeSsh {
       if (!read) return shSpawn(file, args, opts)
       // The same exec as the sh table's, for the host's answers.
       const child = shSpawn(file, [...args.slice(0, -1), `/bin/sh -c '${scriptText(read.script)}' aicc ${read.values.join(' ')}`], opts) as unknown as FakeChild
+      // A loaded script (C3): once its text has come on standard input, the
+      // call is the sh table's script with its input, as the host answers one
+      // (this runs after FakeSsh's own finish, before its answer).
+      if (read.loader !== undefined) {
+        const call = this.calls[this.calls.length - 1]
+        const loader = read.loader
+        child.stdin.on('finish', () => {
+          const got = readLoadedScript(loader, read.values, read.form, call.stdin)
+          Object.assign(call, { script: got.script, values: got.values, stdin: got.input })
+        })
+      }
       const status = (code: number) => `${WINDOWS_STATUS_MARKER} ${read.values[0]} ${code}\n`
       const ended = () => child.exitCode !== null || child.signalCode !== null
       const finish = child.finish.bind(child)

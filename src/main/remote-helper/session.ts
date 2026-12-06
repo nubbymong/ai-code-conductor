@@ -130,7 +130,7 @@ import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
-import { hasWindowsScript } from './scripts-windows'
+import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -254,9 +254,12 @@ export function hostLang(m: Pick<RemoteMachineRecord, 'lang' | 'os'>): string {
 /** 2.1.3-beta.21 (aicc_planning#446): what a program the helper's run mode
  *  starts on the host gets as its environment (no terminal, no shell): the
  *  host account's own variables, as a launch has them, and LANG. Nothing of
- *  this computer's. */
+ *  this computer's. 2.1.3-beta.30 (plan step L8.2, C11): on a Windows
+ *  machine none. The run mode there lays the request's variables over its
+ *  own (the ssh logon's), as a launch there asks for the holder's own
+ *  (launchAccountEnv), and its record keeps no Path or POSIX name to send. */
 export function hostRunEnv(m: RemoteMachineRecord): Record<string, string> {
-  return { ...hostAccountEnv(m), LANG: hostLang(m) }
+  return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
 }
 
 /** The session helper's commands for session `sid` on machine `m`, by the
@@ -309,10 +312,10 @@ export interface RemoteLaunchPlan {
  * Windows machine cannot go through the session helper in this build, or
  * null. Before the holder starts, a launch reads the host files its provider
  * names (the `reads` script) and writes the session's own files (`files`);
- * the Windows table has neither yet (scripts-windows.ts WINDOWS_LATER), so
- * such a start would fail at its first exec with no CLI started. Read from
- * that table (`has`: hasWindowsScript), so that sentence goes when its
- * scripts come.
+ * a table without one of them would fail such a start at its first exec
+ * with no CLI started. Read from that table (`has`: hasWindowsScript). Lane
+ * L8 part 1 added both (`files`, then `reads` in its fix round), so in this
+ * build only a `has` that lacks one says that sentence.
  *
  * Lane L6's second fix round (the recheck's MINOR): the scripts alone never
  * lift it. Such a launch names the helper, its store and the session's
@@ -333,6 +336,22 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
   if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
+}
+
+/**
+ * 2.1.3-beta.30 (plan step L8.2): the `files` exec's values and standard
+ * input for a launch's files on machine `m`, after its nonce, device id,
+ * install id and session (`head`). On a POSIX machine the sh table's: the
+ * layout, this build's helper folder and the stand-in word, and the bytes as
+ * they are. On a Windows machine the Windows table's: the layout alone (that
+ * table has no clipboard stand-in, step L8.3), and the bytes as the upload's
+ * are, base64 lines (plan C1: never raw bytes through an outer shell).
+ * Throws as sessionFilesInput does.
+ */
+export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files'], standIn: boolean): { values: string[]; stdin: Buffer } {
+  const { layout, stdin } = sessionFilesInput(files)
+  if (hostFlavour(m) === 'windows') return { values: [...head, layout], stdin: windowsUploadLines(stdin) }
+  return { values: [...head, layout, m.helper.folder, standIn ? 'clip' : 'none'], stdin }
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -1917,10 +1936,10 @@ export class RemoteDriver implements HelperPtyDriver {
     let why: string | null = null
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
     try {
-      const { layout, stdin } = sessionFilesInput(launch.files)
       const nonce = newNonce()
+      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files, standIn)
       this.filesSent = true
-      const r = await runScript(this.o.runner, this.target, 'files', [nonce, this.o.machine.did, this.o.installId, sid, layout, this.o.machine.helper.folder, standIn ? 'clip' : 'none'], { stdin, host: this.scriptHost })
+      const r = await runScript(this.o.runner, this.target, 'files', values, { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)

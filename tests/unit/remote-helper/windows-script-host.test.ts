@@ -4,10 +4,10 @@
  * table (its script host: kept.ts scriptHostOf, the record's flavour and
  * outer shell) with the one hash its launchers check (machines.ts
  * launchHash, over its three files), never the sh table with the helper's
- * SHA-256 alone. A script the Windows table has no row for yet (the host
- * reads, plan step L8.2) is refused with its sentence before any exec, where
- * the sh text would have gone to a Windows shell. A POSIX record runs as
- * before.
+ * SHA-256 alone. A script the Windows table has no row for yet (the account
+ * field) is refused with its sentence before any exec, where the sh text
+ * would have gone to a Windows shell; the host reads run its loaded `reads`
+ * (lane L8 part 1's fix round). A POSIX record runs as before.
  *
  * PURE: a fake ssh that answers either table (fake-ssh-windows.ts) and a
  * fake holder.
@@ -108,21 +108,79 @@ describe('kept.ts listKept and host-reads.ts on a Windows machine', () => {
     expect(ssh.calls[0].values[4]).toBe(launchHash(WINDOWS))
   })
 
-  it('a host read and an account field, which the Windows table has no row for yet (L8.2), are refused before any exec', async () => {
+  // Lane L8 part 1's fix round (review MAJOR 1): the Windows table's `reads`,
+  // a loaded script (C3), so a Claude Code tab there reads its settings files.
+  it('a host read runs the Windows table\'s reads, a loaded script whose input is the sh table\'s; a session folder that is not a drive path, or a name Windows reads as another, starts nothing', async () => {
+    const file = Buffer.from('{"hooks":{}}\n', 'utf8')
+    const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'reads' ? { stdout: `AICC-RESULT ${c.values[0]} f1 ok ${file.toString('hex')}\nAICC-RESULT ${c.values[0]} end ok\n` } : { code: 1 }) })
+    const logs: string[] = []
+    const reads = [{ from: 'home', path: '.claude/settings.json' }, { from: 'cwd', path: '.claude/settings.local.json' }]
+    const plan = { provider: 'claude', options: { cwd: 'C:\\work\\proj' }, reads } as unknown as RemoteLaunchPlan
+    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, plan, remoteSessionId('win-reads'))
+    expect(got.files).toEqual([{ ...reads[0], content: null }, { ...reads[1], content: file.toString('utf8') }])
+    expect(ssh.windows).toEqual([true])
+    expect(ssh.calls[0].script).toBe('reads')
+    // The loaded script's input is the sh table's standard input, as it was.
+    expect(ssh.calls[0].stdin.toString('utf8')).toBe('C:\\work\\proj\nhome .claude/settings.json\ncwd .claude/settings.local.json\n')
+    for (const [cwd, path, why] of [['/x', '.claude/settings.json', /not an absolute path/], ['C:\\work\\proj', 'nul/settings.json', /Windows reads as another/], ['C:\\work\\proj', 'settings.json.', /Windows reads as another/]] as const) {
+      const bad = { ...plan, options: { cwd }, reads: [{ from: 'cwd', path }] } as unknown as RemoteLaunchPlan
+      await expect(readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, bad, remoteSessionId('win-bad')), `${cwd} ${path}`).rejects.toThrow(why)
+    }
+    expect(ssh.calls).toHaveLength(1)
+  })
+
+  // Lane L8 part 1's second fix round (review MINOR): the config keeps a
+  // session folder as typed, and the helper launches in a folder with a
+  // trailing backslash or on a share, so the settings files' read takes both
+  // as the script does: no new refusal, no new sentence. The script reads no
+  // cwd or checkout file for a folder that is not a drive path.
+  const readFrom = async (cwd: string, reads: Array<{ from: string; path: string }>, answered: (nonce: string) => string): Promise<{ stdin: string; files: Array<{ from: string; path: string; content: string | null }> }> => {
+    const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'reads' ? { stdout: answered(c.values[0]) } : { code: 1 }) })
+    const plan = { provider: 'claude', options: { cwd }, reads } as unknown as RemoteLaunchPlan
+    const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: () => {} }, plan, remoteSessionId('win-folder'))
+    expect(ssh.calls).toHaveLength(1)
+    return { stdin: ssh.calls[0].stdin.toString('utf8'), files: got.files }
+  }
+  const SETTINGS = [{ from: 'home', path: '.claude/settings.json' }, { from: 'cwd', path: '.claude/settings.local.json' }]
+  const cwdFileAnswer = (nonce: string): string => `AICC-RESULT ${nonce} f1 ok ${Buffer.from('{}\n').toString('hex')}\nAICC-RESULT ${nonce} end ok\n`
+
+  it('a session folder with a trailing backslash reaches the reads exec without it', async () => {
+    for (const typed of ['C:\\work\\proj\\', 'C:\\work\\proj\\\\\\']) {
+      const got = await readFrom(typed, SETTINGS, cwdFileAnswer)
+      expect(got.stdin, typed).toBe('C:\\work\\proj\nhome .claude/settings.json\ncwd .claude/settings.local.json\n')
+      expect(got.files[1].content, typed).toBe('{}\n')
+    }
+  })
+
+  it('a drive root stays a drive root, its own backslash kept', async () => {
+    for (const typed of ['C:\\', 'C:\\\\']) {
+      expect((await readFrom(typed, SETTINGS, cwdFileAnswer)).stdin, typed).toBe('C:\\\nhome .claude/settings.json\ncwd .claude/settings.local.json\n')
+    }
+  })
+
+  it('a share path reaches the reads exec as it is, and no cwd file comes back for it, only the home ones', async () => {
+    // The script's answer for a folder that is not a drive path: the home reads only.
+    const homeOnly = (nonce: string): string => `AICC-RESULT ${nonce} f0 ok ${Buffer.from('{"a":1}\n').toString('hex')}\nAICC-RESULT ${nonce} end ok\n`
+    for (const [typed, sent] of [['\\\\files.lan\\share\\proj', '\\\\files.lan\\share\\proj'], ['\\\\files.lan\\share\\proj\\', '\\\\files.lan\\share\\proj']] as const) {
+      const got = await readFrom(typed, SETTINGS, homeOnly)
+      expect(got.stdin, typed).toBe(`${sent}\nhome .claude/settings.json\ncwd .claude/settings.local.json\n`)
+      expect(got.files, typed).toEqual([{ ...SETTINGS[0], content: '{"a":1}\n' }, { ...SETTINGS[1], content: null }])
+    }
+  })
+
+  it('an account field, which the Windows table has no row for yet (its field mode reads HOME), is refused before any exec', async () => {
     const ssh = new FakeWindowsSsh({ answer: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nsomeone@example.invalid\n` }) })
     const logs: string[] = []
     const plan = {
       provider: 'claude',
       via: { accountField: () => ({ file: '.claude.json', key: 'oauthAccount.emailAddress' }) },
-      options: { cwd: '/x' },
-      reads: [{ from: 'home', path: '.claude/settings.json' }],
+      options: { cwd: 'C:\\x' },
+      reads: [],
     } as unknown as RemoteLaunchPlan
-    await expect(readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, plan, remoteSessionId('win-reads'))).rejects.toThrow(/has no Windows script in this build \(L8\.2\)/)
-    expect(ssh.calls).toEqual([])
-    const fieldOnly = { ...plan, reads: [] } as unknown as RemoteLaunchPlan
+    const fieldOnly = plan
     const got = await readHostForStart({ runner: ssh, machine: WINDOWS, installId: INSTALL, log: (l) => logs.push(l) }, fieldOnly, remoteSessionId('win-field'))
     expect(got.account).toEqual({ notShown: 'not-read' })
-    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8\.2\)\)/)
+    expect(logs.join('\n')).toMatch(/the account on win\.lan was not read \(remote-helper script field has no Windows script in this build \(L8 part 2\)\)/)
     expect(ssh.calls).toEqual([])
   })
 })

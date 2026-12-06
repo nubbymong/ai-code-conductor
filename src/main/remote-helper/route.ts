@@ -497,6 +497,19 @@ export function routeSshTab(i: RouteInput): Route {
   // Lane L6's second fix round (review MAJOR F5(b)): Git Bash runs a
   // Terminal only tab's command; a CLI tab's keeps the usual path, since the
   // CLI's start after it would not be the CLI's own (`windowsGitBashCli`).
+  // 2.1.3-beta.30, lane L8 part 1 (item D): kept, for exactly this case (a
+  // CLI tab, a command that is not blank, Git Bash as the ssh shell; with no
+  // command the CLI starts by itself, as on any Windows machine). Git Bash
+  // starts the CLI after the command through its own runtime, which rewrites
+  // an argument that looks like a POSIX folder and builds the program's
+  // command line by its own rules. Its switches that stop the rewrite
+  // (MSYS_NO_PATHCONV, MSYS2_ARG_CONV_EXCL) are read from the environment
+  // the CLI then inherits, with everything it starts (Claude Code's own Bash
+  // tool runs Git Bash there), so they cannot hold for that start alone; and
+  // a command file's exact cmd.exe line (the run mode's and the launch's
+  // `line`, plan step L4.10) cannot pass through bash, which quotes each
+  // argument again. Lifting it needs the helper to start the CLI after the
+  // command itself, a helper step of its own.
   if (postCommand && !i.shellOnly && runsIn === 'git-bash') return today('windowsGitBashCli')
   // D8 runs a CLI tab's command as a step before the CLI: one that opens a
   // shell of its own would hold the CLI back until that shell ends (D14: no

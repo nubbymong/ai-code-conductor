@@ -27,10 +27,21 @@ function modelListWords(): readonly string[] {
   return Object.freeze([...cmd.args])
 }
 
+/** 2.1.3-beta.30 (lane L8 part 1's fix round): the words of the version
+ *  read, the runner's own `version` constant, for a machine whose probe
+ *  reads no version (a Windows machine, where the Check asks the CLI itself
+ *  through the session helper). */
+function versionWords(): readonly string[] {
+  const cmd = codexCommandLine('/codex', 'version', 'linux', {})
+  if ('refused' in cmd) throw new Error(`the Codex version read has no argv: ${cmd.refused}`)
+  return Object.freeze([...cmd.args])
+}
+
 export const codexRemoteReview: ProviderRemoteReview = Object.freeze({
   program: 'codex',
   minVersion: CODEX_MIN_SUPPORTED_VERSION,
   parseVersion: (line: string) => parseCodexVersion(line),
+  versionWords: versionWords(),
   tooOld: (version: string) => classifyCodexVersion(version) === 'too-old',
   args: (choice: { model?: string; effort?: string }) => codexReviewArgs(choice),
   readOutput: (stdout: string) => {

@@ -365,12 +365,11 @@ yes` and reads its standard input to its end, which the app keeps open for the
 tab's life (a section 5 host that cleans up at logout). A refusal of the folder
 checks or the launcher prints its `end refused` line and exits 0 with no
 `anchored` line; the app reads that as the hold refused. On a Windows host
-that read is a second start of the helper; from 2.1.3-beta.30 the helper has a
-named mode for it, `wait` (below, after the run mode), which the Windows
-anchor is to run in place of the self-test's line echo, `__echo` (plan step
-L4.9). `list` (section 1.2): through the launcher, list mode's one line
-printed as it is, and nothing else; the list Remove and a tab's start take,
-and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
+that read is a second start of the helper, its named mode `wait` (below,
+after the run mode; plan step L4.9), from 2.1.3-beta.30; the app's anchor
+script ran the self-test's line echo, `__echo`, there before that mode came.
+`list` (section 1.2): through the launcher, list mode's one line printed as
+it is, and nothing else; the list Remove and a tab's start take, and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
 folder and no helper copy (aicc_planning#475: those lists run on connections
 the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
@@ -446,9 +445,10 @@ the tab's own connection. `--timeout` is the review's own timeout, 30 to 900
 seconds (300 by default; `src/main/review-request.ts:15`, `:20-21`, `:43`); each
 option is given once, and nothing else is taken. No value a host reported is
 put on the command line: the run mode reads its request from standard input,
-one line holding a JSON object with exactly `argv`, `cwd` and `env`, at most
-64 KiB, and then the rest of its standard input, at most 2 MiB, is the
-program's standard input (the review's prompt). A request that is not one
+one line holding a JSON object with exactly `argv`, `cwd` and `env` (and, on
+Windows only, at most one `line` besides them, below), at most 64 KiB, and
+then the rest of its standard input, at most 2 MiB, is the program's
+standard input (the review's prompt). A request that is not one
 line, is over 64 KiB, or is not exactly that object is refused. The run mode
 reads the whole prompt before it starts the program, and a prompt over 2 MiB
 is refused, never cut. `argv`, `cwd` and `env` follow
@@ -496,7 +496,26 @@ share are refused), and `argv[0]` is never a batch file, which Windows would
 run through cmd.exe, nor a name Windows opens as another (a part of dots
 alone, a trailing separator, dot or space): the rule `start` keeps (section
 15, "Starting a program"). The program is started by that exact path, with a
-command line built from `argv` as the holder builds one. `env` is laid over
+command line built from `argv` as the holder builds one, or with the
+request's `line` (from 2.1.3-beta.30, plan step L4.10). `line` is the exact
+command line the program reads, passed to `CreateProcessW` whole, for a
+command file (an npm-installed CLI's `.cmd` shim), which Windows starts only
+through cmd.exe and which `argv[0]` may never be. It is taken only with
+`argv` holding one item, cmd.exe in the system folder by its full path,
+`<SystemRoot>\System32\cmd.exe`, with SystemRoot read from the run mode's
+own environment (trailing separators dropped) and compared with its ASCII
+letters in any case; the path written any other way (with `/`, or another
+folder's cmd.exe) is refused. The line is a string of 1 to 32766 UTF-16
+units with no NUL, given once, as `term.launch`'s `line` is (section 15).
+On macOS and Linux a request with `line` is refused ("line is for Windows
+only"), and so is one whose `line` names any other program; nothing starts.
+cmd.exe runs what its line says, so the field gives nothing `argv` could
+not. The app builds it by the launch's shim rule
+(`src/main/remote-helper/session.ts` `windowsProgramStart`):
+`"<cmd.exe>" /d /v:off /s /c ""<file>" "<arg>" ..."`, no AutoRun, no `!`
+expansion, the file and each value in double quotes; a file whose path holds
+`" % & ^` or a control character, and a value that holds `%`, `"` or a
+control character, are refused there before anything is sent. `env` is laid over
 the run mode's own environment, names compared without case, as a launch on
 the holder's own is (the launch field `envBase` "own", plan step L4.7,
 `helper/src/request.rs`), with no folder put
@@ -540,8 +559,9 @@ nothing and exits 0; when standard input cannot be read it writes one line on
 standard error and exits 1. On Windows a pipe whose writer has gone reads as
 its end. It writes no file, opens no connection and starts nothing. It is the
 named wait for a script that must hold its exec open for a tab's life and has
-no reader of its own: the Windows `anchor`, whose second start ran the
-self-test's line echo (`__echo`, not a public command) for it. A helper before
+no reader of its own: the Windows `anchor`, whose second start runs it
+(`src/main/remote-helper/scripts-windows.ts`), where it once ran the
+self-test's line echo (`__echo`, not a public command). A helper before
 2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
 a script runs it only with a helper of this version or later.
 
@@ -1416,7 +1436,9 @@ capture (it cannot see the screen, or Windows lists no display), with the
 reason on stderr; and 4 on macOS and Linux, where it is not supported yet. It
 makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
 (user32, gdi32, shcore) load only when this mode or the clipboard mode
-(`__clipboard`, which calls user32 alone) runs; no other mode loads them.
+(`__clipboard`) runs; no other mode loads them. The clipboard mode's own
+code calls user32 alone, and its process also loads gdi32, which user32
+itself imports.
 
 **Endpoint: only this user can connect.** No network socket is opened.
 
