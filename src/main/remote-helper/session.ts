@@ -117,6 +117,7 @@ import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
@@ -423,14 +424,14 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
   if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
-  const folder = remoteCwd(remotePath, m.home)
+  const folder = sessionFolderOn(m, remoteCwd(remotePath, m.home))
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
   // itself, an .exe by its argument list and a command file by cmd.exe's
   // exact line (windowsProgramStart); after a post-connect command, from
   // the ssh shell's wrapper (step L6.5: windowsCmdCliLine,
   // powershellCliScript).
-  const windows: { argv: string[]; line?: string } | undefined = hostFlavour(m) !== 'windows'
+  const windows: { argv: string[]; line?: string; env?: Record<string, string> } | undefined = hostFlavour(m) !== 'windows'
     ? undefined
     : runsIn === 'cmd'
       ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
@@ -452,11 +453,11 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...Object.keys(windows?.env ?? {}), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -510,6 +511,35 @@ function postConnectShellRefused(m: RemoteMachineRecord): string {
     ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
     : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
 }
+
+/** 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any
+ *  legal Windows account name and folder works end to end): the session's
+ *  folder on machine `m`, as remoteCwd made it, when the machine's own rule
+ *  takes it (shared/remote-names.ts remoteFolderProblem, by the record's
+ *  flavour, whatever the config says the machine is): never a control
+ *  character, and on a Windows machine nothing Windows forbids in a path.
+ *  A space, an apostrophe, `$ % & ! ^ ( ) ;`, a backtick and letters outside
+ *  ASCII are taken; each place the folder goes quotes it for its reader (the
+ *  holder's folder field, the sh wrapper's `cd -- "$aicc_dir"`, cmd.exe's
+ *  CMD_FOLDER_ENV, PowerShell's single-quoted literal). Throws, with a
+ *  sentence, otherwise. */
+function sessionFolderOn(m: RemoteMachineRecord, folder: string): string {
+  const problem = remoteFolderProblem(folder, hostFlavour(m) === 'windows')
+  if (problem) throw new Error(`the session's folder on ${m.host} cannot be started in through the session helper: ${problem}`)
+  return folder
+}
+
+/** 2.1.3-beta.30 (lane L7 part 2f): the variable that carries the session's
+ *  folder to the cmd.exe line of a CLI tab with a post-connect command
+ *  (windowsCmdCliLine), never the line itself, so the folder may hold `%`
+ *  and every other character Windows allows in a path. cmd.exe expands it
+ *  once, as it reads the line, and reads nothing in its value again (the
+ *  value sits inside double quotes, where `& ^ ( )` are letters, and `/v:off`
+ *  makes `!` one); the line clears the variable before the command runs, so
+ *  neither the command nor the CLI sees it. Its value has no backslash at
+ *  its end: the line adds one (`"%AICC_SESSION_FOLDER%\"`), so a drive's
+ *  root (`C:\`) is that root. */
+export const CMD_FOLDER_ENV = 'AICC_SESSION_FOLDER'
 
 /** A character cmd.exe, or a command file re-reading its own line, acts on
  *  when it reads a path (windows-programs.ts windowsBatchFileCommand's
@@ -925,23 +955,29 @@ const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to 
  * succeeded (status 0), the session's folder, the CLI's start, and `exit`
  * after it, so the tab ends with the CLI; when it failed or the folder is
  * not there, one line that says why, and cmd.exe as a plain shell (`/k`).
- * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values,
- * the folder and the CLI's name are on the line in double quotes, so each
- * of them with `%`, `"` or a control character (and a shim with `&` or `^`)
- * is refused with a sentence (windowsProgramIsShim, checkWindowsLineValues).
+ * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values
+ * and the CLI's name are on the line in double quotes, so each of them with
+ * `%`, `"` or a control character (and a shim with `&` or `^`) is refused
+ * with a sentence (windowsProgramIsShim, checkWindowsLineValues).
+ * 2.1.3-beta.30 (lane L7 part 2f): the folder is not on the line: the line
+ * names CMD_FOLDER_ENV, which the launch's `env` carries, so a folder with
+ * `%` or any other character Windows allows in a path starts there; only a
+ * `"` (Windows forbids it) or a control character in it is refused.
  * A command that takes the rest of the line with it
  * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
  * route keeps it on the usual path (route.ts `windowsCmdLine`).
  */
-export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string } {
+export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string; env: Record<string, string> } {
   const shim = windowsProgramIsShim(m, program)
-  checkWindowsLineValues(m, program, shim ? [...args, folder, name] : [program, ...args, folder, name])
+  checkWindowsLineValues(m, program, shim ? [...args, name] : [program, ...args, name])
+  // eslint-disable-next-line no-control-regex
+  if (/["\x00-\x1f\x7f]/.test(folder)) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
   const cmd = windowsCmdExe(m)
   const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
   const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
-  const start = `cd /d "${folder}" & "${program}"${windowsLineArgs(args)} & exit`
-  const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "${folder.replace(/\\+$/, '')}\\" (${start}) else (${noFolder})`
-  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"` }
+  const start = `cd /d "%${CMD_FOLDER_ENV}%\\" & "${program}"${windowsLineArgs(args)} & exit`
+  const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
+  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
 }
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): a script as Windows PowerShell's
@@ -1103,7 +1139,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
-  return { argv, cwd: plain.partner ? remoteCwd(remotePath, m.home) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { argv, cwd: plain.partner ? sessionFolderOn(m, remoteCwd(remotePath, m.home)) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {

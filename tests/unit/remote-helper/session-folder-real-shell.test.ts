@@ -1,0 +1,157 @@
+// HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present; on Windows cmd.exe, powershell.exe and pwsh.exe, and node) in temporary folders whose names hold spaces, quotes and the characters shells act on. [CI] only -- never run on the owner's machine.
+/**
+ * 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: every
+ * launch, hook, helper path and session field works with any legal Windows
+ * account name and folder): the session's folder reaches the CLI byte for
+ * byte through each shell line the session helper's launch puts it in, run
+ * by the real shell, with folder names that hold a space, an apostrophe,
+ * `$`, a backtick, `& ; ( ) % ! ^ { } # ~` and a letter outside ASCII.
+ *
+ * - The sh family (POST_CONNECT_CLI_WRAPPER, a CLI tab with a post-connect
+ *   command): the folder is the wrapper's argument, `cd -- "$aicc_dir"`.
+ *   Every sh-family shell at hand runs it, started as the launch starts it
+ *   but for `-il` (as post-connect-sh.test.ts does). Skipped on Windows.
+ * - cmd.exe (windowsCmdCliLine): the launch's exact line, as the holder
+ *   starts it, the folder in AICC_SESSION_FOLDER (CMD_FOLDER_ENV) and never
+ *   on the line; an .exe and a command file (an npm shim).
+ * - Windows PowerShell and PowerShell 7 (powershellCliScript, its
+ *   -EncodedCommand): the folder as a single-quoted literal, an .exe by `&`
+ *   and a shim through .NET's start (powershellShimStart). PowerShell 7 is
+ *   skipped where it is not installed.
+ *
+ * The CLI is this Node, running a script that writes its working folder to a
+ * file the test names (AICC_E2E_OUT); the test compares that file's text
+ * with the folder it made. Windows legs only for the Windows shells.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+
+const WIN = process.platform === 'win32'
+const POSIX = !WIN && fs.existsSync('/bin/sh')
+const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((s) => fs.existsSync(s)) : []
+
+/** A name every system allows, with what each shell acts on. */
+const HOSTILE = "Sean's $HOME `x` & y; (z) %PATH% !e ^f {g} #h ~i Zo\u00eb"
+/** Names a POSIX system allows and Windows does not (a space at the end is not one: remoteCwd trims the config's folder). */
+const POSIX_ONLY = ['a "q" \\b *c ?d [e] |f <g> :h', '-dash first', ' a space first']
+/** Names Windows allows, as a Windows account's folders may be named. */
+const WINDOWS_NAMES = [HOSTILE, 'aicc sp', 'My Work', "Zo\u00eb O'Brien", "a %b% !c ^d &e (f) [g] ,h =i +j ;k 'l'"]
+
+const SHA = 'a'.repeat(64)
+const POSIX_RECORD: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/sh', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: '', linger: 'no' },
+}
+const SYSTEM_ROOT = process.env.SystemRoot ?? 'C:\\Windows'
+const POWERSHELL = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+const PWSH = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
+const HAS_PWSH = WIN && fs.existsSync(PWSH)
+
+let base = ''
+let out = ''
+let script = ''
+let shim = ''
+
+beforeAll(() => {
+  if (!POSIX && !WIN) return
+  // Its real path, long names on Windows (the runner's temporary folder can be an 8.3 one): a shell started there reads its folder that way.
+  base = WIN ? fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-folder-'))) : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-folder-')))
+  out = path.join(base, 'cwd.txt')
+  script = path.join(base, 'print-cwd.js')
+  fs.writeFileSync(script, "require('fs').writeFileSync(process.env.AICC_E2E_OUT, process.cwd(), 'utf8')\n")
+  if (WIN) {
+    shim = path.join(base, 'print-cwd.cmd')
+    fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${script}"\r\n`)
+  }
+  for (const name of WIN ? WINDOWS_NAMES : [HOSTILE, ...POSIX_ONLY]) fs.mkdirSync(path.join(base, name))
+})
+afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
+
+/** What the CLI wrote of its folder, or a sentence for none. */
+function readOut(): string {
+  try { return fs.readFileSync(out, 'utf8') } catch { return '(the CLI wrote nothing)' } finally { fs.rmSync(out, { force: true }) }
+}
+
+describe.skipIf(!POSIX)('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {
+  it('has a shell to run it in', () => {
+    expect(SHELLS).toContain('/bin/sh')
+  })
+
+  for (const sh of SHELLS) {
+    for (const name of [HOSTILE, ...POSIX_ONLY]) {
+      it(`${sh}: ${JSON.stringify(name)} is the wrapper's argument byte for byte, and the CLI starts in it`, () => {
+        const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: sh }
+        const spec = remoteLaunchSpec(m, { program: process.execPath, args: [script], env: {} }, {}, `~/${name}`, 80, 24, undefined, { command: 'true', name: 'Claude Code' })
+        const folder = path.join(base, name)
+        expect(spec.argv.slice(0, 6)).toEqual([sh, '-il', '-c', POST_CONNECT_CLI_WRAPPER, sh, folder])
+        const r = spawnSync(spec.argv[0], spec.argv.slice(2), { cwd: spec.cwd, env: { HOME: base, PATH: '/usr/bin:/bin', [POST_CONNECT_ENV]: spec.env[POST_CONNECT_ENV], AICC_E2E_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
+        expect(readOut(), `${r.stdout}${r.stderr}`).toBe(folder)
+        expect(r.status).toBe(0)
+      })
+    }
+  }
+})
+
+describe.skipIf(!WIN)('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {
+  /** A Windows record whose home is the test's folder, its ssh shell `outer`. */
+  const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh'): RemoteMachineRecord => ({
+    ...POSIX_RECORD, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: base, logind: undefined,
+    shell: POWERSHELL, shellIsSh: false, claudePath: process.execPath, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+    flavour: 'windows', outerShell: outer, systemRoot: SYSTEM_ROOT, jobReading: 'left', ...(outer === 'pwsh' ? { outerShellPath: PWSH } : {}),
+  })
+  /** The few variables a Windows logon has that the shells and Node need, then the launch's own. */
+  const envOf = (own: Record<string, string>): Record<string, string> => {
+    const keep: Record<string, string> = {}
+    for (const k of ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramData', 'PATHEXT', 'ComSpec']) {
+      const v = process.env[k]
+      if (v !== undefined) keep[k] = v
+    }
+    return { ...keep, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)}`, AICC_E2E_OUT: out, ...own }
+  }
+  /** The launch as the holder starts it: its exact line when it has one (cmd.exe's), else its argument list. */
+  const start = (spec: ReturnType<typeof remoteLaunchSpec>) => {
+    const options = { cwd: spec.cwd, env: envOf(spec.env), input: '', encoding: 'utf8' as const, timeout: 90_000, windowsHide: true }
+    if (spec.line !== undefined) {
+      const program = `"${spec.argv[0]}" `
+      expect(spec.line.startsWith(program)).toBe(true)
+      return spawnSync(spec.argv[0], [spec.line.slice(program.length)], { ...options, argv0: program.trimEnd(), windowsVerbatimArguments: true })
+    }
+    return spawnSync(spec.argv[0], spec.argv.slice(1), options)
+  }
+  const shells: Array<['cmd' | 'powershell' | 'pwsh', boolean]> = [['cmd', true], ['powershell', true], ['pwsh', HAS_PWSH]]
+
+  for (const [outer, present] of shells) {
+    for (const via of ['an .exe', 'a command file'] as const) {
+      for (const name of WINDOWS_NAMES) {
+        it.skipIf(!present)(`${outer}, ${via}: ${JSON.stringify(name)} is where the CLI starts, byte for byte`, () => {
+          const cli = via === 'an .exe' ? { program: process.execPath, args: [script], env: {} } : { program: shim, args: [], env: {} }
+          const folder = path.join(base, name)
+          // The config names it by its drive path with forward slashes, as a user may type it.
+          const spec = remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+          if (outer === 'cmd') {
+            expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
+            expect(spec.line).not.toContain(name)
+          }
+          const r = start(spec)
+          expect(readOut(), `${r.stdout}${r.stderr}${r.error ? String(r.error) : ''}`).toBe(folder)
+          expect(r.status).toBe(0)
+        })
+      }
+    }
+  }
+
+  it('cmd.exe: a folder that is not there starts no CLI and says why', () => {
+    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there %PATH%'), 80, 24, undefined, { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
+    const r = start(spec)
+    expect(readOut()).toBe('(the CLI wrote nothing)')
+    expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
+  })
+})
