@@ -23,6 +23,12 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
+ *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
+ *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
+ *      door's sentence, which names the character, and nothing is started.
+ *   E9 (lane L7 part 2g, Windows) With the machine removed, a Terminal only
+ *      tab takes the usual SSH path and signs in as the space-name account:
+ *      its shell names that account.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -199,6 +205,14 @@ const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
 // Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
+/** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
+const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
+/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (the usual SSH path). */
+const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
+/** E8: the door's sentence for a folder holding `&` (shared/remote-names.ts remoteFolderRefusal), for the system the config names. */
+const AMPERSAND_REFUSED = IS_WIN
+  ? 'The remote directory cannot hold & (U+0026): it takes letters, digits, spaces, an apostrophe, . _ - ~ / \\ and a drive such as C:\\ at its start only.'
+  : 'The remote directory cannot hold & (U+0026): it takes letters, digits, spaces, an apostrophe and . _ - ~ / only.'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -277,6 +291,8 @@ const SAY = {
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
+  /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
+  usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
 /** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
@@ -464,6 +480,10 @@ function seed(dir: string): void {
     { ...base, id: KEY.id, label: KEY.label, sshConfig: ssh(hosts.port) },
     // SSH (detachable off), with a post-connect command (in the machine's ssh shell's words).
     { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() }) },
+    // E8 (lane L7 part 2g): the run's folder with `&x` after it, which the spawn's door refuses.
+    { ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },
+    // E9 (lane L7 part 2g): a Terminal only tab on the key port, the machine's account.
+    { ...base, id: USUAL.id, label: USUAL.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false }) },
   ]
   // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
@@ -1025,6 +1045,49 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(fs.existsSync(deviceFolder(machineHome, did)), 'the helper\'s folder is still on the machine').toBe(false)
     expect(left, 'a helper process of the machine is still running').toEqual([])
   })
+
+  test('E8: a Terminal only config whose folder holds & is refused at the spawn\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, AMPERSAND.label)
+    // The tab writes a launch that failed in its terminal (TerminalView, describeLaunchFailure): the door's
+    // message, its issues as JSON (a backslash doubled), which the rows may wrap; read without white space.
+    const flat = (s: string) => s.replace(/\s+/g, '')
+    const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))
+    const until = Date.now() + 30_000
+    let screen = ''
+    while (Date.now() < until && !flat(screen).includes(want)) { screen = await screenOf(page, id); await sleep(250) }
+    note('E8-screen', screen.split('\n').filter((l) => l.trim()).slice(-20))
+    expect(flat(screen), 'the tab does not show the door\'s sentence').toContain(want)
+    expect(flat(screen)).toContain(flat('Failed to launch session: Invalid parameters'))
+    // Nothing started: no line of the main process routes it or starts its ssh.
+    await sleep(3000)
+    const started = mainLines.slice(from).filter((l) => l.includes(`${id}:`) && /\[(remote-helper|ssh)\]/.test(l))
+    note('E8-lines', started)
+    expect(started, 'a main-process line says the refused tab started').toEqual([])
+    await closeTab(page, AMPERSAND.label, false)
+  })
+
+  if (IS_WIN) {
+    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)', async () => {
+      test.setTimeout(180_000)
+      const page = pageOf()
+      const from = mainLines.length
+      const id = await launchConfig(page, USUAL.label)
+      // The main process's own line: the usual SSH path, as the machine is not added (route.ts ROUTE_WHY.notAdded).
+      const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`
+      const until = Date.now() + 60_000
+      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(usualLine))) await sleep(250)
+      note('E9-lines', mainLines.slice(from).filter((l) => l.includes(`${id}:`)).slice(-20))
+      expect(mainLines.slice(from).some((l) => l.includes(usualLine)), 'the tab did not take the usual SSH path').toBe(true)
+      // Its shell's prompt (cmd.exe's or a PowerShell's names a drive folder), then the account's name as the shell says it (the typed line names it not).
+      await shows(page, id, /[A-Za-z]:\\[^\n]*>\s*$/m, 'E9-prompt', 60_000)
+      await type(page, id, `${SAY.usual()}\r`)
+      await shows(page, id, new RegExp(`USUAL:${escape(hosts.user)}$`, 'mi'), 'E9-usual', 30_000)
+      await closeTab(page, USUAL.label, false)
+    })
+  }
 
   if (SAVED_PASSWORD_CASE) {
     test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {

@@ -12,6 +12,7 @@ import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bu
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
 import { sshUserProblem, userNameFits, USER_SSH_REFUSED } from '../../../src/main/remote-helper/ssh-exec'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
+import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
 
@@ -2958,6 +2959,28 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
       expect(parse(folder, 'windows').success, folder).toBe(true)
     }
     for (const folder of ['C:/Users/a|b', 'C:/Users/a*b', 'C:/a:b', 'C:/a\nb']) expect(parse(folder, 'windows').success, JSON.stringify(folder)).toBe(false)
+  })
+
+  // Lane L7 part 2g (item D): E8's live refusal reads the door's own sentence, for the system its config
+  // names, as the real schema gives it for the run's folder with `&x` after it; E9 opens a Terminal only
+  // tab on the usual SSH path (Windows), after E7 took the machine away.
+  it('E8 reads the spawn door\'s own sentence for a folder holding &, and E9 signs in on the usual SSH path (lane L7 part 2g)', () => {
+    const spec = read(APP_SPEC)
+    const sentence = (os: 'windows' | 'posix') => new RegExp(`${os === 'windows' ? '\\? ' : ': '}'(The remote directory cannot hold & [^']+)'`).exec(spec.slice(spec.indexOf('const AMPERSAND_REFUSED = IS_WIN')))?.[1]?.replace(/\\\\/g, '\\')
+    for (const [os, folder] of [['windows', 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab&x'], ['posix', '/home/runner/aicc-app-e2e-0123456789ab&x']] as const) {
+      const said = sentence(os)
+      expect(said, os).toBe(remoteFolderRefusal(folder, os === 'windows'))
+      const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath: folder, ...(os === 'windows' ? { remoteOs: 'windows' } : {}) } })
+      expect(parsed.success, os).toBe(false)
+      expect(parsed.success ? [] : parsed.error.issues.map((i) => i.message), os).toEqual([said])
+    }
+    expect(spec).toContain("{ ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },")
+    expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
+    expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
+    expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
+    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)'")
+    expect(spec).toContain('const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`')
+    expect(spec.indexOf("test('E9:")).toBeGreaterThan(spec.indexOf("test('E7:"))
   })
 
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026, and the orchestrator's decision on part 2e's
