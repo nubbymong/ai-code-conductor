@@ -1812,7 +1812,9 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-windows'))).toBe(false)
     expect(win['continue-on-error']).toBeUndefined()
     // Lane L7 part 2b: four rounds of the scenarios and the accounts' rounds on windows-x64.
-    expect(win['timeout-minutes']).toBe(75)
+    // 120 (lane L7 part 2b's fix round, review NIT 11), with the reason beside it in ci.yml.
+    expect(win['timeout-minutes']).toBe(120)
+    expect(read('.github/workflows/ci.yml')).toContain('    # 120, not the first 40 (lane L7 part 2b\'s fix round, review NIT 11): the\n')
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
@@ -1856,8 +1858,10 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(setup.shell).toBe('powershell')
     expect(String(setup.run).trim()).toBe("& .\\tests\\live\\windows-host-setup.ps1 -Out $env:REMOTE_HELPER_OUT -Leg $env:REMOTE_HELPER_ROW")
     expect(setup.env).toEqual({ REMOTE_HELPER_OUT: WIN_OUT })
-    // The one live file is the legs' own (step L7.3), run again on windows-arm64 under x64 Node (step L7.8).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', "Run the Windows host live file's x64 Node round (step L7.8)"])
+    // The live file is the legs' own (step L7.3), run again on windows-arm64
+    // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
+    // check (E9, F11, and F10 in its own run) and the password check (E10).
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", 'Run the restart check with Git for Windows hidden (fact F10)'])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -1894,7 +1898,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 
   it('runs step L7.8 on the windows-arm64 entry only: the x64 helper under emulation as a gate, then the live file\'s x64 Node round', () => {
     const arm = "${{ !cancelled() && matrix.leg == 'windows-arm64' }}"
-    const order = ['Fail the Windows host live file', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', 'Keep the sshd log']
+    const order = ['Fail the password check', 'Build the x64 helper on Windows on Arm', 'Set up x64 Node beside the arm64 one', "Install the app's packages under x64 Node", "Run the Windows host live file's x64 Node round", 'Fail the x64 Node round', 'Hide Git for Windows']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
     for (const n of order.slice(1, -1)) expect(winStep(n).if, n).toBe(arm)
@@ -1920,6 +1924,60 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(file).toContain("const X64_NODE_ROUND = process.env.REMOTE_WINDOWS_ROUND === 'x64-node'")
     expect(file).toContain("if (X64_NODE_ROUND && (LEG.id !== 'windows-arm64' || process.arch !== 'x64')) throw new Error(")
     expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings-x64-node.json'")
+  })
+
+  it('runs the restart check (E9, fact F11) on both legs after the live file, then on windows-x64 the passphrase key and the password check (E10), each check followed by its own verdict (plan steps L7.5 and L7.9)', () => {
+    const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
+    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    const restart = winStep('Run the restart check on the Windows host')
+    expect([restart.if, restart.shell]).toEqual(['${{ !cancelled() }}', 'pwsh'])
+    expect(restart.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_RESTART_CLAUDE: '${{ steps.claudebin.outputs.bin }}', REMOTE_RESTART_CODEX: 'C:\\aicc-e2e\\codex\\codex.cmd' })
+    expect(String(restart.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart.json"')
+    expect([winStep('Fail the restart check').if, winStep('Fail the restart check').env]).toEqual(['${{ !cancelled() }}', { REPORT: `${WIN_OUT}/vitest-restart.json` }])
+    // Real Codex, pinned, into a prefix of its own (fact F11), before the access rule's step.
+    const codex = winStep('Install Codex 0.157.1 into its own prefix')
+    expect(codex.env).toEqual({ CODEX_VERSION: '0.157.1', PREFIX: 'C:\\aicc-e2e\\codex', NPM_CACHE: '${{ runner.temp }}/npm-rh-codex-cache' })
+    expect(String(codex.run)).toContain('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
+    expect(win.steps.indexOf(codex)).toBeLessThan(win.steps.indexOf(winStep('Put the fake CLI and the stand-in Codex')))
+    // The model stand-in's address the accounts step sets is the one the check forwards (plan C11).
+    const check = read('tests/live/remote-restart.live.ts')
+    const url = /const ACCOUNT_BASE_URL = '([^']+)'/.exec(check)?.[1]
+    expect(JSON.parse(String(winStep('Sign in as each account').env?.ACCOUNT_VARIABLES))).toEqual({ ANTHROPIC_BASE_URL: url })
+    // E10 on windows-x64: the key with a passphrase by the script, then the check.
+    const pp = winStep('Make a key with a passphrase')
+    expect([pp.if, pp.shell, String(pp.run).trim()]).toEqual([x64, 'pwsh', 'node tests/live/windows-passphrase-key.mjs'])
+    const pw = winStep('Run the password sign-in check on the Windows host')
+    expect([pw.if, pw.shell]).toEqual([x64, 'pwsh'])
+    expect(pw.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_PASSWORD_PORT: '2223', REMOTE_PASSPHRASE_HOST: 'aicc-passphrase', REMOTE_PASSPHRASE_FILE: '${{ runner.temp }}/aicc-secrets/passphrase', REMOTE_HELPER_OUT: WIN_OUT })
+    expect(String(pw.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-password.json"')
+    expect([winStep('Fail the password check').if, winStep('Fail the password check').env]).toEqual([x64, { REPORT: `${WIN_OUT}/vitest-password.json` }])
+    // No password and no passphrase on a command line of the job.
+    for (const s of win.steps) expect(String(s.run ?? ''), String(s.name)).not.toMatch(/-N\s+["']?\$|passphrase\s*=\s*['"][0-9a-f]/i)
+  })
+
+  it('runs fact F10 last on windows-x64: Git for Windows hidden, the restart check in its F10 mode, Git put back by a step that always runs, then its verdict; no bash step after the hiding', () => {
+    const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
+    const order = ['Fail the x64 Node round', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', 'Put Git for Windows back', 'Fail the F10 run', 'Keep the sshd log']
+    const at = order.map((n) => win.steps.indexOf(winStep(n)))
+    expect(at).toEqual(at.map((_, i) => at[0] + i))
+    const hide = winStep('Hide Git for Windows')
+    expect([hide.if, hide.shell]).toEqual([x64, 'pwsh'])
+    expect(String(hide.run)).toContain('[IO.Directory]::Move($git, "$git.aicc-hidden")')
+    const f10 = winStep('Run the restart check with Git for Windows hidden')
+    expect(f10.if).toBe(x64)
+    expect(f10.env).toEqual({ ...Object.fromEntries(Object.entries(winStep('Run the restart check on the Windows host').env ?? {}).filter(([k]) => k !== 'REMOTE_RESTART_CODEX')), REMOTE_RESTART_GIT_HIDDEN: '1' })
+    expect(String(f10.run)).toContain('vitest-restart-git-hidden.json')
+    const back = winStep('Put Git for Windows back')
+    expect(back.if).toBe("always() && matrix.leg == 'windows-x64'")
+    expect(String(back.run)).toContain('[IO.Directory]::Move("$git.aicc-hidden", $git)')
+    expect(winStep('Fail the F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden.json` })
+    for (const s of win.steps.slice(win.steps.indexOf(hide))) expect(s.shell, String(s.name)).not.toBe('bash')
+    // The check's F10 mode registers its own tests only (a skipped test would read as not passed).
+    const check = read('tests/live/remote-restart.live.ts')
+    expect(check).toContain("const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'")
+    expect(check).not.toMatch(/\.(?:skip|skipIf|todo|only)\(/)
   })
 
   it('installs the real Claude Code as the Linux job does, from its platform package with scripts off, into a prefix every account can read', () => {
@@ -1977,8 +2035,11 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const accounts = read('tests/live/windows-host-accounts.mjs')
     expect(accounts).not.toMatch(/readFileSync\([^)]*passwordFile/)
     expect(accounts).toContain("askpassEnv(ASKPASS, a.passwordFile, join(ASK_DIR, 'prompts.jsonl'))")
-    // The administrator account (the runner's own) signs in, and none of its variables is changed.
-    expect(accounts).toContain("if (a.role === 'administrator') continue")
+    // The administrator account (the runner's own) signs in, and from lane L7
+    // part 2b's fix round (review MINOR 7) gets the fake CLI's folder and the
+    // variable too, so its Check finds a CLI as the others' do.
+    expect(accounts).not.toContain("if (a.role === 'administrator') continue")
+    expect(accounts).toContain('the runner\'s own administrator account too, since lane')
     // Every tagged line it writes carries a value (the C1 module's `field` reads `<tag> <value>` only).
     expect(accounts).not.toMatch(/WriteLine\('AICC-[A-Z0-9-]+'\)/)
     // A logon's Path is the machine's, then the account's own: the folder is
@@ -2328,7 +2389,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macStep('Fail the password check when no test ran').env).toEqual(step('Fail the password check when no test ran').env)
     // The check signs in that account, and reads its device folder as that account, there before Remove and gone after.
     const live = read('tests/live/remote-password.live.ts')
-    expect(live).toContain('user: process.env.REMOTE_PASSWORD_USER || hosts.user }')
+    expect(live).toContain('user: standard ? standard.user : process.env.REMOTE_PASSWORD_USER || hosts.user }')
     expect(live).toContain("spawnSync('sudo', ['-n', '-H', '-u', target.user, 'sh', '-c', ")
     expect(live).toContain("expect(deviceFolderThere(machine.did), 'the device folder Add made is not there before Remove').toBe(true)")
     expect(live).toContain('expect(deviceFolderThere(machine.did)).toBe(false)')
@@ -2755,7 +2816,8 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(liveHeader).toContain("the app's read of a saved password from the macOS Keychain is proved by that app machine check")
     expect(liveHeader).not.toMatch(/does not prove the app's read|runs with a mock keychain/)
     // The check still hands the askpass its password itself, as its header says.
-    expect(live).toContain('password: (t) => (!typed && ')
+    expect(live).toContain("if (typed || (t.host !== target.host && t.host !== 'localhost') || t.port !== target.port) return { none: true }")
+    expect(live).toContain('if (t.user === target.user) return { password: saved }')
     // ci.yml: no comment or summary line says the Keychain read is not proved, or that the app runs with a mock keychain.
     const workflow = read('.github/workflows/ci.yml').replace(/\n[ \t]*#[ \t]?/g, ' ')
     expect(workflow).not.toMatch(/not proved on a Mac entry|What neither proves|runs with a mock keychain|with a mock keychain/)

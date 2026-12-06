@@ -4395,7 +4395,12 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    # 120, not the first 40 (lane L7 part 2b's fix round, review NIT 11): the
+    # live file's rounds (four outer shells on windows-x64, each now with E8,
+    # E11 and two project tabs, then the accounts of fact F16), the restart
+    # check's real Claude Code turns and fact F11, the password check (E10)
+    # and fact F10's own run; the last green run took 41 minutes before them.
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -4486,6 +4491,23 @@ jobs:
           PREFIX: C:\aicc-e2e\claude
         run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
 
+      # Fact F11 (plan step L7.5.3; lane L7 part 2b's fix round): real Codex,
+      # pinned as the other jobs pin it, scripts off, into a prefix of its own
+      # that every account can read (the next step's access rule covers it);
+      # not on the accounts' Path, where the stand-in Codex is: the restart
+      # check reaches it by its absolute path (REMOTE_RESTART_CODEX). On
+      # windows-arm64 its version and first screen are fact F12's readings.
+      - name: Install Codex 0.157.1 into its own prefix (facts F11 and F12)
+        shell: bash
+        env:
+          CODEX_VERSION: '0.157.1'
+          PREFIX: C:\aicc-e2e\codex
+          NPM_CACHE: ${{ runner.temp }}/npm-rh-codex-cache
+        run: |
+          set -euo pipefail
+          npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+          test -f "$PREFIX/codex.cmd" || { echo "::error::npm put no codex.cmd in $PREFIX"; exit 1; }
+
       # The fake CLI as claude.exe and the stand-in Codex as codex.cmd (a shim
       # that runs it with a copy of this Node), in a folder each throwaway
       # account puts first on its own Path in the next step; the folder
@@ -4552,6 +4574,63 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Plan steps L7.5.2 and L7.5.3 (lane L7 part 2b's fix round): E9, the
+      # restart check in its Windows shape, on both legs: real Claude Code
+      # 2.1.332 through the helper, its CLI a .cmd wrapper of the run's, takes
+      # turns against the model stand-in, whose address is the account's own
+      # variable (forwarded by the check to the stand-in's port), and a
+      # Restart keeps the conversation; then fact F11, real Codex's version
+      # and first screen (on windows-arm64 readings, fact F12).
+      - name: Run the restart check on the Windows host (E9, fact F11)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_RESTART_CODEX: C:\aicc-e2e\codex\codex.cmd
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart.json"
+
+      - name: Fail the restart check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
+      # Plan step L7.9 (lane L7 part 2b's fix round): E10 on windows-x64, the
+      # password check against the set-up's password-only port, the app's own
+      # Windows helper as the askpass program. Its passphrase case's key is
+      # made here (tests/live/windows-passphrase-key.mjs): the passphrase is
+      # a random one of the run, masked, in the set-up's secrets folder, never
+      # in an argument.
+      - name: Make a key with a passphrase for the standard account, behind an ssh config alias (E10)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: node tests/live/windows-passphrase-key.mjs
+
+      - name: Run the password sign-in check on the Windows host (E10)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_PASSWORD_PORT: '2223'
+          REMOTE_PASSPHRASE_HOST: aicc-passphrase
+          REMOTE_PASSPHRASE_FILE: ${{ runner.temp }}/aicc-secrets/passphrase
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-password.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-password.json"
+
+      - name: Fail the password check when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-password.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       # Step L7.8, for #530's last acceptance line (windows-arm64 only): the
       # x64 helper built on Windows on Arm, its image an x64 one (the PE
       # header's machine 0x8664), and its version and self-test run there
@@ -4609,6 +4688,45 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-windows-host-x64-node.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Fact F10 (plan step L7.5.3; lane L7 part 2b's fix round), last, on
+      # windows-x64: Git for Windows hidden (its folder renamed) for one run
+      # of the restart check in its F10 mode (Add, one start of real Claude
+      # Code read as it goes, Remove), then put back by a step that always
+      # runs. No bash step comes after the hiding one.
+      - name: Hide Git for Windows for fact F10's start
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:ProgramFiles 'Git'
+          [IO.Directory]::Move($git, "$git.aicc-hidden")
+          "hidden: $(-not [IO.Directory]::Exists($git))"
+
+      - name: Run the restart check with Git for Windows hidden (fact F10)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_RESTART_GIT_HIDDEN: '1'
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart-git-hidden.json"
+
+      - name: Put Git for Windows back
+        if: always() && matrix.leg == 'windows-x64'
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:ProgramFiles 'Git'
+          if ([IO.Directory]::Exists("$git.aicc-hidden") -and -not [IO.Directory]::Exists($git)) { [IO.Directory]::Move("$git.aicc-hidden", $git) }
+          "back: $([IO.Directory]::Exists($git))"
+
+      - name: Fail the F10 run when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart-git-hidden.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       - name: Keep the sshd log beside the readings
         if: always()
         shell: pwsh
@@ -4658,6 +4776,17 @@ jobs:
           }
           $emu = Join-Path $env:REMOTE_HELPER_OUT 'x64-helper-under-emulation.json'
           if (Test-Path -LiteralPath $emu) { $lines += "- the x64 helper under emulation: $(Get-Content -Raw -LiteralPath $emu | ConvertFrom-Json | ConvertTo-Json -Compress)" }
+          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'))) {
+            $f = Join-Path $env:REMOTE_HELPER_OUT $n[0]
+            if (Test-Path -LiteralPath $f) { $v = Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; $lines += "- $($n[1]): $($v.numPassedTests) of $($v.numTotalTests) passed" }
+          }
+          $rr = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings.json'
+          if (Test-Path -LiteralPath $rr) {
+            $r = Get-Content -Raw -LiteralPath $rr | ConvertFrom-Json
+            foreach ($k in @('claude-version', 'card-versions', "F11-codex-$env:REMOTE_HELPER_ROW", 'account-address-connections')) { if ($r.readings.$k) { $lines += "- $k`: $($r.readings.$k | ConvertTo-Json -Compress -Depth 6)" } }
+          }
+          $gh = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden.json'
+          if (Test-Path -LiteralPath $gh) { $r = Get-Content -Raw -LiteralPath $gh | ConvertFrom-Json; $lines += "- F10, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
           $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Upload the two programs and the readings
