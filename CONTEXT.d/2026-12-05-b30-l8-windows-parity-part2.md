@@ -28,12 +28,14 @@ below was run and the file restored byte for byte.
     `old`, another install's `elsewhere` and is not read.
   - `account`: the folder, its marker (a staging file moved over it), a junction for each
     shared folder (cmd.exe's own `mklink /J` from SystemRoot, no shell of the account's), a
-    `nolink` line for each shared file, and the settings copy as the loaded text's last value.
+    copy of each shared file (the fix round, below; the build gave it none, only a `nolink`
+    line), and the settings copy as the loaded text's last value.
   - `signout`: the CLI found as the probe finds it, started with no shell (a `.cmd` by cmd.exe
     with its path quoted; 126 for a path cmd.exe would read), 60 s then `taskkill /T` (124);
     then the folder goes, its junctions first, each as a link.
-  - host-accounts.ts gives a Windows machine its loaded input, logs each `nolink` file and
-    names its account folder with backslashes; `shared/account-folder.ts` `underHostHome`
+  - host-accounts.ts gives a Windows machine its loaded input, logs each file the account
+    keeps as its own (the fix round; the build logged each `nolink` file) and names its
+    account folder with backslashes; `shared/account-folder.ts` `underHostHome`
     takes a Windows profile folder. Red 12 of 197 on the base, green 207.
 - B (96c271df6): Remove's sign-outs no longer skip a Windows machine; one that cannot finish
   stops Remove, as on a POSIX machine. A sign-out that exits 126 says why. Mutant (the skip put
@@ -85,7 +87,7 @@ below was run and the file restored byte for byte.
 
 ### Departures from plan section 8 (each named by an item of the brief)
 
-- `src/main/ipc/remote-machines-handlers.ts` is L2's: item E changes one argument on line 183
+- `src/main/ipc/remote-machines-handlers.ts` is L2's: item E changes one argument on line 184
   (the askpass server gets `readCredential`), not a line step L2.2 changed (`:161`).
 - `src/main/remote-helper/machines.ts` is L1's, then L5's: items B, G3 and G4 name the Remove
   and the Check. `src/main/providers/core/package.ts` and
@@ -111,6 +113,19 @@ below was run and the file restored byte for byte.
   each junction removed as a link before its folder, so a removal never follows one.
   `signout` starts the CLI with no shell; a `.cmd` path cmd.exe would read is refused (126),
   and a run over 60 s is ended with `taskkill /T`.
+- Item 1, after the fix round: `account` also writes a copy of each shared file into the
+  account folder (bytes read from the machine's own CLI folder, written to a staging file
+  `.aicc-copy.<name>.<nonce>` then moved or replaced over the copy, its SHA-256 kept in
+  `.aicc-copy.<name>`). It never writes over a file whose bytes are neither the record's nor
+  the shared file's (the account's own, named `own`), and removes a copy only when its shared
+  file is gone. `signout`'s refusal set for a `.cmd` path is now the host launch's own
+  (`" % & ^` and control characters, `session.ts` WINDOWS_CMD_ACTS_ON), and a unit row
+  compares the two sets character by character, so they cannot drift apart again.
+- Item 1, for the pass to judge (review NIT, left as it is): an account folder's existing
+  junction (or a file link at a copy's name) that resolves is kept as it stands, with no check
+  of its target. .NET Framework (Windows PowerShell 5.1) reads no junction's target, so the
+  script could only re-make it on every run. The account folder sits under a folder checked
+  private, so only the account (or an administrator) can have put a different link there.
 - Item 2, the helper: the field mode's Windows path rule (G1) is the boundary that keeps a
   read inside the profile folder; what the pass should look at is a name Windows reads as
   another path, and a link inside the profile folder (followed, as Claude Code follows it;
@@ -133,9 +148,12 @@ below was run and the file restored byte for byte.
 - Kept: the machine-own account's "(its ~/.claude)": `~` names the profile folder in
   PowerShell and in Claude Code's own docs on Windows.
 - New, a sign-out that did not finish: "<CLI> could not be started there".
-- New, in the log only: "<account>: its folder on <host> has no link to <file> in its <home>
-  folder: on a Windows machine the app links folders only, as this computer's own Windows
-  accounts do".
+- New, in the log only, after the fix round: "<account>: its folder on <host> keeps its own
+  <file>, not a copy of the one in ~/<home>" (a Windows shared file the account changed). It
+  replaces the build's "... has no link to <file> ...: on a Windows machine the app links
+  folders only, as this computer's own Windows accounts do", whose reason was wrong (this
+  computer's own accounts get a written CLAUDE.md). A shared folder keeps "... not a link to
+  ~/<home>".
 - New, known issues (F19): "Accounts on a Windows machine (preview, through the session
   helper): on a machine you reach with an SSH key, Windows cannot protect or read saved data
   for your account there (it answers Access is denied), because a key sign-in never gives
@@ -158,6 +176,45 @@ below was run and the file restored byte for byte.
   a review of a change there is refused until a Check reads it".
 - Reworded, the dispatcher's refusal (a bug alone reaches it) for `standin` and `wlsock`: was
   "L8.3", now "none needed: a Windows machine takes a picture through its clipboard (L8.3)".
+
+### Fix round (the independent review: one MAJOR, three MINORs, seven NITs)
+
+- MAJOR (92610c87e red, 22fa0c149 fix): a Windows account folder had no CLAUDE.md (Claude
+  Code) or AGENTS.md (the second CLI), so every account session there lost the user's global
+  instructions. The build's reason, "links folders only, as this computer's own Windows
+  accounts do", was wrong: a hard link needs no privilege, and this computer's own accounts
+  get a written CLAUDE.md (`account-profiles.ts` writeUserScopeClaudeMd). Each shared file is
+  now a copy with a hash record, written again at each make and refresh (each launch on the
+  account) once the shared file changes, an editor's replace included. A copy rather than a
+  hard link: a hard link needs the shared file there already and on the same volume, keeps
+  the old text once an editor moves a new file over the shared one, and .NET Framework cannot
+  tell such a stale link from the account's own file. Unlike a POSIX machine's symlink, a
+  change the account's CLI makes to its copy stays with that account (it is then its own,
+  named in the log, and no longer refreshed). Red: 3 of 73 unit rows on the build's text; the
+  real-PowerShell rows red on both Windows legs of run 47620037612 (`nolink CLAUDE.md` where
+  none was expected).
+- MINOR 2 (b7e3c8dfb): `signout` refused only `%` and `"` in a `.cmd` path, a narrower set
+  than the host launch's. It now refuses the launch's set; the unit row comparing the two is
+  red 2 of 59 before it, and the real-PowerShell row (`&` and `^` in a shim's folder) red on
+  both Windows legs of run 47620037612 (`logout 3`, the shim run, where 126 was expected).
+- MINOR 3 (da3c647b5): the second CLI's paste on a Windows machine (the `wayland` branch of
+  `hostClipboardPaste`) now has two route cases: served by a holder that offers `clipboard`,
+  and the S6 reason from one that does not. Red 2 of 15 with that branch dropped. Its launch
+  on a Windows machine still stops at its hook command and its store variable (POSIX paths
+  only; open point 6), so the cases give those two POSIX stand-ins.
+- MINOR 4: open point 5 below.
+- NIT 1 (90b3af04b): a loaded text starts the helper in form 1 whatever the machine's row;
+  a unit row now fails if any row of the form table is not form 1. Red 2 of 60 with the
+  `pwsh` row set to form 2.
+- NITs 2, 3, 4 (7a8edb178): `clipStandInFolder`'s doc comment is back on it; two stale
+  comments that still said the Windows accounts were refused are corrected; the git version
+  read's comment names the scope of the guard its split answers to (any lone flag in
+  `src/main/remote-helper`, whoever's CLI it belongs to).
+- NIT 5: kept as it is and recorded in the #320 notes above.
+- NIT 6 (9cd09b491): the POSIX sign-out and Adopt rows are back beside the Windows ones, and
+  the sign-in and Accounts rows gained positive checks. Red 3 of 25 with every machine sent
+  to the Windows table.
+- NIT 7: line 184, above.
 
 ### Part 1's open points, after this lane
 
@@ -185,3 +242,11 @@ below was run and the file restored byte for byte.
    (which says so).
 4. G4's record `git` takes the version git prints (`2.47.1` of `2.47.1.windows.2`), as the
    POSIX record does.
+5. Steps L8.1 (the account scripts) and L8.3 (image paste and Snap) are proved here by unit
+   rows and by real PowerShell on the CI Windows legs, never against a Windows machine over
+   SSH. Each needs a check on lane L7's windows-x64 leg; without one, it holds under plan
+   section 12.
+6. The second CLI cannot start on a Windows machine yet: its hook command takes a POSIX helper
+   path only (the `sh` launcher) and its store variable a POSIX path only, so its launch
+   throws before any exec. That is lane L6's open point ("its launch there has not been
+   reviewed"); until it is fixed, item D's paste for that CLI is reachable in tests only.
