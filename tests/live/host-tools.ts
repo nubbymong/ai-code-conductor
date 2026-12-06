@@ -287,6 +287,38 @@ export interface WindowsHostTools {
    *  47488515976), and its script ends through the trap with status 1. */
   commandLine(pid: number): readonly string[]
   readCommandLine(out: Buffer | string): ReadonlyMap<number, string | null>
+  /** Plan step L7.4 (lane L7 part 2b): whether each path is a file, a
+   *  folder or nothing: `AICC-EXISTS <hex path> <hex file|dir|none>`. */
+  exists(paths: readonly string[]): readonly string[]
+  readExists(out: Buffer | string): ReadonlyMap<string, 'file' | 'dir' | 'none'>
+  /** A file's text, read as UTF-8: `AICC-TEXT <hex path> <hex text>`; null
+   *  when it cannot be read (or is empty). */
+  text(files: readonly string[]): readonly string[]
+  readText(out: Buffer | string): ReadonlyMap<string, string | null>
+  /** Every process whose command line holds `word` (letters, digits, `.`,
+   *  `_` and `-`), from WMI (an administrator account only, as
+   *  commandLine), the script's own powershell.exe left out:
+   *  `AICC-PWITH <hex pid> <hex name>`. */
+  processesWith(word: string): readonly string[]
+  readProcessesWith(out: Buffer | string): ReadonlyArray<{ readonly pid: number; readonly name: string }>
+  /** Every process named `name` (its program's name without `.exe`, in any
+   *  case), from .NET's process list, which any account reads:
+   *  `AICC-PNAMED <hex pid>`. */
+  processesNamed(name: string): readonly string[]
+  readProcessesNamed(out: Buffer | string): readonly number[]
+  /** Ends process `pid` and every process under it, found by their parents
+   *  in WMI (an administrator account only): `AICC-KILLED <hex pid>` for
+   *  each ended, then, half a second later, `AICC-LEFT <hex pid>` for each
+   *  of the tree still running. */
+  killTree(pid: number): readonly string[]
+  readKillTree(out: Buffer | string): { readonly killed: readonly number[]; readonly left: readonly number[] }
+}
+
+/** A word for a WMI query's LIKE text or a process name: letters, digits,
+ *  `.`, `_` and `-` only, so no quote, bracket or wildcard of WQL is in it. */
+const wqlWord = (word: string): string => {
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(word)) throw new Error(`a word to look for is 1 to 64 letters, digits, '.', '_' or '-', not ${JSON.stringify(word)}`)
+  return word
 }
 
 const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
@@ -325,6 +357,28 @@ const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
     `if ($r.Count -eq 0) { $c = '' } else { $c = [string]$r[0]['CommandLine'] }; [Console]::Out.WriteLine('AICC-CMDLINE ' + ${hexOf('([string]$n)')} + ' ' + ${hexOf('$c')})`,
   ],
   readCommandLine: (out) => new Map(hexRows(out, 'AICC-CMDLINE').map(([p, c]) => [Number(p), c === '' ? null : c])),
+  exists: (paths) => paths.map((f) => `$p = ${psq(f)}; if ([IO.Directory]::Exists($p)) { $k = 'dir' } elseif ([IO.File]::Exists($p)) { $k = 'file' } else { $k = 'none' }; [Console]::Out.WriteLine('AICC-EXISTS ' + ${hexOf('$p')} + ' ' + ${hexOf('$k')})`),
+  readExists: (out) => new Map(hexRows(out, 'AICC-EXISTS').map(([p, k]): [string, 'file' | 'dir' | 'none'] => [p, k === 'file' || k === 'dir' ? k : 'none'])),
+  text: (files) => files.map((f) => `$p = ${psq(f)}; $t = $null; try { $t = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8) } catch { }; [Console]::Out.WriteLine('AICC-TEXT ' + ${hexOf('$p')} + ' ' + ${hexOf('$t')})`),
+  readText: (out) => new Map(hexRows(out, 'AICC-TEXT').map(([p, t]): [string, string | null] => [p, t === '' ? null : t])),
+  processesWith: (word) => [
+    `$w = ${psq(wqlWord(word))}; $r = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, Name FROM Win32_Process WHERE CommandLine LIKE ''%' + $w + '%''').Get())`,
+    `foreach ($x in $r) { if ([long]$x['ProcessId'] -ne $PID) { [Console]::Out.WriteLine('AICC-PWITH ' + ${hexOf("([string]$x['ProcessId'])")} + ' ' + ${hexOf("([string]$x['Name'])")}) } }`,
+  ],
+  readProcessesWith: (out) => hexRows(out, 'AICC-PWITH').map(([p, name]) => Object.freeze({ pid: Number(p), name })),
+  processesNamed: (name) => [
+    `foreach ($q in [Diagnostics.Process]::GetProcessesByName(${psq(wqlWord(name))})) { [Console]::Out.WriteLine('AICC-PNAMED ' + ${hexOf('([string]$q.Id)')}) }`,
+  ],
+  readProcessesNamed: (out) => hexRows(out, 'AICC-PNAMED').map(([p]) => Number(p)),
+  killTree: (pid) => [
+    `$root = [long]${pidOf(pid)}; $all = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, ParentProcessId FROM Win32_Process').Get())`,
+    "$tree = New-Object 'Collections.Generic.List[long]'; $tree.Add($root)",
+    "for ($i = 0; $i -lt $tree.Count; $i++) { foreach ($x in $all) { $c = [long]$x['ProcessId']; if ([long]$x['ParentProcessId'] -eq $tree[$i] -and $c -ne $tree[$i] -and -not $tree.Contains($c)) { $tree.Add($c) } } }",
+    `foreach ($t in $tree) { try { [Diagnostics.Process]::GetProcessById([int]$t).Kill(); [Console]::Out.WriteLine('AICC-KILLED ' + ${hexOf('([string]$t)')}) } catch { } }`,
+    '[Threading.Thread]::Sleep(500)',
+    `foreach ($t in $tree) { $on = $false; try { $on = -not [Diagnostics.Process]::GetProcessById([int]$t).HasExited } catch { }; if ($on) { [Console]::Out.WriteLine('AICC-LEFT ' + ${hexOf('([string]$t)')}) } }`,
+  ],
+  readKillTree: (out) => Object.freeze({ killed: hexRows(out, 'AICC-KILLED').map(([p]) => Number(p)), left: hexRows(out, 'AICC-LEFT').map(([p]) => Number(p)) }),
 })
 
 /** The Windows tools: one set for every Windows leg. */
