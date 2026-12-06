@@ -223,14 +223,15 @@ export function claudeKeybindingsRead(o: RemoteLaunchOptions, m: RemoteLaunchMac
 }
 
 /** The session's paste key (RemoteLaunch imagePasteKey) from what the host
- *  reads found: the keybindings file claudeKeybindingsRead names, read as
- *  Claude Code reads it on Linux, its chord through the fixed table. A host
- *  through the session helper is Linux or macOS in this release (Windows
- *  hosts come later, ADR-032), where Claude Code's default is Ctrl+V. */
+ *  reads found: the keybindings file claudeKeybindingsRead names, its chord
+ *  through the fixed table, read as Claude Code reads it on the machine's
+ *  system: on Linux or macOS, whose default is Ctrl+V, and (2.1.3-beta.30,
+ *  lane L8 part 2, step L8.3) on a Windows machine, whose default is Alt+V,
+ *  as Claude Code's own on this computer's Windows (ADR-032). */
 export function claudeRemotePasteKey(o: RemoteLaunchOptions, m: RemoteLaunchMachine, reads: readonly RemoteHostFile[]): PasteKey {
   const want = claudeKeybindingsRead(o, m)
   const text = want ? reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null : null
-  return claudeImagePasteKey('linux', text)
+  return claudeImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux', text)
 }
 
 /** The host user's own settings (the `home` host read) as an account's

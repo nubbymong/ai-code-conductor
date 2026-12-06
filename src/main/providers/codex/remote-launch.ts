@@ -444,8 +444,11 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // compositor's data-control protocol, so the launch asks the holder for
       // the session's private socket (core asks only a Linux holder that takes
       // it), and the app's image paste presses Codex's own key there, Ctrl+V.
+      // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
+      // reads it from that machine's clipboard, where the holder puts it
+      // (the field asks for nothing there), and its key is its Windows one.
       wayland: true,
-      imagePasteKey: codexImagePasteKey('linux'),
+      imagePasteKey: codexImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the
       // composer rule reading the holder's screen there (remote-helper/index.ts).

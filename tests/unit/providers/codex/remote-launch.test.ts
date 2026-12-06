@@ -475,6 +475,18 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     expect(signIn.imagePasteKey).toBeUndefined()
   })
 
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
+  // reads a pasted picture from that machine's clipboard, where the holder
+  // puts it, so the app presses its Windows key there, Alt+V, never Ctrl+V.
+  it('on a Windows machine its key is Codex\'s Windows one, Alt+V; the launch still names neither variable the holder sets', () => {
+    resources()
+    const windows: RemoteLaunchMachine = { ...MACHINE, home: 'C:\\Users\\dev', flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' } }
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), windows, HELPER, [])
+    expect(l.imagePasteKey).toEqual({ bytes: '\u001bv', chord: 'alt+v', from: 'default' })
+    expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
+    expect(codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+  })
+
   it('the account field is the email claim of the sign-in Codex runs on there: the account folder\'s auth.json, or the machine\'s own; none for a sign-in tab or a folder outside the home folder', () => {
     expect(codexRemoteLaunch.accountField).toBe(codexAccountField)
     expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }), MACHINE)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
