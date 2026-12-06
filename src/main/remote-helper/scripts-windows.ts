@@ -1388,11 +1388,30 @@ const WINDOWS_SPECS = {
    * there is kept: .NET Framework reads no junction's target, so one is
    * replaced only when it leads nowhere; an empty real folder in its place
    * goes, and anything else is left and reported (`own <name>`). Each file
-   * of `E` is not linked (`nolink <name>`; `own <name>` when something is in
-   * its place): Windows makes a file link only for an administrator or in
-   * developer mode, and this computer's own Windows accounts link folders
-   * only. The shared folder must be the account's (or the Administrators
-   * group's, fact F9). Its settings copy `FN`: `Z` is `keep` (left), `0`
+   * of `E` (the provider's shared instructions: Claude Code's CLAUDE.md, the
+   * second CLI's AGENTS.md) is a COPY of the same name in `RF`, written by a
+   * staging file moved over it, with the SHA-256 of its bytes recorded
+   * beside it (`.aicc-copy.<name>`, AiccHb). At each `make` and `refresh`
+   * (each launch on the account) a copy whose shared file changed is written
+   * again, one with no shared file left goes (as the sh table's link then
+   * leads nowhere), and a file there whose bytes are neither the record's
+   * nor the shared file's is the account's own: left and reported (`own
+   * <name>`), as anything else in its place is. A link there that leads to a
+   * file is kept, as a junction is; one that leads nowhere is removed as a
+   * link. A shared file that cannot be read refuses (`cannot-link`), as the
+   * sh table's link that cannot be made does. Why a copy, not a link: a
+   * symbolic link to a file needs an administrator or developer mode; a
+   * hard link needs neither, but needs the shared file to be there already
+   * and on the same volume, and once an editor saves that file by moving a
+   * new one over it the link keeps the old text, and .NET Framework cannot
+   * tell such a link from the account's own file. This computer's own
+   * Windows accounts get a copy too (account-profiles.ts
+   * writeUserScopeClaudeMd writes each profile's CLAUDE.md at each start).
+   * The difference from a POSIX machine: what the account's CLI writes into
+   * its copy stays the account's (that copy is its own from then on),
+   * where on a POSIX machine a write in place goes through the link to the
+   * shared file. The shared folder must be the account's (or the
+   * Administrators group's, fact F9). Its settings copy `FN`: `Z` is `keep` (left), `0`
    * (removed) or its size, whose bytes are `X` (base64url, checked against
    * the size: `short-upload`), written to a staging file moved over it (a
    * link there is removed first, never written through). Its sign-in files
@@ -1421,7 +1440,8 @@ const WINDOWS_SPECS = {
       "if($MD -ceq 'adopt'){AiccOut end ok;AiccEnd 0}",
       "if([int]([IO.FileInfo]$G).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($G)}catch{AiccNo 'cannot-make-shared-folder'}};if(![IO.Directory]::Exists($G)){AiccNo 'shared-folder-not-a-folder'};try{$gw=[IO.Directory]::GetAccessControl($G,4).GetOwner([Security.Principal.SecurityIdentifier]).Value}catch{$gw=''};if($gw -ne $u.Value -and $gw -ne 'S-1-5-32-544'){AiccNo 'shared-folder-not-yours'}",
       String.raw`foreach($nm in $L.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;if([int]([IO.FileInfo]$tg).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($tg)}catch{AiccNo 'cannot-make-shared-folder'}};$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;if($at -ne -1 -and ($at -band 1024)){if([IO.Directory]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){AiccOut own $nm;$mn=0};if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}}`,
-      String.raw`foreach($nm in $E.Split(',')){if([int]([IO.FileInfo]($qa+'\'+$nm)).Attributes -ne -1){AiccOut own $nm}else{AiccOut nolink $nm}}`,
+      String.raw`function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}`,
+      String.raw`foreach($nm in $E.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;$rc=$qa+'\.aicc-copy.'+$nm;$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;$rh='';$hs='';$th='';$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-link'};$th=AiccHb $bt};if($at -ne -1 -and ($at -band 1024)){if([IO.File]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){$ra=[int]([IO.FileInfo]$rc).Attributes;if($ra -ne -1 -and !($ra -band 1040)){try{$rh=[IO.File]::ReadAllText($rc)}catch{}};try{$hs=AiccHb ([IO.File]::ReadAllBytes($ln))}catch{$hs='-'};if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}};if($mn){$hv=[IO.File]::Exists($ln);if($ty){if(!$hv -or $hs -cne $th){$sw=$rc+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-link'}};if($rh -cne $th){$ra=[int]([IO.FileInfo]$rc).Attributes;try{if($ra -ne -1 -and ($ra -band 1024)){[IO.File]::Delete($rc)};[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-link'}}}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}catch{AiccNo 'cannot-relink'}}}}`,
       String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
       String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}else{try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}}`,
       'AiccOut end ok',

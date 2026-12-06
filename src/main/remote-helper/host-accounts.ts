@@ -520,11 +520,10 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     if (!result.ok) return { ok: false, why: `the account's folder on ${m.host} was not ${mode === 'make' ? 'made' : mode === 'adopt' ? 'adopted' : 'brought up to date'}: ${refusalText(result.refused)}`, ...(result.refused ? { refused: result.refused } : {}) }
     if (result.values.get('gone') === 'yes') return { ok: false, why: `the account's folder on ${m.host} is not there any more`, gone: true }
     // `own <name>`: a real folder or file where a link goes, left as it is.
+    // On a Windows machine each shared file is a copy (scripts-windows.ts
+    // `account`), so a file named here is one the account changed.
     const own = r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-RESULT ${nonce} own `)).map((l) => l.slice(`AICC-RESULT ${nonce} own `.length))
-    for (const n of own) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} keeps its own ${stripSpoofableText(n, 128)}, not a link to ~/${via.links.home}`)
-    // A Windows machine links folders only (scripts-windows.ts `account`): each file it did not link is named.
-    const nolink = r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-RESULT ${nonce} nolink `)).map((l) => l.slice(`AICC-RESULT ${nonce} nolink `.length))
-    for (const n of nolink) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} has no link to ${stripSpoofableText(n, 128)} in its ${via.links.home} folder: on a Windows machine the app links folders only, as this computer's own Windows accounts do`)
+    for (const n of own) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} keeps its own ${stripSpoofableText(n, 128)}, not ${windows && via.links.files.includes(n) ? 'a copy of the one in' : 'a link to'} ~/${via.links.home}`)
     // Round 2 (R1): its marker rewritten as this install's: one of the builds before the install id was in it, or (Adopt) another install's.
     const adopted = result.values.get('adopted')
     if (adopted === 'old' || adopted === 'elsewhere') {

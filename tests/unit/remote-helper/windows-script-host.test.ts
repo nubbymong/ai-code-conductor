@@ -210,7 +210,7 @@ describe('host-accounts.ts on a Windows machine', () => {
     const answer = (c: ExecCall): FakeAnswer => {
       const n = c.values[0]
       if (c.script === 'accounts') return { stdout: `AICC-HASH ${n} ok ${launchHash(WINDOWS)}\nAICC-FIELD ${n} own id\n{"oauthAccount":{"emailAddress":"own@example.invalid"}}\nAICC-FIELD ${n} own cr\nAICC-FIELD ${n} p1 id\n{"oauthAccount":{"emailAddress":"p1@example.invalid"}}\nAICC-FIELD ${n} p1 cr\nAICC-RESULT ${n} end ok\n` }
-      if (c.script === 'account') return { stdout: `AICC-RESULT ${n} nolink CLAUDE.md\nAICC-RESULT ${n} end ok\n` }
+      if (c.script === 'account') return { stdout: `AICC-RESULT ${n} own CLAUDE.md\nAICC-RESULT ${n} own projects\nAICC-RESULT ${n} end ok\n` }
       if (c.values[3] === 'own') return { stdout: `AICC-RESULT ${n} logout 0\nAICC-RESULT ${n} end ok\n` }
       if (c.values[3] === 'folder') return { stdout: `AICC-RESULT ${n} out p1 0\nAICC-RESULT ${n} removed p1\nAICC-RESULT ${n} end ok\n` }
       return { stdout: `AICC-RESULT ${n} out p1 0\nAICC-RESULT ${n} removed p1\nAICC-RESULT ${n} left p2\nAICC-RESULT ${n} end ok\n` }
@@ -220,8 +220,12 @@ describe('host-accounts.ts on a Windows machine', () => {
     const ctx = { runner: ssh, installId: INSTALL, log: (l: string) => logs.push(l) }
     await readMachineAccounts(ctx, WINDOWS, VIA)
     expect(logs.filter((l) => l.includes('were not read'))).toEqual([])
-    expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'make', '{"a":1}\n')).toMatchObject({ ok: true })
-    expect(logs.join('\n')).toContain('p1: its folder on win.lan has no link to CLAUDE.md in its .claude folder: on a Windows machine the app links folders only')
+    expect(await prepareAccountFolder(ctx, WINDOWS, VIA, 'p1', 'make', '{"a":1}\n')).toMatchObject({ ok: true, own: ['CLAUDE.md', 'projects'] })
+    // Lane L8 part 2's fix round (review MAJOR): a shared file is a copy there, so one the account changed is its own,
+    // not a copy; a shared folder is still a link (a junction). No sentence says a file is not given to the account.
+    expect(logs).toContain('[remote-helper] p1: its folder on win.lan keeps its own CLAUDE.md, not a copy of the one in ~/.claude')
+    expect(logs).toContain('[remote-helper] p1: its folder on win.lan keeps its own projects, not a link to ~/.claude')
+    expect(logs.join('\n')).not.toMatch(/no link to|links folders only/)
     expect(await signOutOnMachine(ctx, WINDOWS, VIA, 'own')).toEqual({ ok: true, logout: 0, removed: false, gone: false })
     expect(await signOutOnMachine(ctx, WINDOWS, VIA, { profileId: 'p1' })).toEqual({ ok: true, logout: 0, removed: true, gone: false })
     expect(await signOutListOnMachine(ctx, WINDOWS, VIA, ['p1', 'p2'])).toMatchObject({ ok: true, deviceGone: false, left: ['p2'] })

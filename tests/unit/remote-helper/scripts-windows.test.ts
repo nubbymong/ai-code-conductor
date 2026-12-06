@@ -427,7 +427,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // Lane L8 part 2: the field read (part 1's open point G1) and the account scripts (step L8.1), these three loaded.
       field: ['929aa3587761a23db8bc57e2cdc68c436a1e5d7328ca9e22aebe287a11182950', '5fb55de0be2f9fe86924a078a6d1bfe2d774d22a35b5636ca52e1c26e296f5dd'],
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
-      account: ['e175fa1df922927f6b593322b4fe472ce6e12693cb54395eba809397225e3b8c', 'e175fa1df922927f6b593322b4fe472ce6e12693cb54395eba809397225e3b8c'],
+      // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it.
+      account: ['dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16', 'dc8669f4dad1d8d8296448cb10b7ce93e13bf47b5217832306dc5ae79b26bc16'],
       signout: ['a464044a3199b349cb3e04020872ec980f6612b16f10ea90b3220ffa7be55409', 'a464044a3199b349cb3e04020872ec980f6612b16f10ea90b3220ffa7be55409'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
@@ -976,5 +977,35 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     expect(text).toContain("AiccPx ($env:SystemRoot+'\\System32\\fsutil.exe') ('hardlink list '+(AiccQt $p))")
     for (const name of ['CON', 'nul', 'Com1.txt', 'LPT9', 'conin$', 'aux.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(true)
     for (const name of ['console', 'nul2', 'con-x', 'a.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(false)
+  })
+})
+
+// Lane L8 part 2's fix round (review MAJOR): the Windows `account` gives the
+// account's folder each shared file (Claude Code's CLAUDE.md, the second
+// CLI's AGENTS.md) as a copy, as the sh table's gives it a link; it never
+// leaves one out with a `nolink` line. The real-PowerShell test runs it
+// (windows-scripts-real-ps.test.ts, CI's Windows legs); this reads the text.
+describe('lane L8 part 2\'s account scripts: what the texts do', () => {
+  const textOf = (n: WindowsScriptName): string => windowsLoadedText(n, windowsScriptSpec(n), VALUES[n])
+
+  it('account: each file of E is a copy of the shared one, read whole, written by a staging file moved over it, its hash recorded beside it; one the account changed is its own; none is left out', () => {
+    const lines = textOf('account').split('\n')
+    const files = lines.filter((l) => l.startsWith("foreach($nm in $E.Split(','))"))
+    expect(files).toHaveLength(1)
+    const f = files[0]
+    expect(lines.join('\n')).not.toMatch(/nolink/)
+    // The shared file, by its name in the CLI's own folder; read whole, a read that fails refused as a link that cannot be made.
+    expect(f).toContain("$tg=$G+'\\'+$nm;$ln=$qa+'\\'+$nm;$rc=$qa+'\\.aicc-copy.'+$nm")
+    expect(f).toContain("$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-link'};$th=AiccHb $bt}")
+    // Written by a staging file moved over the copy (a Replace when there is one), then the hash recorded; never written through a link.
+    expect(f).toContain('[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}')
+    expect(f).toContain('[IO.File]::WriteAllText($rc,$th)')
+    // Ours only when its bytes are the record's or the shared file's; anything else is the account's own, named and left.
+    expect(f).toContain("if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}")
+    // With no shared file the copy and its record go, as the sh table's link then leads nowhere.
+    expect(f).toContain('}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}')
+    expect(lines).toContain("function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}")
+    // No file link is made: no hard link and no symbolic link, by any program.
+    expect(lines.join('\n')).not.toMatch(/mklink \/[HD]|CreateHardLink|SymbolicLink/i)
   })
 })
