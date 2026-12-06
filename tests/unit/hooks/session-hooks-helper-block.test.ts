@@ -87,8 +87,20 @@ describe('the hook mode command on Windows, read alike by Git Bash and PowerShel
 
   it('no word starts with a quote, and there is no double quote and no backslash', () => {
     const cmd = helperHookCommand(win2)!
-    expect(cmd.startsWith('C:/')).toBe(true)
-    expect(cmd).not.toMatch(/(^|\s)'/)
+    // The command's words, split at each space outside single quotes (a
+    // quoted run holds no quote mark, so each quote opens or closes one).
+    const words: string[] = []
+    let word = ''
+    let inQuote = false
+    for (const ch of cmd) {
+      if (ch === "'") inQuote = !inQuote
+      if (ch === ' ' && !inQuote) { words.push(word); word = '' } else word += ch
+    }
+    words.push(word)
+    expect(inQuote).toBe(false)
+    expect(words.length).toBe(6)
+    expect(words.filter((w) => w.startsWith("'"))).toEqual([])
+    expect([words[0].startsWith('C:/'), words[3].startsWith('C:/')]).toEqual([true, true])
     expect(cmd).not.toContain('"')
     expect(cmd).not.toContain('\\')
   })

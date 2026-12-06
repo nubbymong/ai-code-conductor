@@ -13,7 +13,10 @@ import { SID_RE } from '../session-helper/protocol'
  * How Claude Code starts a command hook (2.1.3-beta.8, plan section A4): on
  * Windows through Git for Windows' bash, `bin\bash.exe -c "<command>"` (ADR-030
  * probe P16, step 0, seen with Claude Code 2.1.296), and elsewhere through
- * `/bin/sh -c "<command>"`. Both read the command as a POSIX shell does.
+ * `/bin/sh -c "<command>"`. Both read the command as a POSIX shell does. On
+ * Windows without Git for Windows, Claude Code uses PowerShell instead (its
+ * hooks reference; fact F10), so a `git-bash` command is written in a form
+ * PowerShell reads alike where there is one (bothShellsWord).
  */
 export type HookLauncher = 'git-bash' | 'sh'
 
@@ -38,6 +41,44 @@ const DRIVE_PATH_RE = /^[A-Za-z]:[\\/]/
  *  quote in it closed, given escaped, and opened again. */
 function shellWord(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+/** A character Git Bash and PowerShell each read as itself outside quotes. */
+const BARE_CHAR_RE = /^[A-Za-z0-9._/:-]$/
+/** What the two shells cannot be given alike: a quote mark (PowerShell also
+ *  ends a single-quoted string at U+2018 to U+201B), and a bracket (PowerShell
+ *  reads a program's path with one as a wildcard pattern). */
+const ONE_SHELL_ONLY_RE = /['\u2018-\u201b[\]]/
+
+/**
+ * Lane L7 part 2b's second fix round (fact F10, run 47622189604): Claude Code
+ * on Windows runs a hook or status line command in Git Bash, or in PowerShell
+ * when Git for Windows is not there, and PowerShell reads a command that
+ * starts with a quoted word as an expression ("hook failed", a ParserError).
+ * One word both read alike: a drive path, already with forward slashes, its
+ * runs of characters outside BARE_CHAR_RE single-quoted where they are. It
+ * starts with the drive letter, so it never starts with a quote; neither
+ * shell gives a quoted character a meaning, and each joins the parts into
+ * one word. Null when the path holds what ONE_SHELL_ONLY_RE names: then the
+ * Git Bash word (shellWord), as before.
+ */
+function bothShellsWord(p: string): string | null {
+  if (ONE_SHELL_ONLY_RE.test(p)) return null
+  let word = ''
+  let quoted = ''
+  for (const ch of p) {
+    if (!BARE_CHAR_RE.test(ch)) { quoted += ch; continue }
+    if (quoted) { word += `'${quoted}'`; quoted = '' }
+    word += ch
+  }
+  return quoted ? `${word}'${quoted}'` : word
+}
+
+/** The launcher paths as the command's words: for Git Bash, each in the form
+ *  PowerShell reads alike when every one has it; else each as shellWord. */
+function commandWords(paths: readonly string[], launcher: HookLauncher): string[] {
+  const both = launcher === 'git-bash' ? paths.map(bothShellsWord) : []
+  return both.length > 0 && both.every((w): w is string => w !== null) ? both : paths.map(shellWord)
 }
 
 /**
@@ -82,7 +123,8 @@ function helperModeCommand(target: HelperHookTarget, mode: 'hook' | 'status'): s
   const store = launcherPath(target.store, target.launcher)
   // The session id: the helper's own pattern (protocol section 15).
   if (exe === null || store === null || !SID_RE.test(target.sid)) return null
-  return `${shellWord(exe)} ${mode} --store ${shellWord(store)} --session ${target.sid}`
+  const [exeWord, storeWord] = commandWords([exe, store], target.launcher)
+  return `${exeWord} ${mode} --store ${storeWord} --session ${target.sid}`
 }
 
 /**
@@ -97,7 +139,7 @@ function helperModeCommand(target: HelperHookTarget, mode: 'hook' | 'status'): s
  */
 export function helperHookCommandFromEnv(helperPath: string, launcher: HookLauncher): string | null {
   const exe = launcherPath(helperPath, launcher)
-  return exe === null ? null : `${shellWord(exe)} hook`
+  return exe === null ? null : `${commandWords([exe], launcher)[0]} hook`
 }
 
 /** How long Claude Code may give the hook mode, in seconds. The hook mode

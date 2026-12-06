@@ -75,7 +75,8 @@ describe('L6.3: the session\'s files on a Windows machine, named as Claude Code 
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
-    expect(settings.statusLine.command.startsWith(`'${DEVICE_FWD}/helper/`)).toBe(true)
+    // From its drive letter, read alike by Git Bash and PowerShell (fact F10).
+    expect(settings.statusLine.command.startsWith(`${DEVICE_FWD}/helper/`)).toBe(true)
     // Without the tools, the settings file alone.
     expect(claudeRemoteLaunch.launch({ ...OPTIONS, tools: false }, WINDOWS, helper, []).args.slice(0, 3)).toEqual(['--settings', `${folder}\\settings.json`, '--effort'])
   })
