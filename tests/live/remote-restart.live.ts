@@ -164,7 +164,7 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  the CLI cannot read the value. Lane L7 part 2f: `mark-bare@<role>`, in
  *  the run as that account, the session's hook and status line commands
  *  with each apostrophe bare (not given in double quotes). */
-const MUTANTS: ReadonlySet<string> = new Set<string>([])
+const MUTANTS: ReadonlySet<string> = new Set<string>(['mark-bare@apostrophe-profile', 'toml-unreadable@apostrophe-profile'])
 note('mutants', [...MUTANTS])
 
 const req = createRequire(__filename)
