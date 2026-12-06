@@ -38,6 +38,7 @@ import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, 
 import { launchFailure, launchHash, machineName, refusalText, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostFlavour } from './host-flavour'
 import { windowsProgramStart } from './session'
+import { windowsLoadedExec } from './scripts-windows'
 import { hexText } from './os-release'
 
 /** The run mode's exec past the review's own timeout. */
@@ -126,6 +127,10 @@ function readRefusal(word: string | null, m: RemoteMachineRecord, fileHex: strin
     case 'git-failed': return why ? (why.length > 200 ? `${why.slice(0, 200)} [...]` : why) : 'git failed'
     case 'no-project-folder': return `the session's folder is not there on ${machineName(m)}`
     case 'project-is-home': return `the session's folder on ${machineName(m)} is its home folder or a folder above it; set a real project folder in the session config`
+    // Lane L8 part 1's fix round (review MAJOR 2): the Windows table's own words.
+    case 'project-through-link': return `the session's folder on ${machineName(m)} is reached through a link or a junction; set the folder it leads to in the session config`
+    case 'file-links-unread': return `how many names ${label} has could not be read, so it is not sent`
+    case 'file-unreadable': return `${label} could not be opened`
     default: return refusalText(word)
   }
 }
@@ -155,11 +160,15 @@ export async function readHostReviewMaterial(ctx: HostReviewCtx, m: RemoteMachin
   let r: ExecResult
   try {
     // 2.1.3-beta.30 (plan step L8.2): from the machine's own table
-    // (scriptHostOf), so a Windows machine is never sent the sh text. Its
-    // table has no reviewread in this build, which is refused here, before
-    // ssh starts (scripts-windows.ts WINDOWS_LATER).
-    r = await runScript(ctx.runner, targetOf(m), 'reviewread', [nonce, m.did, ctx.installId], {
-      stdin: Buffer.from(`${lines.join('\n')}\n`, 'utf8'), stdoutMax: READ_STDOUT_MAX, host: scriptHostOf(m), ...(input.signal ? { signal: input.signal } : {}),
+    // (scriptHostOf), so a Windows machine is never sent the sh text. Lane
+    // L8 part 1's fix round (review MAJOR 2): the Windows table's
+    // `reviewread` is a loaded script (C3) whose one value is this same
+    // request (scripts-windows.ts windowsLoadedExec).
+    const head = [nonce, m.did, ctx.installId] as const
+    const request = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
+    const exec = hostFlavour(m) === 'windows' ? windowsLoadedExec('reviewread', head, request) : { values: [...head], stdin: request }
+    r = await runScript(ctx.runner, targetOf(m), 'reviewread', exec.values, {
+      stdin: exec.stdin, stdoutMax: READ_STDOUT_MAX, host: scriptHostOf(m), ...(input.signal ? { signal: input.signal } : {}),
     })
   } catch (err) {
     return { ok: false, message: `the change was not read on ${machineName(m)}: ${(err as Error).message}` }

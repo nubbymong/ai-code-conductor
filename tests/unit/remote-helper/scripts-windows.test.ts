@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'crypto'
 import { NONCE_RE } from '../../../src/main/session-helper/protocol'
-import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand } from '../../../src/main/remote-helper/scripts'
+import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_FIRST_STATEMENT, WINDOWS_SCRIPT_MAX, WINDOWS_COMMAND_LIMIT, WINDOWS_VALUE_RE,
   WINDOWS_FORMS, WINDOWS_FORM_UNREAD, WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_OUT_HELPERS, WINDOWS_FIRST_VALUES,
@@ -75,6 +75,8 @@ const LONG_L = `L${'y'.repeat(127)}`
 /** The host reads' input as the sh table takes it, as a loaded script's value (`Q`). */
 const READS_INPUT = 'C:\\work\\proj\nhome .claude/settings.json\ncwd .claude/settings.local.json\ncheckout .claude/settings.json\n'
 const READS_Q = windowsInputValue(READS_INPUT)
+/** A review's read of named files, as review.ts readHostReviewMaterial asks for it. */
+const REVIEW_Q = windowsInputValue('C:\\work\\proj\npaths\nsrc/a.ts\nREADME.md\n')
 
 /** Each table script's values: sample ones, and its longest. */
 const VALUES: Record<WindowsScriptName, string[]> = {
@@ -85,7 +87,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   unsession: [N, D, I, X], sweep: [N, D, I, F],
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
   // Lane L8 part 1's fix round: a loaded script's one value, its input (C3).
-  reads: [N, D, I, READS_Q],
+  reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -97,7 +99,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   // Exactly WINDOWS_FILES_LAYOUT_MAX characters (review NIT, lane L8 part 1's fix round): the first name is one longer.
   files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
   // A loaded script's command is its loader, the same length for any input.
-  reads: [N, D, I, READS_Q],
+  reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -399,6 +401,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
       reads: ['edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94', 'edec537efd402b03db714ba7ea084cc00bf4bd80bf25ea4a4d523d6063f2ac94'],
+      // Its fix round (review MAJOR 2): a review's read, loaded too.
+      reviewread: ['c24032a203fee8c5b6cf1d2851ae7b450bfbad9277cb40d412ed5859ab73d390', 'c24032a203fee8c5b6cf1d2851ae7b450bfbad9277cb40d412ed5859ab73d390'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -768,7 +772,8 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
       expect(bare(text), n).not.toMatch(/\bexit\b|\breturn\b|\bbreak\b|\bthrow\b|\btrap\b/i)
       expect(text, n).toMatch(/^[\n\x20-\x7e]*$/)
       expect(text.split('\n')[0], n).toMatch(/^\$Q = '[A-Za-z0-9_-]+'$/)
-      expect(text.split('\n').at(-1), n).toBe('AiccOut end ok')
+      // It ends with its answer's last line, or that and the finally that removes its own folder.
+      expect(text, n).toMatch(/\nAiccOut end ok(\n\}finally\{try\{\[IO\.Directory\]::Delete\(\$\w+,1\)\}catch\{\}\})?$/)
       const body = text.split('\n').slice(1).map(bare).join('\n')
       for (const v of ['N', 'D', 'I', 'J', 'Q']) {
         expect(body, `${n} ${v}`).not.toMatch(new RegExp(`\\$${v}\\s*[-+*/]?=(?!=)`, 'i'))
@@ -803,5 +808,53 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     expect(lines[at('AiccOne ($ix-1)')]).toContain("if($k -ceq 'home'){$bs=$h;$hm=1}elseif($k -ceq 'cwd'){$bs=$w}elseif($k -ceq 'checkout'){$bs=$ck}")
     // The profile folder by the enum, never by its name as a string (WP1's profile-home guard).
     expect(textOf('reads')).toContain('[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)')
+  })
+
+  // Lane L8 part 1's fix round (review MAJOR 2): a review's read, the sh
+  // table's `reviewread` (scripts.ts REVIEW_PATHS, REVIEW_GIT, REVIEW_RANGE,
+  // REVIEW_WORKING) on Windows.
+  it('a review\'s read: the project folder a drive path to a real folder no link leads to, not the profile folder or above; one of the three modes; its own folder, rv-<N>, made private and removed on every path once made', () => {
+    expect(loaded()).toContain('reviewread')
+    const lines = textOf('reviewread').split('\n')
+    const at = (s: string): number => lines.findIndex((l) => l.includes(s))
+    const folder = lines[at("AiccNo 'no-project-folder'")]
+    expect(folder).toContain("if($c -like '?:\\*')")
+    expect(folder.indexOf("AiccNo 'project-through-link'")).toBeGreaterThan(folder.indexOf("AiccNo 'no-project-folder'"))
+    expect(folder.indexOf("AiccNo 'project-is-home'")).toBeGreaterThan(folder.indexOf("AiccNo 'project-through-link'"))
+    expect(lines[at("AiccNo 'bad-mode'")]).toBe("if($md -cnotin ('working','range','paths')){AiccNo 'bad-mode'}")
+    // Its folder: refused while another read holds it, then made inside the try whose finally removes it.
+    const made = at("$tf=$A+'\\rv-'+$N")
+    expect(lines[made]).toBe("$tf=$A+'\\rv-'+$N;if([IO.Directory]::Exists($tf)){AiccNo busy}")
+    expect(lines[made + 1]).toBe('try{')
+    expect(lines[made + 2]).toBe("$z=[IO.Directory]::CreateDirectory($tf);if(!(AiccPv $tf)){AiccNo 'cannot-prepare'}")
+    expect(lines.at(-2)).toBe('AiccOut end ok')
+    expect(lines.at(-1)).toBe('}finally{try{[IO.Directory]::Delete($tf,1)}catch{}}')
+  })
+
+  it('a review\'s read runs git with the sh table\'s switches and diff words, by the absolute path the logon\'s Path finds, every run with no shell', () => {
+    const sh = scriptText('reviewread')
+    const words = (re: RegExp, t: string): string[] => (re.exec(t)?.[1] ?? '').trim().split(/\s+/)
+    const text = textOf('reviewread')
+    expect(words(/\$sw='([^']*)'/, text)).toEqual(words(/X="([^"]*)"/, sh))
+    const diff = words(/\$ds='([^']*)'/, text)
+    expect(diff.slice(0, 1)).toEqual(['diff'])
+    for (const w of words(/Y="([^"]*)"/, sh)) expect(diff, w).toContain(w)
+    expect(diff.at(-1)).toBe('--end-of-options')
+    expect(text).toContain("if(!$gx){AiccNo 'no-git'}")
+    // Every program is started by ProcessStartInfo with no shell (AiccPx), never by name through one.
+    expect(text).toContain('$si.UseShellExecute=0')
+    expect(text).not.toMatch(/cmd(\.exe)?\s*\/c|Start-Process|Invoke-Expression/i)
+  })
+
+  it('mode paths: each name only inside the project folder, no link or junction on the way, one name for the file, a device name never read; each refusal names the file', () => {
+    const text = textOf('reviewread')
+    for (const word of ['file-outside', 'file-not-a-file', 'file-through-link', 'file-link', 'file-not-found', 'file-folder', 'file-links-unread', 'file-hard-link', 'file-unreadable', 'file-changed', 'files-too-large']) {
+      expect(text, word).toContain(`'${word}'`)
+    }
+    expect(text).toContain("function AiccFl($wd,$pa){AiccOut path (AiccSx $pa);AiccNo $wd}")
+    // The names of a file, counted by fsutil from the system folder.
+    expect(text).toContain("AiccPx ($env:SystemRoot+'\\System32\\fsutil.exe') ('hardlink list '+(AiccQt $p))")
+    for (const name of ['CON', 'nul', 'Com1.txt', 'LPT9', 'conin$', 'aux.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(true)
+    for (const name of ['console', 'nul2', 'con-x', 'a.json']) expect(new RegExp(text.match(/if\(\$e -match '([^']+)'\)\{AiccFl 'file-not-a-file'/)![1], 'i').test(name), name).toBe(false)
   })
 })

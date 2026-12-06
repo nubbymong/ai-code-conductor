@@ -93,8 +93,9 @@
  * change.
  *
  * Lane L8 part 1's fix round (2.1.3-beta.30, plan step L8.2): the host
- * reads of a launch (`reads`) are well over the budget and start no
- * program that takes the exec's standard input, so its text is LOADED (C3). The command is a fixed
+ * reads of a launch (`reads`) and a review's read (`reviewread`) are each
+ * well over the budget, and neither starts a program that takes the exec's
+ * standard input, so their text is LOADED (C3). The command is a fixed
  * loader within the budget (W_LOADER), whose values line holds the nonce,
  * the device id, the install id and `J`, the SHA-256 of the script's text.
  * The loader reads that text from standard input as base64 lines with
@@ -112,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ANCHOR_HELD, CONFIG_VAR_RE, DID_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -641,12 +642,22 @@ const W_GIT_FIND: readonly string[] = [
   "foreach($v in @([Environment]::GetEnvironmentVariables().Keys)){if($v -like 'GIT_*'){[Environment]::SetEnvironmentVariable($v,$null)}}",
 ]
 
+/** WINDOWS_ARG_QUOTE as a function (`AiccQt`): one word of a program's
+ *  command line, for a path git or fsutil is given. */
+const W_QUOTE = `function AiccQt($v){${WINDOWS_ARG_QUOTE}}`
+
 /** `AiccPx`: a program `$f` with the words `$a` (one command line, its
  *  paths quoted by AiccQt) in the folder `$wd`, with no shell, no window and
  *  its standard input closed: its exit code (`c`), its standard output's
  *  bytes up to `$lim`+1 (`o`; past that it is ended), and the first line of
  *  its standard error (`e`), read alongside so neither stream can fill. */
 const W_PROCESS = "function AiccPx($f,$a,$wd,$lim){$si=[Diagnostics.ProcessStartInfo]::new($f,$a);$si.WorkingDirectory=$wd;$si.UseShellExecute=0;$si.RedirectStandardInput=1;$si.RedirectStandardOutput=1;$si.RedirectStandardError=1;$si.CreateNoWindow=1;$si.StandardErrorEncoding=[Text.Encoding]::UTF8;$px=[Diagnostics.Process]::Start($si);$px.StandardInput.Close();$er=$px.StandardError.ReadToEndAsync();$st=$px.StandardOutput.BaseStream;$ms=[IO.MemoryStream]::new();$bu=[byte[]]::new(65536);$go=1;while($go){$rn=$st.Read($bu,0,65536);if($rn -le 0){$go=0}else{if($ms.Length+$rn -gt $lim+1){$rn=$lim+1-$ms.Length;$go=0};$ms.Write($bu,0,$rn)}};if(!$px.HasExited){try{$px.Kill()}catch{}};$px.WaitForExit();@{'c'=$px.ExitCode;'o'=$ms.ToArray();'e'=([string]$er.Result).Split([char]10)[0].TrimEnd([char]13)}}"
+
+/** A value's UTF-8 bytes (`AiccSx`), or bytes (`AiccBx`), as lower case hex. */
+const W_HEX: readonly string[] = [
+  "function AiccBx($v){[BitConverter]::ToString([byte[]]$v).Replace('-','').ToLower()}",
+  'function AiccSx($v){AiccBx ([Text.Encoding]::UTF8.GetBytes([string]$v))}',
+]
 
 /**
  * `AiccOw`, the host reads' `ow` on Windows: 0 for a path owned by the
@@ -705,6 +716,101 @@ const W_CHECKOUT_ROOT: readonly string[] = [
   String.raw`if($z){if($gc -like '*\.git'){$rt=[IO.Path]::GetDirectoryName($gc)}elseif([int]([IO.FileInfo]($gc+'\.git')).Attributes -eq -1){$rt=''}}`,
   String.raw`if($rt -and $rt -ne $w -and !(AiccAb $rt $h) -and (AiccOn $rt) -and (AiccOn ($rt+'\.git')) -and (([int]([IO.FileInfo]($rt+'\.claude')).Attributes -eq -1) -or (AiccOn ($rt+'\.claude')))){$ck=$rt}`,
   '}}}',
+]
+
+/** The words of a review's read on Windows that a run of git takes first
+ *  (scripts.ts REVIEW_GIT's `X`), and its diff's (`Y`). */
+const W_GIT_SWITCHES = "$sw='--no-pager -c core.fsmonitor=false -c core.pager=cat -c diff.external= -c protocol.allow=never';$ds=' diff --no-ext-diff --no-textconv --no-color --ignore-submodules=all --end-of-options '"
+
+/** A Windows device name (CON, NUL, COM1 and the rest, with or without an
+ *  extension): never a file of a project, whatever folder it is named in. */
+const DEVICE_NAME = String.raw`^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)(\.|$)`
+
+/**
+ * Mode `paths` on Windows, as the sh table's (scripts.ts REVIEW_PATHS) and
+ * review-diff.ts produceReviewFiles read them: each named file (plain names
+ * joined by `/`) only inside the project folder, every folder on the way and
+ * the name itself not a link or junction, a file with one name, a NUL in its
+ * first 8000 bytes saying it is binary, its content read once with one byte
+ * more than its size (one that grew is refused, never cut), the bound over
+ * names, lines and texts together. A name Windows would read as another one
+ * (a `\`, `:` or wildcard in it, a trailing dot or space) is outside
+ * (`file-outside`), and a device name is not a file (`file-not-a-file`).
+ * The names of a file are counted by `fsutil hardlink list` from the system
+ * folder (no .NET call counts them; it needs no administrator): more than
+ * one is `file-hard-link`, a count that does not read is `file-links-unread`.
+ * A file that does not open is `file-unreadable`.
+ */
+const W_REVIEW_PATHS: readonly string[] = [
+  'function AiccFl($wd,$pa){AiccOut path (AiccSx $pa);AiccNo $wd}',
+  String.raw`function AiccHl($p){$y=-1;try{$y=AiccPx ($env:SystemRoot+'\System32\fsutil.exe') ('hardlink list '+(AiccQt $p)) $w 1048576;if($y['c']){$y=-1}else{$y=@([Text.Encoding]::UTF8.GetString($y['o']).Split([char]10) -match '\S').Count}}catch{$y=-1};$y}`,
+  "$tt=0;$sn=@{};$ix=0;foreach($pa in $l){if($ix -ge 2 -and $ix -lt $l.Length-1 -and $pa){",
+  String.raw`if($pa -match '^[\\/]' -or $pa -match '^[A-Za-z]:'){AiccFl 'file-outside' $pa};$hp=AiccSx $pa`,
+  'if(!$sn.ContainsKey($hp)){$sn[$hp]=1;$ns=$pa.Split(\'/\');$x=$w;$c=0',
+  String.raw`foreach($e in $ns){$c++;$la=$c -eq $ns.Length;if(($e -in ('','.','..')) -or $e -match '[\\:*?<>|\x00-\x1f]' -or $e.Contains('"') -or $e -match '[. ]$'){AiccFl 'file-outside' $pa};if($e -match '` + DEVICE_NAME + String.raw`'){AiccFl 'file-not-a-file' $pa}`,
+  String.raw`$x+='\'+$e;$a=[int]([IO.FileInfo]$x).Attributes;if($a -ne -1 -and ($a -band 1024)){if(!$la){AiccFl 'file-through-link' $pa};AiccFl 'file-link' $pa};if($a -eq -1){AiccFl 'file-not-found' $pa};if(!$la){if(!($a -band 16)){AiccFl 'file-not-found' $pa}}elseif($a -band 16){AiccFl 'file-folder' $pa}}`,
+  "$hl=AiccHl $x;if($hl -lt 1){AiccFl 'file-links-unread' $pa};if($hl -gt 1){AiccFl 'file-hard-link' $pa}",
+  "$tt+=[Text.Encoding]::UTF8.GetByteCount($pa)+66;if($tt -gt $mx){AiccNo 'files-too-large'};try{$fs=[IO.File]::OpenRead($x)}catch{AiccFl 'file-unreadable' $pa}",
+  "try{$b8=[byte[]]::new(8000);$r8=$fs.Read($b8,0,8000);if([Array]::IndexOf($b8,[byte]0,0,$r8) -ge 0){AiccOut binary $hp}else{$zz=$fs.Length;if($tt+$zz -gt $mx){AiccNo 'files-too-large'};$fs.Position=0;$bf=[byte[]]::new($zz+1);$rd=$fs.Read($bf,0,$zz+1);if($rd -gt $zz){AiccFl 'file-changed' $pa};$tt+=$rd;AiccOut file ($hp+' '+[BitConverter]::ToString($bf,0,$rd).Replace('-','').ToLower())}}finally{$fs.Dispose()}",
+  '}};$ix++}',
+]
+
+/**
+ * The hardened git of review-diff.ts on Windows (the sh table's
+ * REVIEW_GIT): git.exe by the absolute path the logon's Path finds
+ * (W_GIT_FIND; none, `no-git`), every GIT_ variable removed, no optional
+ * index lock, no prompt and no lazy fetch, and every run's switches (`$sw`)
+ * before the subcommand. `AiccGr` runs one small read in the project folder
+ * with its work tree; `AiccDg` runs a diff with its output bounded and
+ * refused past the bound, never cut (`too-large`); `AiccGf` refuses with
+ * git's first line of standard error (hex, at most 200 bytes).
+ */
+const W_REVIEW_GIT: readonly string[] = [
+  ...W_GIT_FIND,
+  "if(!$gx){AiccNo 'no-git'}",
+  "[Environment]::SetEnvironmentVariable('GIT_OPTIONAL_LOCKS','0');[Environment]::SetEnvironmentVariable('GIT_TERMINAL_PROMPT','0');[Environment]::SetEnvironmentVariable('GIT_NO_LAZY_FETCH','1')",
+  W_GIT_SWITCHES,
+  "function AiccGf($gr,$wd){$b=[Text.Encoding]::UTF8.GetBytes([string]$gr['e']);if($b.Length -gt 200){$b=$b[0..199]};AiccOut why (AiccBx $b);AiccNo $wd}",
+  "function AiccGr($a){AiccPx $gx ($sw+' --work-tree='+(AiccQt $w)+' '+$a) $w 65536}",
+  "function AiccDg($a){$y=AiccPx $gx $a $w $mx;if($y['o'].Length -gt $mx){AiccNo 'too-large'};if($y['c']){AiccGf $y 'git-failed'};AiccOut diff (AiccBx ($y['o']))}",
+]
+
+/** Mode `range` on Windows: tree against tree (no work-tree file is read),
+ *  the range the third line of the input, of the range's own characters
+ *  (scripts.ts REVIEW_RANGE), after --end-of-options. */
+const W_REVIEW_RANGE: readonly string[] = [
+  "$rg=[string]$l[2];if(!$rg -or $rg.StartsWith('-') -or $rg -cnotmatch '^[A-Za-z0-9._/~^@{}-]+$' -or !$rg.Contains('..')){AiccNo 'bad-range'}",
+  "AiccDg ($sw+' --work-tree='+(AiccQt $w)+$ds+(AiccQt $rg)+' --')",
+]
+
+/**
+ * Mode `working` on Windows, the sh table's (scripts.ts REVIEW_WORKING):
+ * where the repository keeps its index and objects, what HEAD is (a commit,
+ * or none yet; anything else is refused), the work tree's value-only
+ * settings carried over (each checked against its own words), then the diff
+ * through a PRIVATE git folder in the run's own folder: its own minimal
+ * config, HEAD as a commit id, the repository's objects by an alternates
+ * entry, its index by GIT_INDEX_FILE, a split index's shared part copied in,
+ * and every filter driver the account's configuration names emptied. The
+ * diffing git reads no repository configuration.
+ */
+const W_REVIEW_WORKING: readonly string[] = [
+  "$y=AiccGr 'rev-parse --absolute-git-dir --git-common-dir --show-object-format';if($y['c']){AiccGf $y 'git-failed'}",
+  "$ls=[Text.Encoding]::UTF8.GetString($y['o']).Split([char]10);$gd=([string]$ls[0]).TrimEnd([char]13);$gc=([string]$ls[1]).TrimEnd([char]13);$fm=([string]$ls[2]).TrimEnd([char]13);if(!$gd -or !$gc -or !$fm){AiccGf $y 'git-failed'};$gd=AiccFp $gd $w;$gc=AiccFp $gc $w",
+  "if($fm -ceq 'sha1'){$em='4b825dc642cb6eb9a060e54bf8d69288fbee4904'}elseif($fm -ceq 'sha256'){$em='6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'}else{AiccNo 'bad-object-format'}",
+  "$hd='';$y=AiccGr ('rev-parse --verify --quiet --end-of-options '+(AiccQt 'HEAD^{commit}'));if(!$y['c']){$hd=([Text.Encoding]::UTF8.GetString($y['o'])).Split([char]10)[0].TrimEnd([char]13);if($hd -cnotmatch '^([0-9a-f]{40}|[0-9a-f]{64})$'){AiccNo 'bad-head'}}else{$y=AiccGr 'rev-parse --verify --quiet --end-of-options HEAD';if(!$y['c']){AiccNo 'head-not-a-commit'}}",
+  "$y=AiccGr ('config --get-regexp '+(AiccQt '^core[.](filemode|symlinks|ignorecase|precomposeunicode|trustctime|autocrlf|safecrlf|eol|checkstat)$'));if($y['c'] -gt 1 -or $y['c'] -lt 0){AiccGf $y 'git-failed'}",
+  "$bo='true','false','yes','no','on','off','1','0';$al=@{'core.filemode'=$bo;'core.symlinks'=$bo;'core.ignorecase'=$bo;'core.precomposeunicode'=$bo;'core.trustctime'=$bo;'core.autocrlf'=$bo+'input';'core.safecrlf'=$bo+'warn';'core.eol'=('lf','crlf','native');'core.checkstat'=('default','minimal')};$cf=@{}",
+  "foreach($ln in [Text.Encoding]::UTF8.GetString($y['o']).Split([char]10)){$ky,$vl,$xs=$ln.TrimEnd([char]13).Split(' ');if(!$xs -and $ky -and $al.ContainsKey($ky)){$vl=([string]$vl).ToLower();if($al[$ky] -ccontains $vl){$cf[$ky]=$vl}}}",
+  String.raw`$og=$tf+'\git';try{foreach($v in $og,($og+'\refs'),($og+'\objects'),($og+'\objects\info')){$z=[IO.Directory]::CreateDirectory($v)};$hx=$hd;if(!$hx){$hx='ref: refs/heads/unborn'};[IO.File]::WriteAllText($og+'\HEAD',$hx+[char]10)`,
+  "$cs='[core]'+[char]10+'repositoryformatversion = '+[int]($fm -cne 'sha1')+[char]10+'bare = false'+[char]10;foreach($ky in 'filemode','symlinks','ignorecase','precomposeunicode','trustctime','autocrlf','safecrlf','eol','checkstat'){if($cf.ContainsKey('core.'+$ky)){$cs+=$ky+' = '+$cf['core.'+$ky]+[char]10}};if($fm -cne 'sha1'){$cs+='[extensions]'+[char]10+'objectformat = '+$fm+[char]10}",
+  String.raw`[IO.File]::WriteAllText($og+'\config',$cs);[IO.File]::WriteAllText($og+'\objects\info\alternates',$gc.Replace('\','/')+'/objects'+[char]10)}catch{AiccNo 'cannot-prepare'}`,
+  String.raw`try{foreach($v in [IO.Directory]::GetFiles($gd,'sharedindex.*')){$nm=[IO.Path]::GetFileName($v);if($nm.Substring(12) -cmatch '^[0-9a-f]{40,64}$'){[IO.File]::Copy($v,$og+'\'+$nm)}}}catch{}`,
+  String.raw`[Environment]::SetEnvironmentVariable('GIT_INDEX_FILE',$gd+'\index')`,
+  "$y=AiccPx $gx ($sw+' --git-dir='+(AiccQt $og)+' config --get-regexp '+(AiccQt '^filter[.]')) $tf 65536;if($y['c'] -gt 1 -or $y['c'] -lt 0){AiccGf $y 'git-failed'}",
+  "$fz=@();foreach($ln in [Text.Encoding]::UTF8.GetString($y['o']).Split([char]10)){$ky=$ln.TrimEnd([char]13).Split(' ')[0];if($ky -like 'filter.*'){$x2=$ky.Substring(7);$nm=$x2.Substring(0,[Math]::Max(0,$x2.LastIndexOf('.')));if(!$nm -or $nm.Length -gt 100 -or $nm -cnotmatch '^[A-Za-z0-9._-]+$'){AiccNo 'bad-filter'};if($fz -cnotcontains $nm){$fz+=$nm}}}",
+  "$kk='';foreach($nm in $fz){$kk+=' -c filter.'+$nm+'.clean= -c filter.'+$nm+'.smudge= -c filter.'+$nm+'.process= -c filter.'+$nm+'.required=false'};$rv=$em;if($hd){$rv=$hd}",
+  "AiccDg ($sw+$kk+' --git-dir='+(AiccQt $og)+' --work-tree='+(AiccQt $w)+$ds+$rv+' --')",
 ]
 
 /** The longest helper folder name a Windows script takes (its version and
@@ -1100,6 +1206,54 @@ const WINDOWS_SPECS = {
       'AiccOut end ok',
     ],
   },
+  /**
+   * Plan step L8.2 (lane L8 part 1's fix round, review MAJOR 2): the
+   * material of a review on the machine, the sh table's `reviewread`, read
+   * by review-diff.ts's rules and printed as data (hex), written nowhere but
+   * the run's own folder in the device folder, `rv-<N>`, which goes on every
+   * path once it is made (the finally). LOADED (C3). `Q` is the sh table's
+   * standard input as base64 (review.ts readHostReviewMaterial): the project
+   * folder, the mode (`working`, `range` or `paths`), then the range or the
+   * named files one a line. The folder counts only when it is a drive path
+   * to a real folder (`no-project-folder`) that no link or junction leads to
+   * (`project-through-link`: there is no `pwd -P` here to see where it
+   * lands) and that is not the profile folder or a folder above it
+   * (`project-is-home`). Each mode as the sh table's (W_REVIEW_PATHS,
+   * W_REVIEW_GIT, W_REVIEW_RANGE, W_REVIEW_WORKING).
+   */
+  reviewread: {
+    loaded: true,
+    values: [{ name: 'review input', variable: 'Q', re: WINDOWS_INPUT_RE }],
+    body: [
+      W_OUT,
+      ...W_PRIVATE,
+      W_LAYOUT,
+      W_EXISTING,
+      W_INPUT,
+      W_HOME,
+      ...W_PATHS,
+      W_QUOTE,
+      W_PROCESS,
+      ...W_HEX,
+      `$mx=${REVIEW_READ_MAX}`,
+      String.raw`$w='';$c=$l[0];$md=$l[1];if($c -like '?:\*'){try{$c=[IO.Path]::GetFullPath($c).TrimEnd('\');if([IO.Directory]::Exists($c)){$w=$c}}catch{}};if(!$w){AiccNo 'no-project-folder'};if(AiccLk $w){AiccNo 'project-through-link'};if(AiccAb $w $h){AiccNo 'project-is-home'}`,
+      "if($md -cnotin ('working','range','paths')){AiccNo 'bad-mode'}",
+      String.raw`$tf=$A+'\rv-'+$N;if([IO.Directory]::Exists($tf)){AiccNo busy}`,
+      'try{',
+      "$z=[IO.Directory]::CreateDirectory($tf);if(!(AiccPv $tf)){AiccNo 'cannot-prepare'}",
+      "if($md -ceq 'paths'){",
+      ...W_REVIEW_PATHS,
+      '}else{',
+      ...W_REVIEW_GIT,
+      "if($md -ceq 'range'){",
+      ...W_REVIEW_RANGE,
+      '}else{',
+      ...W_REVIEW_WORKING,
+      '}}',
+      'AiccOut end ok',
+      String.raw`}finally{try{[IO.Directory]::Delete($tf,1)}catch{}}`,
+    ],
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
 
 /** A script name the Windows table has. */
@@ -1113,7 +1267,6 @@ export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptNam
   accounts: 'L8.1',
   account: 'L8.1',
   signout: 'L8.1',
-  reviewread: 'L8.2',
   // The helper's field mode reads HOME, which a Windows logon may not set: a
   // helper step comes first (lane L8 part 1's open points).
   field: 'L8.2',

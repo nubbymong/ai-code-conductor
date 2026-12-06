@@ -21,6 +21,7 @@ import { WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, hasWindowsScript, WINDOWS_STATUS_M
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeChild } from './fake-ssh'
+import { readLoadedScript, readWindowsCommand } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
 const HASHES = [SHA, 'c'.repeat(64), 'd'.repeat(64)]
@@ -51,7 +52,7 @@ interface Answer { stdout?: string; stderr?: string; code?: number }
 /** The script and values a command runs: an sh one by its text; a Windows
  *  one by decoding its base64 and finding the table's script that makes the
  *  same text with the values its values line holds. */
-function readCommand(command: string): Omit<Call, 'stdin'> {
+function readCommand(command: string): Omit<Call, 'stdin'> & { loader?: { text: string; form: 1 | 2 } } {
   const sh = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
   if (sh) {
     const script = (['run', 'reviewread', 'cliread', 'files', 'reads'] as ScriptName[]).find((n) => scriptText(n) === sh[1])
@@ -60,6 +61,9 @@ function readCommand(command: string): Omit<Call, 'stdin'> {
   }
   const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(command)
   if (!b64) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
+  // A loaded script's loader (C3): its script is read from its text, on standard input (Ssh.spawn).
+  const loaded = readWindowsCommand(command)
+  if (loaded?.loader !== undefined) return { script: loaded.script, values: loaded.values, windows: true, loader: { text: loaded.loader, form: loaded.form } }
   const text = Buffer.from(b64[1], 'base64').toString('utf16le')
   const line = text.split('\n').find((l) => l.startsWith('$N = '))!
   const values = [...line.matchAll(/\$[A-Z] = '([^']*)'/g)].map((m) => m[1])
@@ -84,7 +88,11 @@ class Ssh implements SshRunner {
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
     child.stdin.on('finish', () => {
-      const call: Call = { ...read, stdin: Buffer.concat(chunks) }
+      const { loader, ...rest } = read
+      const stdin = Buffer.concat(chunks)
+      // A loaded script: the sh table's script, values and standard input.
+      const got = loader ? readLoadedScript(loader.text, read.values, loader.form, stdin) : null
+      const call: Call = got ? { script: got.script, values: got.values, windows: true, stdin: got.input } : { ...rest, stdin }
       this.calls.push(call)
       setImmediate(() => {
         const a = this.answer(call)
@@ -165,13 +173,43 @@ describe('the run mode on a Windows machine (L8.2, L4.5)', () => {
   })
 })
 
+// Lane L8 part 1's fix round (review MAJOR 2): the Windows table's
+// `reviewread`, a loaded script (C3) whose one value is the sh table's
+// request, answered in the sh table's lines.
 describe('a review\'s read of the change on a Windows machine (L8.2)', () => {
-  it('goes to the machine\'s own table, which has no reviewread in this build: refused before ssh starts, naming why', async () => {
-    expect(WINDOWS_LATER.reviewread).toBe('L8.2')
-    const ssh = new Ssh(() => ({ code: 0 }))
-    const r = await readHostReviewMaterial(ctx(ssh), WINDOWS, { cwd: 'C:\\work\\proj', mode: 'working' })
-    expect(r).toEqual({ ok: false, message: 'the change was not read on Win (ops@win.lan:22): remote-helper script reviewread has no Windows script in this build (L8.2)' })
-    expect(ssh.calls).toHaveLength(0)
+  const hex = (s: string): string => Buffer.from(s, 'utf8').toString('hex')
+  const line = (n: string, ...words: string[]): string => `AICC-RESULT ${n} ${words.join(' ')}\n`
+
+  it('goes to the machine\'s own table as a loaded script, its one value the request the sh table takes; named files come back as on any machine', async () => {
+    expect(hasWindowsScript('reviewread')).toBe(true)
+    expect(Object.keys(WINDOWS_LATER)).not.toContain('reviewread')
+    const ssh = new Ssh((c) => ({ stdout: line(c.values[0], 'file', hex('src/a.ts'), hex('x = 1\n')) + line(c.values[0], 'binary', hex('README.md')) + line(c.values[0], 'end', 'ok') }))
+    const r = await readHostReviewMaterial(ctx(ssh), WINDOWS, { cwd: 'C:\\work\\proj', mode: 'paths', paths: ['src/a.ts', 'README.md'] })
+    expect(r).toEqual({ ok: true, kind: 'files', files: [{ path: 'src/a.ts', text: 'x = 1\n' }, { path: 'README.md', binary: true }] })
+    expect(ssh.calls).toHaveLength(1)
+    expect([ssh.calls[0].windows, ssh.calls[0].script, ssh.calls[0].values.slice(1)]).toEqual([true, 'reviewread', [WINDOWS.did, INSTALL]])
+    expect(ssh.calls[0].stdin.toString('utf8')).toBe('C:\\work\\proj\npaths\nsrc/a.ts\nREADME.md\n')
+  })
+
+  it('a working tree\'s change, and a range, come back as the diff; the range as this computer reads it', async () => {
+    const ssh = new Ssh((c) => ({ stdout: line(c.values[0], 'diff', hex('diff --git a/x b/x\n')) + line(c.values[0], 'end', 'ok') }))
+    expect(await readHostReviewMaterial(ctx(ssh), WINDOWS, { cwd: 'C:\\work\\proj', mode: 'working' })).toEqual({ ok: true, kind: 'diff', diff: 'diff --git a/x b/x\n' })
+    expect(await readHostReviewMaterial(ctx(ssh), WINDOWS, { cwd: 'C:\\work\\proj', mode: 'range', range: 'HEAD~1..HEAD' })).toEqual({ ok: true, kind: 'diff', diff: 'diff --git a/x b/x\n' })
+    expect(ssh.calls.map((c) => c.stdin.toString('utf8'))).toEqual(['C:\\work\\proj\nworking\n', 'C:\\work\\proj\nrange\nHEAD~1..HEAD\n'])
+  })
+
+  it('the Windows table\'s own refusals are said in the user\'s words, naming the file where one is named', async () => {
+    const cases: Array<[string[], string]> = [
+      [['end', 'refused', 'project-through-link'], 'the session\'s folder on Win (ops@win.lan:22) is reached through a link or a junction; set the folder it leads to in the session config'],
+      [['path', hex('src/a.ts')], 'how many names "src/a.ts" has could not be read, so it is not sent'],
+      [['path', hex('src/a.ts')], '"src/a.ts" could not be opened'],
+      [['end', 'refused', 'bad-text'], 'the script did not arrive whole there'],
+    ]
+    const ends = ['', 'file-links-unread', 'file-unreadable', '']
+    for (const [i, [words, said]] of cases.entries()) {
+      const ssh = new Ssh((c) => ({ stdout: words[0] === 'path' ? line(c.values[0], ...words) + line(c.values[0], 'end', 'refused', ends[i]) : line(c.values[0], ...words) }))
+      expect(await readHostReviewMaterial(ctx(ssh), WINDOWS, { cwd: 'C:\\work\\proj', mode: 'paths', paths: ['src/a.ts'] }), said).toEqual({ ok: false, message: said })
+    }
   })
 })
 
