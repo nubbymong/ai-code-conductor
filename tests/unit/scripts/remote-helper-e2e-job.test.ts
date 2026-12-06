@@ -1812,7 +1812,7 @@ const WIN_OUT = '${{ runner.temp }}/remote-helper-e2e'
 /** The Windows job's steps of step L7.6's windows-x64 run (lane L7 part 2e), in order, after F10's verdict and before the sshd log. */
 const WIN_APP_STEPS = [
   'Build the app, and put the helpers beside it where it reads them (windows-x64 entry)',
-  'Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E7 and a saved password)',
+  'Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E9 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
 ]
 
@@ -2295,7 +2295,7 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
 })
 
 // Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
-// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E7, on the
+// (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E9, on the
 // Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
 // after every module check of its entry; and step L7.9: on the linux-x64
 // entry, a saved password through the app with a GNOME keyring backing
@@ -2320,7 +2320,7 @@ const LINUX_APP_STEPS = [
   'actions/setup-python',
   'Build the app, and put the helpers beside it where it reads them (linux-x64 entry)',
   'Give the account a password of the run\'s for the app machine check, and the keyring one (linux-x64 entry)',
-  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)',
+  'Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E8 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
 ]
 /** The macOS job's, after the restart check's verdict and before the summary (lane L7 part 2c: the password sshd first, then the app with a keychain of the run's). */
@@ -2329,7 +2329,7 @@ const MAC_APP_STEPS = [
   'actions/setup-python',
   'Build the app, and put the helpers beside it where it reads them (macos-arm64 entry)',
   'Make a keychain of the run\'s, as the account\'s default, for the app machine check (macos-arm64 entry)',
-  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7 and a saved password)',
+  'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E8 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
   'Put the account\'s default keychain and search list back, and delete the run\'s (macos-arm64 entry, always)',
   // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
@@ -2608,7 +2608,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
       const lines = linesOf(j.steps.find((x) => x.name === 'List the checks the leg ran in its summary') as Step)
       expect(lines).toContain('pw() {')
       expect(lines).toContain('said=$(node scripts/ci/playwright-no-retry.mjs "$OUT/$2" 2>&1); got=$?')
-      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)'`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
+      expect(lines.some((l) => l.startsWith(`if [ "$LEG" = ${leg} ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)'`) && l.includes("' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the ")), leg).toBe(true)
       // The line the spec writes once it knows the storage (on a Mac, the Keychain item it found after the save).
       expect(lines, leg).toContain('if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password\'s storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi')
     }
@@ -2616,7 +2616,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
   })
 
   // Which assistant the spec names is held by the legacy name gate (the WP1 gate under tests/wp1), not here.
-  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E7 in the app, the storage back end read, and the password in no reading', () => {
+  it('the spec: the job\'s own sshd on 127.0.0.1 only, skipped only where no hosts file is given, #519\'s E1 to E8 (E9 on windows-x64) in the app, the storage back end read, and the password in no reading', () => {
     const spec = read(APP_SPEC)
     expect(spec).toContain("const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''")
     expect(spec).toContain("test.skip(!HOSTS, ")
@@ -3010,7 +3010,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(lines).toContain("$app = Join-Path $env:REMOTE_HELPER_OUT 'playwright-app.json'")
     expect(lines).toContain("if ($env:REMOTE_HELPER_ROW -ne 'windows-x64') {")
     expect(lines).toContain("$lines += '- app machine check (the real app): not on this entry (the windows-x64 entry only)'")
-    expect(lines).toContain('$lines += "- app machine check (the real app, #519 E1 to E7 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"')
+    expect(lines).toContain('$lines += "- app machine check (the real app, #519 E1 to E9 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"')
     expect(lines).toContain("$sb = Join-Path $env:REMOTE_HELPER_OUT 'app-storage-backend.txt'")
     expect(lines).toContain('if (Test-Path -LiteralPath $sb) { $lines += "- the saved password\'s storage in the app: $(Get-Content -LiteralPath $sb -TotalCount 1)" }')
     // Before the summary is written.

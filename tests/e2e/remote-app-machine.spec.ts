@@ -800,7 +800,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E7)', () => {
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9; E9 on the windows-x64 entry only)', () => {
   test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 

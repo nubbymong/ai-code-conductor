@@ -3432,7 +3432,7 @@ jobs:
       # real app on this runner as the app machine, built here and run under
       # Playwright's Electron on a virtual display, the runner its own other
       # machine over the key sshd on 2222 (tests/e2e/remote-app-machine.spec.ts:
-      # #519's E1 to E7 through the Machines page and the app's own tabs);
+      # #519's E1 to E8 through the Machines page and the app's own tabs);
       # then a saved password, saved through the app's own door into
       # Electron's storage, which a GNOME keyring unlocked on the step's own
       # D-Bus session backs (fact F21's recipe), and the password sshd on 2223
@@ -3507,7 +3507,7 @@ jobs:
           unset PW KP
           mkdir -p "$D/xdg"
 
-      - name: Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E7 and a saved password)
+      - name: Run the app machine check, the real app on this runner (linux-x64 entry, E1 to E8 and a saved password)
         if: ${{ !cancelled() && matrix.leg == 'linux-x64' }}
         shell: bash
         env:
@@ -3563,7 +3563,7 @@ jobs:
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
-            if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
+            if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -3627,7 +3627,7 @@ jobs:
   # keeping its conversation, against P11's model stand-in with a made-up
   # key (no keychain), with its own verdict step. Then, on that entry too
   # (plan 2.1.3-beta.30, steps L7.6 and L7.9): a password-only sshd and a
-  # throwaway account it signs in; the real app through #519's E1 to E7 and a
+  # throwaway account it signs in; the real app through #519's E1 to E8 and a
   # saved password (tests/e2e/remote-app-machine.spec.ts, as the Linux job's
   # linux-x64 entry runs it), the password kept through the Keychain, in a
   # keychain of the run's that a step made the account's default and a step
@@ -4121,7 +4121,7 @@ jobs:
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
       # Electron, the runner its own other machine over the job's key sshd
-      # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E7 through the
+      # (tests/e2e/remote-app-machine.spec.ts: #519's E1 to E8 through the
       # Machines page and the app's own tabs), then a saved password, as the
       # Linux job's linux-x64 entry runs them. The password is saved through
       # the app's own door into Electron's storage, whose key the app keeps in
@@ -4296,7 +4296,7 @@ jobs:
           echo "its search list for the run:"
           security list-keychains -d user
 
-      - name: Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E7 and a saved password)
+      - name: Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E8 and a saved password)
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -4398,7 +4398,7 @@ jobs:
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
-            if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E7 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
+            if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
             if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
             echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
@@ -4847,7 +4847,7 @@ jobs:
       # the set-up's space-name account, its tabs in a folder of its profile
       # named by a drive path with a space in it (lane L7 part 2f; the
       # standard account and a ~/ folder before) (tests/e2e/remote-app-machine.spec.ts:
-      # #519's E1 to E7 through the Machines page and the app's own tabs),
+      # #519's E1 to E9 through the Machines page and the app's own tabs),
       # then a saved password (step L7.9), saved through the app's own door
       # into Electron's storage (DPAPI on Windows) and read back by its next
       # start, which adds, checks and opens the set-up's password-only port,
@@ -4881,7 +4881,7 @@ jobs:
           Copy-Item -LiteralPath helper/target/helper-manifest/manifest.json -Destination out/main/helper/target/helper-manifest/manifest.json
           Copy-Item -LiteralPath helper/target/debug/aicc-helper.exe -Destination out/main/helper/target/release/aicc-helper.exe
 
-      - name: Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E7 and a saved password)
+      - name: Run the app machine check, the real app on this runner (windows-x64 entry, E1 to E9 and a saved password)
         if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
         shell: pwsh
         env:
@@ -4968,7 +4968,7 @@ jobs:
             $lines += '- app machine check (the real app): not on this entry (the windows-x64 entry only)'
           } elseif (Test-Path -LiteralPath $app) {
             $v = (Get-Content -Raw -LiteralPath $app | ConvertFrom-Json).stats
-            $lines += "- app machine check (the real app, #519 E1 to E7 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"
+            $lines += "- app machine check (the real app, #519 E1 to E9 and a saved password): $($v.expected) passed, $($v.unexpected) failed, $($v.flaky) retried, $($v.skipped) skipped, in $([math]::Round($v.duration / 60000, 1)) min"
           } else { $lines += '- app machine check (the real app): no report (not run, or it ended before its report was written)' }
           $sb = Join-Path $env:REMOTE_HELPER_OUT 'app-storage-backend.txt'
           if (Test-Path -LiteralPath $sb) { $lines += "- the saved password's storage in the app: $(Get-Content -LiteralPath $sb -TotalCount 1)" }
