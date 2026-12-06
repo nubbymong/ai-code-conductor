@@ -4726,6 +4726,24 @@ jobs:
           REMOTE_RESTART_GIT_HIDDEN: '1'
         run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart-git-hidden.json"
 
+      # Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+      # account name and folder works end to end): fact F10's run once more,
+      # Git for Windows still hidden, as the set-up's apostrophe-profile
+      # account, whose profile folder holds an apostrophe: the session's hook
+      # and status line commands give it in double quotes, and Claude Code
+      # runs them in PowerShell.
+      - name: Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_RESTART_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_RESTART_GIT_HIDDEN: '1'
+          REMOTE_RESTART_ACCOUNT: apostrophe-profile
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-restart.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-restart-git-hidden-apostrophe.json"
+
       - name: Put Git for Windows back
         if: always() && matrix.leg == 'windows-x64'
         shell: pwsh
@@ -4739,6 +4757,13 @@ jobs:
         shell: pwsh
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart-git-hidden.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
+      - name: Fail the apostrophe-profile F10 run when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'windows-x64' }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart-git-hidden-apostrophe.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
       # Plan step L7.6's windows-x64 run (lane L7 part 2e): the real app on
@@ -4835,6 +4860,7 @@ jobs:
             if ($r.row) { $lines += "- the leg's row: $($r.row)" }
             if ($r.scenarios) { foreach ($p in $r.scenarios.PSObject.Properties) { $lines += "- $($p.Name) passed in: $($p.Value -join ', ')" } }
             foreach ($n in $r.notRunYet) { $lines += "- $n" }
+            if ($r.'apostrophe-name') { $lines += "- apostrophe-name (lane L7 part 2f): $($r.'apostrophe-name' | ConvertTo-Json -Compress -Depth 6)" }
           } else { $lines += '- no live file readings: the Windows host live file did not run to its end' }
           $x64 = Join-Path $env:REMOTE_HELPER_OUT 'windows-host-readings-x64-node.json'
           if (Test-Path -LiteralPath $x64) {
@@ -4844,17 +4870,19 @@ jobs:
           }
           $emu = Join-Path $env:REMOTE_HELPER_OUT 'x64-helper-under-emulation.json'
           if (Test-Path -LiteralPath $emu) { $lines += "- the x64 helper under emulation: $(Get-Content -Raw -LiteralPath $emu | ConvertFrom-Json | ConvertTo-Json -Compress)" }
-          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'))) {
+          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'), @('vitest-restart-git-hidden-apostrophe.json', 'the restart check with Git hidden as the apostrophe-profile account (F10, lane L7 part 2f)'))) {
             $f = Join-Path $env:REMOTE_HELPER_OUT $n[0]
             if (Test-Path -LiteralPath $f) { $v = Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; $lines += "- $($n[1]): $($v.numPassedTests) of $($v.numTotalTests) passed" }
           }
           $rr = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings.json'
           if (Test-Path -LiteralPath $rr) {
             $r = Get-Content -Raw -LiteralPath $rr | ConvertFrom-Json
-            foreach ($k in @('claude-version', 'card-versions', "F11-codex-$env:REMOTE_HELPER_ROW", 'L63-codex-space-name', 'L63-codex-non-ascii-profile', 'account-address-connections')) { if ($r.readings.$k) { $lines += "- $k`: $($r.readings.$k | ConvertTo-Json -Compress -Depth 6)" } }
+            foreach ($k in @('claude-version', 'card-versions', "F11-codex-$env:REMOTE_HELPER_ROW", 'L63-codex-space-name', 'L63-codex-non-ascii-profile', 'L63-codex-apostrophe-profile', 'account-address-connections')) { if ($r.readings.$k) { $lines += "- $k`: $($r.readings.$k | ConvertTo-Json -Compress -Depth 6)" } }
           }
           $gh = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden.json'
           if (Test-Path -LiteralPath $gh) { $r = Get-Content -Raw -LiteralPath $gh | ConvertFrom-Json; $lines += "- F10, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
+          $gha = Join-Path $env:REMOTE_HELPER_OUT 'restart-readings-git-hidden-apostrophe-profile.json'
+          if (Test-Path -LiteralPath $gha) { $r = Get-Content -Raw -LiteralPath $gha | ConvertFrom-Json; $lines += "- F10 as the apostrophe-profile account, Git for Windows hidden: $($r.readings.'F10-git-hidden' | ConvertTo-Json -Compress -Depth 6)" }
           # Step L7.6's windows-x64 run: the app check's own report (its verdict is the step after it), and the storage the app used.
           $app = Join-Path $env:REMOTE_HELPER_OUT 'playwright-app.json'
           if ($env:REMOTE_HELPER_ROW -ne 'windows-x64') {

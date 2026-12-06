@@ -41,6 +41,11 @@
  *                           step having hidden Git for Windows (another puts it
  *                           back, always): Add, one start of real Claude Code
  *                           read as it goes, then Remove
+ *   REMOTE_RESTART_ACCOUNT  on a Windows leg, the set-up's role of the account
+ *                           the check runs as (optional; the standard one when
+ *                           unset). Lane L7 part 2f's second F10 run names
+ *                           apostrophe-profile: its profile folder holds an
+ *                           apostrophe (tests/live/windows-host-setup.ps1)
  *   REMOTE_HELPER_ROW, REMOTE_HELPER_ARCH, REMOTE_HELPER_RC_FILE
  *                           the leg (2.1.3-beta.29): its row of the helper table and
  *                           the host's expected answers (tests/live/host-tools.ts);
@@ -68,10 +73,11 @@
  *      attached to.
  *   5. End and Remove.
  *   6. On windows-x64 (plan step L6.3, carried by lane L7 part 2e): for the
- *      space-name and non-ascii-profile accounts, each its own machine
- *      Added here, real Codex started through its npm shim with its hook
- *      value a TOML multi-line literal on cmd.exe's line: its first screen
- *      drawn, still running; then Remove.
+ *      space-name and non-ascii-profile accounts, and the apostrophe-profile
+ *      one (lane L7 part 2f), each its own machine Added here, real Codex
+ *      started through its npm shim with its hook value a TOML multi-line
+ *      literal on cmd.exe's line: its first screen drawn, still running;
+ *      then Remove.
  *
  * What it cannot reach (each named in the job's comment): Claude Code's own
  * "Update installed" notice (auto-update is off here, and nothing is
@@ -131,6 +137,9 @@ const ACTIONS = hostActions(LEG)
 const WINDOWS = LEG.os === 'Windows'
 /** Fact F10's run (plan step L7.5.3): Git for Windows hidden by a job step. */
 const GIT_HIDDEN = WINDOWS && process.env.REMOTE_RESTART_GIT_HIDDEN === '1'
+/** On a Windows leg, the set-up's role of the account the check runs as
+ *  (lane L7 part 2f: apostrophe-profile in the second F10 run). */
+const ACCOUNT_ROLE = WINDOWS ? (process.env.REMOTE_RESTART_ACCOUNT || 'standard') : 'standard'
 /** The Windows host tools, for the administrator's process reads. */
 const TOOLS = windowsTools()
 /** The model stand-in's address as the job's accounts step sets it for each
@@ -152,7 +161,9 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  `hook-basic-string@<role>`: the hook entries' value written as the
  *  TOML basic string the fix replaced (double quotes on the npm shim's
  *  line); `toml-unreadable@<role>`: the multi-line literal left open, so
- *  the CLI cannot read the value. */
+ *  the CLI cannot read the value. Lane L7 part 2f: `mark-bare@<role>`, in
+ *  the run as that account, the session's hook and status line commands
+ *  with each apostrophe bare (not given in double quotes). */
 const MUTANTS: ReadonlySet<string> = new Set<string>([])
 note('mutants', [...MUTANTS])
 
@@ -357,13 +368,30 @@ function stopHookInGitBashForm(text: string): string {
   return `${JSON.stringify(s, null, 2)}\n`
 }
 
+/** Lane L7 part 2f's `mark-bare` mutation: each apostrophe the session's
+ *  hook and status line commands give in double quotes, bare. */
+function markBare(text: string): string {
+  const s = JSON.parse(text) as { statusLine?: { command?: string }; hooks?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>> }
+  const bare = (c: string): string => c.split(`"'"`).join("'")
+  if (typeof s.statusLine?.command === 'string') s.statusLine.command = bare(s.statusLine.command)
+  for (const entries of Object.values(s.hooks ?? {})) {
+    for (const entry of entries) for (const h of entry.hooks ?? []) if (typeof h.command === 'string') h.command = bare(h.command)
+  }
+  return `${JSON.stringify(s, null, 2)}\n`
+}
+
+const STOP_HOOK_GIT_BASH = GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')
+const MARK_BARE = MUTANTS.has(`mark-bare@${ACCOUNT_ROLE}`)
+
 /** The tab's provider launch: Claude Code's own, but under the mutation
- *  `stop-hook-git-bash-form` in fact F10's run, its Stop hook broken alone. */
-const claudeVia: ProviderRemoteLaunch = !(GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')) ? claudeRemoteLaunch : {
+ *  `stop-hook-git-bash-form` in fact F10's run, its Stop hook broken alone,
+ *  and under `mark-bare@<role>` each apostrophe of its commands bare. */
+const claudeVia: ProviderRemoteLaunch = !(STOP_HOOK_GIT_BASH || MARK_BARE) ? claudeRemoteLaunch : {
   ...claudeRemoteLaunch,
   launch: (o, m, h, reads) => {
     const l = claudeRemoteLaunch.launch(o, m, h, reads)
-    return { ...l, files: l.files.map((f) => (f.name === 'settings.json' ? { ...f, content: stopHookInGitBashForm(f.content) } : f)) }
+    const fault = (t: string): string => (MARK_BARE ? markBare(STOP_HOOK_GIT_BASH ? stopHookInGitBashForm(t) : t) : stopHookInGitBashForm(t))
+    return { ...l, files: l.files.map((f) => (f.name === 'settings.json' ? { ...f, content: fault(f.content) } : f)) }
   },
 }
 
@@ -457,14 +485,14 @@ beforeAll(async () => {
     if (!a || typeof a.user !== 'string' || typeof a.key !== 'string') throw new Error(`the Windows hosts file names no ${role} account`)
     return { user: a.user, key: a.key }
   }
-  const std = WINDOWS ? accountOf('standard') : undefined
+  const std = WINDOWS ? accountOf(ACCOUNT_ROLE) : undefined
   admin = WINDOWS ? accountOf('administrator') : undefined
   target = { host: String(hosts.host), user: std ? std.user : String(hosts.user), port: Number(hosts.port ?? 22) }
   if (std) {
     if (typeof hosts.ssh === 'string' && hosts.ssh) ssh = hosts.ssh
     accounts = (hosts.accounts ?? []).flatMap((x) => typeof x.role === 'string' && typeof x.user === 'string' && typeof x.key === 'string' ? [{ role: x.role, user: x.user, key: x.key }] : [])
     configAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
-    useKey('standard', std.key)
+    useKey(ACCOUNT_ROLE, std.key)
   }
   const never = checkTarget(target.host, { file: hosts, env: process.env.REMOTE_HELPER_NEVER, githubActions: process.env.GITHUB_ACTIONS, runnerEnvironment: process.env.RUNNER_ENVIRONMENT })
   note('never-hosts', never.why === 'list' ? `${never.list.length} refused` : 'none needed: a GitHub-hosted runner checking its own sshd')
@@ -567,7 +595,9 @@ afterAll(async () => {
   note('model-requests', events.filter((e) => e.ev === 'request').map(({ t, path: p, kind, run }) => ({ t, path: p, kind, run })))
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
-    fs.writeFileSync(path.join(OUT, GIT_HIDDEN ? 'restart-readings-git-hidden.json' : 'restart-readings.json'), JSON.stringify({ leg: LEG.row?.id ?? null, readings, logs, shown }, null, 2))
+    // Lane L7 part 2f: a run as another account than the standard one names its role.
+    const role = ACCOUNT_ROLE === 'standard' ? '' : `-${ACCOUNT_ROLE}`
+    fs.writeFileSync(path.join(OUT, `${GIT_HIDDEN ? 'restart-readings-git-hidden' : 'restart-readings'}${role}.json`), JSON.stringify({ leg: LEG.row?.id ?? null, account: ACCOUNT_ROLE, readings, logs, shown }, null, 2))
   }
 })
 
@@ -612,10 +642,10 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       expect(seen.status, seen.err).toBe(0)
       expect(TOOLS.readExists(seen.out).get(gitBash), 'Git for Windows is hidden there').toBe('none')
       inUse = 1
-      const { pty } = claudeTab({ resumes: false })
+      const { pty, plan } = claudeTab({ resumes: false })
       let exit: number | undefined
       pty.onExit((e) => { exit = e.exitCode })
-      const reading: Record<string, unknown> = {}
+      const reading: Record<string, unknown> = { account: ACCOUNT_ROLE, home: machine.home }
       try {
         await until('Claude Code\'s prompt, or the tab\'s end', async () => exit !== undefined || (await claudeScreen(pty)) === 'ready', 120_000, 500)
         reading.ready = exit === undefined
@@ -658,6 +688,17 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       expect(reading.stopHook, shown).toBeUndefined()
       expect(String(reading.screen), shown).not.toMatch(/hook failed|ParserError/i)
       expect(reading.conversation, shown).not.toBeNull()
+      // Lane L7 part 2f: as an account whose profile folder holds an
+      // apostrophe (the second F10 run, apostrophe-profile), the commands
+      // PowerShell ran gave it in double quotes (helper-hook-commands.ts).
+      if (ACCOUNT_ROLE === 'apostrophe-profile') {
+        expect(machine.home, 'the profile folder holds an apostrophe').toContain("'")
+        const settings = JSON.parse(plan.first.files.find((f) => f.name === 'settings.json')?.content ?? '{}') as { statusLine?: { command?: string }; hooks?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>> }
+        const commands = [settings.statusLine?.command ?? '', ...Object.values(settings.hooks ?? {}).flatMap((es) => es.flatMap((e) => (e.hooks ?? []).map((h) => h.command ?? '')))]
+        note('F10-commands', commands)
+        expect(commands.length).toBeGreaterThan(1)
+        for (const c of commands) expect(c, c).toContain(`"'"`)
+      }
     }, 300_000)
   } else {
   it('2. a Claude Code tab kept until it is ended: a turn reaches the model, and its hook events name its conversation', async () => {
@@ -833,7 +874,10 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     // reads it: its first screen drawn, and it still runs. Its hooks running
     // there stays a reading: the runner has no account for Codex, so no
     // session starts and no hook fires.
-    for (const role of ['space-name', 'non-ascii-profile'] as const) {
+    // Lane L7 part 2f: and the apostrophe-profile account, its profile
+    // folder holding an apostrophe: the hook command's mark escaped with a
+    // backtick, PowerShell's form, in the same multi-line literal.
+    for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile'] as const) {
       it(`L6.3. real Codex through its npm shim as ${role}: its hook value a TOML multi-line literal on cmd.exe's line, its first screen drawn`, async () => {
         const codex = need('REMOTE_RESTART_CODEX')
         const a = accounts.find((x) => x.role === role)
@@ -890,6 +934,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           // shows as its own refusal (a mutation run's toml-unreadable).
           expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\/[^"]*'[^"]*\/aicc-helper\.exe hook''',/)
           expect(String(plan.spec.line)).toContain(` "${String(reading.hook)}"`)
+          if (role === 'apostrophe-profile') expect(String(reading.hook), 'the apostrophe escaped with a backtick').toContain("`'")
           await pty.end()
           pty = undefined
           ownInUse = 0
@@ -902,8 +947,8 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           await pty?.end().catch(() => undefined)
           ownInUse = 0
           if (own && did) await own.remove(did).catch(() => undefined)
-          const std = accounts.find((x) => x.role === 'standard')
-          if (std) useKey('standard', std.key)
+          const mine = accounts.find((x) => x.role === ACCOUNT_ROLE)
+          if (mine) useKey(ACCOUNT_ROLE, mine.key)
         }
       }, 300_000)
     }

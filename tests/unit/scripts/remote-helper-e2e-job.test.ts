@@ -10,7 +10,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 import { judge } from '../../../scripts/ci/vitest-ran.mjs'
 import { LINUX_HELPER_SOURCE, MANIFEST_SOURCE } from '../../../scripts/verify-bundled-helper.mjs'
 import { isAllowedCredentialKey } from '../../../src/main/credential-key'
-import { userNameFits } from '../../../src/main/remote-helper/ssh-exec'
+import { sshUserProblem, userNameFits, USER_SSH_REFUSED } from '../../../src/main/remote-helper/ssh-exec'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
@@ -715,7 +715,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // (Lane L7 part 2b's third fix round: by claudeVia, which is the app's own
     // launch except under the one mutation of F10's run.)
     expect(live).toContain('remoteLaunchOf(claudeVia, m, ')
-    expect(live).toContain("const claudeVia: ProviderRemoteLaunch = !(GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')) ? claudeRemoteLaunch : {")
+    expect(live).toContain('const claudeVia: ProviderRemoteLaunch = !(STOP_HOOK_GIT_BASH || MARK_BARE) ? claudeRemoteLaunch : {')
+    expect(live).toContain("const STOP_HOOK_GIT_BASH = GIT_HIDDEN && MUTANTS.has('stop-hook-git-bash-form')")
+    expect(live).toContain('const MARK_BARE = MUTANTS.has(`mark-bare@${ACCOUNT_ROLE}`)')
     expect(live).toContain("kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {})")
     expect(live).toContain('expect(old.endAtRestart()).toBe(true)')
     expect(live).toContain(".toEqual(['--resume', conversation])")
@@ -1892,7 +1894,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // The live file is the legs' own (step L7.3), run again on windows-arm64
     // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
     // check (E9, F11, and F10 in its own run) and the password check (E10).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", 'Run the restart check with Git for Windows hidden (fact F10)'])
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -1925,6 +1927,46 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     for (const id of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E11', 'E12']) expect(file).toContain(`{ id: '${id}', what: `)
     // The summary names each scenario not run yet, from the file's readings.
     expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings.json'")
+    expect(file).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name and folder works end to end, Sean O'Brien's included): the
+  // set-up makes an account named with a space and an apostrophe, and one
+  // whose profile folder holds them (made under such a name, then renamed to
+  // a name the ssh command line takes); on windows-x64 both must sign in, the
+  // first by an ssh config file's User (the ssh there refuses the name on its
+  // command line, and the app says why, the session helper's own rule), the
+  // second through the app's own ssh, its round running E8 (the hook and
+  // status line commands through Git Bash, an apostrophe in them).
+  it('makes the apostrophe-name and apostrophe-profile accounts and proves each on windows-x64: a sign-in by an ssh config file\'s User and the app\'s refusal in its words for the first, E1, E2, E8 and E7 for the second (lane L7 part 2f)', () => {
+    const setup = read('tests/live/windows-host-setup.ps1')
+    expect(setup).toMatch(/^ {2}'apostrophe-name' += "aicc O'Brien"\r?$/m)
+    expect(setup).toMatch(/^ {2}'apostrophe-profile' += "aicc D'Arcy"\r?$/m)
+    expect(setup).toContain("$RenamedApostrophe = 'aicc darcy'")
+    expect(setup).toContain("$ProfileKeyRoles = @('space-name', 'apostrophe-name', 'apostrophe-profile')")
+    expect(setup).toContain('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe')
+    expect(setup).toContain('foreach ($a in @($Accounts | Where-Object { $ProfileKeyRoles -notcontains $_.role })) {')
+    // The profile made before the rename: the folder keeps the apostrophe.
+    expect(setup.indexOf('$ap.profileFolder = New-ProfileOrNote $ap')).toBeLessThan(setup.indexOf('Rename-LocalUser -Name $ap.user -NewName $RenamedApostrophe'))
+    // The ssh on this computer refuses the first's name on its command line, and the session helper says why first.
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
+    expect(sshUserProblem('aicc darcy', [9, 5])).toBeNull()
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain("const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile', 'apostrophe-profile'] : []")
+    expect(file).toContain("const mustSignIn = (role: string): boolean => role === 'standard' || role === 'administrator' || (LEG.id === 'windows-x64' && (role === 'apostrophe-name' || role === 'apostrophe-profile'))")
+    expect(file).toContain('const r = byConfig ? onHostByConfig(a, TOOLS.hostFacts) : onHost(a, TOOLS.hostFacts)')
+    expect(file).toContain('if (!mustSignIn(a.role) && r.status !== 0) continue')
+    expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
+    const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
+    expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
+    expect(t1b).toContain('expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })')
+    expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
+    expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
+    expect(file).toContain("if (parity) await parityOn(r)")
+    expect(file).toContain("const parity = role === 'apostrophe-profile'")
+    expect(file).toContain("expect(cmd.hook('Stop'), 'the hook command gives the apostrophe in double quotes').toContain(`\"'\"`)")
+    expect(String(winStep('List the set-up readings').run)).toContain("if ($r.'apostrophe-name') {")
   })
 
   it('runs step L7.8 on the windows-arm64 entry only: the x64 helper under emulation as a gate, then the live file\'s x64 Node round', () => {
@@ -2016,7 +2058,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // still running; each account's reading in the leg's summary. The mutation
     // set is empty on a run that is not the mutation commit.
     const l63 = check.slice(check.indexOf("if (WINDOWS && !GIT_HIDDEN && LEG.row?.id === 'windows-x64') {"))
-    expect(l63).toContain("for (const role of ['space-name', 'non-ascii-profile'] as const) {")
+    expect(l63).toContain("for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile'] as const) {")
+    expect(l63).toContain("if (role === 'apostrophe-profile') expect(String(reading.hook), 'the apostrophe escaped with a backtick').toContain(\"`'\")")
     expect(l63).toContain('remoteLaunchOf(codexVia(role), m, ')
     expect(l63).toContain('expect(plan.spec.argv[0]).toMatch(/\\\\cmd\\.exe$/i)')
     expect(l63).toContain(`expect(String(reading.hook)).toMatch(/command='''[A-Za-z]:\\/[^"]*'[^"]*\\/aicc-helper\\.exe hook''',/)`)
@@ -2025,7 +2068,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(l63).toContain('note(`L63-codex-${role}`, reading)')
     expect(check).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
     const setupRoles = read('tests/live/windows-host-setup.ps1')
-    for (const role of ['space-name', 'non-ascii-profile']) {
+    for (const role of ['space-name', 'non-ascii-profile', 'apostrophe-profile']) {
       expect(setupRoles, role).toMatch(new RegExp(`^  '${role}' +=`, 'm'))
       expect(String(winStep('List the set-up readings').run), role).toContain(`'L63-codex-${role}'`)
     }
@@ -2045,7 +2088,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 
   it('runs fact F10 last of the module checks on windows-x64: Git for Windows hidden, the restart check in its F10 mode, Git put back by a step that always runs, then its verdict, then the app machine check (lane L7 part 2e); no bash step after the hiding', () => {
     const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
-    const order = ['Fail the x64 Node round', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', 'Put Git for Windows back', 'Fail the F10 run', ...WIN_APP_STEPS, 'Keep the sshd log']
+    const order = ['Fail the x64 Node round', 'Hide Git for Windows', 'Run the restart check with Git for Windows hidden', "Run fact F10's restart check again as the apostrophe-profile account", 'Put Git for Windows back', 'Fail the F10 run', 'Fail the apostrophe-profile F10 run', ...WIN_APP_STEPS, 'Keep the sshd log']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
     const hide = winStep('Hide Git for Windows')
@@ -2059,6 +2102,23 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(back.if).toBe("always() && matrix.leg == 'windows-x64'")
     expect(String(back.run)).toContain('[IO.Directory]::Move("$git.aicc-hidden", $git)')
     expect(winStep('Fail the F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden.json` })
+    // Lane L7 part 2f: the same run again, Git still hidden, as the
+    // apostrophe-profile account (its profile folder holds an apostrophe),
+    // its own report and verdict; the check names the account by role and
+    // asserts the commands it ran gave the apostrophe in double quotes.
+    const f10a = winStep("Run fact F10's restart check again as the apostrophe-profile account")
+    expect(f10a.if).toBe(x64)
+    expect(f10a.env).toEqual({ ...f10.env, REMOTE_RESTART_ACCOUNT: 'apostrophe-profile' })
+    expect(String(f10a.run)).toBe(String(f10.run).replace('vitest-restart-git-hidden.json', 'vitest-restart-git-hidden-apostrophe.json'))
+    expect(winStep('Fail the apostrophe-profile F10 run').if).toBe(x64)
+    expect(winStep('Fail the apostrophe-profile F10 run').env).toEqual({ REPORT: `${WIN_OUT}/vitest-restart-git-hidden-apostrophe.json` })
+    expect(String(winStep('Fail the apostrophe-profile F10 run').run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    expect(String(winStep('List the set-up readings').run)).toContain("'restart-readings-git-hidden-apostrophe-profile.json'")
+    const checkFile = read('tests/live/remote-restart.live.ts')
+    expect(checkFile).toContain("const ACCOUNT_ROLE = WINDOWS ? (process.env.REMOTE_RESTART_ACCOUNT || 'standard') : 'standard'")
+    expect(checkFile).toContain('const std = WINDOWS ? accountOf(ACCOUNT_ROLE) : undefined')
+    expect(checkFile).toContain("if (ACCOUNT_ROLE === 'apostrophe-profile') {")
+    expect(checkFile).toContain("for (const c of commands) expect(c, c).toContain(`\"'\"`)")
     for (const s of win.steps.slice(win.steps.indexOf(hide))) expect(s.shell, String(s.name)).not.toBe('bash')
     // The check's F10 mode registers its own tests only (a skipped test would read as not passed).
     const check = read('tests/live/remote-restart.live.ts')
@@ -2704,7 +2764,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
 
   it('runs on the windows-x64 entry only, after F10\'s verdict and before the sshd log, in its order, under PowerShell 7, whenever the job was not cancelled', () => {
     const ids = win.steps.map(stepId)
-    const start = ids.indexOf('Fail the F10 run when no test ran, or one did not pass') + 1
+    const start = ids.indexOf('Fail the apostrophe-profile F10 run when no test ran, or one did not pass') + 1
     expect(start).toBeGreaterThan(0)
     expect(ids.slice(start, start + WIN_APP_STEPS.length)).toEqual(WIN_APP_STEPS)
     expect(ids[start + WIN_APP_STEPS.length]).toBe('Keep the sshd log beside the readings')
@@ -2869,11 +2929,14 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(door).toContain('const problem = remoteUserNameProblem(u)')
     expect(door).toContain("if (problem) ctx.addIssue({ code: 'custom', message: `username has invalid characters: ${problem}` })")
     expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
-    for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof']) {
+    for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof', 'aicc darcy']) {
       const parsed = spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: name, remotePath: '~' } })
       expect(parsed.success, `the door refuses ${JSON.stringify(name)}`).toBe(true)
       expect(userNameFits(name), `the session helper refuses ${JSON.stringify(name)}`).toBe(true)
     }
+    // The ssh on this computer refuses an apostrophe on its command line (the 9.5p2 Windows ships too), so
+    // the session helper says why for that one name, before ssh starts (the live file reads both).
+    expect(sshUserProblem("aicc O'Brien", [9, 5])).toBe(USER_SSH_REFUSED)
   })
 
   it('lists the app check, its minutes and the storage the app used in the Windows summary, on the windows-x64 entry; the other entry says it is not on it', () => {

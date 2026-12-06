@@ -77,6 +77,16 @@
  * E9 (the restart check, a real Claude Code turn) and E10 (a saved
  * password) run in their own files on these legs: remote-restart.live.ts
  * and remote-password.live.ts.
+ *
+ * Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
+ * name and folder works end to end, Sean O'Brien's included), on windows-x64:
+ * the apostrophe-name account ("aicc O'Brien") signs in, by an ssh config
+ * file's User, since the ssh here refuses such a name on its command line,
+ * and the app says why it cannot reach it, before ssh starts; the
+ * apostrophe-profile account (its profile folder made as "aicc D'Arcy", the
+ * account renamed after) runs E1, E2, E8 and E7 under cmd.exe, so the
+ * helper's path, the session's files and its hook and status line commands
+ * hold an apostrophe, run through Git Bash as Claude Code runs them.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -87,7 +97,7 @@ import * as path from 'path'
 import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { nodeSshRunner } from '../../src/main/remote-helper/ssh-exec'
+import { nodeSshRunner, sshUserProblem, USER_SSH_REFUSED } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalOf, remoteLaunchOf } from '../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
@@ -171,6 +181,31 @@ function onHostArgs(a: Account, command: string): string[] {
   return ['-F', 'none', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'PreferredAuthentications=publickey', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=20', '-i', a.key, '-p', String(hosts.port), '-l', a.user, '--', hosts.host, command]
 }
 
+/** Lane L7 part 2f: whether the ssh here refuses this account's name on its
+ *  command line, by the app's own rule (ssh-exec.ts sshUserProblem). */
+const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null
+
+/** Lane L7 part 2f: onHost for an account whose name the ssh here refuses on
+ *  its command line (an apostrophe: valid_ruser): its name and key named by an
+ *  ssh config file of the run's, which that check does not read. The key is
+ *  the standard account's under the `wrong-key` mutation. */
+function onHostByConfig(a: Account, body: readonly string[]): { status: number | null; ssh: number | null; out: Buffer; err: string } {
+  if (/["\r\n]/.test(a.user)) throw new Error(`the user name cannot go in an ssh config: ${JSON.stringify(a.user)}`)
+  const key = (mutant('wrong-key', a.role) ? account('standard').key : a.key).split('\\').join('/')
+  if (/["\r\n]/.test(key)) throw new Error(`the key file's path cannot go in an ssh config: ${JSON.stringify(a.key)}`)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-l7f-'))
+  const file = path.join(dir, 'config')
+  fs.writeFileSync(file, `Host aicc-by-config\n  HostName ${hosts.host}\n  Port ${hosts.port}\n  User "${a.user}"\n  IdentityFile "${key}"\n  IdentitiesOnly yes\n`)
+  try {
+    const c = windowsCommand(body)
+    const r = spawnSync(hosts.ssh || 'ssh', ['-F', file, '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=publickey', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=20', '--', 'aicc-by-config', c.command], { input: Buffer.alloc(0), timeout: 90_000, windowsHide: true })
+    const err = Buffer.from(r.stderr ?? '')
+    return { status: readWindowsAnswer(err, c.nonce).status, ssh: r.status, out: Buffer.from(r.stdout ?? ''), err: err.toString('utf8').slice(0, 600) }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 /** onHost without holding this process (lane L7 part 2b's second fix round,
  *  the recheck's BLOCKER 0): the app's side of each tab runs in this process,
  *  and a tool call through a holder is served by it while the exchange runs.
@@ -221,8 +256,13 @@ const SHELLS: Readonly<Record<ShellId, { readonly name: string; readonly path: s
 /** The rounds of this leg (plan section 5): every outer shell on
  *  windows-x64, cmd.exe and Windows PowerShell on windows-arm64. */
 const ROUND_SHELLS: readonly ShellId[] = X64_NODE_ROUND ? ['cmd'] : LEG.id === 'windows-x64' ? ['cmd', 'powershell', 'pwsh', 'git-bash'] : ['cmd', 'powershell']
-/** The accounts of fact F16 and the administrator: windows-x64 only (plan section 5). */
-const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile'] : []
+/** The accounts of fact F16 and the administrator: windows-x64 only (plan
+ *  section 5); and lane L7 part 2f's apostrophe-profile account, whose round
+ *  runs E8 too (its hook and status line commands, an apostrophe in them). */
+const ROUND_ACCOUNTS: readonly string[] = !X64_NODE_ROUND && LEG.id === 'windows-x64' ? ['administrator', 'non-ascii-name', 'space-name', 'non-ascii-profile', 'apostrophe-profile'] : []
+/** Lane L7 part 2f: the accounts that must sign in on the leg: the standard
+ *  and administrator ones on each, and on windows-x64 the two apostrophe ones. */
+const mustSignIn = (role: string): boolean => role === 'standard' || role === 'administrator' || (LEG.id === 'windows-x64' && (role === 'apostrophe-name' || role === 'apostrophe-profile'))
 
 const REG = `${SYSTEM_ROOT}\\System32\\reg.exe`
 const OPENSSH_KEY = 'HKLM\\SOFTWARE\\OpenSSH'
@@ -870,6 +910,20 @@ async function parityOn(r: Round): Promise<void> {
     if (!fs.existsSync(GIT_BASH)) throw new Error(`${GIT_BASH} is not on this runner: Claude Code on Windows runs its status line and hook commands with it`)
     const cmd = sessionFiles(r, plan.helper.folder)
     seen.commands = { status: cmd.status, stop: cmd.hook('Stop'), conductor: cmd.conductor }
+    // Lane L7 part 2f: a helper whose path holds an apostrophe (the
+    // apostrophe-profile round): the commands give the mark in double quotes,
+    // the form Git Bash and PowerShell each read (helper-hook-commands.ts).
+    if (m.home.includes("'")) {
+      expect(cmd.status, 'the status line command gives the apostrophe in double quotes').toContain(`"'"`)
+      expect(cmd.hook('Stop'), 'the hook command gives the apostrophe in double quotes').toContain(`"'"`)
+    }
+    // The `mark-bare` mutation: the commands with each apostrophe bare, as a
+    // form that does not quote it would give it.
+    if (mutant('mark-bare', r.name)) {
+      const bare = (c: string): string => c.split(`"'"`).join("'")
+      const { status, hook } = cmd
+      Object.assign(cmd, { status: bare(status), hook: (k: string) => bare(hook(k)) })
+    }
     // The status line: cut to the keep-list and mapped by the Claude package.
     const status = { session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', cwd: 'C:\\Users\\someone', model: { id: 'e2e-model-1', display_name: 'E2E Model 1' }, context_window: { used_percentage: 11, context_window_size: 200000, current_usage: { input_tokens: 1000, output_tokens: 10 } }, cost: { total_cost_usd: 0.01 }, rate_limits: { five_hour: { used_percentage: 21, resets_at: 1_900_000_000 } }, not_kept: { secret: 'never kept' } }
     post(r, cmd.status, status)
@@ -1107,13 +1161,17 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   it('1. is the leg\'s Windows system: each account with a key signs in by it, and the host answers the leg\'s architecture', () => {
     const seen: Record<string, unknown> = {}
     for (const a of hosts.accounts) {
-      if (a.keyPlace === 'none yet') { seen[a.role] = 'no key placed by the set-up'; continue }
-      const r = onHost(a, TOOLS.hostFacts)
+      if (a.keyPlace === 'none yet' && !mustSignIn(a.role)) { seen[a.role] = 'no key placed by the set-up'; continue }
+      // Lane L7 part 2f: a name the ssh here refuses on its command line (an
+      // apostrophe) signs in by an ssh config file's User.
+      const byConfig = nameRefusedOnCommandLine(a)
+      const r = byConfig ? onHostByConfig(a, TOOLS.hostFacts) : onHost(a, TOOLS.hostFacts)
       const facts = TOOLS.readHostFacts(r.out)
-      seen[a.role] = { status: r.status, ssh: r.ssh, ...facts, err: r.status === 0 ? undefined : r.err }
-      // The standard and administrator accounts must sign in; the accounts of
-      // fact F16 are read (the accounts step says when one does not).
-      if (a.role !== 'standard' && a.role !== 'administrator' && r.status !== 0) continue
+      seen[a.role] = { status: r.status, ssh: r.ssh, byConfig, ...facts, err: r.status === 0 ? undefined : r.err }
+      // The standard and administrator accounts must sign in, and on
+      // windows-x64 the two apostrophe ones; the accounts of fact F16 are
+      // read (the accounts step says when one does not).
+      if (!mustSignIn(a.role) && r.status !== 0) continue
       expect(r.status, `${a.role}: ${r.err}`).toBe(0)
       expect(facts.arch, a.role).toBe(LEG.arch)
       expect(facts.os, a.role).toMatch(/^Microsoft Windows NT \d+\.\d+\.\d+/)
@@ -1121,6 +1179,39 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
     }
     note('accounts', seen)
   }, 240_000)
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's name), on
+  // windows-x64: the apostrophe-name account. The ssh here refuses its name
+  // on its command line (valid_ruser; the 9.5p2 Windows ships carries the
+  // check), so the app says why before any ssh starts (Add's question is not
+  // asked); the machine itself takes the name, by an ssh config file's User.
+  if (LEG.id === 'windows-x64' && !X64_NODE_ROUND) {
+    it('1b. an account named with a space and an apostrophe (lane L7 part 2f): the ssh here refuses its name on its command line, the app says why before ssh starts, and it signs in by an ssh config file\'s User', async () => {
+      const a = account('apostrophe-name')
+      expect(a.user).toBe("aicc O'Brien")
+      const reading: Record<string, unknown> = { user: a.user }
+      try {
+        // The ssh here, given the name on its command line (-G: no connection made).
+        const g = spawnSync(hosts.ssh || 'ssh', ['-F', 'none', '-G', '-p', String(hosts.port), '-l', a.user, '--', hosts.host], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
+        reading.commandLine = { status: g.status, err: String(g.stderr ?? '').trim().slice(0, 300) }
+        expect(g.status, JSON.stringify(reading.commandLine)).not.toBe(0)
+        expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')
+        // The app's Add: why, in its own words, before any ssh starts.
+        const q = await machinesWith(memoryStore()).prepare([{ id: 'e2e', label: 'e2e host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remoteOs: 'windows' } }], 'e2e')
+        reading.prepare = q
+        expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })
+        // The machine takes the name: by an ssh config file's User.
+        const r = onHostByConfig(a, TOOLS.hostFacts)
+        const facts = TOOLS.readHostFacts(r.out)
+        reading.byConfig = { status: r.status, ...facts, err: r.status === 0 ? undefined : r.err }
+        expect(r.status, r.err).toBe(0)
+        expect(facts.who.split('\\').pop()).toBe(a.user)
+        expect(facts.profile).toMatch(/\\aicc O'Brien(\.[^\\]+)?$/)
+      } finally {
+        note('apostrophe-name', reading)
+      }
+    }, 120_000)
+  }
 
   it('2. the Windows host tools answer there in the C1 wrapper: SHA-256, size, owner and access list, a process by its id, and a command line as the administrator', () => {
     const std = account('standard')
@@ -1231,13 +1322,23 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       describe('5. the accounts of fact F16 and the administrator, under cmd.exe (plan C14, step L7.4)', () => {
         beforeAll(() => { setDefaultShell(SHELLS.cmd.path) })
         for (const role of ROUND_ACCOUNTS) {
-          it(`E1, E2 and E7 as the ${role} account`, async () => {
+          // Lane L7 part 2f: the apostrophe-profile round runs E8 too: its
+          // hook and status line commands hold the apostrophe of its profile
+          // folder, run through Git Bash as Claude Code runs them.
+          const parity = role === 'apostrophe-profile'
+          it(parity ? `E1, E2, E8 and E7 as the ${role} account: its profile folder, the helper's path and the session's commands hold an apostrophe` : `E1, E2 and E7 as the ${role} account`, async () => {
             const a = account(role)
             const r = await addOn(role, a, 'cmd')
             ran('E1', role)
+            if (parity) {
+              note(`${role}-home`, r.m.home)
+              expect(r.m.home, 'the profile folder holds an apostrophe').toContain("'")
+              expect(remoteHelperCommands(r.m, 'rm0').helperPath, 'the helper\'s path holds the apostrophe').toContain("'")
+            }
             try {
               await cliTabOn(r, false)
               ran('E2', role)
+              if (parity) await parityOn(r)
             } finally {
               await removeOn(r)
             }
