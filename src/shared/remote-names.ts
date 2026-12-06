@@ -219,9 +219,32 @@ const BARE_FOLDER_OPERAND_RE = /^(?:~(?:\/[A-Za-z0-9_./-]*)?|[A-Za-z0-9_./-]+)$/
  *  still reads it as the home: `~/my work` is `~/'my work'`. A `~` anywhere
  *  else is the character itself (`~bob/x` is `'~bob/x'`, under the home),
  *  as the session helper's path and the setup's own trust mark read it
- *  (remote-helper/session.ts remoteCwd). */
+ *  (remote-helper/session.ts remoteCwd).
+ *
+ *  Lane L7 part 2g's fix round (the independent review's MINOR 4): the
+ *  operand is ASCII only. Both lines are TYPED into the remote's interactive
+ *  shell, through its line editor (and, from a Windows app machine, through
+ *  ConPTY and ssh.exe first), and a Windows ssh.exe sends no LANG, so a remote
+ *  in the C locale reads bash readline's convert-meta default: a byte of a
+ *  UTF-8 letter with its high bit set (0xA3, the second byte of the "a" with a
+ *  tilde) is a Meta key (M-#, insert-comment), which can end the line early.
+ *  So each run of characters outside ASCII is given as the bytes printf
+ *  writes, `"$(printf '\303\243')"`, which every POSIX shell reads the same
+ *  and the line editor never reads as a key: a folder of any script is typed
+ *  as ASCII characters, whatever the locale. */
 export function posixFolderOperand(folder: string): string {
   if (BARE_FOLDER_OPERAND_RE.test(folder)) return folder
-  const word = (s: string): string => `'${s.split("'").join("'\\''")}'`
+  const quoted = (s: string): string => `'${s.split("'").join("'\\''")}'`
+  const bytes = (s: string): string => Array.from(new TextEncoder().encode(s), (b) => `\\${b.toString(8).padStart(3, '0')}`).join('')
+  const word = (s: string): string => {
+    let out = ''
+    let at = 0
+    for (const run of s.matchAll(/[^\x00-\x7f]+/g)) {
+      if (run.index > at) out += quoted(s.slice(at, run.index))
+      out += `"$(printf '${bytes(run[0])}')"`
+      at = run.index + run[0].length
+    }
+    return at < s.length ? out + quoted(s.slice(at)) : out
+  }
   return folder.startsWith('~/') ? `~/${word(folder.slice(2))}` : word(folder)
 }

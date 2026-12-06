@@ -173,8 +173,13 @@ describe('posixFolderOperand: a folder of the rule\'s set as one operand of the 
   it.each([
     ['~/My Work', "~/'My Work'"],
     ["~/Sean's work", "~/'Sean'\\''s work'"],
-    ['/home/zoë/x', "'/home/zoë/x'"],
-    ['~/日本語', "~/'日本語'"],
+    // A character outside ASCII is given as printf's octal bytes, so the typed line is ASCII only (the fix round's MINOR 4).
+    ['/home/zoë/x', "'/home/zo'\"$(printf '\\303\\253')\"'/x'"],
+    ['~/日本語', "~/\"$(printf '\\346\\227\\245\\346\\234\\254\\350\\252\\236')\""],
+    ["~/Zoë O'Brien", "~/'Zo'\"$(printf '\\303\\253')\"' O'\\''Brien'"],
+    ['~/a\u0301 b', "~/'a'\"$(printf '\\314\\201')\"' b'"],
+    ['~/\u{20000}', "~/\"$(printf '\\360\\240\\200\\200')\""],
+    ['ë', "\"$(printf '\\303\\253')\""],
     ['~bob/work', "'~bob/work'"],
     ['~/a~b', "~/'a~b'"],
     ['my work', "'my work'"],
@@ -183,22 +188,36 @@ describe('posixFolderOperand: a folder of the rule\'s set as one operand of the 
     expect(posixFolderOperand(folder)).toBe(operand)
   })
 
-  it('gives every folder of the rule\'s set (a POSIX machine) back whole when a shell reads it: a model of sh\'s quote removal', () => {
-    /** sh's reading of one word made of bare characters and '...' runs, with a leading ~ or ~/ left as the home. */
+  it('gives every folder of the rule\'s set (a POSIX machine) back whole when a shell reads it: a model of sh\'s quote removal and of printf\'s octal bytes', () => {
+    /** sh's reading of one word made of bare characters, '...' runs and "$(printf '\ooo...')" runs (what printf writes is UTF-8 bytes, read back), with a leading ~ or ~/ left as the home. */
     const read = (w: string): string => {
       let out = ''
       for (let i = 0; i < w.length;) {
         if (w[i] === "'") { const j = w.indexOf("'", i + 1); expect(j, w).toBeGreaterThan(i); out += w.slice(i + 1, j); i = j + 1 }
+        else if (w[i] === '"') {
+          const open = "\"$(printf '"
+          expect(w.startsWith(open, i), `${w}: a double-quoted run is a printf substitution`).toBe(true)
+          const close = w.indexOf("')\"", i + open.length)
+          expect(close, w).toBeGreaterThan(i)
+          const escapes = w.slice(i + open.length, close)
+          expect(escapes, w).toMatch(/^(?:\\[0-3][0-7]{2})+$/)
+          out += new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(escapes.split('\\').slice(1).map((o) => parseInt(o, 8))))
+          i = close + 3
+        }
         else if (w[i] === '\\') { out += w[i + 1]; i += 2 }
         else { expect(/[A-Za-z0-9_./~-]/.test(w[i]), `${w}: ${w[i]} bare`).toBe(true); out += w[i]; i++ }
       }
       return out
     }
-    for (let c = 0x20; c < 0x3100; c++) {
+    // The BMP up to the CJK block, then some characters outside it (a letter, a digit, a mark's neighbour).
+    const codePoints = [...Array.from({ length: 0x3100 - 0x20 }, (_, k) => 0x20 + k), 0x10400, 0x1d7ce, 0x20000, 0x2a6df]
+    for (const c of codePoints) {
       if (c >= 0xd800 && c <= 0xdfff) continue
-      for (const folder of [`~/a${C(c)}b`, `a${C(c)}b`, `/x/${C(c)}y`]) {
+      for (const folder of [`~/a${String.fromCodePoint(c)}b`, `a${String.fromCodePoint(c)}b`, `/x/${String.fromCodePoint(c)}y`]) {
         if (remoteFolderProblem(folder, false) !== null) continue
         const op = posixFolderOperand(folder)
+        // The line a person types, or the app types, holds ASCII only: no readline Meta key, no code page, no console conversion can change it.
+        expect(/^[\x20-\x7e]*$/.test(op), `U+${c.toString(16)}: ${op} is not printable ASCII`).toBe(true)
         expect(read(op), `U+${c.toString(16)}`).toBe(folder)
         // `~` keeps its meaning only bare at the start, before a `/` or the end.
         if (folder.startsWith('~/')) expect(op.startsWith('~/'), folder).toBe(true)

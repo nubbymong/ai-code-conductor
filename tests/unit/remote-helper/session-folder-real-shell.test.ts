@@ -306,11 +306,15 @@ if (POSIX) describe('the usual SSH path\'s cd on the real sh family (lane L7 par
         it(`${sh}: ${JSON.stringify(form)} through the setup line and the partner's line reaches cd byte for byte`, () => {
           const folder = form.replace('<base>', base)
           const want = path.join(base, name)
-          const setup = run(sh, getRemoteSetupCommand('s1', folder, null, { includeConductorMcp: false }, 'n1'))
+          const setupLine = getRemoteSetupCommand('s1', folder, null, { includeConductorMcp: false }, 'n1')
+          // Both lines are typed into the remote's line editor: ASCII only, whatever the folder's script (the fix round's MINOR 4).
+          expect(setupLine).toMatch(/^[\x20-\x7e]+$/)
+          const setup = run(sh, setupLine)
           expect(readOut(), setup.why).toBe(want)
           expect(setup.status).toBe(0)
           const partner = partnerFolderLine('s1-partner', { shellOnly: true }, { remotePath: folder })
           expect(partner).not.toBeNull()
+          expect(partner).toMatch(/^[\x20-\x7e]+\r$/)
           const typed = run(sh, `${partner!.slice(0, -1)} && clear`)
           expect(readOut(), typed.why).toBe(want)
         }, 60_000)

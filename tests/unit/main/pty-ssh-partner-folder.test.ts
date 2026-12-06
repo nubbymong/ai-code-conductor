@@ -134,6 +134,9 @@ describe('the partner shell of an SSH session', () => {
     expect(accepted).toBeGreaterThan(2000)
     expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: "~/Sean's work" })).toBe("cd -- ~/'Sean'\\''s work'\r")
     expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: '/srv/app' })).toBe('cd -- /srv/app\r')
+    // The fix round's MINOR 4: typed through the remote's line editor, so ASCII only whatever the folder's script.
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: "~/Zo\u00eb O'Brien" })).toBe("cd -- ~/'Zo'\"$(printf '\\303\\253')\"' O'\\''Brien'\r")
+    expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, { remotePath: '~/\u65e5\u672c' })).toMatch(/^[\x20-\x7e\r]+$/)
   })
 
   it('never into a waiting password prompt, even when the idle fallback gives up holding for it', () => {

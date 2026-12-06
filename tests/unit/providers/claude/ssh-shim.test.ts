@@ -97,8 +97,17 @@ describe('SSH remotePath injection defence', () => {
     ['~/repo with space', "cd -- ~/'repo with space' && clear"],
     ["~/Sean's work", "cd -- ~/'Sean'\\''s work' && clear"],
     ['/srv/app', 'cd -- /srv/app && clear'],
+    // The fix round's MINOR 4: a letter outside ASCII is given as printf's bytes, so the typed line is ASCII only.
+    ["~/Zo\u00eb O'Brien", "cd -- ~/'Zo'\"$(printf '\\303\\253')\"' O'\\''Brien' && clear"],
+    ['~/\u65e5\u672c', "cd -- ~/\"$(printf '\\346\\227\\245\\346\\234\\254')\" && clear"],
   ])('getRemoteSetupCommand quotes %j into its `cd` (lane L7 part 2g)', (p, tail) => {
     expect(getRemoteSetupCommand('sid-x', p, null, undefined, NONCE).endsWith(`; ${tail}`)).toBe(true)
+  })
+
+  it('getRemoteSetupCommand is ASCII only for a folder of any script: it is typed through a line editor, whatever the remote\'s locale (the fix round\'s MINOR 4)', () => {
+    for (const p of ['~/Zo\u00eb', '/srv/\u65e5\u672c\u8a9e', "~/a\u0301 O'x", '~/\u0645\u062c\u0644\u062f', '~/\u{20000}']) {
+      expect(getRemoteSetupCommand('sid-x', p, null, undefined, NONCE), p).toMatch(/^[\x20-\x7e]+$/)
+    }
   })
 
   it('getRemoteSetupCommand throws on a metacharacter-laden remotePath rather than interpolating it', () => {
