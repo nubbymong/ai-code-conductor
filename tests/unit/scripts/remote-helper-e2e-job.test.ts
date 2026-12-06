@@ -1979,7 +1979,15 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Windows drive path (run 47631026768 read it refused on both legs), so
     // no refusal is a reading on windows-x64 any more, and the launch's hook
     // entry is asserted there in the form PowerShell reads, from the drive letter.
-    expect(f11).toContain('if (asserted) throw err')
+    // Lane L7 part 2e (part 2b's third recheck, NIT): anchored to the
+    // launch's own catch, so the first-screen wait's throw below it cannot
+    // stand in for it: the first `if (asserted) throw err` comes after the
+    // launch's reading and before the launch is read as made.
+    const launchCatch = f11.indexOf('reading.launch = (err as Error).message')
+    const firstThrow = f11.indexOf('if (asserted) throw err')
+    expect(launchCatch).toBeGreaterThan(0)
+    expect(firstThrow).toBeGreaterThan(launchCatch)
+    expect(firstThrow).toBeLessThan(f11.indexOf("reading.launch = 'made'"))
     expect(check).not.toContain('WINDOWS_HOOK_REFUSAL')
     expect(f11.indexOf("reading.launch = 'made'")).toBeGreaterThan(f11.indexOf('remoteLaunchOf('))
     expect(f11).toContain('if (asserted) expect(String(reading.hook)).toMatch(/command=([\'"])[A-Za-z]:\\/[^\'"]*\\/aicc-helper\\.exe hook\\1/)')
