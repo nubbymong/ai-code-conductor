@@ -145,8 +145,19 @@ Seven findings, each answered; none was wrong.
   hook value it reads are proved.
 - The packaged, signed app's own DPAPI key in a user's profile: the check runs the app as
   Electron runs it from npm, in folders of the run's (stays with the pre-stable pass, #320).
-- An app run with a PowerShell as the ssh shell, or as an account other than the standard one: the
-  runner's set-up changes no DefaultShell for the app check (see the scope above).
+
+### Not run here (the runner could)
+
+Moved out of the list above by lane L7 part 2f (item E, the review's NIT on this fragment): the
+runner can do both, this part did not.
+
+- An app run with a PowerShell as the ssh shell: the live file already switches the runner's
+  OpenSSH DefaultShell for its rounds (setDefaultShell in tests/live/remote-windows-host.live.ts),
+  and the app check could do the same; it does not, so its PowerShell and pwsh words stay unrun
+  (see the scope above).
+- An app run as an account other than the standard one: run since lane L7 part 2f, as the
+  space-name account in a drive-path folder with a space
+  (CONTEXT.d/2026-12-06-b30-l7-part2f-windows-names-and-paths.md).
 
 ### Outside plan scope (not a runner limit)
 
