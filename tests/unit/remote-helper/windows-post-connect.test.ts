@@ -217,7 +217,6 @@ describe('the session\'s folder on a Windows machine whose ssh shell is cmd.exe 
   })
 })
 
-
 describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell is Windows PowerShell', () => {
   const pre = { command: 'conda activate dev', name: 'Claude Code' }
 
