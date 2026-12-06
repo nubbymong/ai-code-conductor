@@ -73,12 +73,15 @@ below was run and the file restored byte for byte.
   Red 3 of 33 on the base.
 - G4 (175b2e95d): `WINDOWS_PROBE_CLIS` names git after the two CLIs, so the Windows probe
   finds it by its own lookup (no change to the probe's script); the Check reads
-  `git --version` through `cliread` in a fresh folder named by HOME and keeps the version
-  (`gitVersionOf`) as the record's `git`. Red 3 of 35 on the base; mutants (line kept
-  unparsed; never read) 1 and 2 red.
+  `git --version` through `cliread` in a fresh folder named by XDG_CONFIG_HOME and keeps the
+  version (`gitVersionOf`) as the record's `git`. Red 3 of 35 on the base; mutants (line kept
+  unparsed; never read) 1 and 2 red. Two fixes after it: 14bc3ca49 keeps `git --version`
+  whole, as the sh probe's line is (the remote helper folder names no lone flag), and the
+  commit after the first final run names the folder by XDG_CONFIG_HOME, not HOME (the WP1
+  profile-home guard, a CI-only test, refused HOME on both Windows legs of run 47615475229).
 - a3687dff5: the Windows table's two missing scripts (`standin`, `wlsock`) said step L8.3
   would add them; L8.3 is built without them, and each now says none is needed, and why. Red
-  1 of 57 on the earlier words.
+  1 of 57 on the earlier words; the ssh exec test's copy of the refusal follows in 8d1ff1cd0.
 
 ### Departures from plan section 8 (each named by an item of the brief)
 
@@ -105,9 +108,9 @@ below was run and the file restored byte for byte.
   marker read first), junctions made by cmd.exe's own `mklink /J` from SystemRoot (each
   target a shared folder in the machine's own CLI folder, `%USERPROFILE%\<its folder>\<name>`,
   whose owner must be the account or Administrators, by the package's names), and on sign-out
-  each junction removed as a link before its folder, so a removal never follows one. `signout` starts the CLI with no shell; a
-  `.cmd` path cmd.exe would read is refused (126), and a run over 60 s is ended with
-  `taskkill /T`.
+  each junction removed as a link before its folder, so a removal never follows one.
+  `signout` starts the CLI with no shell; a `.cmd` path cmd.exe would read is refused (126),
+  and a run over 60 s is ended with `taskkill /T`.
 - Item 2, the helper: the field mode's Windows path rule (G1) is the boundary that keeps a
   read inside the profile folder; what the pass should look at is a name Windows reads as
   another path, and a link inside the profile folder (followed, as Claude Code follows it;
@@ -119,8 +122,8 @@ below was run and the file restored byte for byte.
   listener (they take no argument).
 - Item 1, the CLI reads (G3, G4): each runs through part 1's `cliread`, its argv the path the
   probe found and fixed words (`--version`), its config variable a fixed name naming a fresh,
-  private folder removed after it. git's version read sets HOME to that folder, so the
-  account's git config is not read.
+  private folder removed after it. `git --version` reads no config; its read names that
+  folder by XDG_CONFIG_HOME, never a profile-home variable.
 
 ### Sentences added, lifted or reworded (S5, S6)
 
