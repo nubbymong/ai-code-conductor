@@ -656,8 +656,9 @@ describe('ssh exec: a Windows exec\'s end status (C1)', () => {
 
   it('a Windows machine asked for a script its table does not have yet is refused before ssh starts', async () => {
     const r = windowsRunner('', { code: 0 })
-    // Part 2 (L5.3, L5.5) added remove and the rest; lane L8 part 2 the account scripts; the paste stand-in's are step L8.3's.
-    await expect(runScript(r, T, 'wlsock', [N, D, I], { host: { flavour: 'windows' } })).rejects.toThrow(/has no Windows script in this build \(L8\.3\)/)
+    // Part 2 (L5.3, L5.5) added remove and the rest; lane L8 part 2 the account scripts; its step L8.3 needs neither
+    // paste stand-in script (a Windows machine takes a picture through its clipboard), and the refusal says so.
+    await expect(runScript(r, T, 'wlsock', [N, D, I], { host: { flavour: 'windows' } })).rejects.toThrow('has no Windows script in this build (none needed: a Windows machine takes a picture through its clipboard (L8.3))')
     expect(r.args).toHaveLength(0)
   })
 
