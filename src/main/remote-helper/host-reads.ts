@@ -87,7 +87,7 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   if (plan.reads.length === 0) return []
   const nonce = newNonce()
   const head = [nonce, ctx.machine.did, ctx.installId] as const
-  let exec: { values: string[]; stdin: Buffer }
+  let sent: { values: string[]; stdin: Buffer }
   try {
     // 2.1.3-beta.30 (lane L8 part 1's fix round, review MAJOR 1): on a
     // Windows machine the Windows table's `reads`, a loaded script (C3)
@@ -96,12 +96,12 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
     // files as on a POSIX one.
     const windows = hostFlavour(ctx.machine) === 'windows'
     const input = hostReadsInput(plan.options.cwd, plan.reads, windows ? 'windows' : 'posix')
-    exec = windows ? windowsLoadedExec('reads', head, input) : { values: [...head], stdin: input }
+    sent = windows ? windowsLoadedExec('reads', head, input) : { values: [...head], stdin: input }
   } catch (err) {
     throw new Error(`the session's settings files on ${host} cannot be read: ${(err as Error).message}`)
   }
   // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table (scriptHostOf).
-  const r = await runScript(ctx.runner, target, 'reads', exec.values, { stdin: exec.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
+  const r = await runScript(ctx.runner, target, 'reads', sent.values, { stdin: sent.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
   if (failed) throw new Error(`${host} could not be reached: ${failed}`)

@@ -166,9 +166,9 @@ export async function readHostReviewMaterial(ctx: HostReviewCtx, m: RemoteMachin
     // request (scripts-windows.ts windowsLoadedExec).
     const head = [nonce, m.did, ctx.installId] as const
     const request = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
-    const exec = hostFlavour(m) === 'windows' ? windowsLoadedExec('reviewread', head, request) : { values: [...head], stdin: request }
-    r = await runScript(ctx.runner, targetOf(m), 'reviewread', exec.values, {
-      stdin: exec.stdin, stdoutMax: READ_STDOUT_MAX, host: scriptHostOf(m), ...(input.signal ? { signal: input.signal } : {}),
+    const sent = hostFlavour(m) === 'windows' ? windowsLoadedExec('reviewread', head, request) : { values: [...head], stdin: request }
+    r = await runScript(ctx.runner, targetOf(m), 'reviewread', sent.values, {
+      stdin: sent.stdin, stdoutMax: READ_STDOUT_MAX, host: scriptHostOf(m), ...(input.signal ? { signal: input.signal } : {}),
     })
   } catch (err) {
     return { ok: false, message: `the change was not read on ${machineName(m)}: ${(err as Error).message}` }
