@@ -1016,7 +1016,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
         note('electron-folders', electronFolders)
       }
       expect(storage.roundTrip, "Electron's storage did not read back what it wrote").toBe(true)
-      const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, IS_WIN ? `${password}-mutant` : password] as const)
+      const saved = await page.evaluate(([id, pw]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(id, pw), [PASSWORD.id, password] as const)
       expect(saved, `the app did not save the password; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
       if (IS_MAC) {
         // The key Electron's storage encrypted the password with is an item of the run's keychain: the Keychain, not a stand-in.
