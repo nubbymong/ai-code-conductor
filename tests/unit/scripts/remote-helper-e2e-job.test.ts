@@ -1820,9 +1820,11 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(Object.values(ci.jobs).some((j) => ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-windows'))).toBe(false)
     expect(win['continue-on-error']).toBeUndefined()
     // Lane L7 part 2b: four rounds of the scenarios and the accounts' rounds on windows-x64.
-    // 120 (lane L7 part 2b's fix round, review NIT 11), with the reason beside it in ci.yml.
-    expect(win['timeout-minutes']).toBe(120)
-    expect(read('.github/workflows/ci.yml')).toContain('    # 120, not the first 40 (lane L7 part 2b\'s fix round, review NIT 11): the\n')
+    // 60 (lane L7 part 2b's fix round, review NIT 11; its second fix round,
+    // the recheck's MINOR 4), with the reason and the jobs' real times beside it in ci.yml.
+    expect(win['timeout-minutes']).toBe(60)
+    expect(read('.github/workflows/ci.yml')).toContain('    # 60, not the first 40 (lane L7 part 2b\'s fix round, review NIT 11, and\n')
+    expect(read('.github/workflows/ci.yml')).toContain('    # 31 s and 15 min 38 s in run 47631026768; 60 leaves room for a slow\n')
     for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
