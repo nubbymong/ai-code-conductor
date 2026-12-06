@@ -153,7 +153,7 @@ const note = (k: string, v: unknown) => { readings[k] = v }
  *  TOML basic string the fix replaced (double quotes on the npm shim's
  *  line); `toml-unreadable@<role>`: the multi-line literal left open, so
  *  the CLI cannot read the value. */
-const MUTANTS: ReadonlySet<string> = new Set<string>([])
+const MUTANTS: ReadonlySet<string> = new Set<string>(['hook-basic-string@space-name', 'toml-unreadable@non-ascii-profile'])
 note('mutants', [...MUTANTS])
 
 const req = createRequire(__filename)
