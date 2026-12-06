@@ -251,6 +251,38 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
   })
 })
 
+// Item F: README's remote section and its downloads say what beta.30 ships, and
+// the release workflow's installer name is the one README gives.
+describe('README: a Windows machine, the preview on every system, and one Windows installer for x64 and Arm64', () => {
+  const readme = (): string => read('README.md')
+
+  it('adds a Windows machine in the preview that runs in the app on every system', () => {
+    const r = readme()
+    expect(r).toContain('A third preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
+    expect(r).toContain('or for a Windows machine the helper and its two console files put in your local application data there by PowerShell commands, each checked by its SHA-256')
+    expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark), names the system and its version (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')
+    expect(r).toContain('A Windows machine\'s card says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
+    expect(r).toContain('keep the usual SSH path and the tab says why; Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
+    expect(r).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
+  })
+
+  it('names the attention indicator, reviews and account sign-in on a Windows machine as they are', () => {
+    const r = readme()
+    expect(r).toContain('On a Windows host the usual SSH path does not raise it yet; a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+    expect(r).not.toContain('but not on Windows hosts yet')
+    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) or on the usual SSH path is refused.')
+    expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock the Windows data protection the sign-in is kept with')
+  })
+
+  it('gives one Windows installer for x64 and Arm64, by the name the release workflow writes, and says a real Windows on Arm PC was not tried', () => {
+    const r = readme()
+    expect(r).toContain('(`AI-Code-Conductor-x.y.z.exe` for Windows, one installer for x64 and Arm64,')
+    expect(read('.github/workflows/release.yml')).toContain('INSTALLER="AI-Code-Conductor-${VERSION}.exe"')
+    expect(r).toContain('| **Windows** | 10 or 11, x64, or Windows 11 on Arm64: the one installer installs the app that matches the PC (not yet tried on a real Windows on Arm PC).')
+    expect(r).toContain('badge/Windows%20(x64%2C%20arm64)%20%7C%20macOS%20(arm64)')
+  })
+})
+
 function read(file: string): string {
   return readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
 }

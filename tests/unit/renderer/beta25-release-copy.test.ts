@@ -145,8 +145,10 @@ describe('the remote Codex preview is named as one, in the app on every system',
     ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
     ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview, off by default).'],
     ['src/renderer/training-steps.ts', 'as a preview that is off by default, on another machine through the session helper, on its Codex account'],
-    ['README.md', 'a Codex config runs on a Linux machine through the session helper only (a preview in the app on Windows, off by default)'],
-    ['README.md', 'Sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default'],
+    // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
+    // config runs on a Mac or a Windows machine you added too, so README says so.
+    ['README.md', 'a Codex config runs on a Linux machine, a Mac or a Windows machine you added, through the session helper only (a preview, off by default)'],
+    ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, off by default'],
   ]
   for (const [file, pin] of PINS) {
     it(`${file}: ${pin.slice(0, 50)}`, () => {
@@ -214,7 +216,8 @@ describe('README and the Hello Codex page', () => {
   })
 
   it('README says Codex on an arm64 machine has not been tried yet, beside the Codex config line', () => {
-    expect(read('README.md')).toContain('and so does a Codex config (through the helper only), on Linux x86-64 so far; Codex on an arm64 machine has not been tried yet.')
+    // 2.1.3-beta.30 (plan section 7, L9): Codex starts on a Windows machine too, so the line names it.
+    expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
 
   it('the Hello Codex hooks line says Codex asks again after an update brings a new session helper to a machine', () => {

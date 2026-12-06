@@ -164,8 +164,9 @@ describe('the surfaces beside it', () => {
 
   it('README and the helper README name the Mac rows, and README the Resets soonest sort', () => {
     const readme = read('README.md')
-    expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64) or a Mac (Apple silicon or Intel) you reach over SSH')
-    expect(readme).toContain('or a plain laptop outline for a Mac')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
+    expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64;')
+    expect(readme).toContain('a plain laptop outline for a Mac, or the Windows mark')
     expect(readme).toContain('you sort by Room, Weekly, Name or Resets soonest')
     expect(readme).not.toContain('you sort by Room, Weekly or Name,')
     const helper = read('helper/README.md')
@@ -201,7 +202,8 @@ describe('the review round on lane L6', () => {
     expect(section('accounts')).toContain('on a Linux machine or a Mac you added, where each account signs in once on that machine')
     expect(section('accounts')).toContain('for what has not been tried on a Mac, see Known issues, Remote sessions through the session helper')
     const readme = read('README.md')
-    expect(readme).toContain('can sign in once on a Linux machine or a Mac you added (on a Mac, signing in has not been tried with a real account yet, as said above)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
+    expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
   })
 
