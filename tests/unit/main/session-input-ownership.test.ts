@@ -223,6 +223,8 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     pasteClaudeClipboard: { count: 3, why: "Claude Code's own clipboard image paste: its paste key as one write (never in a bracketed paste), then, after its placeholder and only for a press from outside the terminal or Snap, the sentence, then Enter, each its own write", until: 'stays' },
     // 2.1.3-beta.19 section 6.1 (aicc_planning#440): new, not moved.
     holdClaudeMarker: { count: 1, why: "a canvas marker's Enter in a tab through the session helper on its machine: the renderer types the line alone, and this types Enter as its own write once the line has gone, only while the run is still the one the line went to (every other tab: the renderer types the line and its Enter in one write, as before)", until: 'S13 (once main reads a Claude Code screen)' },
+    // 2.1.3-beta.31 (aicc_planning#536, plan D14): new, not moved.
+    holderMarkerReader: { count: 2, why: "a canvas marker typed on a tab whose holder's screen its door hands: the line once that screen reads Claude Code's ready, empty prompt, then Enter as its own write after the line went (unless the chain types that Enter itself), each through the door's write port and only while the run is still the one it read", until: 'stays' },
   },
   'src/main/session-helper/helper-pty.ts': {
     write: { count: 1, why: "the session helper's transport: a held terminal's input, as raw input frames, or into the direct terminal", until: 'stays' },

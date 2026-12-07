@@ -105,22 +105,49 @@ describe('typeClaudeMarkerWhenReady', () => {
     return c
   }
 
-  it('a prompt that never reads ready and empty: timeout once the hold bound has passed, and no type is ever asked', async () => {
+  // 2.1.3-beta.31 (aicc_planning#536, plan D9): the bound no longer drops a
+  // marker. It is told late once, and read every slow poll after it.
+  it('a prompt that never reads ready and empty: still held past the bound, told late once, then read every slow poll, and no type is ever asked', async () => {
     const c = clock()
     const asked: ClaudeMarkerMode[] = []
+    const lateAt: number[] = []
+    const slept: number[] = []
     let checks = 0
     const result = await T.typeClaudeMarkerWhenReady({
       ask: async (mode) => { asked.push(mode); return { requestId: 'r', ok: false, reason: 'a question is on screen' } },
-      // Bounded far past the bound's polls, so a hold with no bound ends as 'gone' and fails.
+      // Bounded far past the bound's polls: the hold ends only when its run does.
       live: () => ++checks < 2_000,
+      sleep: async (ms) => { slept.push(ms); await c.sleep(ms) },
+      now: c.now,
+      late: () => { lateAt.push(c.t - 1_000_000) },
+    })
+    expect(result).toBe('gone')
+    expect(asked.every((m) => m === 'probe')).toBe(true)
+    // Told once, as the bound passed, and not a poll later.
+    expect(lateAt).toHaveLength(1)
+    expect(lateAt[0]).toBeGreaterThanOrEqual(T.CLAUDE_MARKER_HOLD_MS)
+    expect(lateAt[0]).toBeLessThan(T.CLAUDE_MARKER_HOLD_MS + T.CLAUDE_MARKER_POLL_MS)
+    // Held far past the bound, read every slow poll from it on.
+    expect(c.t - 1_000_000).toBeGreaterThan(10 * T.CLAUDE_MARKER_HOLD_MS)
+    const fast = slept.filter((ms) => ms === T.CLAUDE_MARKER_POLL_MS).length
+    expect(fast).toBeLessThanOrEqual(Math.ceil(T.CLAUDE_MARKER_HOLD_MS / T.CLAUDE_MARKER_POLL_MS))
+    expect(slept.slice(fast)).toEqual(slept.slice(fast).map(() => T.CLAUDE_MARKER_SLOW_POLL_MS))
+  })
+
+  it('a prompt that reads ready long after the bound: typed then, told late once before it', async () => {
+    const c = clock()
+    let late = 0
+    const result = await T.typeClaudeMarkerWhenReady({
+      ask: async () => (c.t - 1_000_000 >= 5 * T.CLAUDE_MARKER_HOLD_MS
+        ? { requestId: 'r', ok: true }
+        : { requestId: 'r', ok: false, reason: 'busy' }),
+      live: () => true,
       sleep: c.sleep,
       now: c.now,
+      late: () => { late++ },
     })
-    expect(result).toBe('timeout')
-    expect(asked.every((m) => m === 'probe')).toBe(true)
-    // Held for the whole bound, and not a poll longer.
-    expect(c.t - 1_000_000).toBeGreaterThanOrEqual(T.CLAUDE_MARKER_HOLD_MS)
-    expect(c.t - 1_000_000).toBeLessThan(T.CLAUDE_MARKER_HOLD_MS + T.CLAUDE_MARKER_POLL_MS)
+    expect(result).toBe('typed')
+    expect(late).toBe(1)
   })
 
   it('the hold bound is the marker queue\'s own fallback bound, two minutes', async () => {
@@ -168,10 +195,11 @@ describe('typeClaudeMarkerWhenReady', () => {
     expect(asked.slice(-4)).toEqual(['probe', 'type', 'probe', 'type'])
   })
 
-  it('a type with no answer, then a probe that answers not ready (so nothing was typed): timeout', async () => {
+  it('a type with no answer, then a probe that answers not ready (so nothing was typed): told late once, still held', async () => {
     const c = clock()
     let typeAsked = false
     let checks = 0
+    let late = 0
     const result = await T.typeClaudeMarkerWhenReady({
       ask: async (mode) => {
         if (mode === 'type') {
@@ -184,14 +212,17 @@ describe('typeClaudeMarkerWhenReady', () => {
       live: () => ++checks < 2_000,
       sleep: c.sleep,
       now: c.now,
+      late: () => { late++ },
     })
-    expect(result).toBe('timeout')
+    expect(result).toBe('gone')
+    expect(late).toBe(1)
   })
 
-  it('a type with no answer and no later answer at all is held past the bound until its run ends: gone, never timeout', async () => {
+  it('a type with no answer and no later answer at all is held past the bound until its run ends: gone, never told late', async () => {
     const c = clock()
     let checks = 0
     let typeAsked = false
+    let late = 0
     const result = await T.typeClaudeMarkerWhenReady({
       ask: async (mode) => {
         if (mode === 'type') typeAsked = true
@@ -202,9 +233,11 @@ describe('typeClaudeMarkerWhenReady', () => {
       live: () => ++checks < 2_000,
       sleep: c.sleep,
       now: c.now,
+      late: () => { late++ },
     })
     expect(c.t - 1_000_000).toBeGreaterThan(T.CLAUDE_MARKER_HOLD_MS)
     expect(result).toBe('gone')
+    expect(late).toBe(0)
   })
 
   it('given back before a read: nothing asked, nothing typed', async () => {
@@ -485,7 +518,9 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     return list
   }
 
-  it('held past the bound: told once (stayed busy), and never typed later', async () => {
+  // 2.1.3-beta.31 (aicc_planning#536, plan D9): never dropped for being held
+  // long. Its canvas is told once why it is still held.
+  it('held past the bound: told once (still held, busy), and typed once its prompt reads ready', async () => {
     vi.useFakeTimers()
     const r = renderer()
     const t = told()
@@ -494,9 +529,12 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     expect(t).toEqual([])
     await vi.advanceTimersByTimeAsync(10_000)
     expect(t).toEqual([{ sessionId: 's1', canvasId: 'canvasA', line: 'Approved v2', reason: 'busy-timeout' }])
-    r.ready = true
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(10 * T.CLAUDE_MARKER_HOLD_MS)
     expect(r.typed).toEqual([])
+    expect(t).toHaveLength(1)
+    r.ready = true
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 5_000)
+    expect(r.typed).toEqual(['s1:Approved v2'])
     expect(t).toHaveLength(1)
   })
 
@@ -658,14 +696,35 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
 
   it('the bound starts when a marker\'s own turn in the chain begins', async () => {
     vi.useFakeTimers()
-    renderer()
     const t = told()
+    // A prompt that reads ready for the lines named here only.
+    const readyFor = new Set<string>()
+    const typed: string[] = []
+    T.setClaudeMarkerSender((ask) => {
+      queueMicrotask(() => {
+        const ok = readyFor.has(ask.line)
+        if (ok && ask.mode === 'type') typed.push(ask.line)
+        T.resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok, ...(ok ? {} : { reason: 'busy' }) })
+      })
+      return true
+    })
     T.queueClaudeMarkerLine('s1', 'first', () => true, 'canvasA')
     T.queueClaudeMarkerLine('s1', 'second', () => true, 'canvasA')
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS + 5_000)
     expect(t.map((u) => u.line)).toEqual(['first'])
-    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS)
+    // The second waits behind the first, which is still held: its own bound
+    // has not begun.
+    await vi.advanceTimersByTimeAsync(5 * T.CLAUDE_MARKER_HOLD_MS)
+    expect(t.map((u) => u.line)).toEqual(['first'])
+    // The first is typed; the second's turn, and its bound, begin then.
+    readyFor.add('first')
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 1_000)
+    expect(typed).toEqual(['first'])
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS - 10_000)
+    expect(t.map((u) => u.line)).toEqual(['first'])
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(t.map((u) => u.line)).toEqual(['first', 'second'])
+    expect(typed).toEqual(['first'])
   })
 
   it('no canvas named: nothing told (only a log line); no report installed: nothing told', async () => {

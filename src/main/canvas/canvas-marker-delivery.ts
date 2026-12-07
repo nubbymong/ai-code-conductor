@@ -46,6 +46,16 @@
 // session helper, and whose Enter still goes as that tab lets go of its
 // session, is not told then: it is sent, or told once its Enter did not go.
 //
+// 2.1.3-beta.31 (aicc_planning#536; plan section 3.4, D6, D9): every
+// decision filed here goes first into the app's record of it
+// (decision-inbox.ts), which is its one door: the typing chain claims a
+// Claude Code marker there before it types it, and a decision a hook reply
+// carried is never typed. A decision is never dropped: one still undelivered
+// when its run ends stays in the record and is handed to the typing again at
+// the session's next SessionStart (a new run, or `/clear`); a marker whose
+// write answered not delivered (the other provider's composer door) is
+// written again at the session's next Stop.
+//
 // Not every marker that does not reach the agent reaches a canvas. These are
 // dropped with a log line only, and no canvas is told:
 //  - the markers the queue drops, the oldest first, when more than
@@ -58,8 +68,9 @@
 //  - a marker filed with no canvas named (only direct callers;
 //    canvas:agentMarker always names one), wherever it is dropped.
 
-import { CanvasMarkerQueue, type HookEventFrom } from './canvas-marker-queue'
-import { forgetClaudeMarkers, noteClaudeMarkerTurnBegun, setClaudeMarkerHoldAgain, setClaudeMarkerUndelivered } from './claude-marker-typing'
+import { CanvasMarkerQueue, MARKER_QUEUE_MAX, type HookEventFrom } from './canvas-marker-queue'
+import { forgetClaudeMarkers, noteClaudeMarkerTurnBegun, setClaudeMarkerDoor, setClaudeMarkerHoldAgain, setClaudeMarkerUndelivered, type ClaudeMarkerDoor } from './claude-marker-typing'
+import { decisionInbox, decisionKeyOf } from './decision-inbox'
 import { logInfo, logWarn } from '../debug-logger'
 import type { CanvasMarkerUndelivered, SubmitTextResult } from '../../shared/types'
 
@@ -94,6 +105,51 @@ export interface CanvasMarkerWiring {
 
 let queue: CanvasMarkerQueue | null = null
 
+/** 2.1.3-beta.31 (plan D9): per session, the markers whose write answered
+ *  not delivered while the session lived (the other provider's composer
+ *  door), written again at its next Stop, in order. Never more than
+ *  MARKER_QUEUE_MAX; the same line about the same canvas once. */
+const again = new Map<string, Array<{ line: string; canvasId?: string }>>()
+
+function writeAgainLater(sessionId: string, line: string, canvasId: string | undefined): void {
+  const list = again.get(sessionId) ?? []
+  if (list.some((m) => m.line === line && m.canvasId === canvasId)) return
+  if (list.length >= MARKER_QUEUE_MAX) {
+    logWarn(`[canvas-marker] ${sessionId}: ${MARKER_QUEUE_MAX} markers already wait for its next Stop; this one stays in the decision record only`)
+    return
+  }
+  list.push({ line, ...(canvasId !== undefined ? { canvasId } : {}) })
+  again.set(sessionId, list)
+}
+
+/** 2.1.3-beta.31 (plan D6): the app's record as the typing chain's door. */
+const recordDoor: ClaudeMarkerDoor = {
+  claim: async (sessionId, line, canvasId) => decisionInbox()?.claim(sessionId, decisionKeyOf(canvasId, line)) ?? 'go',
+  typed: (sessionId, line, canvasId) => decisionInbox()?.delivered(sessionId, decisionKeyOf(canvasId, line), 'typed'),
+  release: (sessionId, line, canvasId, reason) => decisionInbox()?.release(sessionId, decisionKeyOf(canvasId, line), reason),
+  settled: (sessionId, line, canvasId) => {
+    const inbox = decisionInbox()
+    return inbox !== null && inbox.settled(sessionId, decisionKeyOf(canvasId, line))
+  },
+  late: (sessionId, line, canvasId, reason) => decisionInbox()?.setReason(sessionId, decisionKeyOf(canvasId, line), reason),
+}
+
+/** 2.1.3-beta.31: every decision of the session the app keeps, undelivered
+ *  and held by no claim, handed to the typing again (a new run, `/clear`,
+ *  Send again). The queue and the typing chain each fold a line they hold
+ *  already into the one they hold. */
+function handAgain(sessionId: string): number {
+  const inbox = decisionInbox()
+  if (!inbox || !queue) return 0
+  let n = 0
+  for (const item of inbox.list(sessionId)) {
+    if (item.place !== 'app' || item.state !== 'waiting') continue
+    queue.deliver(sessionId, item.line, item.canvasId)
+    n++
+  }
+  return n
+}
+
 /** The marker writes still awaiting an answer, per session. The canvas a
  *  marker was filed on travels with its own write (ADR-009 round 1: never
  *  looked up by the line, which two canvases of one session can share); this
@@ -121,7 +177,15 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
   void (answer as Promise<SubmitTextResult>).then(
     (result) => {
       const stillHeld = settle()
-      if (!result || result.delivered !== false) return
+      if (!result || result.delivered !== false) {
+        // 2.1.3-beta.31: delivered through its composer door.
+        if (result) { try { decisionInbox()?.delivered(sessionId, decisionKeyOf(canvasId, line), 'typed') } catch { /* the record's own */ } }
+        return
+      }
+      // 2.1.3-beta.31 (plan D9): never dropped. While its session lives it is
+      // written again at its next Stop; the record keeps it with the reason.
+      try { decisionInbox()?.setReason(sessionId, decisionKeyOf(canvasId, line), result.reason) } catch { /* the record's own */ }
+      if (stillHeld) writeAgainLater(sessionId, line, canvasId)
       if (!canvasId || !stillHeld) {
         logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
         return
@@ -158,6 +222,9 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
   // A Claude Code marker given back while a turn runs waits here, not at the
   // prompt, while that turn reads open.
   setClaudeMarkerHoldAgain((sessionId, line, canvasId) => queue?.holdAgain(sessionId, line, canvasId) ?? false)
+  // 2.1.3-beta.31 (plan D6): the typing chain claims each decision from the
+  // app's record before it types it.
+  setClaudeMarkerDoor(recordDoor)
   if (wiring.subscribe) {
     wiring.subscribe((sessionId, event, from) => {
       queue?.noteHookEvent(sessionId, event, { agentId: from?.agentId, toolName: from?.toolName })
@@ -165,6 +232,21 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
       // the queue, which now reads that turn open, rather than spending its
       // bound during it. Told after the queue has read the event.
       if (event === 'UserPromptSubmit') noteClaudeMarkerTurnBegun(sessionId)
+      const mainAgent = !(typeof from?.agentId === 'string' && from.agentId !== '')
+      // 2.1.3-beta.31 (plan D9): a marker whose write was not delivered goes
+      // again at the main agent's next Stop.
+      if (event === 'Stop' && mainAgent) {
+        const list = again.get(sessionId)
+        again.delete(sessionId)
+        for (const m of list ?? []) queue?.deliver(sessionId, m.line, m.canvasId)
+      }
+      // A new run or `/clear`: the decisions the record keeps for the tab and
+      // no claim holds go to the typing again (plan section 3.4: the inbox
+      // is keyed by the tab, not by the CLI's session id).
+      if (event === 'SessionStart') {
+        const n = handAgain(sessionId)
+        if (n > 0) logInfo(`[canvas-marker] ${sessionId}: ${n} decision(s) the record keeps for this tab handed to the typing again at its SessionStart`)
+      }
     })
     logInfo('[canvas-marker] watching the hook stream for agent turn boundaries')
   } else {
@@ -184,7 +266,27 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
  */
 export function deliverCanvasMarker(sessionId: string, line: string, canvasId?: string): 'sent' | 'queued' | 'unwired' {
   if (!queue) return 'unwired'
-  return queue.deliver(sessionId, line, typeof canvasId === 'string' && canvasId ? canvasId : undefined)
+  const canvas = typeof canvasId === 'string' && canvasId ? canvasId : undefined
+  // 2.1.3-beta.31 (plan D6): into the app's record first, which puts it into
+  // the tab's holder when the tab's hooks go there, whatever the queue reads
+  // of the turn.
+  try { decisionInbox()?.file(sessionId, line, canvas) } catch (err) { logWarn(`[canvas-marker] ${sessionId}: the decision record did not take a marker: ${(err as Error).message}`) }
+  return queue.deliver(sessionId, line, canvas)
+}
+
+/**
+ * 2.1.3-beta.31 (plan section 3.4, visible failure): Send again for one of
+ * the tab's decisions the record keeps undelivered (the tab's notice, the
+ * canvas front page). It goes to the typing as a new filing would, and is
+ * typed once the prompt reads ready, after a claim; one a hook reply carries
+ * now, or a holder handed, is not typed. False when the record has no such
+ * decision undelivered, or before boot.
+ */
+export function sendDecisionAgain(sessionId: string, key: string): boolean {
+  const item = decisionInbox()?.get(sessionId, key)
+  if (!item || !queue || item.state === 'handed' || item.state === 'typed' || item.state === 'pulled') return false
+  queue.deliver(sessionId, item.line, item.canvasId)
+  return true
 }
 
 /** A session's PTY is gone; drop anything still held for it, at Claude
@@ -205,12 +307,18 @@ export function forgetCanvasMarkers(sessionId: string): void {
   forgetClaudeMarkers(sessionId)
   queue?.forget(sessionId)
   awaiting.delete(sessionId)
+  again.delete(sessionId)
+  // 2.1.3-beta.31 (plan D9): the record keeps what was not delivered, with
+  // the reason, and hands it to the typing again at the tab's next start.
+  try { decisionInbox()?.sessionEnded(sessionId) } catch { /* the record's own */ }
 }
 
 /** Test seam. */
 export function _resetCanvasMarkerQueueForTest(): void {
   queue = null
   awaiting.clear()
+  again.clear()
   setClaudeMarkerUndelivered(null)
   setClaudeMarkerHoldAgain(null)
+  setClaudeMarkerDoor(null)
 }
