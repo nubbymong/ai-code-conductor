@@ -10,7 +10,10 @@
  * (connection.ts close: `end()`, a destroy 1 s later) and dropped every frame
  * from then on unread, while on Windows a named pipe has no half-close, so
  * the holder still had that connection attached and wrote each new event to
- * it, which is the holder's "sent" (helper/src/serve.rs send_waiting). Now
+ * it, and an event written is one the holder counts as sent and drops from
+ * its queue (helper/src/serve.rs: the hook pump, `hook_pump`, writes the
+ * oldest waiting event to the attached connection in `pump_one`, and
+ * `HookQueue::sent_seq` drops it once the write succeeds). Now
  * the let-go of a connection that takes hook events is a `term.detach`: the
  * holder sends no event after `term.detached` (protocol section 15), so a
  * later one waits for the next attach, and the old app still reads the ones
