@@ -616,8 +616,9 @@ interface PendingKill {
 interface QuitLeftovers {
   /** Reads the process table now, synchronously and bounded. */
   read(): CodexProcessEntry[]
-  /** What the run's records prove is left of it in `table`. */
-  pids(table: readonly CodexProcessEntry[]): number[]
+  /** What the run's records prove is left of it in `table`. `until`: when
+   *  the quit's `/T` on the root returned, the end of the root's lifetime. */
+  pids(table: readonly CodexProcessEntry[], until: number): number[]
 }
 
 /** Every kill still reading its table, for the app's quit. Module-wide:
@@ -680,6 +681,10 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
   for (const [root, group] of byRoot) {
     const taskkill = path.win32.join(root, 'System32', 'taskkill.exe')
     const opts = { stdio: 'ignore', windowsHide: true, cwd: root, timeout: CODEX_TASKKILL_TIMEOUT_MS }
+    // L17: when the trees' roots were ended -- once their /T (or the
+    // fallback for each root) has returned -- the end of their lifetime for
+    // the leftovers step below, taken before its read, not after it.
+    let treesEnded = Date.now()
     for (const [batch, tree] of [[group.tree, true], [group.chain, false]] as const) {
       if (!batch.pids.length) continue
       try {
@@ -688,6 +693,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
         // Non-zero (some pid already gone), a timeout or no taskkill.
         for (const k of batch.kills) { try { k.killRoot() } catch { /* best effort at quit */ } }
       }
+      if (tree) treesEnded = Date.now()
     }
     // The trees' leftovers: one read for all, after /T, then exactly the
     // pids the records prove (no /T: each one's own descendants are named
@@ -696,7 +702,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
     try {
       const table = group.leftovers[0].read()
       if (!Array.isArray(table)) continue
-      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table) } catch { return [] } }))]
+      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table, treesEnded) } catch { return [] } }))]
       if (pids.length) runSync(taskkill, ['/F', ...pids.flatMap((p) => ['/PID', String(p)])], opts)
     } catch { /* an unreadable table or a failed taskkill: best effort at quit */ }
   }
@@ -787,13 +793,24 @@ export function makeCodexKillTree(
     ;(timer as unknown as { unref?: () => void }).unref?.()
     p.then((v) => { clearTimeout(timer); resolve(v) }, () => { clearTimeout(timer); resolve(null) })
   })
+  /** One read, bounded, or why it gave no table: a throw or a rejection
+   *  (with its error), no answer in time, or an answer that is not a list. */
+  const readOrWhy = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | string> => {
+    if (!reader) return Promise.resolve('had no reader')
+    const started = Date.now()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(`gave no answer in ${ms} ms`), ms)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      Promise.resolve().then(reader).then(
+        (t) => { clearTimeout(timer); resolve(Array.isArray(t) ? { table: t, started } : 'gave an answer that is not a list') },
+        (e: unknown) => { clearTimeout(timer); resolve(`failed: ${codexReadErrorWhy(e)}`) },
+      )
+    })
+  }
   /** One read, bounded: a throw, a rejection, no answer in time or an answer
    *  that is not a list is null. */
-  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> => {
-    if (!reader) return Promise.resolve(null)
-    const started = Date.now()
-    return bounded(Promise.resolve().then(reader), ms).then((t) => (Array.isArray(t) ? { table: t, started } : null))
-  }
+  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> =>
+    readOrWhy(reader, ms).then((a) => (typeof a === 'string' ? null : a))
   /** The whole chain from a table no older than a kill-time read may be;
    *  only the wrapper line from an older one. */
   const pidsFrom = (pid: number, a: Answer, scope: CodexKillScope): number[] =>
@@ -864,9 +881,10 @@ export function makeCodexKillTree(
         const readNow = listProcessesSync
         return {
           read: () => readNow(),
-          // The root's own row, by the start time recorded, is the run's: the
-          // quit has just ended it (taskkill /T), so it is set aside here.
-          pids: (table) => codexLeftoverPids(pid, table.filter((e) => !(e && e.pid === pid && typeof e.created === 'number' && rec.members.has(memberKey(pid, e.created)))), rec.members, { since: rec.since, until: Date.now() }),
+          // The root's own row, by the start time recorded, is the run's:
+          // the quit has just ended it (taskkill /T), and codexLeftoverPids
+          // never names it nor takes it for a later holder of its pid.
+          pids: (table, until) => codexLeftoverPids(pid, table, rec.members, { since: rec.since, until }),
         }
       },
     }
@@ -934,19 +952,25 @@ export function makeCodexKillTree(
       const rec = observed.get(child)
       // A read already under way may be the one that saw the run's helpers.
       if (rec && rec.inFlight.size) await bounded(Promise.all([...rec.inFlight]), CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      const now = await read(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      if (!now || !rec) return
+      const now = await readOrWhy(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
+      if (!rec) return
+      // L17: a step of an observed run that ends nothing says why, in one
+      // line, as a kill does (round 4): its read failed, or nothing the
+      // records prove is running (and who holds the root's pid now), so a
+      // helper left running shows in CI or a field log which way it went.
+      const none = (why: string) => { try { log(`[codex] no leftover kill for ${pid}: ${why}`) } catch { /* a log never breaks the cleanup */ } }
+      if (typeof now === 'string') { none(`the table read ${now}`); return }
       if (platform !== 'win32') {
         // The run led its own process group (detached). The group is
         // signalled only while a member the records saw is still running
         // with the start time they saw (round 3): then the group id is still
         // the run's. Never a child's pid.
-        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } }
+        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } } else none(codexLeftoverNoneWhy(pid, now.table, rec.members))
         return
       }
       if (!systemRoot || !isWindowsAbsolute(systemRoot)) return
       const pids = codexLeftoverPids(pid, now.table, rec.members, window)
-      if (!pids.length) return
+      if (!pids.length) { none(codexLeftoverNoneWhy(pid, now.table, rec.members)); return }
       const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe')
       await new Promise<void>((resolve) => {
         let k: ChildProcess
@@ -1087,18 +1111,67 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
   return false
 }
 
+/** Text for one log line: control characters and runs of space made one
+ *  space, cut to `max`. */
+const oneLine = (s: string, max: number): string => s.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max)
+
+/** L17: a failed table read's error in a few words, for the leftovers
+ *  step's line: its code, a kill (the read's own timeout) or signal, and its
+ *  message -- of a failed command, only what follows the command line it
+ *  repeats (its stderr). */
+function codexReadErrorWhy(e: unknown): string {
+  const o = (e !== null && typeof e === 'object' ? e : {}) as { code?: unknown; signal?: unknown; killed?: unknown; message?: unknown }
+  const parts: string[] = []
+  if (typeof o.code === 'number' || typeof o.code === 'string') parts.push(`code ${o.code}`)
+  if (o.killed === true) parts.push('killed')
+  if (typeof o.signal === 'string') parts.push(`signal ${o.signal}`)
+  let msg = typeof o.message === 'string' ? o.message : typeof e === 'string' ? e : ''
+  if (msg.startsWith('Command failed:')) { const nl = msg.indexOf('\n'); msg = nl < 0 ? '' : msg.slice(nl + 1) }
+  msg = oneLine(msg, 200)
+  if (msg) parts.push(msg)
+  return parts.length ? parts.join(', ') : 'no reason given'
+}
+
+/** L17: why the leftovers step of a run whose table read answered ended
+ *  nothing, for its one line: no read recorded the run, or none of what the
+ *  reads recorded is running (or only the root's own row is still listed);
+ *  and, when a process other than the root holds the root's pid now, its
+ *  image name. */
+function codexLeftoverNoneWhy(rootPid: number, table: readonly CodexProcessEntry[], members: ReadonlyMap<string, CodexRunMember>): string {
+  const recorded = (e: CodexProcessEntry) => typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))
+  const listed = table.filter((e) => e && recorded(e))
+  const why = !members.size
+    ? 'no read taken while it ran recorded it'
+    : listed.length && listed.every((e) => e.pid === rootPid)
+      ? 'only its root is still listed'
+      : `none of the ${members.size} processes its reads recorded is running`
+  const held = table.filter((e) => e && e.pid === rootPid && !recorded(e))
+  return held.length ? `${why}; its pid is now held by ${held.map((e) => oneLine(String(e.name ?? ''), 64) || 'a process with no name').join(', ')}` : why
+}
+
 /** P3.9 round 3 (Windows; K1): what is provably left of a run whose root has
  *  exited, from a table read now and the records the reads taken while it
  *  ran made. A process is the run's only when:
  *  - the records list it with the start time it has now; or
  *  - its parent is the root and it started inside the root's lifetime
- *    (`window`: the root cannot have handed its pid on before it exited);
+ *    (`window`: the root cannot have handed its pid on before it exited)
+ *    and, when a process other than the root (by the start time the records
+ *    hold for it) holds the root's pid now, before that process did;
  *  - or its parent is a recorded member that is running now with the start
  *    time recorded (and it started no earlier), or it started while a read
  *    saw that member running (whoever holds the member's pid now).
- *  Never a pid the records list with another start time; nothing at all
- *  when the root's pid is in use again. Everything running below a process
- *  it names is named too, by start time. Leaves first; never the root.
+ *  Never a pid the records list with another start time, and never the
+ *  root's pid, whoever holds it now. Everything running below a process it
+ *  names is named too, by start time. Leaves first; never the root.
+ *
+ *  L17 (beta.31): Windows gives a freed pid to a new process within seconds,
+ *  so by this read the root's pid may be another process's. That used to
+ *  void every proof here; only the root-parent rule rests on the root's pid,
+ *  and it keeps a creation-time check against the holder instead (a process
+ *  never starts before its parent, so a row naming the root's pid as its
+ *  parent and started before the holder was not the holder's child). The
+ *  records' proofs rest on each process's own pid and start time, or a
+ *  recorded parent's, never on the root's pid.
  *  Exported for the test. */
 export function codexLeftoverPids(
   rootPid: number,
@@ -1109,16 +1182,24 @@ export function codexLeftoverPids(
   if (!Number.isSafeInteger(rootPid) || rootPid <= 0) return []
   if (!Number.isFinite(window.since) || !Number.isFinite(window.until) || window.until < window.since) return []
   const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && Number.isSafeInteger(e.ppid) && e.pid > 0 && e.pid !== e.ppid && typeof e.created === 'number' && Number.isFinite(e.created))
-  if (rows.some((e) => e.pid === rootPid)) return []
   const byPid = new Map<number, CodexProcessEntry>()
   for (const e of rows) if (!byPid.has(e.pid)) byPid.set(e.pid, e)
+  // No row at the root's pid is ever named. The root's own row as it goes
+  // (the start time the records hold for it) is set aside here; any other
+  // row there is a process that took the pid after the root exited, and
+  // only a row started before it can be the root's child. With the root's
+  // own row unrecorded, it counts as such a process: the rule is then off
+  // (a leftover missed, never a stranger named).
+  let heldSince = Infinity
+  for (const e of rows) if (e.pid === rootPid && !members.has(memberKey(e.pid, e.created!))) heldSince = Math.min(heldSince, e.created!)
   const unix = (created: number) => created - FILETIME_UNIX_OFFSET_MS
   const recordedPids = new Set([...members.values()].map((m) => m.pid))
   const own = (e: CodexProcessEntry): boolean => {
+    if (e.pid === rootPid) return false
     if (members.has(memberKey(e.pid, e.created!))) return true
     if (recordedPids.has(e.pid)) return false
     const t = unix(e.created!)
-    if (e.ppid === rootPid) return t >= window.since && t <= window.until
+    if (e.ppid === rootPid) return t >= window.since && t <= window.until && e.created! < heldSince
     for (const m of members.values()) {
       if (m.pid !== e.ppid || e.created! < m.created) continue
       const holder = byPid.get(m.pid)
@@ -1136,7 +1217,7 @@ export function codexLeftoverPids(
   for (let i = 0; i < queue.length; i++) {
     const parent = queue[i]
     for (const c of rows) {
-      if (c.ppid !== parent.pid || seen.has(c.pid) || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
+      if (c.ppid !== parent.pid || seen.has(c.pid) || c.pid === rootPid || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
       seen.add(c.pid)
       queue.push(c)
     }

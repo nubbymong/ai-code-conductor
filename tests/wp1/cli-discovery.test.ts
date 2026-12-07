@@ -1996,7 +1996,7 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 60_000 })).toEqual([901, 900])
   })
 
-  it("the root's own children: started inside its lifetime only, with no read at all; nothing when its pid is in use again", () => {
+  it("the root's own children: started inside its lifetime only, with no read at all; with its pid in use again, only those started before its holder (L17)", () => {
     const w = { since: T0, until: T0 + 5_000 }
     const now: CodexProcessEntry[] = [
       { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) },
@@ -2007,9 +2007,73 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       { pid: 906, ppid: 900, name: 'stale.exe', created: at(T0 + 100) },      // says it started before its parent
     ]
     expect(codexLeftoverPids(1000, now, new Map(), w)).toEqual([901, 900])
-    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([])
+    // L17: a process that took the root's pid after the root exited is never
+    // named, and the root's children started before it still are.
+    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([901, 900])
     expect(codexLeftoverPids(1000, now, new Map(), { since: 5, until: 1 })).toEqual([])
     expect(codexLeftoverPids(0, now, new Map(), w)).toEqual([])
+  })
+
+  // L17 (beta.31; CI run 47758152053, fake-cli.test.ts:441): Windows gives a
+  // freed pid to a new process within seconds, so by the leftovers read --
+  // two seconds after the root exited -- the root's pid may be another
+  // process's. That voided every proof, the records' own included, and a
+  // helper the reads had recorded was left running.
+  it("L17: the root's pid another process's by the leftovers read: what the records prove is still ended; that process and its child never", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const now: CodexProcessEntry[] = [
+      { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 32_000) },  // the root's pid, another process's now
+      { pid: 2040, ppid: 1000, name: 'conhost.exe', created: at(T0 + 32_010) },     // that process's child
+      { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) },          // the recorded helper, still running
+      { pid: 1013, ppid: 1012, name: 'conhost.exe', created: at(T0 + 1_510) },      // its child
+      { pid: 7777, ppid: 4, name: 'Code.exe', created: at(T0 - 3_600_000) },
+    ]
+    expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 30_000 })).toEqual([1013, 1012])
+  })
+
+  // L17 pins. The holder's own start time bounds the root-parent rule, not
+  // only the window's end: the app's clock and the table's can disagree, so a
+  // holder can look as if it started inside the root's lifetime. And no row
+  // at the root's pid is ever named -- the root's own row as it goes, or a
+  // process that took the pid -- even where another rule would name it.
+  it("L17: with the root's pid held, only the root's children started before the holder; no row at the root's pid is ever named", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 30_000 }
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 20_000) }
+    const rows: CodexProcessEntry[] = [
+      holder,
+      { pid: 950, ppid: 1000, name: 'git.exe', created: at(T0 + 19_999) },      // before the holder: the root's own child
+      { pid: 951, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_000) },  // with the holder: may be its child
+      { pid: 952, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_500) },  // after it, though inside the window: the holder's
+    ]
+    expect(codexLeftoverPids(1000, rows, members, w)).toEqual([950])
+    // The root's own row, its recorded start time and all, is never named.
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const helper: CodexProcessEntry = { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) }
+    expect(codexLeftoverPids(1000, [rootRow, helper], members, w)).toEqual([1012])
+    // Nor a process at the root's pid below one the walk names (no records here).
+    const child: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) }
+    const atRootPid: CodexProcessEntry = { pid: 1000, ppid: 900, name: 'x.exe', created: at(T0 + 6_000) }
+    expect(codexLeftoverPids(1000, [child, atRootPid], new Map(), { since: T0, until: T0 + 5_000 })).toEqual([900])
+  })
+
+  // L17 (review round 1, NIT): the root's own row may still be listed as it
+  // goes. It is set aside by the start time the records hold for it, as the
+  // quit's step did, so it does not switch the root-parent rule off; a row
+  // there that the records do not hold may be a later holder of the pid, and
+  // bounds the rule -- the earliest such row, wherever it is listed.
+  it("L17: the root's own row, still listed, is set aside by its recorded start time: its children stay named; a row there the records do not hold bounds them", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 5_000 }
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const kid: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 2_000) }
+    expect(codexLeftoverPids(1000, [rootRow, kid], members, w)).toEqual([900])
+    // No records: the same row may be a later holder, so the rule is off.
+    expect(codexLeftoverPids(1000, [rootRow, kid], new Map(), w)).toEqual([])
+    // The recorded root and a later holder both listed: the holder bounds it.
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 1_900) }
+    expect(codexLeftoverPids(1000, [rootRow, holder, kid], members, w)).toEqual([])
+    expect(codexLeftoverPids(1000, [holder, rootRow, kid], members, w)).toEqual([])
   })
 
   it('the records: the root only when its row is its own; below it by start time; a pid another process holds now never', () => {
@@ -2196,6 +2260,95 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(lines).toEqual(['[codex] leftover kill of 15: taskkill exit 128: ERROR: The process with PID 15 could not be terminated. Reason: Access is denied.'])
   })
 
+  // L17 (review round 1, MINOR): a leftovers step of an observed run that
+  // ends nothing says why, in one line, so a helper left running (CI, a
+  // field log) shows which way the step went: its read failed (its code and
+  // what follows the command line a failed command repeats), no read
+  // recorded the run, or nothing recorded is running (or only the root's own
+  // row), with whatever else holds the root's pid now. A run never observed
+  // says nothing.
+  it('L17: a Windows leftovers step that ends nothing says why, in one line', async () => {
+    const FT2 = 11_644_473_600_000
+    const lines: string[] = []
+    const calls: Array<readonly string[]> = []
+    const spawn = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+    const now = Date.now()
+    const rootRow: CodexProcessEntry = { pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }
+    let answer: CodexProcessEntry[] | Error = [rootRow, { pid: 15, ppid: 12, name: 'git.exe', created: now - 20 + FT2 }]
+    const win = makeCodexKillTree('win32', spawn, 'C:\\Windows', async () => { if (answer instanceof Error) throw answer; return answer }, null, undefined, (l) => { lines.push(l) })
+    const kid = (pid: number, exitCode: number | null = null) => Object.assign(new EventEmitter(), { pid, exitCode, signalCode: null, kill: vi.fn() })
+    const run = kid(12)
+    win.observe!(run as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    const w = { since: now - 100, until: now }
+    answer = Object.assign(new Error('Command failed: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command q\nGet-CimInstance : Access denied\r\n'), { code: 1 })
+    await win.leftovers!(run as never, w)
+    answer = [{ pid: 12, ppid: 600, name: 'powershell.exe', created: now + 1_000 + FT2 }, { pid: 40, ppid: 12, name: 'conhost.exe', created: now + 1_010 + FT2 }]
+    await win.leftovers!(run as never, w)
+    answer = [rootRow]
+    await win.leftovers!(run as never, w)
+    answer = []
+    await win.leftovers!(run as never, w)
+    // A run whose reads recorded nothing (its read at the start failed).
+    const blind = kid(13)
+    answer = new Error('ETIMEDOUT')
+    win.observe!(blind as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    blind.exitCode = 1
+    answer = []
+    await win.leftovers!(blind as never, w)
+    // Never observed: nothing said.
+    await win.leftovers!(kid(14, 1) as never, w)
+    expect(calls).toEqual([])
+    expect(lines).toEqual([
+      '[codex] no leftover kill for 12: the table read failed: code 1, Get-CimInstance : Access denied',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by powershell.exe',
+      '[codex] no leftover kill for 12: only its root is still listed',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running',
+      '[codex] no leftover kill for 13: no read taken while it ran recorded it',
+    ])
+  })
+
+  it('L17: a leftovers step whose table read never answers says so once its bound has passed', async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const lines: string[] = []
+      const now = Date.now()
+      let hang = false
+      const win = makeCodexKillTree('win32', (() => { throw new Error('no spawn') }) as never, 'C:\\Windows', () => (hang ? new Promise<CodexProcessEntry[]>(() => {}) : Promise.resolve([{ pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }])), null, undefined, (l) => { lines.push(l) })
+      const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+      win.observe!(run as never, now - 100, 'start')
+      await vi.advanceTimersByTimeAsync(0)
+      run.exitCode = 1
+      hang = true
+      const done = win.leftovers!(run as never, { since: now - 100, until: now })
+      await vi.advanceTimersByTimeAsync(CODEX_PROCESS_TABLE_TIMEOUT_MS - 1)
+      expect(lines).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      await done
+      expect(lines).toEqual([`[codex] no leftover kill for 12: the table read gave no answer in ${CODEX_PROCESS_TABLE_TIMEOUT_MS} ms`])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('L17: a POSIX leftovers step that signals no group says why, in one line; one that signals it says nothing more', async () => {
+    const groups: number[] = []
+    const lines: string[] = []
+    const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+    let table: CodexProcessEntry[] = [{ pid: 12, ppid: 1, name: 'node', created: 100 }, { pid: 13, ppid: 12, name: 'git', created: 101 }]
+    const posix = makeCodexKillTree('linux', (() => { throw new Error('no spawn') }) as never, undefined, async () => table, null, (g) => { groups.push(g) }, (l) => { lines.push(l) })
+    posix.observe!(run as never, Date.now())
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    table = [{ pid: 12, ppid: 1, name: 'bash', created: 999 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    table = [{ pid: 13, ppid: 1, name: 'git', created: 101 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    expect(groups).toEqual([12])
+    expect(lines).toEqual(['[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by bash'])
+  })
+
   it('K2: the reads are bounded per run and at once', async () => {
     let reads = 0
     let release!: () => void
@@ -2239,6 +2392,46 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       const r = await p
       expect(r).toMatchObject({ ok: false, code: 'failed' })
       expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
+    } finally { vi.useRealTimers() }
+  })
+
+  // L17 (beta.31): the CI failure through the reviewer and the runner, on the
+  // npm shim route (cmd.exe, node, a helper node started detached): the reads
+  // taken while codex ran record its helper; by the leftovers read another
+  // process holds the root's pid, and has a child of its own.
+  it("L17: codex failing at once, its root's pid another process's by the leftovers read: the helper the reads recorded is ended, nothing else", async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const t = Date.now()
+      const calls: Array<readonly string[]> = []
+      const taskkill = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+      const ran: CodexProcessEntry[] = [
+        { pid: 12, ppid: 1, name: 'cmd.exe', created: FT2 + t - 5 },
+        { pid: 13, ppid: 12, name: 'node.exe', created: FT2 + t - 4 },
+        { pid: 15, ppid: 13, name: 'node.exe', created: FT2 + t - 3 },
+      ]
+      let table = ran
+      const root = Object.assign(new FakeChild(true), { pid: 12, exitCode: null as number | null, signalCode: null as string | null, kill: vi.fn() })
+      const deps: CodexRunDeps = { platform: 'win32', spawn: (() => root) as never, killTree: makeCodexKillTree('win32', taskkill, 'C:\\Windows', async () => table, null, undefined, () => {}) }
+      const p = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run({
+        executable: 'C:\\npm\\codex.cmd', cwd: 'D:\\p', prompt: 'x', timeoutMs: 180_000, env: { SystemRoot: 'C:\\Windows' }, purpose: 'analysis',
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      root.stdout.emit('data', JSON.stringify({ type: 'turn.failed', error: { message: 'unexpected status 400 Bad Request' } }) + '\n')
+      await vi.advanceTimersByTimeAsync(0)
+      table = [
+        { pid: 12, ppid: 600, name: 'powershell.exe', created: FT2 + t + 1_000 },
+        { pid: 40, ppid: 12, name: 'conhost.exe', created: FT2 + t + 1_010 },
+        ran[2],
+      ]
+      root.exitCode = 1
+      root.emit('exit', 1)
+      await vi.advanceTimersByTimeAsync(CODEX_EXEC_EXIT_SETTLE_MS + 10)
+      const r = await p
+      expect(r).toMatchObject({ ok: false, code: 'failed' })
+      expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
+      expect(calls).toEqual([['/F', '/PID', '15']])
     } finally { vi.useRealTimers() }
   })
 })
@@ -2731,7 +2924,7 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(taskkill).toEqual([['/F', '/PID', '900300'], ['/F', '/PID', '900302']])
   })
 
-  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left; nothing for a run with no records, a chain kill or a root pid another process now holds; an unreadable table only skips the step', async () => {
+  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left, a root pid another process now holds included (L17); nothing for a run with no records or a chain kill; an unreadable table only skips the step; the root\'s lifetime ends when its /T returns (L17)', async () => {
     flushPendingCodexKills(() => {})
     const t0 = Date.now()
     const root: Entry = { pid: 900300, ppid: 777, name: 'codex.exe', created: FT + t0 }
@@ -2754,9 +2947,10 @@ describe('a tree stop and the quit: what they reach', () => {
     await pendingKill(() => { reads++; return [root, server, stranger] })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     expect(reads).toBe(1)
-    // A root pid another process now holds: nothing named.
-    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, server, stranger])
-    expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17: a root pid another process now holds: the records still name
+    // server.exe by its own pid and start time; that process and its child never.
+    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, { pid: 900310, ppid: 900300, name: 'conhost.exe', created: root.created! + 50_010 }, server, stranger])
+    expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     // No records, a chain kill, or no reader: no read, the kill's own call alone.
     reads = 0
     const counted = () => { reads++; return [server] }
@@ -2770,6 +2964,29 @@ describe('a tree stop and the quit: what they reach', () => {
     // An unreadable table: the tree call stands, nothing throws.
     await pendingKill(() => { throw new Error('ETIMEDOUT') })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17 (review round 1, MINOR): the root's lifetime ends when its /T
+    // returns, not once the leftovers read is done. The read takes 5 s here;
+    // a process listed as the root's child that started 2 s after the /T
+    // returned (no process holds the root's pid by then) is not named.
+    const realNow = Date.now.bind(Date)
+    let skew = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew)
+    try {
+      await pendingKill(() => {
+        const late: Entry = { pid: 900320, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 2_000 }
+        skew += 5_000
+        return [server, late, stranger]
+      })
+      expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
+      // And the lifetime runs until the /T has returned, not from before it:
+      // a child the root started while its /T ran (3 s here) is still named.
+      let during: Entry | undefined
+      await pendingKill(() => [server, during!, stranger])
+      during = { pid: 900321, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 1_000 }
+      const calls: string[][] = []
+      flushPendingCodexKills((_f, args) => { calls.push(args); if (args.includes('/T')) skew += 3_000 })
+      expect(calls).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900321', '/PID', '900302']])
+    } finally { clock.mockRestore() }
   })
 
   it('the quit\'s table read: the absolute PowerShell\'s CIM query, bounded, synchronous, parsed; none off Windows or with no usable root', () => {

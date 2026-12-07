@@ -15,7 +15,7 @@
 // WP1.32 (the fakes half): the sign-in, status and sign-out recipes run against a
 // fake CLI through real processes ('the auth operations against the fake ... CLI');
 // the opt-in real smoke per OS is docs/wp1/evidence/real-cli-matrix.md.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,6 +25,9 @@ import { createClaudeReviewLaunch, createClaudeReviewOperations, CLAUDE_REVIEW_A
 import { produceReviewDiff, defaultReviewDiffDeps, findGit } from '../../src/main/review-diff'
 import type { CodexCliOperation, CodexDiscovery, CodexAuthDeps } from '../../src/main/providers/codex'
 import { endIfImage, stopWhen } from '../helpers/started-processes'
+// tests/unit/setup.ts replaces the logger with vi.fn() for every suite; the
+// runner's own log lines land in that mock, which the test below reads.
+import { logInfo } from '../../src/main/debug-logger'
 
 const IS_WIN = process.platform === 'win32'
 let dir: string
@@ -420,6 +423,7 @@ describe('the text-only analysis against the fake Codex CLI (real processes; P3.
     // often a real sub-second failure is caught there is the VM's to
     // measure (the reads start at the spawn and at the first output).
     const exitMs = IS_WIN ? CODEX_TREE_PRIME_MS + 1000 : 800
+    vi.mocked(logInfo).mockClear()
     const started = Date.now()
     const r = await createCodexReviewOperations().run({ executable: exe, env: { ...env(), FAKE_ANALYSIS: 'early', FAKE_EXIT_MS: String(exitMs) }, cwd: folder, prompt: 'notes', timeoutMs: 120_000, purpose: 'analysis' })
     const took = Date.now() - started
@@ -438,7 +442,10 @@ describe('the text-only analysis against the fake Codex CLI (real processes; P3.
       // never ended by its pid, which may be another process's by now.
       fs.writeFileSync(helperStop, '')
     }
-    expect(alive).toBe(false)
+    // L17: a repeat of a CI failure here says which path the runner's
+    // leftovers step took (its `no leftover kill for <pid>: <why>` line).
+    const runnerLines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[codex]'))
+    expect(alive, `the helper (pid ${pid}) outlived the run; the runner's [codex] log lines: ${runnerLines.length ? runnerLines.join(' | ') : 'none'}`).toBe(false)
   }, 90_000)
 })
 
