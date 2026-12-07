@@ -2,7 +2,7 @@ import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
@@ -35,6 +35,7 @@ import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
+import { resolveRemoteOs, withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -161,6 +162,11 @@ const sshSchema = z.object({
     shell: z.enum(['bash', 'sh']).optional(),
   }).optional(),
 }).superRefine((s, ctx) => {
+  // 2.1.3-beta.31 (plan step L10.2, planning #543): `remoteOs` here is the
+  // resolved one: the spawn handler lays Windows over a copy of the request
+  // for this check where the tab's machine was added as a Windows machine
+  // (shared/remote-os.ts withResolvedRemoteOs), so a config made in the New
+  // Session dialog, which names no Remote OS, gets the Windows rules there.
   const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
   if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
   const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
@@ -757,7 +763,11 @@ function endTargetFromSavedConfig(configId: string, sessionId: string): SshEndTa
     runtime: s.runtime,
     sudoPassword: loadCredential(configId + '_sudo') ?? undefined,
     // A Windows host is cleaned up with the Windows command (no tmux there).
-    remoteOs: s.remoteOs,
+    // 2.1.3-beta.31 (plan step L10.2, planning #543): Windows too where the
+    // config names none and its machine was added as a Windows machine
+    // (shared/remote-os.ts), so a session left running there is not sent
+    // the POSIX clean-up.
+    remoteOs: resolveRemoteOs(s, machineSystems()),
   }
 }
 
@@ -1016,9 +1026,23 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // corrupt session-state.json cannot abort the whole spawn (the session never
     // launched). Dropped/floored values never reach the shell; the rest still parses.
     options = sanitizeRestoredSpawnOptions(options, logInfo)
+    // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
+    // remote OS of an SSH spawn is its config's own Windows, else Windows
+    // where its machine was added as a Windows machine, else the config's
+    // own value (shared/remote-os.ts). Nothing in the app sets a config's
+    // Remote OS, so a config made in the New Session dialog names none. The
+    // added machines are read once for this spawn, and only for an SSH one.
+    let systems: MachineSystem[] | undefined
+    const systemsNow = (): MachineSystem[] => (systems ??= machineSystems())
+    // The door's folder and user-name rules (sshSchema's superRefine) read
+    // the request's own value, so the resolved one is laid over a copy of
+    // the request for that check. The request itself goes on as sent: the
+    // one-at-a-time rule below compares a partner terminal's block with the
+    // one its session was started with, as the renderer sent both.
+    const doorSsh = options?.ssh ? withResolvedRemoteOs(options.ssh, systemsNow()) : undefined
     try {
       sessionIdSchema.parse(sessionId)
-      spawnOptionsSchema.parse(options)
+      spawnOptionsSchema.parse(doorSsh !== options?.ssh ? { ...options, ssh: doorSsh } : options)
     } catch (err) {
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -1245,12 +1269,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // already gone before it could be loaded here — no extra guard at this read.
         const password = loadCredential(options.configId) ?? undefined
         const sudoPassword = plainShell ? undefined : loadCredential(options.configId + '_sudo') ?? undefined
-        const sshWithCreds: SSHOptions = { ...bound.ssh, password, sudoPassword }
+        // 2.1.3-beta.31 (plan step L10.2): the bound block is rebuilt from
+        // the saved config and copies its Remote OS (spawn-credential-binding.ts),
+        // so the resolved one is laid over it again. From here the usual
+        // path's setup pick, its folder refusal, the tmux rule, the partner
+        // folder and a live session's End follow it without edits.
+        const sshWithCreds: SSHOptions = { ...withResolvedRemoteOs(bound.ssh, systemsNow()), password, sudoPassword }
         resolvedOptions = { ...resolvedOptions, ssh: sshWithCreds }
       } else if (options?.ssh) {
         // No configId: nothing is loaded from the keychain, so there is no stored
-        // secret to misdirect. Runs unbound with no credentials, as before.
-        const sshNoCreds: SSHOptions = { ...options.ssh, password: undefined, sudoPassword: undefined }
+        // secret to misdirect. Runs unbound with no credentials, as before,
+        // with the remote OS the door checked it by (2.1.3-beta.31, L10.2).
+        const sshNoCreds: SSHOptions = { ...withResolvedRemoteOs(options.ssh, systemsNow()), password: undefined, sudoPassword: undefined }
         resolvedOptions = { ...resolvedOptions, ssh: sshNoCreds }
       }
 
