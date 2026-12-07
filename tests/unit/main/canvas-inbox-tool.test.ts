@@ -5,9 +5,12 @@
 // types or hands it again; one whose offer is open (a hook reply carrying it,
 // or a typing that holds its claim) is named as arriving, not listed and not
 // lost. Only the bound session's decisions; the words are the app's lines.
+// Fix round 1 (review NIT): a line is listed only when it reads as the
+// canvas's own shape and names exactly the decision its key names; any other
+// is listed by its key alone.
 // Mutants this must catch: a list that does not claim (the item stays
 // waiting, typed again later); an open offer listed as delivered; the tool
-// reading another session.
+// reading another session; a line listed whatever it names.
 import { describe, it, expect } from 'vitest'
 import { z } from 'zod'
 import { DecisionInbox, type DecisionInboxDeps } from '../../../src/main/canvas/decision-inbox'
@@ -89,6 +92,33 @@ describe('canvas_inbox', () => {
     expect((await inboxTool(toolDeps(inbox), null)({})).isError).toBe(true)
     expect(inbox.list(SID)[0].state).toBe('waiting')
     expect(await runCanvasInbox(SID, toolDeps(null))).toEqual({ text: 'This build cannot list canvas decisions.', isError: true })
+  })
+
+  it('lists a line only when it names its own decision; any other by its key alone', async () => {
+    const own = reviewMarkerLineFor('R2', 1, CANVAS)
+    const older = 'Review #4 - 2 notes - canvas_review R4'
+    const deps = ({
+      pullDecisions: async () => ({
+        listed: [
+          { key: `${CANVAS}:R2`, line: own },
+          // Names another review than its key.
+          { key: `${CANVAS}:R5`, line: reviewMarkerLineFor('R6', 1, CANVAS) },
+          // Names another canvas.
+          { key: `${CANVAS}:v3:approved`, line: approvalMarkerLineFor('v3', 'fedcba9876543210fedcba98') },
+          // An older shape.
+          { key: `${CANVAS}:R4`, line: older },
+        ],
+        arriving: [],
+      }),
+    } as unknown) as CanvasToolDeps
+    const text = (await runCanvasInbox(SID, deps)).text
+    expect(text).toContain(`- ${own}`)
+    expect(text).toContain(`- decision ${CANVAS}:R5`)
+    expect(text).not.toContain('Review R6')
+    expect(text).toContain(`- decision ${CANVAS}:v3:approved`)
+    expect(text).not.toContain('fedcba9876543210fedcba98')
+    expect(text).toContain(`- decision ${CANVAS}:R4`)
+    expect(text).not.toContain(older)
   })
 
   it('a record that throws is an error, not an empty inbox', async () => {

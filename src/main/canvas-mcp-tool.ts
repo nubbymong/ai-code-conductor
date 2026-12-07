@@ -28,6 +28,7 @@ import type {
 } from '../shared/canvas'
 import { serializeReviewPayload, type SerializedAttachment } from '../shared/canvas-review-serialize'
 import { serializeSnapshot } from '../shared/canvas-snapshot-serialize'
+import { markerRefOf } from '../shared/canvas-marker-line'
 import { wrapUntrustedContent } from '../shared/untrusted-envelope'
 
 /** More than this and the agent should be scoping, not reading everything. */
@@ -1746,7 +1747,22 @@ const INBOX_REPLY_MAX = 50
  * first, then listed, and so delivered (a listed one leaves the inbox); one
  * whose offer is open is named as arriving. Every word here is the app's: the
  * lines are the marker lines the app built, the keys the record's.
+ * Fix round 1 (review NIT): a line is listed only when it reads as the
+ * canvas's own shape (shared/canvas-marker-line.ts markerRefOf) and names
+ * exactly the decision its key names; any other line (an older shape, or one
+ * the record keyed by a digest of its words) is listed by its key alone, so
+ * no line reaches the agent that the app cannot check is the decision it
+ * claims to be.
  */
+/** The decision's line, when it reads as the canvas's own shape and names
+ *  exactly the decision its key names; otherwise null. */
+function lineIfItsOwn(d: { key: string; line: string }): string | null {
+  const ref = markerRefOf(d.line)
+  if (!ref) return null
+  const key = ref.reviewId !== undefined ? `${ref.canvasId}:${ref.reviewId}` : `${ref.canvasId}:${ref.versionId}:${ref.verdict}`
+  return key === d.key ? d.line : null
+}
+
 export async function runCanvasInbox(sessionId: string, deps: CanvasToolDeps): Promise<{ text: string; isError: boolean }> {
   if (!deps.pullDecisions) return { text: 'This build cannot list canvas decisions.', isError: true }
   let pulled: { listed: ReadonlyArray<{ key: string; line: string }>; arriving: readonly string[] }
@@ -1761,7 +1777,7 @@ export async function runCanvasInbox(sessionId: string, deps: CanvasToolDeps): P
   const parts: string[] = []
   if (listed.length > 0) {
     parts.push(`${listed.length} canvas decision(s) had not reached you; each is delivered now and leaves the inbox. Check each with the canvas-id tools before you act on it (canvas_review with its review id and canvasId; canvas_version_verdict "status" with its canvasId):`)
-    for (const d of listed) parts.push(`- ${d.line}`)
+    for (const d of listed) parts.push(`- ${lineIfItsOwn(d) ?? `decision ${d.key}`}`)
   }
   if (arriving.length > 0) {
     parts.push(`${arriving.length} more being handed to you right now (they arrive as a chat line or as feedback at the end of this turn; not listed here, so not lost): ${arriving.join(', ')}.`)
