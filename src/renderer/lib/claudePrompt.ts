@@ -22,7 +22,7 @@
  * session helper on its machine (the request's `enterApart`, 2.1.3-beta.19
  * section 6.1): there this types the line alone and main types its Enter.
  */
-import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeScreen, readClaudeScreenWhy } from '../../shared/claude-screen'
+import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
 import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-marker-line'
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
@@ -78,22 +78,28 @@ export function typeAtClaudePrompt(
   line: string,
   deps: ClaudePromptDeps = defaultClaudePromptDeps,
 ): ClaudeTyping {
-  const settling = deps.settling ?? settlingSessions
-  const refusal = claudePromptRefusal(sessionId, deps)
+  const refusal = claudePromptRefusal(sessionId, readClaudeScreenWhy(deps.readScreen(sessionId)), deps)
   if (refusal) return { typed: false, reason: refusal }
-  settling.add(sessionId)
-  deps.setTimeout(() => settling.delete(sessionId), CLAUDE_SETTLE_MS)
-  deps.write(sessionId, line)
+  writeAtClaudePrompt(sessionId, line, deps)
   return { typed: true }
 }
 
+/** The write itself, once the screen was read ready and empty: the session
+ *  takes no other line for CLAUDE_SETTLE_MS. */
+function writeAtClaudePrompt(sessionId: string, line: string, deps: ClaudePromptDeps): void {
+  const settling = deps.settling ?? settlingSessions
+  settling.add(sessionId)
+  deps.setTimeout(() => settling.delete(sessionId), CLAUDE_SETTLE_MS)
+  deps.write(sessionId, line)
+}
+
 /** Why nothing may be typed into the session's Claude Code prompt now, in
- *  words for the user; null when the live screen shows that prompt ready and
- *  empty and no line was typed into the session in the last CLAUDE_SETTLE_MS. */
-function claudePromptRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
+ *  words for the user, from one reading of its live screen (`read`); null
+ *  when that reading shows the prompt ready and empty and no line was typed
+ *  into the session in the last CLAUDE_SETTLE_MS. */
+function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps: ClaudePromptDeps): string | null {
   const settling = deps.settling ?? settlingSessions
   if (settling.has(sessionId)) return CLAUDE_SENT_JUST_NOW
-  const read = readClaudeScreen(deps.readScreen(sessionId))
   if (read.screen === 'busy') return CLAUDE_BUSY_NOW
   if (read.screen === 'scrolled-back') return CLAUDE_SCROLLED_BACK
   if (read.screen !== 'ready') return CLAUDE_NOT_AT_PROMPT
@@ -105,11 +111,12 @@ function claudePromptRefusal(sessionId: string, deps: ClaudePromptDeps): string 
  *  with why the screen did not read ready and empty after its words (the why
  *  word and the row counts, never screen text: claudeWhyTag), so main's log
  *  names the rule that held the marker back. A refusal that is not about the
- *  screen (a line just typed) has no tag. */
+ *  screen (a line just typed) has no tag. One read of the screen gives both
+ *  (lane L7 fix round, review NIT). */
 function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
-  const refusal = claudePromptRefusal(sessionId, deps)
-  if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const read = readClaudeScreenWhy(deps.readScreen(sessionId))
+  const refusal = claudePromptRefusal(sessionId, read, deps)
+  if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
   return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`
 }
@@ -183,10 +190,12 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
     const refusal = markerRefusal(ask.sessionId, deps)
     return refusal ? { requestId, ok: false, reason: refusal } : { requestId, ok: true }
   }
+  // One read of the screen decides it (the refusal and its why), and the
+  // line is written on it at once: nothing runs between the read and the
+  // write, as before, when typeAtClaudePrompt read the screen a second time.
   const refusal = markerRefusal(ask.sessionId, deps)
   if (refusal) return { requestId, ok: false, reason: refusal }
-  const typing = typeAtClaudePrompt(ask.sessionId, ask.enterApart === true ? ask.line : ask.line + MARKER_ENTER, deps)
-  if (!typing.typed) return { requestId, ok: false, reason: typing.reason }
+  writeAtClaudePrompt(ask.sessionId, ask.enterApart === true ? ask.line : ask.line + MARKER_ENTER, deps)
   rememberTyped(typedMarkers, key)
   return { requestId, ok: true }
 }

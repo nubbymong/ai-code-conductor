@@ -7,7 +7,11 @@
 // says which rule held a marker or a paste back and the paste hint can say it
 // in plain words (S28). The status strip's own refusal words
 // (typeAtClaudePrompt) stay as they were.
-// Mutant this must catch: the read's answer without the why.
+// Lane L7 fix round (review NIT): one marker attempt reads the screen once (the
+// refusal and its why from one reading, and the type mode writes on that
+// reading), where it read it up to three times.
+// Mutants this must catch: the read's answer without the why; a second read of
+// the screen for the why, or for the type mode's write.
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as S from '../shared/claude-screens'
 import { claudeWhyOfTag } from '../../../src/shared/claude-screen'
@@ -18,8 +22,9 @@ const LINE = 'Review R1 · 1 note · canvas 0123456789abcdef01234567'
 let screen: S.Row[] | null
 let writes: Array<[string, string]>
 let settling: Set<string>
+let reads = 0
 const deps = () => ({
-  readScreen: () => screen,
+  readScreen: () => { reads++; return screen },
   write: (sessionId: string, data: string) => { writes.push([sessionId, data]) },
   setTimeout: () => {},
   settling,
@@ -27,7 +32,7 @@ const deps = () => ({
 })
 const ask = (mode: string) => answerClaudeMarkerAsk({ requestId: 'r1', sessionId: 's1', markerId: 'm1', mode, line: LINE }, deps())
 
-beforeEach(() => { screen = S.READY; writes = []; settling = new Set() })
+beforeEach(() => { screen = S.READY; writes = []; settling = new Set(); reads = 0 })
 
 describe('a paste\'s read of a prompt not found', () => {
   const cases: Array<[string, S.Row[] | null, string]> = [
@@ -85,3 +90,19 @@ describe('a marker\'s probe and type on a screen that does not read ready and em
   })
 })
 
+describe('one read of the screen per marker attempt', () => {
+  it('a refused probe and a refused type read it once each, the why included', () => {
+    screen = S.BUSY
+    expect(claudeWhyOfTag(ask('probe')!.reason)?.why).toBe('busy')
+    expect(reads).toBe(1)
+    reads = 0
+    expect(claudeWhyOfTag(ask('type')!.reason)?.why).toBe('busy')
+    expect(reads).toBe(1)
+  })
+
+  it('a typed marker reads it once, and writes on that reading', () => {
+    expect(ask('type')).toEqual({ requestId: 'r1', ok: true })
+    expect(reads).toBe(1)
+    expect(writes).toEqual([['s1', `${LINE}\r`]])
+  })
+})
