@@ -212,6 +212,10 @@ fn described(req: &Request) -> Value {
             if let Some(pid) = l.app_pid {
                 m.push(("appPid", Value::uint(u64::from(pid))));
             }
+            // The session's inbox (2.1.3-beta.31), only when the launch asked for it.
+            if l.inbox {
+                m.push(("inbox", Value::Bool(true)));
+            }
             Value::obj(m)
         }
         Request::Attach { id, from, app_pid } => {
@@ -1095,4 +1099,38 @@ fn hook_taken_with_its_offer_is_the_documented_bytes_and_reads() {
         let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
         assert_eq!(inbox::read_offer(&value), None, "{name}: the hook mode would print this offer");
     }
+}
+
+#[test]
+fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox").get("launch").expect("launch");
+    let mut ran = 0;
+    let mut asked = 0;
+    // A launch vector tagged `os` applies on that OS only (its paths).
+    for case in items(part, "valid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let req = local_only(&value, true).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        let expect = case.get("expect").expect("expect");
+        assert_eq!(described(&req).to_json(), expect.to_json(), "{name}");
+        // The member alone turns it on: a launch without it asks for nothing.
+        let wants = expect.get("inbox").is_some();
+        match &req {
+            Request::Launch(l) => assert_eq!(l.inbox, wants, "{name}"),
+            other => panic!("{name}: read as {other:?}"),
+        }
+        if wants {
+            asked += 1;
+        }
+        ran += 1;
+    }
+    for case in items(part, "invalid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = local_only(&value, true).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        ran += 1;
+    }
+    assert!(ran >= 5 && asked >= 1, "only {ran} launch vectors for the inbox, {asked} asking for it");
 }

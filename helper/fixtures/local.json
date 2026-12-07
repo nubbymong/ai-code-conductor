@@ -3617,6 +3617,177 @@
         }
       ]
     },
+    "launch": {
+      "_doc": "term.launch with the inbox member (capability inbox, from 2.1.3-beta.31; planning #536): `true` alone, on every system, or left out; a launch without it asks for nothing. Read by helper/tests/fixtures.rs (the holder) and tests/unit/main/session-helper-protocol.test.ts (the app, which writes it only to a holder that offers inbox). valid are read as a connection that acked local reads them: expect is what was read (its inbox member only when asked). invalid are refused, error the code. A vector tagged os applies on that OS only (its paths).",
+      "valid": [
+        {
+          "name": "a launch that asks for the inbox",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":true}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "inbox": true
+          }
+        },
+        {
+          "name": "a launch that asks for the inbox on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":true}",
+          "expect": {
+            "type": "term.launch",
+            "id": 6,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "inbox": true
+          }
+        },
+        {
+          "name": "a launch that does not ask",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 8,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        },
+        {
+          "name": "a launch that does not ask on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":9,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 9,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        }
+      ],
+      "invalid": [
+        {
+          "name": "a launch with inbox false",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":false}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a number",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":1}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a string",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":\"true\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as null",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":null}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as an object",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":{}}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as an array",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":[]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox twice",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":true,\"inbox\":true}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox false on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":false}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a string on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":\"true\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox twice on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":true,\"inbox\":true}",
+          "error": "bad-field"
+        }
+      ]
+    },
     "printed": {
       "valid": [
         {

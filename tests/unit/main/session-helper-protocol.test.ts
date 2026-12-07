@@ -912,5 +912,36 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
         if (v.spent !== null) expect(Number.isSafeInteger(v.spent) && v.spent >= 0, v.name).toBe(true)
       }
     })
+
+    it("a launch's inbox member is true alone: the launch frames are the app's own plus that one member, and each other value is refused for it alone", () => {
+      type LaunchVector = Vector & { os: HelperOs; error?: string; expect?: { inbox?: true } }
+      const parsed = (v: LaunchVector) => JSON.parse(v.json) as Record<string, unknown>
+      const without = (m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'inbox'))
+      // The members helper-pty.ts writes, in its order, then `inbox: true` only
+      // for a session that asks.
+      const written = (m: Record<string, unknown>, asked: boolean) => JSON.stringify({ t: m.t, id: m.id, argv: m.argv, cwd: m.cwd, env: m.env, cols: m.cols, rows: m.rows, ...(asked ? { inbox: true } : {}) })
+      const valid = I.launch.valid as LaunchVector[]
+      const invalid = I.launch.invalid as LaunchVector[]
+      expect(valid.length).toBeGreaterThanOrEqual(4)
+      expect(invalid.length).toBeGreaterThanOrEqual(8)
+      for (const v of valid) {
+        const m = parsed(v)
+        const asked = v.expect?.inbox === true
+        expect('inbox' in m, v.name).toBe(asked)
+        expect(written(m, asked), v.name).toBe(v.json)
+        expect(checkLaunch(m as never, v.os), v.name).toBeNull()
+      }
+      expect(valid.some((v) => v.expect?.inbox === true)).toBe(true)
+      expect(valid.some((v) => v.expect?.inbox === undefined)).toBe(true)
+      for (const v of invalid) {
+        const m = parsed(v)
+        expect(v.error, v.name).toBe('bad-field')
+        // Neither a value other than true nor a member given twice is the
+        // app's frame; the rest of the launch is one the app's own check passes.
+        const given = (v.json.match(/"inbox":/g) ?? []).length
+        expect(m.inbox !== true || given > 1, v.name).toBe(true)
+        expect(checkLaunch(without(m) as never, v.os), v.name).toBeNull()
+      }
+    })
   })
 })
