@@ -326,14 +326,15 @@ function droppedControl(c: number): boolean {
  *  line feeds (a CRLF or a lone CR becomes one), every other control
  *  character dropped (plan section 7, A11: the escape character with them,
  *  so no sequence inside a message can reach a terminal as keys, in any
- *  harness), and its trailing blank lines and spaces dropped (a last Enter's
- *  line break is not a line of the message); null while there is nothing
+ *  harness), and its leading and trailing blank lines and its trailing spaces
+ *  dropped (a last Enter's line break is not a line of the message, nor is a
+ *  first one; the first line's own indent stays); null while there is nothing
  *  but white space, when it cannot be sent. */
 export function announcementText(draft: string): string | null {
   const lines = capAnnouncement(draft).replace(/\r\n?/g, '\n')
   let clean = ''
   for (let i = 0; i < lines.length; i++) if (!droppedControl(lines.charCodeAt(i))) clean += lines[i]
-  const text = clean.replace(/\s+$/, '')
+  const text = clean.replace(/^(?:[^\S\n]*\n)+/, '').replace(/\s+$/, '')
   return text.trim() === '' ? null : text
 }
 

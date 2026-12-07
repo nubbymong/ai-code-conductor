@@ -177,6 +177,12 @@ describe('aicc_planning#538, plan section 7 A11: what an announcement sends', ()
     expect(announcementText('Stand-up at ten.\n\n  ')).toBe('Stand-up at ten.')
     expect(announcementText(`${ESC}\r\n \t`)).toBeNull()
   })
+  it('fix round 2: leading blank lines are not sent either (a composer cannot take them back whole), and the first line keeps its own indent', () => {
+    expect(announcementText('\n\nStand-up at ten.')).toBe('Stand-up at ten.')
+    expect(announcementText('\r\n \t\r\nStand-up at ten.\nThen lunch.')).toBe('Stand-up at ten.\nThen lunch.')
+    expect(announcementText('\n  indented first\nsecond')).toBe('  indented first\nsecond')
+    expect(announcementText('one\n\ntwo')).toBe('one\n\ntwo')
+  })
   it('an emoji is kept whole', () => {
     const party = String.fromCodePoint(0x1f389)
     expect(announcementText(`Ship it ${party}`)).toBe(`Ship it ${party}`)

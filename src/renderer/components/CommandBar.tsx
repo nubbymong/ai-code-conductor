@@ -86,7 +86,10 @@ const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
  *  answer type allows it; since 2.1.3-beta.31 no prompt door gives it. Its
  *  words stay the ones the Feature Guide's beta.10 sweep pins
  *  (tests/unit/shared/app-knowledge.test.ts) until that guide's sentence on
- *  prompt buttons is rewritten with the user-facing surfaces. */
+ *  prompt buttons is rewritten with the user-facing surfaces (lane L11). That
+ *  rewrite, and its pin, also delete this constant and the typed/refused-text
+ *  branch of promptButtonNote below (nothing reaches either), or hand that
+ *  deletion to the lead. */
 const PROMPT_TYPED_REFUSED = 'it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.'
 
 /** How long the bar says why a prompt button's prompt was not sent. */

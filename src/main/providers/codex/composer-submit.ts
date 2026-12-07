@@ -344,8 +344,11 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    2.1.3-beta.31 (#538): a paste of several lines is taken back a line at
  *    a time (Ctrl+U, then Backspace and Ctrl+U for each line before it), each
  *    next key only once the last one's change is read (a line of nothing but
- *    white space shows no change: its round is read once and passed) and
- *    while the composer still holds nothing but a part of the text.
+ *    white space, or of characters the composer drops, shows no change: its
+ *    round is read once and passed) and while the composer still holds
+ *    nothing but a part of the text. A composer read empty with only such
+ *    blank lines left (a paste that began with empty lines) gets their
+ *    rounds' keys before it stops.
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
  */
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
@@ -524,15 +527,24 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // white space (an empty line between two paragraphs, or after a last line
   // break) shows no change; its round is read once, not waited on, and the
   // next round goes on while the composer still holds only this text.
+  // Fix round 2 (the recheck): a line shows nothing when, less the characters
+  // a composer may drop (codexPromptKeeps), it is nothing but white space: a
+  // line of emoji alone is blank on Windows, where the composer drops them.
+  // Keys are taken in order, so passing such a line after one read is safe
+  // whether or not this composer kept its emoji. And a composer read empty
+  // while lines above are still to come, all of them blank, still holds their
+  // line breaks (a paste that began with empty lines): their rounds are sent
+  // before it stops.
   const lines = paste && !folded ? body.split('\n') : [body]
   const rounds = lines.length
+  const blank = (line: string): boolean => (paste ? codexPromptKeeps(line).text : line).replace(/\s+/g, '') === ''
   let held = draft
   let cleared = false
   for (let round = 0; round < rounds && !cleared; round++) {
     const more = round + 1 < rounds
     // Ctrl+U this round clears the line `rounds - 1 - round` (a Backspace
     // first joins it to the cleared one after it).
-    const shows = lines[rounds - 1 - round].replace(/\s+/g, '') !== ''
+    const shows = !blank(lines[rounds - 1 - round])
     if (round > 0) {
       deps.write(TAKE_BACK_JOIN_KEY)
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
@@ -556,11 +568,30 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (more && next !== null && (next !== held || !shows)) break
       if (deps.now() >= clearUntil) break
     }
-    if (cleared || !more) break
+    if (!more) break
+    if (cleared || next === '') {
+      // Read empty: the lines above that remain are blank ones (a paste that
+      // began with empty lines, or with lines of emoji a composer dropped).
+      // Their line breaks (and any white space) are still in the composer, so
+      // their rounds go, a Backspace and a Ctrl+U each, as a round does; both
+      // keys do nothing in an empty composer. Never with a line above that
+      // shows something: the composer would not read empty then.
+      if (lines.slice(0, rounds - 1 - round).every(blank)) {
+        for (let left = rounds - 1 - round; left > 0; left--) {
+          deps.write(TAKE_BACK_JOIN_KEY)
+          await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+          if (!deps.live()) return notDelivered('session-gone')
+          deps.write(TAKE_BACK_KEY)
+        }
+        log('the composer read empty with only blank lines left of the paste; their line breaks were taken back too')
+        cleared = true
+      }
+      break
+    }
     // Another line only while the last key changed the composer (or cleared
     // a line that shows nothing) and what it holds is still nothing but a
     // part of this submission's own text.
-    if (next === null || next === '' || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
+    if (next === null || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
     held = next
   }
   if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
