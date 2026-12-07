@@ -8,8 +8,11 @@
  * tab's provider id, 2.1.3-beta.18 section 2), and null otherwise; null
  * leaves the SSH branch exactly as it was (the usual SSH
  * path), and either way one log line says which and why. The switch is read
- * first: while it is off nothing else of the feature is asked (its records
- * file is not read or made). Until main plugs in the deps
+ * first: while it is off nothing else of the feature is asked here (its
+ * records file is not read or made by remoteHelperPty). machineSystems below
+ * is the exception, from 2.1.3-beta.31: it reads the records for every SSH
+ * tab's remote OS, on or off, and the first such read on an install that has
+ * none makes the file (see there). Until main plugs in the deps
  * (setRemoteHelperDeps, from ipc/remote-machines-handlers.ts at start-up)
  * every tab takes the usual path.
  *
@@ -87,6 +90,7 @@ import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
+import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -159,6 +163,31 @@ function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'use
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
+}
+
+/**
+ * 2.1.3-beta.31 (plan step L10.2, planning #543): each added machine's
+ * `user@host:port` and whether it is a Windows machine (its record's
+ * flavour, which Add's probe set), for the remote OS rule
+ * (shared/remote-os.ts) that the spawn's door and End ask for every SSH tab
+ * (ipc/pty-handlers.ts). Read whatever the switch says: a tab on the usual
+ * SSH path needs its machine's system too. The read goes through
+ * RemoteMachines.list(), which writes a new records file (this install's id
+ * and no machine) when there is none: on an install where nothing made it
+ * yet (the Machines page's state is read only when something asks for it),
+ * the first SSH spawn or End after the deps are plugged in makes it, the
+ * switch on or off. Nothing else is written. None before the deps are
+ * plugged in, and none when the records do not read: each config then keeps
+ * its own value, as before.
+ */
+export function machineSystems(): MachineSystem[] {
+  const d = deps
+  if (!d) return []
+  try {
+    return d.machines.list().map((m) => ({ target: sshTargetText({ username: m.user, host: m.host, port: m.port }), windows: m.flavour === 'windows' }))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -1245,7 +1274,9 @@ const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
  *  shim's own check throws from inside a timer, which would end the app
  *  (#188). It takes the folders every gate takes (remoteFolderProblem), by
  *  the system the config names: the config's, as that path's own setup line
- *  is picked by it (pty-manager.ts isWindowsRemote). The sentence names the
+ *  is picked by it (pty-manager.ts isWindowsRemote); from 2.1.3-beta.31 (plan
+ *  step L10.2) Windows too where its machine was added as one, laid over the
+ *  bound block by the spawn's door (shared/remote-os.ts). The sentence names the
  *  character. Its default, no folder, is the home folder (`~`). */
 export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'>): string | null {
   return remoteFolderProblem(ssh.remotePath || '~', ssh.remoteOs === 'windows')

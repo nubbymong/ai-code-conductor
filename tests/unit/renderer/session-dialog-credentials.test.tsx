@@ -396,9 +396,13 @@ describe('SessionDialog validation gates (#188)', () => {
   it.each([
     ['/srv/my\nproject', 'a line end (U+000A)', undefined], ['/srv/a&b', '& (U+0026)', undefined], ['~/$HOME', '$ (U+0024)', undefined], ['~/`x`', '` (U+0060)', undefined],
     ['C:/Users/a;b', '; (U+003B)', 'windows'], ['C:/Users/%PATH%', '% (U+0025)', 'windows'], ['/srv/C:/x', ': (U+003A)', undefined], ['/srv/a\\b', '\\ (U+005C)', undefined],
-  ] as const)('refuses the SSH remote directory %j, naming the character in the door\'s sentence', (remotePath, words, remoteOs) => {
+  ] as const)('refuses the SSH remote directory %j, naming the character in the door\'s sentence', async (remotePath, words, remoteOs) => {
     const refused = vi.fn()
     renderFolder(remotePath, refused, remoteOs)
+    // 2.1.3-beta.31 (lane L10's fix round, planning #543): the dialog reads the machines added on the
+    // Machines page when it opens, and a folder only a Windows machine takes (here `\`) waits for that
+    // read; this file gives no machines door, so the read ends at once with none, and the door's sentence follows.
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     expect(saveBtn().disabled).toBe(true)
     expect(container.textContent).toContain(`The remote directory cannot hold ${words}: it takes letters, digits, spaces, an apostrophe`)
     submit(container)

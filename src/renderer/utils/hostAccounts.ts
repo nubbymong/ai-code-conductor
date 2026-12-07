@@ -23,6 +23,7 @@ import type { SshConfig } from '../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { TerminalConfig } from '../stores/configStore'
 import { remoteAiccFolder } from '../../shared/remote-machines'
+import { sshTargetText } from '../../shared/remote-os'
 
 /** The dot beside a line: signed in (`ok`), signed in as someone else
  *  (`warn`), or not signed in or not read (`none`: a hollow dot). */
@@ -211,16 +212,21 @@ export function sessionMachine<M extends HostMachineRef>(
   return machines.find((m) => m.target === target)
 }
 
-/** A saved SSH config's target as a machine's card names it: `user@host:port`. */
+/** A saved SSH config's target as a machine's card names it: `user@host:port`
+ *  (the one form, shared/remote-os.ts sshTargetText). */
 export function sshTarget(ssh: Pick<SshConfig, 'host' | 'port' | 'username'>): string {
-  return `${ssh.username}@${ssh.host}:${ssh.port ?? 22}`
+  return sshTargetText(ssh)
 }
 
 /**
  * The saved SSH config a sign-in tab on `machine` starts from (phase 3's open
  * item): one whose target is the machine's and that the session helper takes
- * (no container, not a Windows host), the one the machine was added from
- * first. Null when none is. 2.1.3-beta.26 (planning #486): a config with a
+ * (no container), the one the machine was added from first. Null when none
+ * is. 2.1.3-beta.31 (plan step L10.5, planning #543): a config marked Windows
+ * is taken too, as one made in the New Session dialog for a Windows machine
+ * always was (it names no Remote OS): the helper takes a Windows machine's
+ * tabs since 2.1.3-beta.30, and the machine, not the config, says what it
+ * is. 2.1.3-beta.26 (planning #486): a config with a
  * post-connect command is taken too (its tabs go through the helper now, and
  * may need an account signed in there); the sign-in tab takes only its
  * target, never its command. A legacy docker command is a container.
@@ -233,7 +239,7 @@ export function signInConfigFor(machine: Pick<HostMachineRef, 'target' | 'label'
   const usable = configs.filter((c) => {
     const s = c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || sshTarget(s) !== machine.target) return false
-    return !isContainerRuntime(parseDockerPostCommand(s.postCommand ?? '') ?? undefined) && !s.dockerContainer?.trim() && s.runtime?.type !== 'container' && s.remoteOs !== 'windows'
+    return !isContainerRuntime(parseDockerPostCommand(s.postCommand ?? '') ?? undefined) && !s.dockerContainer?.trim() && s.runtime?.type !== 'container'
   })
   const byKey = usable.filter((c) => c.sshConfig?.hasPassword !== true)
   const byPassword = usable.filter((c) => c.sshConfig?.hasPassword === true)
