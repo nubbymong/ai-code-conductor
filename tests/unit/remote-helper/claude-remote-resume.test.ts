@@ -326,6 +326,38 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabResumeTarget(usualId)).toBeUndefined()
     forgetRemoteHelperTab(usualId)
   })
+
+  // planning #533 (plan 3.3, L5.2; plan D32): a Switch Account's "Start a new
+  // conversation" on a tab that showed its conversation this run. Its start
+  // resumes none there (no --resume, no --continue) and keeps none for the
+  // next save. Only `true` counts: anything else carries on as before.
+  it('a start that begins a new conversation resumes none there and keeps none for the save; only true counts', async () => {
+    const id = 'cl-resume-fresh'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    const fresh = await restarted(id, first, SSH_TAB, { freshConversation: true })
+    expect(resumeOf(argv(fresh.holder))).toEqual([])
+    expect(argv(fresh.holder)).not.toContain(ONE)
+    expect(remoteTabConversation(id)).toBeUndefined()
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    fresh.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: TWO })
+    await until('the new one', () => remoteTabConversation(id) === TWO)
+    const after = await restarted(id, fresh, SSH_TAB, { freshConversation: 'true' })
+    expect(resumeOf(argv(after.holder))).toEqual(['--resume', TWO])
+    await closed(id, after)
+  })
+
+  it('a restored tab whose start begins a new conversation: the one it was saved on is neither resumed nor kept', async () => {
+    const id = 'cl-resume-fresh-restored'
+    forgetRemoteHelperTab(id)
+    const t = await started(id, SSH_TAB, { resume: { uuid: ONE, cwd: '/home/dev/work' }, freshConversation: true })
+    expect(resumeOf(argv(t.holder))).toEqual([])
+    expect(argv(t.holder)).not.toContain(ONE)
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    await closed(id, t)
+  })
 })
 
 describe('a save writes a Claude Code tab\'s conversation on its machine', () => {

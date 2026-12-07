@@ -7,7 +7,8 @@
 // account-profiles-owner-only-wiring.test.ts does), because the terminal
 // manager's spawn and the IPC door are not started by this unit test. The
 // picks are driven for real in pty-held-restart-resume.test.ts (Claude Code)
-// and in the other local CLI's resume-launch test.
+// and in the other local CLI's resume-launch test; the session helper's
+// launch on another machine in claude-remote-resume.test.ts.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -100,6 +101,18 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
       expect(src.match(/resumeUnlessFresh\(/g), f).toHaveLength(1)
     }
     expect(files.some((f) => /let resumeTarget = resumeUnlessFresh\(/.test(code(f)))).toBe(true)
+  })
+
+  // Review BLOCKER 2: a tab through the session helper on another machine.
+  // Driven for real in tests/unit/remote-helper/claude-remote-resume.test.ts.
+  it('the session helper\'s launch: the kept conversation, a restored one and the resume all drop for it', () => {
+    const helper = code('src/main/remote-helper/index.ts')
+    expect(helper).toContain('const fresh = startsFresh(options)')
+    expect(helper).toContain('if (fresh) conversations.delete(sessionId)')
+    expect(helper).toContain('const saved = savedConversation(resumeUnlessFresh(options, options.resume))')
+    expect(helper).toMatch(/const resumes = !fresh && \(marked \|\| route\.noReattach === true\s*\?/)
+    expect(helper).toContain('const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined')
+    expect(helper).not.toMatch(/conversations\.get\(sessionId\) : undefined/)
   })
 
   it('the door: a spawn that starts a new conversation carries nothing into the other account first', () => {

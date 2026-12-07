@@ -91,6 +91,7 @@ import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
+import { resumeUnlessFresh, startsFresh } from '../fresh-conversation'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -648,13 +649,20 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // 2.1.3-beta.25 phase 2 (decided Q1): a tab whose provider runs on another
   // machine through the helper only (Codex) never takes the usual path.
   const helperOnly = provider?.remoteLaunch?.helperOnly === true
+  // planning #533 (L5.2; plan D32): a start that begins a new conversation (a
+  // Switch Account's "Start a new conversation": the spawn option
+  // `freshConversation`, true only) lets go of the conversation the tab was
+  // on, so it is neither resumed below nor saved for the next run. It can
+  // only remove a resume (fresh-conversation.ts), never add one.
+  const fresh = startsFresh(options)
+  if (fresh) conversations.delete(sessionId)
   // Review round 2: a restored tab's saved conversation is the tab's from its
   // first start this run, before anything decides whether the tab can start:
   // a start that starts nothing (the switch off, a machine not checked, and
   // the rest) keeps it for the next save and the next Restart, as one that
   // starts does, while no hook event of the tab has named another.
   if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.has(sessionId)) {
-    const saved = savedConversation(options.resume)
+    const saved = savedConversation(resumeUnlessFresh(options, options.resume))
     const savedCwd = options.resume?.cwd
     if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
   }
@@ -803,9 +811,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // re-attach), as a kept one: its session ends with the tab, a quit or a
   // lost connection, so its next start carries on its conversation once it
   // showed it this run, was restored, or is a Re-attach.
-  const resumes = marked || route.noReattach === true
+  // planning #533: never a start that begins a new conversation (`fresh`).
+  const resumes = !fresh && (marked || route.noReattach === true
     ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
-    : !persistent && clockShown.has(sessionId)
+    : !persistent && clockShown.has(sessionId))
   // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
   if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored)
   if (!provider?.remoteLaunch) {
@@ -825,7 +834,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // round 2: a Restart and pick a conversation opens its CLI's own list
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
-    const kept = remote.conversationOf && !pick ? conversations.get(sessionId) : undefined
+    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined
     // planning #489's review (MINOR): a provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
     // a launch in that folder; a reconnect elsewhere carries on with the
