@@ -453,6 +453,43 @@ describe('what the page kept from the ledger', () => {
     expect(document.activeElement).toBe(line(RESEARCH))
   })
 
+  it('Escape with the focus on the line (after a click or Enter) closes the bar, and the focus stays on the line', async () => {
+    await draw(seed())
+    await click(line(RESEARCH))
+    line(RESEARCH)!.focus()
+    await escape(line(RESEARCH)!)
+    expect(one('accounts-bar-host')).toBeNull()
+    await frame()
+    expect(document.activeElement).toBe(line(RESEARCH))
+  })
+
+  it('Escape in the line menu closes only the menu, and gives the focus back to its line', async () => {
+    await draw(seed())
+    await click(line(RESEARCH))
+    await rightClick(line(profileKey('fam1ly')))
+    const item = one('accounts-line-menu-details')!
+    item.focus()
+    await escape(item)
+    expect(one('accounts-line-menu')).toBeNull()
+    expect(one('accounts-bar-host')).not.toBeNull()
+    expect(document.activeElement).toBe(line(profileKey('fam1ly')))
+  })
+
+  it('a choice in the line menu, or Tab, gives the focus back to its line', async () => {
+    await draw(seed())
+    await rightClick(line(RESEARCH))
+    await click(one('accounts-line-menu-throwaway'))
+    expect(one('accounts-line-menu')).toBeNull()
+    expect(document.activeElement).toBe(line(RESEARCH))
+    ;(document.activeElement as HTMLElement).blur()
+    await rightClick(line(profileKey('fam1ly')))
+    const item = one('accounts-line-menu-details')!
+    item.focus()
+    await act(async () => { item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
+    expect(one('accounts-line-menu')).toBeNull()
+    expect(document.activeElement).toBe(line(profileKey('fam1ly')))
+  })
+
   it('an Escape a menu in the bar takes closes only that menu', async () => {
     await draw(seed())
     await click(line(RESEARCH))

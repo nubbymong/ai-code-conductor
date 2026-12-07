@@ -7,7 +7,10 @@
 // native panes aside for as long as it is mounted, and portals onto
 // document.body with that hold (RowMenu's pattern), so no line's overflow
 // clips it. Keyboard: the first item takes focus, arrows move, Escape and
-// Tab close it; a click outside, a scroll or a resize closes it too.
+// Tab close it; a click outside, a scroll or a resize closes it too. Escape,
+// Tab and a choice give the focus back to the line it opened from
+// (`restoreFocus`), before the choice runs (so a choice that moves the focus
+// on, Rename to the name field, still does).
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
@@ -20,12 +23,14 @@ export interface LineMenuItem {
 
 const GAP = 2
 
-export function LineMenu({ at, items, label, onClose }: {
+export function LineMenu({ at, items, label, onClose, restoreFocus }: {
   /** The pointer's place, in the window's coordinates. */
   at: { x: number; y: number }
   items: readonly LineMenuItem[]
   label: string
   onClose: () => void
+  /** Give the focus back to the line the menu opened from. */
+  restoreFocus?: () => void
 }) {
   useMenuOccludesNativePanes(true, { onBody: true })
   const ref = useRef<HTMLDivElement>(null)
@@ -61,7 +66,7 @@ export function LineMenu({ at, items, label, onClose }: {
     const list = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
     const i = list.indexOf(document.activeElement as HTMLElement)
     let next: number | null = null
-    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); onClose(); return }
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); onClose(); restoreFocus?.(); return }
     if (e.key === 'ArrowDown') next = i < 0 ? 0 : (i + 1) % list.length
     else if (e.key === 'ArrowUp') next = i < 0 ? list.length - 1 : (i - 1 + list.length) % list.length
     else if (e.key === 'Home') next = 0
@@ -87,7 +92,7 @@ export function LineMenu({ at, items, label, onClose }: {
           type="button"
           role="menuitem"
           tabIndex={-1}
-          onClick={() => { onClose(); item.onSelect() }}
+          onClick={() => { onClose(); restoreFocus?.(); item.onSelect() }}
           className="w-full text-left px-2.5 py-1.5 rounded-[6px] text-[12.5px] transition-colors hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none"
           style={{ color: 'var(--text-primary)' }}
           data-testid={`accounts-line-menu-${item.key}`}

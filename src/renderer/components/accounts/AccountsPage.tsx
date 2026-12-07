@@ -278,12 +278,14 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const onDraft = useCallback((rules: readonly AccountViewRule[]) => setDraft(rules), [])
   const closeBar = () => { setBar(null); setDraft(null) }
   const openDetails = (key: string) => { setDraft(null); setBar({ mode: 'details', key }) }
-  // The bar closes on its close button or Escape (RightBar), after any menu,
-  // editor or dialog in it has taken its own Escape; the focus goes back to
-  // the line whose details it held.
+  // The bar closes on its close button or Escape (RightBar inside it; the
+  // page's own Escape below anywhere else on the page), after any menu,
+  // editor or dialog has taken its own Escape; the focus goes back to the
+  // line whose details it held.
+  const lineEl = (key: string) => listRef.current?.querySelector<HTMLElement>(`[data-testid="accounts-row"][data-account-key="${key}"]`) ?? null
   const closeDetails = (key: string) => {
     closeBar()
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-testid="accounts-row"][data-account-key="${key}"]`)?.focus())
+    requestAnimationFrame(() => lineEl(key)?.focus())
   }
   const editing = bar?.mode === 'view' && draft ? { rules: [...draft] } : null
 
@@ -399,6 +401,26 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       : bar.mode === 'add'
         ? { title: 'Add account', ...(addAccent ? { accent: resolveIdentityColor(addAccent, theme) } : {}), onClose: closeBar }
         : { title: viewName.trim() || 'New view', onClose: closeBar }
+  // Escape from anywhere else on the page while the bar is open (the focus
+  // left on a line after a click or Enter, or on nothing): the bar closes,
+  // as from inside it. A menu, a dialog or a field that takes the key itself
+  // marks it handled (or stops it), and the bar leaves it alone.
+  const pageRef = useRef<HTMLDivElement>(null)
+  const closeOnEscape = useRef<(() => void) | null>(null)
+  closeOnEscape.current = barHead ? barHead.onClose : null
+  const barOpen = barHead !== null
+  useEffect(() => {
+    if (!barOpen || !onScreen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      const t = e.target
+      if (!(t instanceof Node) || !(t === document.body || pageRef.current?.contains(t))) return
+      e.preventDefault()
+      closeOnEscape.current?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [barOpen, onScreen])
   const barNode = bar === null || barHead === null ? null
     : bar.mode === 'details'
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} menuSlot={menuSlot} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
@@ -443,7 +465,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   return (
     <PageFrame title="Accounts" context={pageContext} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions} scrollable={false}>
-      <div className="flex-1 flex min-h-0" data-testid="accounts-page">
+      <div ref={pageRef} className="flex-1 flex min-h-0" data-testid="accounts-page">
         <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto" data-testid="accounts-scroll">
           <div className="px-6 pt-3 pb-8 min-w-0 flex flex-col gap-3" data-testid="accounts-body">
             {!data.profiles.on && (
@@ -548,7 +570,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           </div>
         )}
       </div>
-      {menu && menuItem && <LineMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} />}
+      {menu && menuItem && <LineMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} restoreFocus={() => lineEl(menu.key)?.focus()} />}
     </PageFrame>
   )
 }
