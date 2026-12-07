@@ -1133,8 +1133,15 @@ if (!gotTheLock) {
       log: (m) => logInfo(m),
     }, inboxKept)
     // The gateway's reply to the main agent's Stop or prompt carries a tab's
-    // decisions, for an in-process gateway (one that runs in its own process
-    // answers no decision: decisionRoute reads such a tab's route as none).
+    // decisions, for an in-process gateway that listens. Fix round 1 (review
+    // MAJOR): no production setup sets one today. With hooks on, the gateway
+    // set here is the proxy to its own process (it carries no reply source
+    // across), and the in-process gateway of its fail-open is the proxy's
+    // own, never set here; with hooks off, the in-process gateway never
+    // listens. So decisionRoute reads every such tab's route as none
+    // (`gateway-no-reply` or `gateway-off`): its decisions are typed at the
+    // idle prompt, never dropped. Carrying the reply across the gateway's
+    // process is open work outside this lane's files.
     onGateway((gw) => {
       if (!(gw instanceof HooksGateway)) return
       gw.setReplySource({

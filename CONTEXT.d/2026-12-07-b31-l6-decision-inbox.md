@@ -31,18 +31,38 @@ This lane is the app side (plan section 3.4); the helper side is lane L13.
   provider's name (the provider-name ratchet).
 - The inbox frames on the holder connection (`connection.ts`: `inboxPut`, `inboxList`,
   `inboxTake`, the pump's `inbox.state`), acked only when asked for and offered; the launch asks
-  its holder for the inbox (`helper-pty.ts`). At an attach the holder's list is read before any
-  put: a handed key is recorded and taken, never put again.
-- The hooks gateway's reply (`hooks-gateway.ts`): the main agent's Stop or prompt of a tab on
-  the gateway's route is answered with its waiting decisions (`decision: block` with the lines,
+  its holder for the inbox (`helper-pty.ts`). The holder takes them from the connection attached
+  to the terminal alone (L13's serve.rs answers any other `not-connected`), so a connection is
+  attached to the record only once its `term.attach` is answered (`HelperPtyDriver.attachedOn`):
+  at the launch, at an attach again, and at a take-over, locally and on another machine. At an
+  attach the holder's list is read before any put: a handed key is recorded and taken, never put
+  again. Only a list refused `bad-field` (the launch did not ask) reads as "keeps no decision";
+  any other failure leaves the note and the items as they are.
+- The hooks gateway's reply (`hooks-gateway.ts`; not reachable in production today, see the open
+  points): the main agent's Stop or prompt of a tab on the gateway's route is answered with its waiting decisions (`decision: block` with the lines,
   or the prompt's added context), built after the token check and before the event is passed
   on; handed only when the response finished writing while the socket was open, otherwise back
   to waiting with an offer counted. A subagent's event is never answered with one.
 - Never dropped (plan D9): a Claude Code marker held past 120 s is still held; its canvas is told
-  once why (`busy-timeout`), and it is read every 10 s from then on. A composer session's marker
-  that was not delivered is written again at the session's next Stop. What a session's end left
-  undelivered stays in the record with the reason, and its next SessionStart (a new run, or
-  `/clear`) hands it to the typing again. `sendDecisionAgain` is the Send again entry.
+  once why (`busy-timeout`), and it is read every 10 s from then on; its typing later is the
+  record's change (typed, the reason cleared). A composer session's marker that was not
+  delivered, and one the queue's cap pushed out (`queue-full`), is written again at the session's
+  next Stop, unless the record has it delivered by then; the composer door claims from the
+  record before it writes, so a Send again while a write is on its way writes nothing more.
+- A session's end never hands a decision into the next conversation (the HIGH teardown
+  invariant of `sessions/launch-bindings.ts`, kept): what it left undelivered stays in the record
+  ENDED, with the reason (`session-gone`; `app-restarted` for what the saved record brings back).
+  Nothing claims, puts, carries or pulls an ended item, and no SessionStart hands it on. It comes
+  back only by the user's Send again (`sendDecisionAgain`, which types it into the run now), by
+  the holder listing it, or by a take-over of the session kept running (an adopted attach: the
+  same conversation). What a session delivered leaves the record at its end, and the saved
+  record keeps only what was not delivered, so the file does not grow with every session.
+- A put that had no answer (`timeout`, or the connection lost under it) may have reached the
+  holder: the item stays with the holder (`holder-unconfirmed`) until the holder's word (a take,
+  or its list) settles it; only a refusal (`busy`, `bad-field`, `not-connected`,
+  `unknown-type`) makes it the app's (`holder-put-failed`). A delivered item the holder still
+  lists as held is taken. `restart-once` is said only for a holder older than the app's copy
+  for its machine (`noInboxWhy`), on the local and the remote side.
 - The holder's screen for the prompt reading (plan D14): a tab whose door hands its holder's
   screen reads the prompt there, not on the renderer's view.
 - The hook feed's log (fact F12): a gap in `seq` split into the app's own drops while the
@@ -55,15 +75,46 @@ This lane is the app side (plan section 3.4); the helper side is lane L13.
 ### Where the plan and L0 differ, and what was followed
 
 - None in the frame shapes: L0's types and bounds were built to as they are.
+- The plan's "a session's end keeps what was not delivered and hands it again at the next
+  start" was reversed in fix round 1 (review BLOCKER 2): it broke the teardown invariant above.
+  Ended items wait for the user's Send again instead.
+
+### Fix round 1 (independent review, 2026-12-07)
+
+BLOCKER 1 (attach before `term.attach`), BLOCKER 2 (the SessionStart re-hand), and the MINORs
+and NITs were fixed as above, each with a regression test shown red without its fix. The
+decision key is taken from the canvas's own fields (`DecisionRef`: review id, or version and
+verdict) when the caller passes them, and the queue and the typing chain key a marker by the
+item the record filed (`keyOf`), never by reading the line again; the saved record is validated
+field by field. MAJOR 1 and MAJOR 2 are open points below.
 
 ### Open points
 
-- The default hooks gateway runs in its own utility process (`ServiceSupervisor`,
-  hooks-host-core). The reply is wired only to an in-process gateway (the fail-open fallback),
-  because carrying it across needs `service-transport.ts`, `hooks-host-core.ts` and
-  `hooks-gateway-proxy.ts`, which are not this lane's files. Until then a tab on the default
-  gateway reads the `none` route with `gateway-no-reply`: its decision is typed at the idle
-  prompt, never dropped, and the reason is in the record.
+- NEEDS A RE-SCOPE (review MAJOR 1): the gateway reply route is not reachable in any production
+  setup today. The reply is wired only to an in-process `HooksGateway` set through `setGateway`,
+  and production never sets one: with hooks on, the gateway set is the proxy to the gateway's own
+  utility process (`ServiceSupervisor`, hooks-host-core), which carries no reply source across;
+  the in-process gateway of its fail-open is the proxy's own and is never passed to
+  `setGateway`; with hooks off, the in-process gateway never listens. So every tab not on the
+  holder's route reads `none` (`gateway-no-reply` or `gateway-off`): its decision is typed at
+  the idle prompt, never dropped, with the reason in the record. Making the route real needs
+  `service-transport.ts`, `hooks-host-core.ts` and `hooks-gateway-proxy.ts`, none of them this
+  lane's. The builder's earlier note here ("wired to the fail-open fallback") was wrong.
+- NOT BUILT (review MAJOR 2): the app-machine check rows of `tests/e2e/remote-app-machine.spec.ts`
+  for the inbox. Owners: the holder rows (a decision put, handed at a Stop, taken back) run as
+  the live legs of `tests/live/remote-inbox.live.ts` on the integration branch once L13.3's
+  helper is in; the gateway row waits for the re-scope above; the SSH row needs the canvas pane
+  and a fake CLI ready prompt in that spec, a file this lane was not given.
+- For lane L7 (renderer): `UNDELIVERED_WORDS` still says the agent did not get a `busy-timeout`
+  line; with D9 it is still held and typed later. Drive the notice from
+  `onDecisionInboxChanged` / `listDecisions` (an item typed after it was told late shows as
+  delivered). Pass `DecisionRef` from `canvas:agentMarker` into `deliverCanvasMarker`. Give ended
+  items (reasons `session-gone`, `app-restarted`) Send again and Copy. New reason words to show:
+  `queue-full`, `holder-unconfirmed`, `holder-put-failed`.
+- For lane L12 (integration): this lane's `src/main/index.ts` lines sit outside the window the
+  scope gave it (near 1085-1098): the record's import with the others at the top, and the boot
+  block that starts the record and wires the gateway's reply (about 1088-1155). Keep them in the
+  merge.
 - The canvas notice's words for `busy-timeout` (the renderer's undelivered-line table,
   `UNDELIVERED_WORDS`) still say the agent did not get the line; with D9 the line is still held
   and typed later. The renderer is not this lane's.
@@ -77,13 +128,22 @@ This lane is the app side (plan section 3.4); the helper side is lane L13.
 What this lane gives the attack surface, for that pass to attack:
 
 - A8, the helper protocol on the app side: the inbox frames are sent only on a connection that
-  acked `inbox`, which the app asks for only for a provider whose CLI reads a hook's reply; the
+  acked `inbox` and is the one attached to the terminal (the holder refuses any other
+  `not-connected`; the app attaches a connection to the record only once its `term.attach` is
+  answered), which the app asks for only for a provider whose CLI reads a hook's reply; the
   key, the line (400 code points, no control character) and the take's 32 keys are checked
   before anything is sent; `inbox.state` and `inbox.took` are read strictly (fields, states, the
   three-offer cap, 32 items, one entry per key asked); the pump's list is read only on such a
   connection. Cases to attack: a take that pulls a decision away just before its Stop, a reply
-  reaching a subagent's hook, replay after an attach, a handed key made held again.
-- A9, the gateway's reply: built only after the per-session token check, keyed by the
+  reaching a subagent's hook, replay after an attach, a handed key made held again, a second
+  connection to the same holder reaching the inbox, an adopted attach that is not the same
+  conversation.
+- The teardown invariant (a decision is never written into another conversation) is kept with
+  ENDED items; the plan's SessionStart re-hand was reversed in fix round 1. Cases to attack: an
+  ended item reaching the typing without the user's Send again (a holder list, a load, a
+  re-filing, an adopted attach after a Restart), and the saved record edited by hand.
+- A9, the gateway's reply (not reachable in production today: the open point above; attack it
+  once the re-scope wires it): built only after the per-session token check, keyed by the
   authenticated session, only for the main agent's Stop or prompt, and marked handed only on a
   response that finished writing on an open socket. Cases to attack: the same instruction path
   for a local tab not on the helper and for a held tab whose hooks stayed on the gateway; text
