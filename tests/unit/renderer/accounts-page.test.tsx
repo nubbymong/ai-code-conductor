@@ -286,6 +286,22 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add-sign-in'))
     expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }))
   })
+
+  it('another provider re-suggests the name only while the field still holds the last suggestion; a typed name stays', async () => {
+    await draw({ ...emptySeed(), initialOpen: null })
+    await click(one('accounts-add'))
+    const name = () => one('accounts-add-name') as HTMLInputElement
+    await click(one('accounts-add-provider-claude'))
+    const first = name().value
+    expect(first).toMatch(/^Claude Code/)
+    await click(one('accounts-add-provider-codex'))
+    expect(name().value).not.toBe(first)
+    const second = name().value
+    await type(name(), 'Lab spare')
+    await click(one('accounts-add-provider-claude'))
+    expect(name().value).toBe('Lab spare')
+    expect(second).not.toBe('Lab spare')
+  })
 })
 
 describe('the saved view editor (#534 point 3)', () => {

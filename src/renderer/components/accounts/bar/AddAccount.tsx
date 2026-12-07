@@ -48,8 +48,15 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
   const [error, setError] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
 
-  // Another provider: its own default, selected so typing replaces it.
-  useEffect(() => { setName(suggested) }, [suggested])
+  // Another provider (or another account named meanwhile): its own default,
+  // selected so typing replaces it, but only while the field still holds the
+  // last suggestion (or nothing); a name typed in it stays.
+  const lastSuggested = useRef(suggested)
+  useEffect(() => {
+    const was = lastSuggested.current
+    lastSuggested.current = suggested
+    setName((cur) => (cur.trim() === '' || cur === was ? suggested : cur))
+  }, [suggested])
   useLayoutEffect(() => { nameRef.current?.focus(); nameRef.current?.select() }, [providerId])
   // The head shows the colour picked, before the bar is painted.
   useLayoutEffect(() => { onAccent(colourKey) }, [colourKey, onAccent])
