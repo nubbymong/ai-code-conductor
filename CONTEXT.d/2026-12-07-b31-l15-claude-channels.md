@@ -151,6 +151,41 @@ Not this lane's files; they need a line for beta.31 or they will say the opposit
 - src/renderer/changelog.ts and CHANGELOG.md: the beta.31 entry (the cut writes it).
 - The guided tour and Feature Guide cards: none names extra arguments, so nothing to change.
 
+### Lane L15s: the release sweep done (same day, on top of 086ba11ee)
+
+Text and data only; no behaviour changed. Three of the sweep items above are done:
+- A (5076634cb). app-knowledge.ts:29, the Sessions section, after the comma sentence: a word
+  that starts with an address is taken in one place, right after either channel option; what a
+  channel is (an MCP server that can push messages into the conversation, so messages can arrive
+  that nobody typed; load only channels you trust); its two shapes, several by spaces or one
+  after an = sign; --channels for the approved list (Anthropic's or the organisation's),
+  the development option for others, with Claude Code's own warning at start that waits for go
+  on or exit; Claude Code's startup notice; the exact spelling, every other --dangerously option
+  still refused; a refused argument says what the option does and names the app's control.
+  Read against code.claude.com/docs/en/channels and /channels-reference on 2026-12-07 ("the
+  development flag bypasses the allowlist for specific entries after a confirmation prompt";
+  the "Development channels warning" offers "I am using this for local development" or "Exit";
+  "If you pass something that isn't on the effective allowlist, Claude Code starts normally but
+  the channel doesn't register, and the startup notice tells you why"). The other sentences on
+  extra arguments (the other assistant's rule, the known issue at :469) still hold under the new
+  rule.
+- B (c24af9e6b). tips-library.ts:1923, tip.claude-channels: the Claude Code mark (listed in
+  tips-provider-mark.test.tsx), no platforms (every system), one body for all.
+- C (948f6ced8). pty-handlers.ts:497, the pty:spawn schema's message: says the session dialog
+  gives each option's own reason, and where a channel is taken. The refine is unchanged.
+- D (8328a58af). Pins: app-knowledge.test.ts:3774 (the sentences and their order; every example
+  the section or the tip gives is taken by the rule, and what they say is refused is; each
+  control named is named by a refusal; the tip's mark, platforms and words) and
+  extra-args-guard.test.ts:144 (the message for five channel attempts). Eight mutants, each
+  restored after its run, turned their pins red: the section's text removed, its example made a
+  refused one, a control renamed, the tip's example made a refused one, the tip limited to
+  Windows, its mark removed, its warning sentence removed, the schema message's old words.
+ADR-009 note for #320: pty-handlers.ts is on the IPC path; this lane changed only the words of
+one refine message there, so no attack surface moved. One item for the pre-stable round: the text
+now promises Claude Code's own development-channel warning at start; confirm it appears on
+every launch path the app has (local, SSH, inside tmux, a Windows host, the session helper).
+No CI run: text and data only; the changelog is the cut's.
+
 ### Not in this lane
 
 A mark on the tab for a session with a channel loaded (a screen change, owner-approved design
