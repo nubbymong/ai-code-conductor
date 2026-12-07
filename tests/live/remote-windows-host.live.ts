@@ -111,7 +111,12 @@
  * of it not recognized, its path-not-found line), with the line before lane
  * L19 read as the control (`<row>-sh-probe-before`, which names a word of the
  * probe's text there), and the PowerShell row that PowerShell named /bin/sh
- * and nothing else.
+ * and nothing else. Its review adds, on windows-x64, a Git Bash row: Git Bash as the
+ * ssh shell is a POSIX shell behind Windows OpenSSH, and the probe's text on
+ * standard input, sent by this machine's own ssh.exe, reaches its /bin/sh -s,
+ * which reads it to its closing brace and answers (not timed out): the one
+ * reading of ssh.exe's end of the probe's standard input that a POSIX shell
+ * reads here (the Linux and Mac legs use their own runner's ssh client).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -122,7 +127,7 @@ import * as path from 'path'
 import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { newNonce, nodeSshRunner, readScriptResult, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
 import { scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
@@ -476,9 +481,9 @@ async function removeOn(r: Round): Promise<void> {
  * windowsHost) to answer as this machine does; run 47769726818 showed only that under cmd.exe it
  * ended with 255 and none of the lines sshFailure names. The sh probe writes nothing.
  */
-async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
+async function shProbeReading(name: string, a: Account, nonce: string = newNonce()): Promise<ExecResult> {
   useKey(a)
-  const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [newNonce(), newNonce(), newNonce()], { firstConnection: true })
+  const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [nonce, newNonce(), newNonce()], { firstConnection: true })
   // Lane L19: what it printed, and each word a shell there said it did not recognize.
   const reading = { code: r.code, stdoutBytes: Buffer.byteLength(r.stdout), stdout: r.stdout.slice(0, 300), stderr: r.stderr.slice(0, 600), notRecognized: notRecognized(`${r.stdout}${r.stderr}`), timedOut: r.timedOut, unexplained: sshEndUnexplained(r), sshFailure: sshFailure(r) }
   note(`${name}-sh-probe`, reading)
@@ -1514,6 +1519,27 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it('under Windows PowerShell: the first question is for a Linux machine or a Mac, the machine is found to be Windows with nothing installed, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-powershell', 'powershell')
         }, 420_000)
+        // Lane L19 (review of it): a POSIX shell behind Windows OpenSSH, Git Bash as the DefaultShell
+        // (a user can set it; the rounds above run it too). sshd runs `bash.exe -c "/bin/sh -s <values>"`,
+        // and the probe's text, written to this machine's own ssh.exe's standard input, is read by that
+        // /bin/sh to its closing brace and answered: an end line for this nonce (ok, or a refusal of its
+        // own checks, as Git's home folder may give), exit 0, and not timed out. It is ssh.exe's end of
+        // the probe's standard input (the text written, the input ended) seen by a shell that reads it;
+        // before this row only cmd.exe and PowerShell, which read none of it, saw it on this leg.
+        if (LEG.id === 'windows-x64') {
+          it('under Git Bash (a POSIX shell behind Windows OpenSSH): the probe\'s text on standard input, sent by this machine\'s own ssh.exe, reaches /bin/sh -s, which reads it to its end and answers; nothing timed out and no word not recognized', async () => {
+            setDefaultShell(SHELLS['git-bash'].path)
+            const nonce = newNonce()
+            const sh = await shProbeReading('dialog-git-bash', account('standard'), nonce)
+            expect(sh.timedOut, sh.stderr).toBe(false)
+            expect(sshFailure(sh), sh.stderr).toBeNull()
+            expect(notRecognized(`${sh.stdout}${sh.stderr}`), sh.stderr).toEqual([])
+            const res = readScriptResult(sh.stdout, nonce)
+            expect(res, `${sh.stdout.slice(0, 300)} | ${sh.stderr.slice(0, 300)}`).not.toBeNull()
+            expect(sh.code, sh.stderr).toBe(0)
+          }, 180_000)
+        }
+
         // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
         // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
         // machines.ts read that as ssh not reaching the machine: Add said "<host> could not be
