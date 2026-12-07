@@ -404,10 +404,13 @@ describe('the agent marker leaves through the queue', () => {
     // a marker whose session does not own the named canvas, and it can only ask
     // that question if the payload names one. Mutation to prove this can fail:
     // drop `canvasId` from the deliverAgentMarker call in CanvasNotesPanel.
+    // 2.1.3-beta.31 (planning #536): the line names its version and its
+    // canvas, and the decision rides along for the app's record.
     expect(agentMarker).toHaveBeenCalledWith({
       sessionId: SID,
       canvasId: CID,
-      line: 'Approved v3 on the canvas · canvas_version_verdict recorded',
+      line: `Approved v3 · canvas ${CID}`,
+      ref: { versionId: 'v3', verdict: 'approved' },
     })
     // No CR: what travels is a LINE. Main appends the submit key, so the queue
     // holds messages rather than keystrokes.
@@ -435,7 +438,7 @@ describe('the agent marker leaves through the queue', () => {
         await new Promise((r) => setTimeout(r, 0))
       })
       expect(reviewSubmit).toHaveBeenCalledTimes(1)
-      expect(agentMarker).toHaveBeenCalledWith({ sessionId: SID, canvasId: CID, line: 'Review #1 — 1 note · canvas_review R1' })
+      expect(agentMarker).toHaveBeenCalledWith({ sessionId: SID, canvasId: CID, line: `Review R1 · 1 note · canvas ${CID}`, ref: { reviewId: 'R1' } })
     } finally {
       delete api.canvas.agentMarker
     }

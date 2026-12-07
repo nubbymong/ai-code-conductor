@@ -84,3 +84,4 @@ describe('a marker\'s probe and type on a screen that does not read ready and em
     expect(typeAtClaudePrompt('s1', '/compact\r', deps())).toEqual({ typed: false, reason: CLAUDE_NOT_AT_PROMPT })
   })
 })
+

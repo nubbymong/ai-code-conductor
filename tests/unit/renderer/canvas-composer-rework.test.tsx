@@ -271,10 +271,13 @@ describe('the decision says what the user is deciding on (W11)', () => {
 
   // [host] P4.11 (PR 4 VM checkpoint O3): the line the agent reads says "1 note",
   // not "1 notes"; its shape is otherwise the one the canvas skills describe.
-  it('the review marker line counts its notes in the right number', () => {
-    expect(reviewMarkerLine('R1', 1)).toBe('Review #1 — 1 note · canvas_review R1')
-    expect(reviewMarkerLine('R3', 5)).toBe('Review #3 — 5 notes · canvas_review R3')
-    expect(reviewMarkerLine('R12', 0)).toBe('Review #12 — 0 notes · canvas_review R12')
+  // 2.1.3-beta.31 (planning #536): it names its canvas too, so the agent asks
+  // for that canvas's review (review ids repeat across canvases).
+  it('the review marker line counts its notes in the right number, and names its review and canvas', () => {
+    const C = '0123456789abcdef01234567'
+    expect(reviewMarkerLine('R1', 1, C)).toBe(`Review R1 · 1 note · canvas ${C}`)
+    expect(reviewMarkerLine('R3', 5, C)).toBe(`Review R3 · 5 notes · canvas ${C}`)
+    expect(reviewMarkerLine('R12', 0, C)).toBe(`Review R12 · 0 notes · canvas ${C}`)
   })
 
   it('predicts the next version from the canvas`s own monotonic ids', () => {

@@ -585,7 +585,7 @@ export interface ElectronAPI {
      *  approve auto-completes when nothing else is owed. */
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) => Promise<CanvasState | { error: string }>
     /** #580: the chat line that tells the agent a verdict/review was filed. Queued while the agent's turn is open. */
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
     /** WP2 PR 4 (P4.1): a queued marker the submit primitive could not deliver,
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
@@ -1360,7 +1360,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_REVIEW_SUBMIT, args),
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) =>
       ipcRenderer.invoke(IPC.CANVAS_VERSION_VERDICT, args),
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, cb),
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => onChannel(IPC.CANVAS_CLAUDE_MARKER_ASK, cb),
     answerClaudeMarker: (answer: ClaudeMarkerAnswer) => ipcRenderer.send(IPC.CANVAS_CLAUDE_MARKER_ANSWER, answer),

@@ -44,7 +44,7 @@ import {
 import { setCanvasFrameNavigatedSink } from '../canvas/ccc-ux-protocol'
 import { deliverCanvasMarker } from '../canvas/canvas-marker-delivery'
 import { resolveClaudeMarkerAnswer, setClaudeMarkerSender } from '../canvas/claude-marker-typing'
-import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE } from '../../shared/canvas-marker-line'
+import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE, markerRefOf } from '../../shared/canvas-marker-line'
 import {
   MAX_SKETCH_PNG_BYTES,
   clearComposerDraft,
@@ -701,6 +701,15 @@ const agentMarkerSchema = z
       .max(CANVAS_MARKER_MAX_LINE)
       .transform((s) => s.replace(MARKER_CONTROL_CHARS_RE, ' ').trim())
       .refine((s) => s.length > 0, { message: 'marker line is empty' }),
+    // 2.1.3-beta.31 (planning #536, lane L7): the decision the line tells,
+    // from the canvas's own fields, so the app's decision record keys it by
+    // its canvas and review (or version) and not by the line's words.
+    ref: z
+      .union([
+        z.object({ reviewId: z.string().regex(/^R[0-9]{1,9}$/) }).strict(),
+        z.object({ versionId: z.string().regex(/^v[0-9]{1,9}$/), verdict: z.literal('approved') }).strict(),
+      ])
+      .optional(),
   })
   .strict()
 
@@ -1107,13 +1116,20 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
    */
   ipcMain.handle(IPC.CANVAS_AGENT_MARKER, async (e, args: unknown) => {
     if (!trusted(e)) return refused('agent marker', { delivery: 'refused' as const, reason: 'not-app-window' })
-    const { sessionId, canvasId, line } = agentMarkerSchema.parse(args)
+    const { sessionId, canvasId, line, ref } = agentMarkerSchema.parse(args)
     const allowed = canvasArtifactMutationAllowed(sessionId, canvasId)
     if (!allowed.ok) return { delivery: 'refused' as const, reason: allowed.reason }
+    // 2.1.3-beta.31 (planning #536): a line that names a canvas names the one
+    // this marker is filed on, which its session owns (checked above): never
+    // a claim about another canvas. Its review or version is the record's key
+    // when the renderer named none.
+    const named = markerRefOf(line)
+    if (named && named.canvasId !== canvasId) return { delivery: 'refused' as const, reason: 'canvas-mismatch' }
+    const decision = ref ?? (named ? (named.reviewId ? { reviewId: named.reviewId } : { versionId: named.versionId, verdict: named.verdict }) : undefined)
     // WP2 PR 4, P4.1: the canvas rides along, so a Codex session's marker the
     // submit primitive could not deliver can be shown on the review it
     // belongs to (canvas-marker-delivery.ts).
-    return { delivery: deliverCanvasMarker(sessionId, line, canvasId) }
+    return { delivery: decision ? deliverCanvasMarker(sessionId, line, canvasId, decision) : deliverCanvasMarker(sessionId, line, canvasId) }
   })
 
   ipcMain.handle(IPC.CANVAS_VERSION_REOPEN, async (e, args: unknown) => {
