@@ -31,6 +31,7 @@ beforeEach(() => {
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
   USER_BACKSLASH_REFUSED, USER_DOLLAR_REFUSED, USER_NAME_REFUSED, USER_MAX, USER_SSH_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
+  SSH_NOT_CONNECTED, sshConnectionLine, sshEndUnexplained,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
@@ -242,6 +243,64 @@ describe('ssh exec: what a host prints', () => {
     expect(sshFailure({ code: 255, stderr: 'Permission denied (publickey).', timedOut: false })).toMatch(/key sign-in/)
     expect(sshFailure({ code: 255, stderr: 'Host key verification failed.', timedOut: false })).toMatch(/host key/)
     expect(sshFailure({ code: 3, stderr: '', timedOut: false })).toBeNull()
+  })
+
+  // 2.1.3-beta.31 (lane L18): Windows' cmd.exe, as a machine's ssh shell, ends the sh probe's command
+  // with ssh exit 255 after ssh connected (run 47769726818), which sshFailure words as no connection.
+  it('an unexplained 255: ssh ended with 255 by itself and said none of the reasons sshFailure names', () => {
+    for (const stderr of ['', "'/bin/sh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n", 'kex_exchange_identification: read: Connection reset by peer\r\n']) {
+      expect(sshEndUnexplained({ code: 255, stderr, timedOut: false }), stderr).toBe(true)
+      expect(sshFailure({ code: 255, stderr, timedOut: false }), stderr).toBe(SSH_NOT_CONNECTED)
+    }
+    expect(SSH_NOT_CONNECTED).toBe('ssh could not connect to it')
+    // A reason sshFailure names is not unexplained.
+    for (const stderr of ['Permission denied (publickey).', 'Host key verification failed.', 'ssh: Could not resolve hostname x: No such host is known.', 'ssh: connect to host x port 22: Connection refused', 'ssh: connect to host x port 22: Connection timed out']) {
+      expect(sshEndUnexplained({ code: 255, stderr, timedOut: false }), stderr).toBe(false)
+    }
+    // Nor an ssh that ran out of time, was never started, or whose question was cancelled; nor any other exit.
+    expect(sshEndUnexplained({ code: 255, stderr: '', timedOut: true })).toBe(false)
+    expect(sshEndUnexplained({ code: null, stderr: '', timedOut: false, notStarted: true })).toBe(false)
+    expect(sshEndUnexplained({ code: 255, stderr: '', timedOut: false, signInCancelled: true })).toBe(false)
+    for (const code of [0, 1, 127, 254, 4294967295, null]) expect(sshEndUnexplained({ code, stderr: '', timedOut: false }), String(code)).toBe(false)
+  })
+
+  it('ssh\'s own lines for a connection it could not make or keep, as OpenSSH prints them; a shell\'s words and nothing are not', () => {
+    const lines = [
+      'ssh: connect to host render.lan port 22: Connection refused',
+      'kex_exchange_identification: read: Connection reset by peer',
+      'kex_exchange_identification: Connection closed by remote host',
+      'ssh_exchange_identification: Connection closed by remote host',
+      'Connection closed by 10.0.0.5 port 22',
+      'Connection reset by 10.0.0.5 port 22',
+      'Connection timed out during banner exchange',
+      'banner exchange: Connection to 10.0.0.5 port 22: invalid format',
+      'Connection to render.lan closed by remote host.',
+      'Connection to 10.0.0.5 timed out while waiting to read',
+      'ssh_dispatch_run_fatal: Connection to 10.0.0.5 port 22: message authentication code incorrect',
+      'Unable to negotiate with 10.0.0.5 port 22: no matching host key type found. Their offer: ssh-rsa',
+      'Received disconnect from 10.0.0.5 port 22:2: Too many authentication failures',
+      'Disconnected from 10.0.0.5 port 22',
+      'Timeout, server render.lan not responding.',
+      'client_loop: send disconnect: Broken pipe',
+      'Bad owner or permissions on C:\\Users\\dev/.ssh/config',
+      'C:\\Users\\dev/.ssh/config: line 3: Bad configuration option: nosuchoption',
+      'C:\\Users\\dev/.ssh/config: terminating, 1 bad configuration options',
+    ]
+    for (const line of lines) {
+      expect(sshConnectionLine(`${line}\r\n`), line).toBe(true)
+      // Anywhere in standard error, after a line of the machine's own.
+      expect(sshConnectionLine(`Welcome to render.lan\r\n${line}\r\n`), line).toBe(true)
+    }
+    const others = [
+      '',
+      "'/bin/sh' is not recognized as an internal or external command,\r\noperable program or batch file.",
+      "/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.",
+      'sh: 1: powershell.exe: not found',
+      'The syntax of the command is incorrect.',
+      `AICC-EXIT ${N} 1`,
+      'Warning: Permanently added \'render.lan\' (ED25519) to the list of known hosts.',
+    ]
+    for (const text of others) expect(sshConnectionLine(text), text).toBe(false)
   })
 })
 
