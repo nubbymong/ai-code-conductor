@@ -27,7 +27,6 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
-import { USAGE_SORT_LABEL } from '../../../src/renderer/utils/accountUsageGrid'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -101,7 +100,9 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
     expect(cards).toContain('Go to tab')
     expect(cards).toContain('This computer\'s card no longer lists your accounts')
     expect(line('The Accounts page has a Resets column.')).toContain('rounded up, so it never reads sooner than the reset')
-    expect(line('The Accounts page sorts by Resets soonest too')).toContain(USAGE_SORT_LABEL.reset)
+    // The released line, as shipped: the Sort control it names went with the
+    // 2.1.3-beta.31 dashboard (#534), so it is held to its own words only.
+    expect(line('The Accounts page sorts by Resets soonest too')).toContain('Resets soonest')
     expect(line('A per-model weekly limit at 90% or more is named over the bar')).toContain('Opus 92% used')
   })
 

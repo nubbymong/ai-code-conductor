@@ -5,7 +5,7 @@
 // item 7): a web session's end is never coloured.
 import { describe, it, expect } from 'vitest'
 import {
-  claudeSignInCell, claudeWebCell, claudeWebState, codexSignInCell, codexWebCell, codexWebState, endDate, fullDate, leftoversLine,
+  claudeSignInCell, claudeWebCell, claudeWebState, codexSignInCell, codexWebCell, codexWebState, endDate, leftoversLine,
   ledgerItems, nameOfProfile, otherMachinesLine, PROFILES_PROVIDER, shortDate, signInDateLine, signInNowLine,
 } from '../../../src/renderer/components/accounts/ledger'
 import type { AccountsPageData } from '../../../src/renderer/components/accounts/model'
@@ -104,7 +104,6 @@ describe('one date grammar', () => {
     expect(near).toMatch(part(on(DEC, 22), 'month'))
     expect(near).not.toMatch(part(on(DEC, 22), 'year'))
     expect(shortDate(on(DEC, 22, 9, 0, 2027), NOW)).toMatch(part(on(DEC, 22, 9, 0, 2027), 'year'))
-    expect(fullDate(on(DEC, 2))).toMatch(part(on(DEC, 2), 'year'))
   })
 
   it('the open line says the same end as a sentence, in the same tone the cell has', () => {
