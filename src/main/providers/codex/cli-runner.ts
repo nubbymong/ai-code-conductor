@@ -1093,7 +1093,8 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
  *  - the records list it with the start time it has now; or
  *  - its parent is the root and it started inside the root's lifetime
  *    (`window`: the root cannot have handed its pid on before it exited)
- *    and, when a process holds the root's pid now, before that process did;
+ *    and, when a process other than the root (by the start time the records
+ *    hold for it) holds the root's pid now, before that process did;
  *  - or its parent is a recorded member that is running now with the start
  *    time recorded (and it started no earlier), or it started while a read
  *    saw that member running (whoever holds the member's pid now).
@@ -1121,10 +1122,14 @@ export function codexLeftoverPids(
   const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && Number.isSafeInteger(e.ppid) && e.pid > 0 && e.pid !== e.ppid && typeof e.created === 'number' && Number.isFinite(e.created))
   const byPid = new Map<number, CodexProcessEntry>()
   for (const e of rows) if (!byPid.has(e.pid)) byPid.set(e.pid, e)
-  // Whatever holds the root's pid now: another process, or the root's own
-  // row as it goes. Either way it is never named, and only a row started
-  // before it can be the root's child.
-  const rootPidHolder = byPid.get(rootPid)
+  // No row at the root's pid is ever named. The root's own row as it goes
+  // (the start time the records hold for it) is set aside here; any other
+  // row there is a process that took the pid after the root exited, and
+  // only a row started before it can be the root's child. With the root's
+  // own row unrecorded, it counts as such a process: the rule is then off
+  // (a leftover missed, never a stranger named).
+  let heldSince = Infinity
+  for (const e of rows) if (e.pid === rootPid && !members.has(memberKey(e.pid, e.created!))) heldSince = Math.min(heldSince, e.created!)
   const unix = (created: number) => created - FILETIME_UNIX_OFFSET_MS
   const recordedPids = new Set([...members.values()].map((m) => m.pid))
   const own = (e: CodexProcessEntry): boolean => {
@@ -1132,7 +1137,7 @@ export function codexLeftoverPids(
     if (members.has(memberKey(e.pid, e.created!))) return true
     if (recordedPids.has(e.pid)) return false
     const t = unix(e.created!)
-    if (e.ppid === rootPid) return t >= window.since && t <= window.until && (!rootPidHolder || e.created! < rootPidHolder.created!)
+    if (e.ppid === rootPid) return t >= window.since && t <= window.until && e.created! < heldSince
     for (const m of members.values()) {
       if (m.pid !== e.ppid || e.created! < m.created) continue
       const holder = byPid.get(m.pid)

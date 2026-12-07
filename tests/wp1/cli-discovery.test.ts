@@ -2057,6 +2057,25 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(1000, [child, atRootPid], new Map(), { since: T0, until: T0 + 5_000 })).toEqual([900])
   })
 
+  // L17 (review round 1, NIT): the root's own row may still be listed as it
+  // goes. It is set aside by the start time the records hold for it, as the
+  // quit's step did, so it does not switch the root-parent rule off; a row
+  // there that the records do not hold may be a later holder of the pid, and
+  // bounds the rule -- the earliest such row, wherever it is listed.
+  it("L17: the root's own row, still listed, is set aside by its recorded start time: its children stay named; a row there the records do not hold bounds them", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 5_000 }
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const kid: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 2_000) }
+    expect(codexLeftoverPids(1000, [rootRow, kid], members, w)).toEqual([900])
+    // No records: the same row may be a later holder, so the rule is off.
+    expect(codexLeftoverPids(1000, [rootRow, kid], new Map(), w)).toEqual([])
+    // The recorded root and a later holder both listed: the holder bounds it.
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 1_900) }
+    expect(codexLeftoverPids(1000, [rootRow, holder, kid], members, w)).toEqual([])
+    expect(codexLeftoverPids(1000, [holder, rootRow, kid], members, w)).toEqual([])
+  })
+
   it('the records: the root only when its row is its own; below it by start time; a pid another process holds now never', () => {
     // A root row started after the read began is a later holder of its pid.
     expect(records([{ pid: 1000, ppid: 1, name: 'x.exe', created: at(T0 + 5_000) }], T0 + 1_000).size).toBe(0)
