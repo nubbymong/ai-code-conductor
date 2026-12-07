@@ -103,6 +103,13 @@ vi.mock('../../../src/main/canvas/ccc-ux-protocol', () => ({
 vi.mock('../../../src/main/canvas/canvas-marker-delivery', () => ({
   deliverCanvasMarker: h.rec('deliverCanvasMarker', () => 'sent'),
 }))
+// 2.1.3-beta.31 (planning #536, RC2): the notice's list, Send again and
+// Dismiss after Copy.
+vi.mock('../../../src/main/canvas/decision-notices', () => ({
+  decisionNoticesFor: h.rec('decisionNoticesFor', () => []),
+  sendDecisionNoticeAgain: h.rec('sendDecisionNoticeAgain', () => true),
+  dismissDecisionNotice: h.rec('dismissDecisionNotice', () => true),
+}))
 vi.mock('../../../src/main/canvas/canvas-review-store', () => ({
   MAX_SKETCH_PNG_BYTES: 4 * 1024 * 1024,
   clearComposerDraft: h.rec('clearComposerDraft', () => ({})),
@@ -237,6 +244,9 @@ const ROWS: Record<string, Row> = {
   [IPC.CANVAS_SET_PACK_NAME]: { args: { sessionId: SID, canvasId: CID, versionId: 'v1', name: 'Checkout pack' }, refused: null },
   [IPC.CANVAS_SNAPSHOT_RESULT]: { args: { requestId: REQUEST_ID, ok: false, error: 'frame gone' }, refused: undefined },
   [IPC.CANVAS_CLAUDE_MARKER_ANSWER]: { args: { requestId: REQUEST_ID, ok: true }, refused: undefined },
+  [IPC.CANVAS_DECISION_NOTICES]: { args: { sessionId: SID }, refused: [] },
+  [IPC.CANVAS_DECISION_SEND_AGAIN]: { args: { sessionId: SID, key: `${CID}:R1` }, refused: { sent: false } },
+  [IPC.CANVAS_DECISION_DISMISS]: { args: { sessionId: SID, key: `${CID}:R1` }, refused: { dismissed: false } },
 }
 const CHANNELS = Object.keys(ROWS)
 

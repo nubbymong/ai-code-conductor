@@ -1,0 +1,234 @@
+// @vitest-environment jsdom
+//
+// 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the visible
+// failure on the session's tab and on the Agent Canvas front page, and
+// Resume's warning. A decision main's record lists as not reached is shown
+// with the line and why, Send again (an ENDED one too) and Copy; Dismiss is
+// offered only once the line is copied, and asks main to remove it. The tab
+// wears a mark while any is listed. Resume, while this tab has a canvas in
+// flight or a decision not reached, warns once that the conversation here
+// does not know the picked canvas's plan, and runs only on "Resume anyway".
+// Mutants this must catch: Send again missing for an ENDED decision; Dismiss
+// offered before Copy, or not calling main's remove; the front page without
+// the notice; the tab without the mark; Resume running at once with a canvas
+// in flight.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { useCanvasStore } from '../../../src/renderer/stores/canvasStore'
+import { useCanvasReviewStore } from '../../../src/renderer/stores/canvasReviewStore'
+import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsStore'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } from '../../../src/renderer/stores/canvasDecisionNoticeStore'
+import type { CanvasLibraryRow, ResumableRow } from '../../../src/shared/canvas'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+vi.mock('../../../src/renderer/components/ExcalidrawPane', () => ({ default: () => <div data-testid="sketchpad" /> }))
+vi.mock('../../../src/renderer/components/CanvasExplainedPage', () => ({ default: () => <div data-testid="explained-page" /> }))
+vi.mock('../../../src/renderer/components/CanvasLibrary', () => ({ CanvasLibrary: () => <div data-testid="library" /> }))
+// The tab bar's own collaborators, as its rename test mocks them.
+vi.mock('../../../src/renderer/components/TerminalView', () => ({ killSessionPty: vi.fn() }))
+vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
+
+const { default: CanvasEmptyState } = await import('../../../src/renderer/components/CanvasEmptyState')
+const { CanvasDecisionTabMark } = await import('../../../src/renderer/components/CanvasDecisionNotices')
+const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
+
+const SID = 'session-1'
+const CANVAS = '0123456789abcdef01234567'
+const LINE = `Approved v3 · canvas ${CANVAS}`
+const KEY = `${CANVAS}:v3:approved`
+
+const noticesMock = vi.fn(async (_a: { sessionId: string }) => [] as unknown)
+const sendAgainMock = vi.fn(async (_a: { sessionId: string; key: string }) => ({ sent: true }))
+const dismissDecisionMock = vi.fn(async (_a: { sessionId: string; key: string }) => ({ dismissed: true }))
+let pushed: ((e: { sessionId: string }) => void) | null = null
+const libraryListMock = vi.fn(async () => ({ rows: [] as CanvasLibraryRow[], truncated: false }))
+const listResumablesMock = vi.fn(async () => [] as ResumableRow[])
+const resumeMock = vi.fn(async () => ({ ok: true }) as { ok: boolean; reason?: string })
+const writeText = vi.fn(async (_t: string) => {})
+
+;(globalThis as any).window.electronAPI = {
+  ...((globalThis as any).window?.electronAPI ?? {}),
+  canvas: {
+    libraryList: libraryListMock,
+    listResumables: listResumablesMock,
+    resume: resumeMock,
+    dismiss: vi.fn(async () => ({ ok: true })),
+    reclaim: vi.fn(async () => ({ ok: true, state: null })),
+    listAll: vi.fn(async () => []),
+    getState: vi.fn(async () => null),
+    completeReopen: vi.fn(async () => ({ ok: true })),
+    decisionNotices: noticesMock,
+    decisionSendAgain: sendAgainMock,
+    decisionDismiss: dismissDecisionMock,
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => { pushed = cb; return () => {} },
+  },
+}
+Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+const ended = { key: KEY, line: LINE, reason: 'session-gone', ended: true, canvasId: CANVAS }
+
+let container: HTMLDivElement
+let root: Root
+const testid = (id: string): HTMLElement | null => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve() })
+}
+async function show(node: React.ReactElement): Promise<void> {
+  await act(async () => { root.render(node) })
+  await settle()
+}
+async function click(el: Element | null): Promise<void> {
+  expect(el, 'expected element to click').toBeTruthy()
+  await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await settle()
+}
+
+let nowSpy: ReturnType<typeof vi.spyOn> | null = null
+function passGuard(): void {
+  const later = Date.now() + 60_000
+  nowSpy?.mockRestore()
+  nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => later)
+}
+
+beforeEach(() => {
+  _resetCanvasDecisionNoticesForTest()
+  pushed = null
+  for (const m of [noticesMock, sendAgainMock, dismissDecisionMock, libraryListMock, listResumablesMock, resumeMock, writeText]) m.mockClear()
+  noticesMock.mockResolvedValue([])
+  libraryListMock.mockResolvedValue({ rows: [], truncated: false })
+  listResumablesMock.mockResolvedValue([])
+  useCanvasStore.getState().reset()
+  useCanvasReviewStore.getState().reset()
+  useCanvasTotalsStore.getState().reset()
+  useSessionStore.setState({ sessions: [] as never })
+  document.body.innerHTML = ''
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  nowSpy?.mockRestore()
+  nowSpy = null
+  act(() => root.unmount())
+})
+
+describe('the notice on the Agent Canvas front page', () => {
+  it('an ENDED decision: its line and why, with Send again and Copy, and no Dismiss before Copy', async () => {
+    noticesMock.mockResolvedValue([ended])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(noticesMock).toHaveBeenCalledWith({ sessionId: SID })
+    const text = testid('canvas-decision-notice-text')!.textContent ?? ''
+    expect(text).toContain(`The agent has not got "${LINE}": the session ended, or was restarted, before it got there.`)
+    expect(text).toContain('Send again gives it to the session running in this tab now')
+    expect(testid('canvas-decision-notice-send-again')).toBeTruthy()
+    expect(testid('canvas-decision-notice-copy')).toBeTruthy()
+    expect(testid('canvas-decision-notice-dismiss')).toBeNull()
+  })
+
+  it('Send again asks main for that decision, by its key, and says it was sent', async () => {
+    noticesMock.mockResolvedValue([ended])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-decision-notice-send-again'))
+    expect(sendAgainMock).toHaveBeenCalledWith({ sessionId: SID, key: KEY })
+    expect(testid('canvas-decision-notice-sent')).toBeTruthy()
+  })
+
+  it('Copy puts the line on the clipboard; then Dismiss asks main to remove it, and the push clears the notice', async () => {
+    noticesMock.mockResolvedValue([ended])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-decision-notice-copy'))
+    expect(writeText).toHaveBeenCalledWith(LINE)
+    await click(testid('canvas-decision-notice-dismiss'))
+    expect(dismissDecisionMock).toHaveBeenCalledWith({ sessionId: SID, key: KEY })
+    noticesMock.mockResolvedValue([])
+    await act(async () => { pushed!({ sessionId: SID }) })
+    await settle()
+    expect(testid('canvas-decision-notice')).toBeNull()
+  })
+
+  it('nothing listed: no notice', async () => {
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(testid('canvas-decision-notices')).toBeNull()
+  })
+})
+
+describe('the mark on the session\'s tab', () => {
+  it('shown while a decision is listed, with words for its tooltip; gone when none is', async () => {
+    noticesMock.mockResolvedValue([ended, { ...ended, key: `${CANVAS}:R2`, line: `Review R2 · 1 note · canvas ${CANVAS}`, reason: 'busy-timeout', ended: false }])
+    await show(<CanvasDecisionTabMark sessionId={SID} />)
+    const mark = testid('tab-canvas-decision-mark')!
+    expect(mark.getAttribute('title')).toMatch(/^2 canvas decisions have not reached the agent\./)
+    noticesMock.mockResolvedValue([])
+    await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh(SID) })
+    await settle()
+    expect(testid('tab-canvas-decision-mark')).toBeNull()
+  })
+})
+
+describe('the tab bar hosts the mark on the session\'s own tab', () => {
+  it('the session with a decision not reached wears it; its neighbour does not', async () => {
+    useSessionStore.setState({
+      sessions: [
+        { id: SID, label: 'Machines', workingDirectory: '/x', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 0, sessionType: 'local' },
+        { id: 'session-2', label: 'Docs', workingDirectory: '/y', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 0, sessionType: 'local' },
+      ] as never,
+      activeSessionId: SID,
+    } as never)
+    noticesMock.mockImplementation(async (a: { sessionId: string }) => (a.sessionId === SID ? [ended] : []))
+    await show(<TabBar activeView="sessions" openPageTabs={[]} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} />)
+    const marks = Array.from(container.querySelectorAll('[data-testid="tab-canvas-decision-mark"]'))
+    expect(marks).toHaveLength(1)
+    const tab = marks[0].closest('button')
+    expect(tab?.textContent).toContain('Machines')
+    noticesMock.mockReset()
+  })
+})
+
+describe('Resume\'s warning', () => {
+  const resRow: ResumableRow = { canvasId: 'r1', title: 'Login flow', kind: 'plan', noteCount: 0, lastRenderedAt: '2026-12-06T10:00:00Z', expectedOwnerSessionId: 'dead-session' }
+  const inFlightRow = {
+    canvasId: 'c1', anchorVersionId: 'v2', kind: 'mockup', title: 'Machines page', verdict: 'OPEN', archived: false, completed: false,
+    audit: { when: '2026-12-06T10:00:00Z' }, versionLabel: 'v2', noteCount: 1, ownedByThisSession: true, readOnly: false,
+    updatedAt: '2026-12-06T10:00:00Z', owed: 'v2 awaiting review',
+  } as CanvasLibraryRow
+
+  it('with a canvas in flight here: warns, says the conversation does not know the plan, and resumes only on Resume anyway', async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    libraryListMock.mockResolvedValue({ rows: [inFlightRow], truncated: false })
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-resume-action'))
+    expect(resumeMock).not.toHaveBeenCalled()
+    const warning = testid('canvas-resume-warning')!.textContent ?? ''
+    expect(warning).toContain('This tab still has "Machines page" in flight.')
+    expect(warning).toContain('the conversation running here does not know its plan')
+    passGuard()
+    await click(testid('canvas-resume-anyway'))
+    expect(resumeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a decision not reached counts as in flight; Cancel leaves everything as it was', async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    noticesMock.mockResolvedValue([ended])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-resume-action'))
+    expect(testid('canvas-resume-warning')!.textContent).toContain('a decision that has not reached its agent')
+    await click(testid('canvas-resume-cancel'))
+    expect(testid('canvas-resume-warning')).toBeNull()
+    expect(testid('canvas-resume-action')).toBeTruthy()
+    expect(resumeMock).not.toHaveBeenCalled()
+  })
+
+  it('nothing in flight: Resume runs at once, as before', async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-resume-action'))
+    expect(testid('canvas-resume-warning')).toBeNull()
+    expect(resumeMock).toHaveBeenCalledTimes(1)
+  })
+})

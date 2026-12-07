@@ -651,6 +651,13 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+     *  have not reached its agent (checked by parseDecisionNotices before use);
+     *  Send again; Dismiss after Copy; and the push after a change. */
+    decisionNotices: (args: { sessionId: string }) => Promise<unknown>
+    decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
+    decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void

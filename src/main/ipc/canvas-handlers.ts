@@ -43,6 +43,8 @@ import {
 } from '../canvas/canvas-evidence'
 import { setCanvasFrameNavigatedSink } from '../canvas/ccc-ux-protocol'
 import { deliverCanvasMarker } from '../canvas/canvas-marker-delivery'
+import { decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain } from '../canvas/decision-notices'
+import { onDecisionInboxChanged } from '../canvas/decision-inbox'
 import { resolveClaudeMarkerAnswer, setClaudeMarkerSender } from '../canvas/claude-marker-typing'
 import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE, markerRefOf } from '../../shared/canvas-marker-line'
 import {
@@ -333,6 +335,11 @@ const renderSourceSchema = z.discriminatedUnion('mode', [
 ])
 
 const getStateSchema = z.object({ sessionId: sessionIdSchema }).strict()
+/** 2.1.3-beta.31 (planning #536, RC2): one of the session's decisions, by the
+ *  record's key (session-helper/protocol.ts INBOX_KEY_RE). */
+const decisionNoticeSchema = z
+  .object({ sessionId: sessionIdSchema, key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/) })
+  .strict()
 
 /**
  * The tiles the user currently has open, as the renderer sees them.
@@ -1521,5 +1528,40 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.on(IPC.CANVAS_CLAUDE_MARKER_ANSWER, (e, answer: unknown) => {
     if (!trusted(e)) return refused('claude marker answer', undefined)
     resolveClaudeMarkerAnswer(answer)
+  })
+
+  // 2.1.3-beta.31 (planning #536, RC2; plan section 3.4): the visible failure.
+  // The session's decisions that have not reached its agent, read from the
+  // app's record; Send again (it types a line into a live session, after a
+  // claim, so the app window's main frame only, as every channel here); and
+  // Dismiss after Copy. Both act only on a decision the notice lists for that
+  // session (canvas/decision-notices.ts); the line typed is the record's, never
+  // the renderer's.
+  ipcMain.handle(IPC.CANVAS_DECISION_NOTICES, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision notices read', [])
+    const { sessionId } = getStateSchema.parse(args)
+    return decisionNoticesFor(sessionId)
+  })
+
+  ipcMain.handle(IPC.CANVAS_DECISION_SEND_AGAIN, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision send again', { sent: false })
+    const { sessionId, key } = decisionNoticeSchema.parse(args)
+    return { sent: sendDecisionNoticeAgain(sessionId, key) }
+  })
+
+  ipcMain.handle(IPC.CANVAS_DECISION_DISMISS, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision dismiss', { dismissed: false })
+    const { sessionId, key } = decisionNoticeSchema.parse(args)
+    return { dismissed: dismissDecisionNotice(sessionId, key) }
+  })
+
+  onDecisionInboxChanged((sessionId) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    try {
+      win.webContents.send(IPC.CANVAS_DECISION_NOTICES_CHANGED, { sessionId })
+    } catch {
+      /* window gone */
+    }
   })
 }

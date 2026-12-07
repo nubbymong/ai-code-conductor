@@ -42,6 +42,12 @@ describe('canvas IPC channels', () => {
     // at a Claude Code session's prompt, and the renderer answers.
     expect(IPC.CANVAS_CLAUDE_MARKER_ASK).toBe('canvas:claudeMarkerAsk')
     expect(IPC.CANVAS_CLAUDE_MARKER_ANSWER).toBe('canvas:claudeMarkerAnswer')
+    // 2.1.3-beta.31 (planning #536, RC2): the decisions that have not reached
+    // the agent, Send again, Dismiss after Copy, and the change push.
+    expect(IPC.CANVAS_DECISION_NOTICES).toBe('canvas:decisionNotices')
+    expect(IPC.CANVAS_DECISION_SEND_AGAIN).toBe('canvas:decisionSendAgain')
+    expect(IPC.CANVAS_DECISION_DISMISS).toBe('canvas:decisionDismiss')
+    expect(IPC.CANVAS_DECISION_NOTICES_CHANGED).toBe('canvas:decisionNoticesChanged')
   })
 
   it('no longer carries the channels the settled machine removed', () => {
