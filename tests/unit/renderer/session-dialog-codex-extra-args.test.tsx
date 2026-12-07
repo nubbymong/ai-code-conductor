@@ -178,7 +178,7 @@ describe('Claude Code\'s field is the same field', () => {
     expect(hint).toMatch(/--add-dir=docs, and an option's value after an = sign/)
     expect(hint).not.toMatch(/exactly as typed/)
     // aicc_planning #544: where a channel goes.
-    expect(hint).toMatch(/Channels are taken right after --channels or --dangerously-load-development-channels, each as server:name or plugin:name@marketplace\.$/)
+    expect(hint).toMatch(/Channels are taken right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\.$/)
   })
 
   // Fixer 10 (gate 3 quality nit 1): the label names its input, in both
