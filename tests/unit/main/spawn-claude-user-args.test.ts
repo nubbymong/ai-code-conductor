@@ -79,3 +79,42 @@ describe('the launch line places the user\'s words after the app\'s options, quo
     expect(line).toMatch(/ '--verbose' -- \S+; exit$/)
   })
 })
+
+// aicc_planning #544: a channel option and its channels reach the local launch
+// line as the user's own words: last, one word each, byte for byte. On Windows
+// each is single-quoted, and none holds a quote, so PowerShell reads nothing in
+// it; on macOS and Linux each is a bare word whose characters (letters, digits
+// and . _ : @ -, and an = after an option's name) no POSIX shell gives a
+// meaning (no space, quote, $, `, \, ;, &, |, <, >, (, ), glob, tilde, and no
+// = first). The real shells run the same lines in
+// spawn-claude-user-args-powershell.test.ts and claude-channels-shells.test.ts
+// (CI only).
+describe('a channel on the local launch line', () => {
+  const CHANNEL_WORDS = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official',
+    '--verbose --dangerously-load-development-channels=server:Agent_2.v1 -d',
+  ]
+  const routes: Array<[string, Partial<typeof base> & { resumeUuid?: string }]> = [
+    ['a fresh launch', {}],
+    ['an exact resume', { resumeUuid: UUID }],
+    ['the resume picker', { useResumePicker: true, pickerScript: 'C:\\res\\resume-picker.js' }],
+  ]
+  for (const v of CHANNEL_WORDS) {
+    const words = v.split(' ')
+    for (const [name, extra] of routes) {
+      it(`win32, ${name}: ${JSON.stringify(v)} single-quoted word by word, last`, () => {
+        const line = buildClaudeLaunchCommand({ ...base, ...extra, platform: 'win32', userArgs: v })
+        expect(line.endsWith(`${APP}${words.map((w) => ` '${w}'`).join('')}; exit`), line).toBe(true)
+        for (const w of words) expect(w).not.toMatch(/['\u2018\u2019\u201a\u201b]/)
+      })
+      it(`posix, ${name}: ${JSON.stringify(v)} as typed, last, once`, () => {
+        const line = buildClaudeLaunchCommand({ ...base, ...extra, platform: 'posix', userArgs: v })
+        expect(line.endsWith(`${APP} ${v}; exit`), line).toBe(true)
+        expect(line.split(`${APP} ${v}`), line).toHaveLength(2)
+        for (const w of words) expect(w).toMatch(/^[A-Za-z0-9._:@=-]+$/)
+      })
+    }
+  }
+})

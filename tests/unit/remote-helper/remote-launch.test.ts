@@ -35,7 +35,7 @@ import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-la
 import { colorFgBgValue, resolveHostColorScheme } from '../../../src/main/providers/host-color-scheme'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
-import { remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { LaunchSpec } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -399,5 +399,54 @@ describe('the real Claude package carries the group', () => {
     expect(l.statusKeep.length).toBeGreaterThan(0)
     expect(l.hookKeep).toContain('hook_event_name')
     expect(typeof claudeRemoteLaunch.statusLine).toBe('function')
+  })
+})
+
+// aicc_planning #544: a channel option and its channels on the session
+// helper's launch: no shell reads them on the way (argv), so each word the user
+// typed is one argument of Claude Code's, byte for byte, after the app's own.
+// On a POSIX host whose login shell is of the sh family they ride the
+// stand-in's `exec "$0" "$@"` as positional arguments, never re-read; on a
+// Windows host an .exe takes them as its argument list, and an npm shim's
+// cmd.exe line carries each in double quotes, holding no " or % to act on.
+describe('a channel on the session helper\'s launch', () => {
+  const CHANNELS = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official --verbose',
+  ]
+  const sid = remoteSessionId('tab-1')
+  for (const words of CHANNELS) {
+    const typed = words.split(' ')
+    it(`the CLI's arguments end with ${JSON.stringify(words)}, one argument each`, () => {
+      const args = claudeRemoteLaunch.launch({ reconnect: false, cwd: '/home/dev', settings: null, tools: true, extraArgs: words }, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), []).args
+      expect(args.slice(-typed.length)).toEqual(typed)
+      expect(args.indexOf('--mcp-config')).toBeLessThan(args.length - typed.length)
+    })
+    for (const m of [MACHINE, { ...MACHINE, shellIsSh: false, shell: '/usr/bin/fish' }]) {
+      it(`${m.shell} host: the launch's argv ends with ${JSON.stringify(words)}, one argument each, on a reconnect too`, () => {
+        for (const reconnect of [false, true]) {
+          const spec = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { ...SSH_TAB, reconnect }, extraArgs: words }, null, () => true, sid, 100, 30, true).spec
+          expect(spec.argv.slice(-typed.length)).toEqual(typed)
+          expect(spec.line).toBeUndefined()
+        }
+      })
+    }
+  }
+})
+
+describe('a channel on a Windows host\'s session helper launch', () => {
+  const WINDOWS: RemoteMachineRecord = {
+    ...MACHINE, host: 'win.lan', user: 'ops', label: 'Win', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops',
+    shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe',
+    path: '', lang: null, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+  } as RemoteMachineRecord
+  const typed = '--dangerously-load-development-channels server:agent-orchestration --channels=plugin:telegram@claude-plugins-official'.split(' ')
+  it('an .exe takes them as its argument list, as typed', () => {
+    expect(windowsProgramStart(WINDOWS, 'C:\\Users\\ops\\.local\\bin\\claude.exe', typed)).toEqual({ argv: ['C:\\Users\\ops\\.local\\bin\\claude.exe', ...typed] })
+  })
+  it('an npm shim\'s cmd.exe line carries each in double quotes, unchanged', () => {
+    const start = windowsProgramStart(WINDOWS, 'C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd', typed)
+    expect(start.line!.endsWith(`${typed.map((w) => ` "${w}"`).join('')}"`), start.line).toBe(true)
   })
 })

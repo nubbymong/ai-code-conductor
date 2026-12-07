@@ -49,8 +49,8 @@ afterEach(() => {
 })
 
 /** Launch Claude and answer the host setup with `tmux`; the claude line written. */
-const launchLine = (ssh: Record<string, unknown>, tmux: 'none' | 'path'): string => {
-  spawnPty(fakeWin, SID, { ssh, extraArgs: WORDS } as never)
+const launchLine = (ssh: Record<string, unknown>, tmux: 'none' | 'path', extraArgs: string = WORDS): string => {
+  spawnPty(fakeWin, SID, { ssh, extraArgs } as never)
   getSshFlow(SID)!.launchClaude()
   vi.advanceTimersByTime(300)
   feed(`setup ok ${_getSshNonceForTest(SID)} tmux=${tmux} acct=\r\n`)
@@ -90,4 +90,45 @@ describe('the bare retry after a refused tmux launch', () => {
     expect(bare).toHaveLength(1)
     expect(bare[0]).toMatch(new RegExp(`--mcp-config \\S+ --continue ${WORDS}$`))
   })
+})
+
+// aicc_planning #544: a channel option and its channels on the usual SSH path's
+// remote line, as the user typed them: last, one word each, byte for byte, on
+// a POSIX host bare and inside the tmux wrapper (whose single-quoted command
+// carries them unchanged: no channel holds a quote), and on a Windows host's
+// cmd.exe line (no channel holds a character cmd.exe reads: & | < > ^ % ! "
+// ( )). A POSIX shell reads each as one word (claude-channels-shells.test.ts).
+describe('a channel on the SSH launch line', () => {
+  const CHANNELS = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official --verbose',
+  ]
+  for (const words of CHANNELS) {
+    it(`POSIX host, bare: ${JSON.stringify(words)} last, as typed`, () => {
+      const line = launchLine({ ...SSH, detachable: false }, 'none', words)
+      expect(line.endsWith(` ${words}`), line).toBe(true)
+      expect(line).toMatch(/--mcp-config \S+ --/)
+      expect(line.indexOf(` ${words}`)).toBeGreaterThan(line.indexOf(' --mcp-config '))
+    })
+    it(`POSIX host, a reconnect: --continue first, then ${JSON.stringify(words)} last`, () => {
+      const line = launchLine({ ...SSH, detachable: false, reconnect: true }, 'none', words)
+      expect(line.endsWith(` --continue ${words}`), line).toBe(true)
+    })
+    it(`POSIX host, in the tmux wrapper: ${JSON.stringify(words)} inside its single-quoted command, unchanged`, () => {
+      const line = launchLine({ ...SSH }, 'path', words)
+      // Each new-session (attach-or-create, and create) runs one single-quoted
+      // command, and each ends with the words as typed: they hold no quote,
+      // so the wrapper's quoting changed nothing in them.
+      const creates = line.split('new-session').length - 1
+      expect(creates).toBeGreaterThan(0)
+      expect(line.split(` --mcp-config ~/.claude/mcp-${SID}.json ${words}'`).length - 1, line).toBe(creates)
+      expect(words).not.toContain("'")
+    })
+    it(`Windows host: ${JSON.stringify(words)} last on the cmd.exe line, as typed`, () => {
+      const line = launchLine({ ...SSH, remoteOs: 'windows', detachable: false }, 'none', words)
+      expect(line.endsWith(` ${words}`), line).toBe(true)
+      expect(words).not.toMatch(/[&|<>^%!"()]/)
+    })
+  }
 })
