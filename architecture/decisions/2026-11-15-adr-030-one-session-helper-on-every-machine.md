@@ -1434,10 +1434,11 @@ command line (an apostrophe, a backtick, `& ( ) { }`; a backslash or `$` from Op
 said at Add and Check before connecting (helper-protocol.md section 2; the apostrophe login is
 tracked as aicc_planning#541). Each account folder there holds a copy of the user's CLAUDE.md and
 AGENTS.md with a hash record, refreshed at each launch until the account's CLI changes its copy.
-Proven on GitHub's runners only: windows-2025 x64 under all four shells (real Claude Code turns,
-Git for Windows hidden, an account name with a space, profile folders with an accented letter and
-an apostrophe, an administrator account) and windows-11-arm under cmd.exe and Windows PowerShell;
-Codex there starts and shows its own sign-in screen. Not proven: a real Windows on Arm PC, Windows
+Proven on GitHub's runners only. On windows-2025 x64: the module checks under all four shells;
+real Claude Code turns under cmd.exe, also with Git for Windows hidden; an account name with a
+space, profile folders with an accented letter and an apostrophe, and an administrator account. On
+windows-11-arm: the module checks under cmd.exe and Windows PowerShell, and real Claude Code turns
+under cmd.exe. Codex there starts and shows its own sign-in screen. Not proven: a real Windows on Arm PC, Windows
 10, Windows 11 x64, a domain account, a whole Codex session and its hooks there, the packaged
 app's DPAPI key, WSL as the SSH shell, and security software that flags encoded commands (the
 2.1.3-beta.30 changelog's scope statement).

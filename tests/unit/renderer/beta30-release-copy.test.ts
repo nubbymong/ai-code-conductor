@@ -257,6 +257,18 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview, off by default) does, through its hooks.')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
+    // L9 fix round (the review's NIT 9): the card marks and the not-kept reason
+    // of a Mac and a Windows machine (machines.ts WINDOWS_NOT_KEPT_MORE).
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark)')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes)')
+    expect(read('src/main/remote-helper/machines.ts')).toContain('This machine ends a session when its connection closes.')
+    // L9 fix round (the review's NIT 10): paragraph 1's shell-family clause is
+    // a Linux machine's or a Mac's; paragraph 4 says a Windows machine's.
+    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('one on a Linux machine or a Mac whose login shell is outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash)')
+    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).not.toContain('one on a login shell outside the sh family')
+    // L9 fix round (the review's NIT 12): the tour's comment says every system.
+    expect(read('src/renderer/components/GuidedTour.tsx')).toContain('from 2.1.3-beta.30, in the app on every system (its switch is drawn on')
+    expect(read('src/renderer/components/GuidedTour.tsx')).not.toContain('app on Windows only (its switch is drawn there alone)')
   })
 })
 
@@ -474,6 +486,10 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     const adr = read('architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md')
     expect(adr).toContain('opens as a labelled plain terminal. **As built in 2.1.3-beta.30 (2026-12-06):** a Windows machine is added and its tabs run through the helper ("Windows hosts as built")')
     expect(adr).toContain('Windows hosts as built (2.1.3-beta.30, 2026-12-06;')
+    // L9 fix round (the review's NIT 8): only the module checks switched the
+    // DefaultShell; the real-CLI rounds ran under cmd.exe.
+    expect(adr).toContain('On windows-2025 x64: the module checks under all four shells; real Claude Code turns under cmd.exe, also with Git for Windows hidden;')
+    expect(adr).not.toContain('windows-2025 x64 under all four shells (real Claude Code turns')
     // L9 fix round (the review's MAJOR 1): what a config made in the app does.
     expect(adr).toContain('No control in the session dialog sets a config\'s remote OS yet, so a config made in the app names none: its Add asks for the sh files first and asks again once the probe reads Windows, and the dialog and the spawn door hold its session folder to the POSIX folder rule')
     expect(adr).toContain('Every live check marked its configs Windows by hand, so that path is unit tested only.')
