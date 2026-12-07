@@ -551,7 +551,7 @@ describe('a throwaway\'s days left, and the spark', () => {
     const spark = one('accounts-spark', line(RESEARCH)!)!
     expect(spark.title).toContain(`${day('2026-12-01')}: 12% of the week`)
     expect(spark.title).toContain(`${day('2026-11-27')}: no reading`)
-    expect(spark.title).not.toMatch(/d{4}-d{2}-d{2}/)
+    expect(spark.title).not.toMatch(/\d{4}-\d{2}-\d{2}/)
     const lit = all('accounts-spark-day', line(RESEARCH)!)[4]
     expect(lit.style.background).toBe('var(--color-green)')
     await click(one('accounts-context-all'))
