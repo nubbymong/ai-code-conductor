@@ -105,7 +105,13 @@
  * connection), and each 4b row first reads what the sh probe's ssh gives
  * under its shell (the reading `<row>-sh-probe`, and a READING line in the
  * job's log): 255 and none of the lines sshFailure names under cmd.exe,
- * another exit under PowerShell.
+ * another exit under PowerShell. Lane L19 (beta.31, planning #546) sends the
+ * sh probe as `/bin/sh -s <values>` with its text on standard input: the
+ * cmd.exe row asserts that cmd.exe ran none of it (nothing printed, no word
+ * of it not recognized, its path-not-found line), with the line before lane
+ * L19 read as the control (`<row>-sh-probe-before`, which names a word of the
+ * probe's text there), and the PowerShell row that PowerShell named /bin/sh
+ * and nothing else.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -117,6 +123,7 @@ import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from '.
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
@@ -472,10 +479,39 @@ async function removeOn(r: Round): Promise<void> {
 async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
   useKey(a)
   const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [newNonce(), newNonce(), newNonce()], { firstConnection: true })
-  const reading = { code: r.code, stdoutBytes: Buffer.byteLength(r.stdout), stderr: r.stderr.slice(0, 600), timedOut: r.timedOut, unexplained: sshEndUnexplained(r), sshFailure: sshFailure(r) }
+  // Lane L19: what it printed, and each word a shell there said it did not recognize.
+  const reading = { code: r.code, stdoutBytes: Buffer.byteLength(r.stdout), stdout: r.stdout.slice(0, 300), stderr: r.stderr.slice(0, 600), notRecognized: notRecognized(`${r.stdout}${r.stderr}`), timedOut: r.timedOut, unexplained: sshEndUnexplained(r), sshFailure: sshFailure(r) }
   note(`${name}-sh-probe`, reading)
   console.log(`READING ${LEG.id} ${name}-sh-probe ${JSON.stringify(reading)}`)
   return r
+}
+
+/**
+ * 2.1.3-beta.31 (lane L19, planning #546): each word a Windows shell said it did not recognize, in
+ * cmd.exe's words ("'<word>' is not recognized as an internal or external command") and
+ * PowerShell's ("The term '<word>' is not recognized as a name of a cmdlet ..."). Under cmd.exe the
+ * sh probe as lane L19 sends it names none: cmd.exe stops at /bin/sh's path and runs nothing more.
+ */
+function notRecognized(text: string): string[] {
+  return [...text.matchAll(/'([^'\r\n]*)' is not recognized as/g)].map((m) => m[1])
+}
+
+/**
+ * 2.1.3-beta.31 (lane L19): the control for the 4b cmd.exe row's reading. The sh probe's line as the
+ * app sent it before lane L19, its text on the command line (`/bin/sh -c '<probe>' aicc <values>`),
+ * by this run's own ssh with nothing on standard input; under cmd.exe it runs pieces of the probe's
+ * text and names a word of it as not recognized (lane L18's reading: 'return'), so the row's "names
+ * none" can fail on this machine. A reading, and one READING line in the job's log.
+ */
+function shProbeLineBefore(name: string, a: Account): { code: number | null; stdout: string; stderr: string; notRecognized: string[] } {
+  const line = `/bin/sh -c '${scriptText('probe')}' aicc ${newNonce()} ${newNonce()} ${newNonce()}`
+  const r = spawnSync(hosts.ssh || 'ssh', onHostArgs(a, line), { input: Buffer.alloc(0), timeout: 90_000, windowsHide: true })
+  const stdout = Buffer.from(r.stdout ?? '').toString('utf8')
+  const stderr = Buffer.from(r.stderr ?? '').toString('utf8')
+  const reading = { code: r.status, stdout: stdout.slice(0, 300), stderr: stderr.slice(0, 600), notRecognized: notRecognized(`${stdout}${stderr}`) }
+  note(`${name}-sh-probe-before`, reading)
+  console.log(`READING ${LEG.id} ${name}-sh-probe-before ${JSON.stringify(reading)}`)
+  return reading
 }
 
 /**
@@ -1445,15 +1481,29 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       describe('4b. Add from a config made in the New Session dialog, which names no Remote OS (planning #543)', () => {
         const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
           setDefaultShell(SHELLS[shell].path)
-          // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its
-          // ssh ends with 255 and none of the lines sshFailure names (ssh-exec.ts
-          // sshEndUnexplained), which Add read as no connection before; under PowerShell it ends
-          // with another exit.
+          // Lane L18: the first question's sh probe, read on its own first. Lane L19 (planning
+          // #546): it goes as `/bin/sh -s <values>`, its text on standard input. Under cmd.exe,
+          // before, its ssh ended with 255 and cmd.exe ran pieces of the probe's text ('return'
+          // not recognized); now cmd.exe stops at /bin/sh's path and runs nothing more: nothing
+          // printed, no word not recognized, its path-not-found line, an exit that is not 0 (255
+          // or another: machines.ts asks the Windows probe next either way). The line before lane
+          // L19, read as the control, names a word of the probe's text there. Under PowerShell it
+          // ends with another exit than 255, PowerShell naming /bin/sh and nothing else.
           const sh = await shProbeReading(name, account('standard'))
+          const words = notRecognized(`${sh.stdout}${sh.stderr}`)
+          expect(sh.timedOut, sh.stderr).toBe(false)
           if (shell === 'cmd') {
-            expect(sh.code, sh.stderr).toBe(255)
-            expect(sshEndUnexplained(sh), sh.stderr).toBe(true)
-          } else expect(sh.code, sh.stderr).not.toBe(255)
+            expect(sh.stdout, sh.stderr).toBe('')
+            expect(words, sh.stderr).toEqual([])
+            expect(sh.stderr).toMatch(/The system cannot find the path specified\./)
+            expect(sh.code, sh.stderr).not.toBe(0)
+            expect(sh.code, sh.stderr).not.toBeNull()
+            const before = shProbeLineBefore(name, account('standard'))
+            expect(before.notRecognized.filter((w) => w !== '/bin/sh'), before.stderr).not.toEqual([])
+          } else {
+            expect(sh.code, sh.stderr).not.toBe(255)
+            expect(words.filter((w) => w !== '/bin/sh'), sh.stderr).toEqual([])
+          }
           const r = await addAskedAgainOn(name, account('standard'), shell)
           try {
             doorRowOn(r)
@@ -1470,8 +1520,10 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         // reached: ssh could not connect to it." and the question was never asked again (run
         // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
         // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
-        // this row must pass.
-        it('under cmd.exe: the sh probe\'s ssh ends with 255, the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+        // this row must pass. Lane L19 (planning #546): the sh probe's text goes on standard
+        // input, so cmd.exe runs none of it; the row asserts that, with the line before as the
+        // control (askedAgainRow).
+        it('under cmd.exe: the sh probe\'s text goes on standard input and cmd.exe runs none of it (the line before, as the control, it ran pieces of), the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-cmd', 'cmd')
         }, 420_000)
       })
