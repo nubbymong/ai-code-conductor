@@ -61,9 +61,10 @@
 // HIGH): a decision still undelivered when its session ends is kept in the
 // record, ENDED, and is never handed to the next run on its own, not at its
 // SessionStart nor at any later event. It comes back only by the word of the
-// conversation it was filed in (the holder kept running that still lists it,
-// a take-over of that session: onDecisionsResumed) or by the user's Send
-// again (sendDecisionAgain); Copy is the canvas's.
+// conversation it was filed in (the holder of a take-over of the session kept
+// running that still lists it, fix round 2: that list only;
+// onDecisionsResumed) or by the user's Send again (sendDecisionAgain); Copy is
+// the canvas's.
 //
 // Not every marker that does not reach the agent reaches a canvas. These are
 // dropped from the queue with a log line only, and no canvas is told (the

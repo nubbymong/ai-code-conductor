@@ -57,9 +57,20 @@
  * gateway reply, not handed to the typing, not claimed and not pulled. It is
  * kept, with its reason, so the tab and the canvas say so and offer Copy and
  * Send again. It comes back only by the word of the conversation it was filed
- * in, or by the user: the holder that still lists it (its session kept
- * running), a take-over of the session kept running (InboxHolderPort.adopted),
- * a new filing of the same decision, or Send again (unpark).
+ * in, or by the user: the list of the holder of a take-over of the session
+ * kept running (InboxHolderPort.adopted) that still has it, a new filing of
+ * the same decision, or Send again (unpark).
+ *
+ * Fix round 2 (recheck MAJOR and MINOR): the holder's own list is the only
+ * proof that an item is the conversation of the session running now. The
+ * record keeps no stamp of the session an item was filed in, and an update
+ * or a crash leaves the items of a session a Restart ended beside those of
+ * the session kept running, ENDED alike. So a take-over brings back only
+ * what its holder lists; what was with the app when the run ended waits for
+ * Send again. And only the tab's registered holder moves an item: a port
+ * that is not (one whose session ended, its connection still open until its
+ * term.end is answered) is heard only when it says a decision was handed,
+ * and is never attached again.
  */
 import { createHash } from 'crypto'
 import type { InboxStateItem, InboxTook } from '../session-helper/protocol'
@@ -191,9 +202,11 @@ export interface InboxHolderPort {
    *  `switched`, a take-over, or a launch that carried the hook mode). */
   routed(): boolean
   /** Fix round 1: this attach is to a session kept running from before this
-   *  app's run (a take-over): the decisions that ended with that run belong
-   *  to the same conversation, and come back (see ENDED in the header).
-   *  Absent or false: a session this run launched. */
+   *  app's run (a take-over). Fix round 2 (recheck MAJOR): the decisions
+   *  that ended with that run which its holder still lists are that
+   *  conversation's, and come back (see ENDED in the header); none other.
+   *  Absent or false: a session this run launched, whose holder lists no
+   *  ENDED item but by a fault, and brings none back. */
   readonly adopted?: boolean
 }
 
@@ -231,9 +244,9 @@ export interface DecisionInboxDeps {
   save?(items: DecisionInboxRecordItem[]): void
   /** Told after each change of a session's items (the tab's notice, the canvas). */
   changed?(sessionId: string): void
-  /** Fix round 1: a take-over brought a session's ended decisions back (see
-   *  ENDED in the header): the typing is handed them again
-   *  (canvas-marker-delivery.ts). */
+  /** Fix round 1: a take-over brought a session's ended decisions back (fix
+   *  round 2: the ones its holder lists; see ENDED in the header): the
+   *  typing is handed them again (canvas-marker-delivery.ts). */
   resumed?(sessionId: string): void
   log?(message: string): void
 }
@@ -300,12 +313,20 @@ interface Live {
   item: DecisionInboxRecordItem
   /** A claim holds it (it is being typed, or listed for a pull). */
   claimed: boolean
+  /** Fix round 2 (recheck MINOR): one more at each claim that takes it from
+   *  the holder and at its session's end, so a claim whose take was on its
+   *  way knows whether it still holds the item when the answer comes. */
+  turn: number
 }
 
 export class DecisionInbox {
   private readonly deps: DecisionInboxDeps
   private readonly sessions = new Map<string, Map<string, Live>>()
   private readonly holders = new Map<string, InboxHolderPort>()
+  /** Fix round 2 (recheck MINOR): the ports of sessions that ended. Never
+   *  attached again: an attach answered after the end (its connection stays
+   *  open until its term.end is answered) is that session's, not the next. */
+  private readonly retired = new WeakSet<InboxHolderPort>()
   /** What the session helper said of a tab's hooks: they go to its holder
    *  (`holder`, kept while its connection drops and comes back), or nowhere
    *  the app can answer, and why. No note: the gateway reading decides. */
@@ -406,7 +427,7 @@ export class DecisionInbox {
         item.state = 'waiting'
         if (item.place === 'app') item.offers = Math.min(INBOX_OFFERS_MAX, item.offers + 1)
       }
-      this.items(item.sessionId).set(item.key, { item, claimed: false })
+      this.items(item.sessionId).set(item.key, { item, claimed: false, turn: 0 })
     }
   }
 
@@ -458,7 +479,7 @@ export class DecisionInbox {
       offers: 0,
       ...(route.route === 'none' && route.why ? { reason: route.why } : {}),
     }
-    m.set(key, { item, claimed: false })
+    m.set(key, { item, claimed: false, turn: 0 })
     this.prune(sessionId)
     this.changed(sessionId)
     const settled = route.route === 'holder' ? this.putToHolder(sessionId, key) : Promise.resolve()
@@ -505,19 +526,24 @@ export class DecisionInbox {
       list = await port.put(key, l.item.line)
     } catch (err) {
       if (this.sessions.get(sessionId)?.get(key) !== l || l.item.place !== 'holder' || isDelivered(l.item.state)) return
+      // Fix round 2: an item that ENDED while its put was on its way keeps
+      // the reason it ended with (the notice offers Send again by it).
       if (notTaken(err)) {
         l.item.place = 'app'
         l.item.state = 'waiting'
-        l.item.reason = 'holder-put-failed'
+        if (!l.item.ended) l.item.reason = 'holder-put-failed'
         this.log(`${sessionId}: the holder did not take a decision (${codeOf(err)}: ${(err as Error).message}), so the app keeps it`)
       } else {
         // It may be with the holder: its word decides.
-        l.item.reason = 'holder-unconfirmed'
+        if (!l.item.ended) l.item.reason = 'holder-unconfirmed'
         this.log(`${sessionId}: a decision's put had no answer (${(err as Error).message}); it stays with the holder until the holder says`)
       }
       this.changed(sessionId)
       return
     }
+    // Its answer is heard as the port's list: from a port that is no longer
+    // the tab's holder (its session ended while the put was on its way),
+    // only a handed key counts (holderSaid).
     this.holderSaid(sessionId, list, port)
   }
 
@@ -526,15 +552,31 @@ export class DecisionInbox {
    * its pump writes after a hand-over or a return). The app shows what the
    * holder last said; it never works out for itself whether an item with the
    * holder arrived. A handed key is recorded and taken, so the holder can
-   * forget it. Fix round 1: an ENDED item the holder lists comes back (the
-   * holder that has it runs the conversation it was filed in); one the app
-   * delivered (typed, or pulled) that the holder still lists as held is
-   * taken too, so the holder never hands it again.
+   * forget it. One the app delivered (typed, or pulled) that the holder
+   * still lists as held is taken too, so the holder never hands it again.
+   *
+   * Fix round 2 (recheck MAJOR and MINOR): only the tab's registered holder
+   * (`port` is this.holders' own) moves an item or brings an ENDED one
+   * back, and an ENDED item comes back only by the list of an adopted port
+   * (a take-over of the session kept running: see ENDED in the header). A
+   * port that is not the tab's holder (its session ended, its connection
+   * still open: an offer the kill cut comes back as held, a put's answer
+   * that was on its way) is heard only for what it handed: that reached the
+   * agent of its own conversation before the end. The typing is told
+   * (`resumed`) when an adopted port's list brought an item back.
    */
-  holderSaid(sessionId: string, list: readonly InboxStateItem[], port?: InboxHolderPort): void {
+  holderSaid(sessionId: string, list: readonly InboxStateItem[], port: InboxHolderPort): void {
+    if (this.said(sessionId, list, port)) this.resume(sessionId)
+  }
+
+  /** holderSaid's reading; true when it brought an ENDED item back. */
+  private said(sessionId: string, list: readonly InboxStateItem[], port: InboxHolderPort): boolean {
     const m = this.sessions.get(sessionId)
+    const holder = this.holders.get(sessionId) === port
+    const adopted = holder && port.adopted === true
     const taken: string[] = []
     let moved = false
+    let back = false
     const said = new Map(list.map((i) => [i.key, i]))
     for (const l of m?.values() ?? []) {
       const s = said.get(l.item.key)
@@ -557,11 +599,21 @@ export class DecisionInbox {
         if (s.state === 'held') taken.push(l.item.key)
         continue
       }
+      // Not the tab's holder: nothing else it says moves an item.
+      if (!holder) continue
       if (l.item.ended) {
-        // The holder that has it runs its conversation: it comes back.
+        // Only the holder of a take-over of the session kept running speaks
+        // for the conversation it was filed in. Any other that lists it (by a
+        // fault: nothing puts an ENDED item) gives it back, so it never hands
+        // it into a conversation of its own.
+        if (!adopted) {
+          if (s.state === 'held') taken.push(l.item.key)
+          continue
+        }
         delete l.item.ended
         l.item.reason = undefined
         moved = true
+        back = true
       }
       if (l.item.place !== 'holder') {
         // The holder has an item the app thought it kept (a put whose answer
@@ -586,8 +638,13 @@ export class DecisionInbox {
     // the app's own record) is taken too: the holder can forget it.
     for (const s of list) if (s.state === 'handed' && !taken.includes(s.key)) taken.push(s.key)
     if (moved) this.changed(sessionId)
-    const p = port ?? this.holders.get(sessionId)
-    if (p && taken.length > 0) void p.take(taken).catch(() => undefined)
+    if (taken.length > 0) void port.take(taken).catch(() => undefined)
+    return back
+  }
+
+  /** The typing is handed the session's decisions again (`resumed`). */
+  private resume(sessionId: string): void {
+    try { this.deps.resumed?.(sessionId) } catch { /* the typing's own */ }
   }
 
   /**
@@ -605,10 +662,16 @@ export class DecisionInbox {
    * in time, the connection lost, `not-connected`) says nothing of what it
    * keeps: the note and the items are left as they are, and the next attach
    * reads the list again. A port whose `adopted` is set (a take-over of the
-   * session kept running) brings the session's ENDED items back first.
+   * session kept running) brings back the session's ENDED items its list
+   * names (fix round 2, recheck MAJOR: those only; see ENDED in the header).
+   * A port whose session ended is never attached again (fix round 2).
    */
   async attachHolder(sessionId: string, port: InboxHolderPort): Promise<void> {
     if (!this.deps.takesHookReply(sessionId)) return
+    if (this.retired.has(port)) {
+      this.log(`${sessionId}: an attach of the holder of a session that ended is not taken`)
+      return
+    }
     this.holders.set(sessionId, port)
     let list: InboxStateItem[]
     try {
@@ -632,33 +695,26 @@ export class DecisionInbox {
     // Its hooks go to this holder, also while its connection drops and comes back.
     if (port.routed()) this.notes.set(sessionId, 'holder')
     const m = this.sessions.get(sessionId)
-    // A take-over of the session kept running: what ended with the last run
-    // is its conversation's, and comes back.
-    let resumed = false
-    if (port.adopted === true && m) {
-      for (const l of m.values()) {
-        if (!l.item.ended || isDelivered(l.item.state)) continue
-        delete l.item.ended
-        l.item.reason = undefined
-        resumed = true
-      }
-    }
     const known = new Set(list.map((i) => i.key))
-    this.holderSaid(sessionId, list, port)
+    // A take-over of the session kept running: what ended with the last run
+    // and its holder lists is its conversation's, and comes back. Nothing
+    // else does: the record cannot tell an item of that conversation from
+    // one of a session a Restart ended before it (fix round 2).
+    const resumed = this.said(sessionId, list, port)
     if (!m) return
-    let moved = resumed
+    let moved = false
     for (const l of m.values()) {
       if (isDelivered(l.item.state) || l.claimed || l.item.place !== 'holder' || known.has(l.item.key)) continue
       // The holder does not have it: the app's. Put once more below when it
       // is not ENDED (a crash between a take and the typing, the holder kept
       // running); an ended one (an earlier holder of a session that ended)
-      // stays ended.
+      // stays ended, for Send again.
       l.item.place = 'app'
       l.item.state = 'waiting'
       moved = true
     }
     if (moved) this.changed(sessionId)
-    if (resumed) { try { this.deps.resumed?.(sessionId) } catch { /* the typing's own */ } }
+    if (resumed) this.resume(sessionId)
     if (!port.routed()) return
     for (const l of [...m.values()]) {
       if (l.claimed || l.item.ended || l.item.place !== 'app' || l.item.state !== 'waiting' || known.has(l.item.key)) continue
@@ -700,8 +756,10 @@ export class DecisionInbox {
    * again). `go`: the item is the app's and held by this claim until
    * delivered() or release(). `wait`: a hook reply that carries it is open,
    * another claim holds it, it is with a holder that is not attached now, or
-   * it ENDED (see the header: only the user's Send again brings it back).
-   * `done`: it is delivered, or the record has no such item.
+   * it ENDED (see the header: only the user's Send again brings it back),
+   * also while its take was on its way (fix round 2, recheck MINOR: its
+   * session ended under the claim). `done`: it is delivered, or the record
+   * has no such item.
    */
   async claim(sessionId: string, key: string): Promise<ClaimAnswer> {
     const l = this.sessions.get(sessionId)?.get(key)
@@ -717,12 +775,13 @@ export class DecisionInbox {
     // waits for the next attach, which reads the holder's list.
     if (!port) return 'wait'
     l.claimed = true
+    const turn = ++l.turn
     let was: InboxTook = 'none'
     try {
       const took = await port.take([key])
       was = took.find((t) => t.key === key)?.was ?? 'none'
     } catch {
-      l.claimed = false
+      if (l.turn === turn) l.claimed = false
       return 'wait'
     }
     if (this.sessions.get(sessionId)?.get(key) !== l) return 'done'
@@ -730,8 +789,22 @@ export class DecisionInbox {
       l.claimed = false
       if (!isDelivered(l.item.state)) l.item.state = 'handed'
       l.item.reason = undefined
+      delete l.item.ended
       this.changed(sessionId)
       return 'done'
+    }
+    if (l.turn !== turn || l.item.ended) {
+      // Its session ended while the take was on its way (fix round 2): this
+      // claim goes no further, and never clears another's (a Send again
+      // since). The holder gave it up (`held`) or never had it (`none`):
+      // with no claim on it, the app keeps it (ENDED, for Send again).
+      if (l.turn === turn) l.claimed = false
+      if (was !== 'offered' && !l.claimed) {
+        l.item.place = 'app'
+        l.item.state = 'waiting'
+      }
+      this.changed(sessionId)
+      return 'wait'
     }
     if (was === 'offered') {
       l.claimed = false
@@ -889,16 +962,23 @@ export class DecisionInbox {
    * and the canvas say so and offer Copy and Send again; nothing delivers it
    * into the next run of the tab. One with the holder keeps its place: a
    * holder kept running through the app's quit still has it, and its list
-   * at the take-over settles it.
+   * at the take-over settles it (the next attach of another holder makes it
+   * the app's, still ENDED).
    */
   sessionEnded(sessionId: string): void {
+    // Fix round 2: its port is heard after this only for what it handed, and
+    // never attached again.
+    const port = this.holders.get(sessionId)
+    if (port) this.retired.add(port)
     this.holders.delete(sessionId)
     this.notes.delete(sessionId)
     const m = this.sessions.get(sessionId)
     if (!m) return
     let moved = false
     for (const [key, l] of [...m]) {
+      // A claim whose take is on its way goes no further (claim).
       l.claimed = false
+      l.turn++
       if (isDelivered(l.item.state)) { m.delete(key); moved = true; continue }
       if (l.item.state === 'offered') { l.item.state = 'waiting'; moved = true }
       if (!l.item.ended || l.item.reason !== ENDED_SESSION_GONE) {
@@ -977,8 +1057,8 @@ export function onDecisionInboxChanged(cb: (sessionId: string) => void): () => v
 }
 
 /** Fix round 1: told the session id when a take-over of the session kept
- *  running brought its ENDED decisions back (the marker wiring hands them to
- *  the typing again). */
+ *  running brought its ENDED decisions back (fix round 2: the ones its
+ *  holder lists; the marker wiring hands them to the typing again). */
 export function onDecisionsResumed(cb: (sessionId: string) => void): () => void {
   resumedListeners.add(cb)
   return () => { resumedListeners.delete(cb) }

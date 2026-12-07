@@ -9,8 +9,9 @@
 //    its next SessionStart (a Restart's new conversation under the same tab)
 //    hands none of it to the typing (fix round 1, review BLOCKER 2: the
 //    session teardown invariant of sessions/launch-bindings.ts); only the
-//    user's Send again, or a take-over of the session kept running, brings
-//    it back;
+//    user's Send again, or the holder of a take-over of the session kept
+//    running that still lists it (fix round 2: that holder's list only),
+//    brings it back;
 //  - Send again hands one kept decision to the typing again, and for the
 //    composer door it is written once (fix round 1, review MINOR);
 //  - a marker the queue's cap pushed out keeps its reason and goes again at
@@ -136,16 +137,22 @@ describe('a session\'s end and its next start', () => {
     expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ ended: true, reason: 'session-gone' })
   })
 
-  it('a take-over of the session kept running brings its ended decisions back to the typing', async () => {
+  // Fix round 2 (recheck MAJOR): the take-over's holder's list is the only
+  // proof a decision is that conversation's. Mutants: no hand-on at the
+  // take-over (R1 never reaches the typing); a take-over bringing back what
+  // its holder does not list (R2, typed into what may be another
+  // conversation).
+  it('a take-over of the session kept running brings back to the typing the ended decisions its holder lists, and only those', async () => {
     const out: string[] = []
     const { inbox } = started((_s, l) => { out.push(l) })
     emit!(SID, 'UserPromptSubmit')
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    delivery.deliverCanvasMarker(SID, R2, CANVAS)
     delivery.forgetCanvasMarkers(SID)
     expect(out).toEqual([])
-    // The take-over's holder: it does not list R1 (the app took it back to
-    // type it before it quit), so the record puts it there again.
-    const items = new Map<string, string>()
+    // The take-over's holder lists R1 (put there before the app quit); R2,
+    // with the app then, it does not list.
+    const items = new Map<string, string>([[`${CANVAS}:R1`, R1]])
     const port: inboxMod.InboxHolderPort = {
       put: async (key, line) => { items.set(key, line); return [...items.keys()].map((k) => ({ key: k, state: 'held' as const, offers: 0 })) },
       take: async (keys) => keys.map((key) => ({ key, was: 'none' as const })),
@@ -156,6 +163,8 @@ describe('a session\'s end and its next start', () => {
     await inbox.attachHolder(SID, port)
     await tick()
     expect(inbox.get(SID, `${CANVAS}:R1`)?.ended).toBeUndefined()
+    expect(inbox.get(SID, `${CANVAS}:R2`)).toMatchObject({ ended: true, reason: 'session-gone' })
+    expect(items.has(`${CANVAS}:R2`)).toBe(false)
     expect(out).toEqual([R1])
   })
 })

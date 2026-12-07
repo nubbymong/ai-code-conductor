@@ -241,6 +241,10 @@ describe('the record and its one door, with a stand-in holder (random order)', (
     }
     // Drain: attached, at the idle prompt and at Stops, until all is delivered.
     if (!holder.attached) await attach()
+    // Fix round 2 (recheck MAJOR): what a restart left ENDED and the holder
+    // does not list (it was with the app) comes back only by the user's Send
+    // again; nothing else in this run ends a session.
+    for (const item of inbox.list(SID)) if (item.ended) inbox.unpark(SID, item.key)
     for (let i = 0; i < 12; i++) {
       await stop(true)
       await typeIdle(true)
@@ -447,7 +451,10 @@ describe('the holder route', () => {
 })
 
 describe('a take-over of the session kept running (fix round 1)', () => {
-  it('an adopted attach brings what ended back: one the holder lists is its own, one it does not is put again; the typing is told', async () => {
+  // Fix round 2 (recheck MAJOR): the holder's own list is the only proof an
+  // item is that conversation's. Mutant: an adopted attach brings back every
+  // ENDED item of the tab, so `b` is put into the holder and typed.
+  it('an adopted attach brings back only what its holder lists; one with the app when the run ended stays ENDED, put nowhere, for Send again; the typing is told', async () => {
     const resumed: string[] = []
     const deps = { ...makeDeps().deps, resumed: (sid: string) => { resumed.push(sid) } }
     const holder = new StandInHolder([])
@@ -467,14 +474,254 @@ describe('a take-over of the session kept running (fix round 1)', () => {
     expect(after.list(SID).map((i) => [i.key, i.place, i.ended])).toEqual([[a.key, 'holder', true], [b.key, 'app', true]])
     holder.attached = true
     holder.adopted = true
+    const callsBefore = holder.calls.length
     await after.attachHolder(SID, holder.port)
     await flush()
     expect(resumed).toEqual([SID])
     expect(after.get(SID, a.key)).toMatchObject({ place: 'holder', state: 'waiting' })
     expect(after.get(SID, a.key)?.ended).toBeUndefined()
-    expect(after.get(SID, b.key)).toMatchObject({ place: 'holder', state: 'waiting' })
-    expect(after.get(SID, b.key)?.ended).toBeUndefined()
-    expect(holder.items.get(b.key)?.state).toBe('held')
+    // `b` the holder does not list: nothing says it is this conversation's.
+    expect(after.get(SID, b.key)).toMatchObject({ place: 'app', state: 'waiting', ended: true, reason: 'session-gone' })
+    expect(holder.calls.slice(callsBefore)).toEqual(['list'])
+    expect(holder.items.has(b.key)).toBe(false)
+    await expect(after.claim(SID, b.key)).resolves.toBe('wait')
+    // The user's Send again brings it back.
+    expect(after.unpark(SID, b.key)).toBe(true)
+    await expect(after.claim(SID, b.key)).resolves.toBe('go')
+  })
+
+  // Fix round 2 (recheck MAJOR): a Restart, then an update (or a crash) that
+  // keeps the next session. Mutant: the adopted attach brings back every
+  // ENDED item of the tab: D1, filed in the session the Restart ended, is put
+  // into the new session's holder and handed at its next Stop.
+  for (const how of ['an update', 'a crash'] as const) {
+    it(`a take-over after ${how} brings back nothing of a session a Restart ended before it: D1 stays ENDED and is put nowhere, D2 comes back`, async () => {
+      const resumed: string[] = []
+      const deps = { ...makeDeps().deps, resumed: (sid: string) => { resumed.push(sid) } }
+      const before = new DecisionInbox(deps)
+      // P1, launched in this run; D1 filed and put there.
+      const p1 = new StandInHolder([])
+      p1.attached = true
+      await before.attachHolder(SID, p1.port)
+      const d1 = before.file(SID, reviewLine(1), CANVAS)
+      await d1.settled
+      expect(p1.items.get(d1.key)?.state).toBe('held')
+      // Restart: the session ends, and so does its holder.
+      before.sessionEnded(SID)
+      p1.attached = false
+      // P2, launched in the same tab: a fresh attach puts none of what ended.
+      const got: string[] = []
+      const p2 = new StandInHolder(got)
+      p2.attached = true
+      await before.attachHolder(SID, p2.port)
+      await flush()
+      expect(p2.calls).toEqual(['list'])
+      expect(before.get(SID, d1.key)).toMatchObject({ place: 'app', ended: true, reason: 'session-gone' })
+      const d2 = before.file(SID, reviewLine(2), CANVAS)
+      await d2.settled
+      expect(p2.items.get(d2.key)?.state).toBe('held')
+      // The update keeps P2 (its teardown ends what was not delivered); a
+      // crash runs no teardown at all. Either way the record is what was saved.
+      if (how === 'an update') before.sessionEnded(SID)
+      p2.attached = false
+      const after = new DecisionInbox(deps)
+      after.load(before.all())
+      // The next run takes P2 over.
+      p2.attached = true
+      p2.adopted = true
+      await after.attachHolder(SID, p2.port)
+      await flush()
+      expect(after.get(SID, d1.key)).toMatchObject({ place: 'app', state: 'waiting', ended: true })
+      expect(p2.items.has(d1.key)).toBe(false)
+      expect(p2.calls.filter((c) => c === `put ${d1.key}`)).toEqual([])
+      await expect(after.claim(SID, d1.key)).resolves.toBe('wait')
+      expect(after.get(SID, d2.key)).toMatchObject({ place: 'holder', state: 'waiting' })
+      expect(after.get(SID, d2.key)?.ended).toBeUndefined()
+      expect(resumed).toEqual([SID])
+      // P2's next Stop hands D2 only.
+      const keys = p2.offer()
+      expect(keys).toEqual([d2.key])
+      p2.printed(keys, true)
+      after.holderSaid(SID, p2.list(), p2.port)
+      expect(after.get(SID, d2.key)?.state).toBe('handed')
+      expect(got).toEqual([d2.key])
+    })
+  }
+
+  // Fix round 2 (recheck MINOR): a session's end runs at once in the kill,
+  // and its connection stays open until its term.end is answered. Mutants:
+  // holderSaid and a put's answer take any port's word (D1 comes back with
+  // the old holder, then the next launch's attach finds it missing and puts
+  // it there); claim does not read ENDED again after its take; an attach of
+  // the ended session's port is taken.
+  describe('a frame from the port of a session that ended (fix round 2)', () => {
+    /** `adopted`: the session that ends is a take-over's (its port speaks
+     *  for ENDED items while it is the tab's holder). */
+    async function ended(adopted = false) {
+      const inbox = new DecisionInbox(makeDeps().deps)
+      const old = new StandInHolder([])
+      old.attached = true
+      old.adopted = adopted
+      await inbox.attachHolder(SID, old.port)
+      const d1 = inbox.file(SID, reviewLine(1), CANVAS)
+      await d1.settled
+      return { inbox, old, key: d1.key }
+    }
+    async function nextLaunch(inbox: DecisionInbox): Promise<StandInHolder> {
+      const fresh = new StandInHolder([])
+      fresh.attached = true
+      await inbox.attachHolder(SID, fresh.port)
+      await flush()
+      return fresh
+    }
+
+    for (const adopted of [false, true]) {
+      it(`its list (an offer the kill cut, back as held) brings nothing back, and the next launch's attach puts nothing${adopted ? ' (a take-over port)' : ''}`, async () => {
+        const { inbox, old, key } = await ended(adopted)
+        inbox.sessionEnded(SID)
+        inbox.holderSaid(SID, old.list(), old.port)
+        expect(inbox.get(SID, key)).toMatchObject({ place: 'holder', ended: true, reason: 'session-gone' })
+        old.attached = false
+        inbox.detachHolder(SID, old.port)
+        const fresh = await nextLaunch(inbox)
+        expect(fresh.calls).toEqual(['list'])
+        expect(inbox.get(SID, key)).toMatchObject({ place: 'app', ended: true, reason: 'session-gone' })
+      })
+    }
+
+    it('its word that a decision was handed still stands: it reached its own conversation before the end', async () => {
+      const { inbox, old, key } = await ended()
+      inbox.sessionEnded(SID)
+      old.printed(old.offer(), true)
+      inbox.holderSaid(SID, old.list(), old.port)
+      await flush()
+      expect(inbox.get(SID, key)?.state).toBe('handed')
+      expect(inbox.get(SID, key)?.ended).toBeUndefined()
+      expect(old.items.has(key)).toBe(false)
+    })
+
+    it('the answer of a put on its way at the end brings nothing back; a refusal keeps the reason it ended with', async () => {
+      for (const [answer, adopted] of [['state', false], ['state', true], ['not-connected', false]] as const) {
+        const inbox = new DecisionInbox(makeDeps().deps)
+        const old = new StandInHolder([])
+        old.attached = true
+        old.adopted = adopted
+        await inbox.attachHolder(SID, old.port)
+        let go!: () => void
+        const gate = new Promise<void>((r) => { go = r })
+        const put = old.port.put
+        old.port.put = async (k, line) => {
+          if (answer === 'not-connected') { await gate; throw holderError('not-connected', 'not attached') }
+          const list = await put(k, line)
+          await gate
+          return list
+        }
+        const { key, settled } = inbox.file(SID, reviewLine(1), CANVAS)
+        await flush()
+        inbox.sessionEnded(SID)
+        go()
+        await settled
+        expect(inbox.get(SID, key), `${answer}${adopted ? ' adopted' : ''}`).toMatchObject({ ended: true, reason: 'session-gone' })
+        old.attached = false
+        inbox.detachHolder(SID, old.port)
+        const fresh = await nextLaunch(inbox)
+        expect(fresh.calls, `${answer}${adopted ? ' adopted' : ''}`).toEqual(['list'])
+        expect(inbox.get(SID, key), `${answer}${adopted ? ' adopted' : ''}`).toMatchObject({ place: 'app', ended: true, reason: 'session-gone' })
+      }
+    })
+
+    it('a claim whose take was on its way at the end answers wait, and the decision stays ENDED', async () => {
+      const { inbox, old, key } = await ended()
+      let go!: () => void
+      const gate = new Promise<void>((r) => { go = r })
+      const take = old.port.take
+      old.port.take = async (keys) => { const was = await take(keys); await gate; return was }
+      const claim = inbox.claim(SID, key)
+      await flush()
+      inbox.sessionEnded(SID)
+      go()
+      await expect(claim).resolves.toBe('wait')
+      expect(inbox.get(SID, key)).toMatchObject({ place: 'app', state: 'waiting', ended: true, reason: 'session-gone' })
+      expect(inbox.claimHere(SID, key)).toBe('wait')
+    })
+
+    it('a claim whose take was on its way at the end, answered handed: it arrived before the end, so it is delivered', async () => {
+      const { inbox, old, key } = await ended()
+      old.printed(old.offer(), true)
+      let go!: () => void
+      const gate = new Promise<void>((r) => { go = r })
+      const take = old.port.take
+      old.port.take = async (keys) => { const was = await take(keys); await gate; return was }
+      const claim = inbox.claim(SID, key)
+      await flush()
+      inbox.sessionEnded(SID)
+      go()
+      await expect(claim).resolves.toBe('done')
+      expect(inbox.get(SID, key)?.state).toBe('handed')
+      expect(inbox.get(SID, key)?.ended).toBeUndefined()
+    })
+
+    // Mutants: claim reads only ENDED again after its take, or clears the
+    // claim whatever its turn: the user's Send again in that window lets
+    // both claims (or a third) type it.
+    for (const answer of ['held', 'no answer'] as const) {
+      it(`a Send again while that take was on its way (${answer}): only the new claim goes, and the old one never clears it`, async () => {
+        const { inbox, old, key } = await ended()
+        let go!: () => void
+        const gate = new Promise<void>((r) => { go = r })
+        const take = old.port.take
+        old.port.take = async (keys) => {
+          if (answer === 'no answer') { await gate; throw holderError('io', 'the connection is closed') }
+          const was = await take(keys)
+          await gate
+          return was
+        }
+        const first = inbox.claim(SID, key)
+        await flush()
+        inbox.sessionEnded(SID)
+        expect(inbox.unpark(SID, key)).toBe(true)
+        await expect(inbox.claim(SID, key)).resolves.toBe('go')
+        go()
+        await expect(first).resolves.toBe('wait')
+        // Still the new claim's: nothing else gets it until it is typed.
+        expect(inbox.claimHere(SID, key)).toBe('wait')
+        inbox.delivered(SID, key, 'typed')
+        await expect(inbox.claim(SID, key)).resolves.toBe('done')
+      })
+    }
+
+    it('an attach of its port after the end (a term.attach answered late) is refused', async () => {
+      const { inbox, old, key } = await ended()
+      inbox.sessionEnded(SID)
+      await inbox.attachHolder(SID, old.port)
+      await flush()
+      expect(old.calls.filter((c) => c === 'list')).toHaveLength(1)
+      expect(inbox.hasHolder(SID)).toBe(false)
+      expect(inbox.get(SID, key)).toMatchObject({ place: 'holder', ended: true })
+      old.attached = false
+      const fresh = await nextLaunch(inbox)
+      expect(fresh.calls).toEqual(['list'])
+      expect(inbox.get(SID, key)).toMatchObject({ place: 'app', ended: true })
+    })
+  })
+
+  // Fix round 2: only a take-over's holder speaks for an ENDED decision.
+  // Mutant: any registered holder's list brings it back (and the app then
+  // types it into the conversation that holder runs).
+  it('a holder this run launched (not adopted) that lists an ENDED decision gives it back; it stays ENDED', async () => {
+    const inbox = new DecisionInbox(makeDeps().deps)
+    const { key } = inbox.file(SID, reviewLine(1), CANVAS)
+    inbox.sessionEnded(SID)
+    const fresh = new StandInHolder([])
+    fresh.attached = true
+    // By a fault (nothing puts an ENDED item), the new holder has it.
+    fresh.items.set(key, { line: reviewLine(1), state: 'held', offers: 0 })
+    await inbox.attachHolder(SID, fresh.port)
+    await flush()
+    expect(inbox.get(SID, key)).toMatchObject({ place: 'app', ended: true, reason: 'session-gone' })
+    expect(fresh.calls).toEqual(['list', `take ${key}`])
+    expect(fresh.items.has(key)).toBe(false)
+    await expect(inbox.claim(SID, key)).resolves.toBe('wait')
   })
 
   it('a fresh launch under the same tab (not adopted) leaves what ended ended, and puts none of it', async () => {
