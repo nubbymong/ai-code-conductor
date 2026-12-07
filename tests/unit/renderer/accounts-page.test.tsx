@@ -324,6 +324,20 @@ describe('the saved view editor (#534 point 3)', () => {
     expect(actions.setContext).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'view' }))
   })
 
+  it('the rule picker offers the five kinds of the plan; a saved view with an Active rule (main still reads one) still shows it', async () => {
+    await draw(seed())
+    await click(one('accounts-new-view'))
+    await click(one('accounts-view-add-rule'))
+    const kinds = (sel: HTMLElement) => Array.from((sel as HTMLSelectElement).options).map((o) => o.value)
+    expect(kinds(one('accounts-view-rule-0-kind')!)).toEqual(['inUse', 'weeklyLeft', 'provider', 'throwaway', 'expiresWithin'])
+    const view: SavedView = { id: 'v-9', name: 'Active ones', rules: [{ kind: 'active', is: true }] }
+    await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-9' } }))
+    await click(one('accounts-context-view-v-9'))
+    const sel = one('accounts-view-rule-0-kind') as HTMLSelectElement
+    expect(sel.value).toBe('active')
+    expect(kinds(sel)).toEqual(['inUse', 'weeklyLeft', 'provider', 'throwaway', 'expiresWithin', 'active'])
+  })
+
   it('a saved view, pressed again, opens in the editor with Delete view at the far end from Save view', async () => {
     const view: SavedView = { id: 'v-2', name: 'Throwaways', rules: [{ kind: 'throwaway', is: true }] }
     await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-2' } }))

@@ -1,7 +1,9 @@
 // The right bar's view mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
 // point 3): a saved view is a name and a list of rules, all of which must
-// hold (shared/account-views.ts). Rule kinds: In use, Weekly left (at least
-// or at most N%), Provider, Throwaway, Expires within N days, Active. The
+// hold (shared/account-views.ts). Rule kinds offered (plan 3.1's five): In
+// use, Weekly left (at least or at most N%), Provider, Throwaway, Expires
+// within N days. A saved rule of a kind no longer offered (Active, which
+// main still reads) is shown as it is, and can be changed or removed. The
 // list shows what the rules match as they are built (the page reads the
 // draft through onDraft), and the count of matching accounts sits beside
 // "Add rule". "Delete view" stands at the far end of the actions, away from
@@ -19,7 +21,8 @@ import { MUTED } from '../usage-parts'
 
 type Kind = AccountViewRule['kind']
 
-/** Each rule kind's words, in the order the picker lists them. */
+/** Each rule kind's words, in the order the picker lists them (Active only
+ *  for a saved rule of that kind: see PICKED_KINDS). */
 export const RULE_KIND_LABEL: Readonly<Record<Kind, string>> = {
   inUse: 'In use',
   weeklyLeft: 'Weekly left',
@@ -28,6 +31,9 @@ export const RULE_KIND_LABEL: Readonly<Record<Kind, string>> = {
   expiresWithin: 'Expires within',
   active: 'Active',
 }
+
+/** The kinds the picker offers: plan 3.1's five. */
+export const PICKED_KINDS: readonly Kind[] = ['inUse', 'weeklyLeft', 'provider', 'throwaway', 'expiresWithin']
 
 /** A new rule of a kind, with its first values. */
 export function ruleOfKind(kind: Kind, providers: readonly ProviderId[]): AccountViewRule {
@@ -109,7 +115,7 @@ function RuleRow({ rule, index, providers, onChange, onRemove }: {
         aria-label="Rule"
         data-testid={`${t}-kind`}
       >
-        {(Object.keys(RULE_KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{RULE_KIND_LABEL[k]}</option>)}
+        {(PICKED_KINDS.includes(rule.kind) ? PICKED_KINDS : [...PICKED_KINDS, rule.kind]).map((k) => <option key={k} value={k}>{RULE_KIND_LABEL[k]}</option>)}
       </select>
       {params}
       <button type="button" onClick={onRemove} aria-label="Remove this rule" className="ml-auto w-6 h-6 rounded inline-flex items-center justify-center focus-ring" style={{ color: 'var(--text-muted)' }} data-testid={`${t}-remove`}>
