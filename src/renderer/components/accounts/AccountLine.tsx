@@ -18,7 +18,7 @@ import { ProviderMark } from '../sidebar/Badges'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { ROW_RULE } from '../rows/layout'
 import { throwawayMark } from './dashboard'
-import { LINE_PX, LINE_TRACKS } from './layout'
+import { ACCOUNT_GUTTER_PX, LINE_PX, LINE_TRACKS } from './layout'
 import { signInCellOf, type CellText, type LedgerItem } from './ledger'
 import { Spark } from './Spark'
 import { LineFigureCell, lineFigure } from './UsageCell'
@@ -97,9 +97,13 @@ export function AccountLine({ item, now, today, theme, reading, selected, nameOf
       data-selected={selected ? 'true' : 'false'}
       data-colour={item.colourKey}
     >
-      <span className="flex items-center gap-2 min-w-0">
-        <ColourChip colour={colour} aria-hidden />
-        <ProviderMark providerId={item.providerId} size={14} mono />
+      <span className="flex items-center min-w-0">
+        {/* The chip and the provider's mark sit in the gutter, so the name
+            starts where the column and group headings do. */}
+        <span className="flex items-center gap-2 shrink-0" style={{ width: ACCOUNT_GUTTER_PX }} data-testid="accounts-line-gutter">
+          <ColourChip colour={colour} aria-hidden />
+          <ProviderMark providerId={item.providerId} size={14} mono />
+        </span>
         <span
           className="text-[13px] leading-5 truncate min-w-0"
           style={{ color: 'var(--text-primary)' }}
@@ -110,7 +114,7 @@ export function AccountLine({ item, now, today, theme, reading, selected, nameOf
         </span>
         {mark && (
           <span
-            className="text-[11px] leading-4 tabular-nums whitespace-nowrap shrink-0"
+            className="ml-2 text-[11px] leading-4 tabular-nums whitespace-nowrap shrink-0"
             style={{ color: mark.red ? 'var(--status-danger)' : 'var(--text-muted)' }}
             title={mark.title}
             data-testid="accounts-line-throwaway"

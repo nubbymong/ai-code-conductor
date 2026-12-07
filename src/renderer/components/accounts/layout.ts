@@ -36,13 +36,21 @@ export const SPARK_FULL_RISE = 30
 /** The days a spark shows, oldest to today. */
 export const SPARK_DAYS = 7
 
-/** The line's tracks: the name (it takes the room the spark leaves), the
- *  sessions pill, the spark (it grows to its cap first), the usage dot and
- *  its one figure, the sign-in dot. Written out whole so Tailwind sees it. */
-export const PILL_PX = 44
+/** The line's tracks: the name (it takes the room the spark leaves, and
+ *  never less than NAME_MIN_PX: the gutter and a short name), the sessions
+ *  pill, the spark (it grows to its cap first), the usage dot and its one
+ *  figure, the sign-in dot. Written out whole so Tailwind sees it; each fixed
+ *  track holds its column heading whole (accounts-widths.test.ts). With the
+ *  right bar open, every track keeps its floor from a page body of
+ *  LIST_FLOOR_PAGE_PX (the e2e spec measures from there). */
+export const NAME_MIN_PX = 112
+export const PILL_PX = 48
 export const FIGURE_PX = 104
 export const SIGN_IN_PX = 52
-export const LINE_TRACKS = 'grid-cols-[minmax(0,1fr)_44px_minmax(84px,196px)_104px_52px]'
+export const LINE_TRACKS = 'grid-cols-[minmax(112px,1fr)_48px_minmax(84px,196px)_104px_52px]'
+/** The narrowest page the list is measured at (tests/e2e/accounts-page.spec.ts):
+ *  a 1280 px window with the sessions sidebar at its widest. */
+export const LIST_FLOOR_PAGE_PX = 860
 
 /** The column headings over the list: one 24 px line. */
 export const COLUMNS_ROW_PX = 24
@@ -66,8 +74,10 @@ export const TILE_CHART_MAX_PX = 360
  *  tooltip). Written out whole so Tailwind sees it. */
 export const WINDOW_COLS = 'grid-cols-[minmax(0,1fr)_12px_84px_56px]'
 
-/** The bar's form: a quiet label track and its value, one row each. */
-export const FORM_LABEL_TRACK = 'grid-cols-[76px_minmax(0,1fr)]'
+/** The bar's form: a quiet label track and its value, one row each. The
+ *  track holds its longest label ("Other machines") whole
+ *  (accounts-widths.test.ts). */
+export const FORM_LABEL_TRACK = 'grid-cols-[88px_minmax(0,1fr)]'
 /** A form row of the bar: 28 px, a 20 px line of text or a 24 px control. */
 export const FORM_ROW_PX = 28
 

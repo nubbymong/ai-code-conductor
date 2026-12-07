@@ -460,7 +460,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                     role="presentation"
                     data-testid="accounts-columns"
                   >
-                    <span className={ACCOUNT_GUTTER}>{shownView ? shownView.name : 'Account'}</span>
+                    <span className={`${ACCOUNT_GUTTER} truncate`} data-testid="accounts-column-account">{shownView ? shownView.name : 'Account'}</span>
                     <span className="text-center" data-testid="accounts-column-sessions">Sessions</span>
                     <span data-testid="accounts-column-spark">Last 7 days</span>
                     <span data-testid="accounts-column-usage">Usage</span>

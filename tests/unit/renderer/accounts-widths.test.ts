@@ -10,6 +10,11 @@
 //  - the line's figure track (FIGURE_PX): the dot, its gap and the widest
 //    figure the line can show ("~100% used"), or the widest word in place of
 //    one ("No reading"), whole with 2 px to spare;
+//  - the column headings over the line's fixed tracks (Sessions over the
+//    pill, Last 7 days over the spark at its narrowest, Usage over the
+//    figure, Sign-in over the dot), each on one line, whole;
+//  - the right bar's row labels in their track (FORM_LABEL_TRACK), whole (a
+//    label is cut rather than wrapped, so a long one would lose its end);
 //  - the right bar's window rows (WINDOW_COLS): every "N% used" in the
 //    figure track, and every hours-to-reset a weekly window can show (one
 //    big number to 168, and "h") in the hours track, whole with 2 px to
@@ -22,8 +27,9 @@ import { describe, it, expect } from 'vitest'
 import path from 'node:path'
 import { fontWidths } from '../../helpers/font-advance'
 import { usedText } from '../../../src/renderer/components/accounts/UsageCell'
-import { FIGURE_PX, WINDOW_COLS } from '../../../src/renderer/components/accounts/layout'
+import { ACCOUNT_GUTTER_PX, FIGURE_PX, FORM_LABEL_TRACK, LINE_TRACKS, LIST_FLOOR_PAGE_PX, NAME_MIN_PX, PILL_PX, SIGN_IN_PX, SPARK_MAX_PX, SPARK_MIN_PX, WINDOW_COLS } from '../../../src/renderer/components/accounts/layout'
 import { DOT_SIZE } from '../../../src/renderer/components/usage-dots'
+import { RIGHT_BAR_WIDTH } from '../../../src/renderer/components/RightBar'
 
 const INTER = path.resolve(__dirname, '../../../src/renderer/assets/fonts/Inter[wght].woff2')
 const font = fontWidths(INTER)
@@ -50,6 +56,40 @@ describe('the line\'s figure track', () => {
   it('the words in place of a figure fit too', () => {
     for (const v of ['No reading', 'Signed out', 'Off', 'No limits', 'Waiting', 'Unavailable', 'No session', 'Per token']) expect(DOT_SIZE + LINE_GAP + font.width(v, 12, false, 400) + 2, v).toBeLessThanOrEqual(FIGURE_PX)
     expect(font.width('Inactive', 12, false, 400) + 2).toBeLessThanOrEqual(FIGURE_PX)
+  })
+})
+
+describe('the column headings', () => {
+  it('the line\'s tracks are the constants the page and the e2e spec read', () => {
+    expect(LINE_TRACKS).toBe(`grid-cols-[minmax(${NAME_MIN_PX}px,1fr)_${PILL_PX}px_minmax(${SPARK_MIN_PX}px,${SPARK_MAX_PX}px)_${FIGURE_PX}px_${SIGN_IN_PX}px]`)
+  })
+
+  it('with the right bar open, every track keeps its floor on the narrowest page, with room for a scrollbar', () => {
+    // The page body's padding (px-6) each side, the four 12 px gaps, the
+    // list's 6 px scrollbar.
+    const floors = NAME_MIN_PX + PILL_PX + SPARK_MIN_PX + FIGURE_PX + SIGN_IN_PX + 4 * 12
+    expect(floors + 2 * 24 + 6 + RIGHT_BAR_WIDTH).toBeLessThanOrEqual(LIST_FLOOR_PAGE_PX)
+    // The gutter and a few characters of the name.
+    expect(NAME_MIN_PX - ACCOUNT_GUTTER_PX).toBeGreaterThanOrEqual(font.width('Personal', 13, false, 400))
+  })
+
+  it('each fits its track on one line, whole', () => {
+    for (const [heading, track] of [['Sessions', PILL_PX], ['Last 7 days', SPARK_MIN_PX], ['Usage', FIGURE_PX], ['Sign-in', SIGN_IN_PX]] as const) {
+      expect(font.missing(heading), heading).toEqual([])
+      expect(font.width(heading, 11, false, 400), `${heading} in ${track} px`).toBeLessThanOrEqual(track)
+    }
+  })
+})
+
+describe('the right bar\'s row labels', () => {
+  it('each fits the label track whole', () => {
+    const m = /^grid-cols-\[(\d+)px_minmax\(0,1fr\)\]$/.exec(FORM_LABEL_TRACK)
+    if (!m) throw new Error(`FORM_LABEL_TRACK has a shape this test does not read: ${FORM_LABEL_TRACK}`)
+    const track = Number(m[1])
+    for (const label of ['Name', 'Email', 'Plan', 'Roles', 'Active', 'Links', 'Linked with', 'Reviews', 'Organisation', 'Other machines', 'Credits', 'Usage read', 'Sign-in', 'Claude Code', 'claude.ai', 'chatgpt.com', 'Provider', 'Colour']) {
+      expect(font.missing(label), label).toEqual([])
+      expect(font.width(label, 11, false, 400), `${label} in ${track} px`).toBeLessThanOrEqual(track)
+    }
   })
 })
 
