@@ -14,7 +14,7 @@
 //    account's details (bar/AccountDetails.tsx), add account
 //    (bar/AddAccount.tsx, the page's one add path), and a saved view's
 //    editor (bar/ViewEditor.tsx). The page draws the one bar and its head
-//    (the title, the colour, the details' "..." through menuSlot); each
+//    (the title, the colour, the details' "..." from onMenuItems); each
 //    mode is its body, so the bar stays mounted across the modes and its
 //    entrance plays once per opening.
 //
@@ -52,6 +52,7 @@ import { AccountLine } from './AccountLine'
 import { Contexts } from './Contexts'
 import { contextShows, contextView, newViewId, tileStats } from './dashboard'
 import { LineMenu, type LineMenuItem } from './LineMenu'
+import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { Overview } from './Overview'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
@@ -269,9 +270,17 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const soleKey = items.length === 1 ? items[0].key : null
   const bar: Bar | null = chosenBar !== undefined ? chosenBar : soleKey ? { mode: 'details', key: soleKey } : null
   const [draft, setDraft] = useState<readonly AccountViewRule[] | null>(null)
-  // The head's parts a mode body reports: where the details' "..." goes,
-  // the colour picked while adding, the view's name as it is typed.
-  const [menuSlot, setMenuSlot] = useState<HTMLSpanElement | null>(null)
+  // The head's parts a mode body reports: the details' rare actions (the
+  // "...": its items' words are kept here, and a choice runs the body's
+  // latest action), the colour picked while adding, the view's name as it is
+  // typed.
+  const detailsActions = useRef<MenuItem[]>([])
+  const [detailsMenu, setDetailsMenu] = useState<readonly Omit<MenuItem, 'onSelect'>[]>([])
+  const onMenuItems = useCallback((list: MenuItem[]) => {
+    detailsActions.current = list
+    const words = list.map(({ key, label, separated, detail }) => ({ key, label, separated, detail }))
+    setDetailsMenu((cur) => (JSON.stringify(cur) === JSON.stringify(words) ? cur : words))
+  }, [])
   const [addAccent, setAddAccent] = useState<IdentityColorKey | null>(null)
   const [viewName, setViewName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -399,7 +408,16 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         ? {
           title: shownItem.name,
           accent: resolveIdentityColor(shownItem.colourKey as IdentityColorKey, theme),
-          actions: <span ref={setMenuSlot} className="flex items-center" data-testid="accounts-bar-actions" />,
+          actions: (
+            <RowMenu
+              items={detailsMenu.map((w) => ({ ...w, onSelect: () => detailsActions.current.find((i) => i.key === w.key)?.onSelect() }))}
+              disabled={detailsMenu.length === 0}
+              label={`More actions for ${shownItem.name}`}
+              testId="accounts-bar-menu"
+              itemTestId={(k) => `accounts-bar-menu-${k}`}
+              width={236}
+            />
+          ),
           onClose: () => closeDetails(shownItem.key),
         }
         : null)
@@ -428,7 +446,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   }, [barOpen, onScreen])
   const barNode = bar === null || barHead === null ? null
     : bar.mode === 'details'
-      ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} menuSlot={menuSlot} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
+      ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
       : bar.mode === 'add'
         ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={tileProviders} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />

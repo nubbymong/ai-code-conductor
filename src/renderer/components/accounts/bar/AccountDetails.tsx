@@ -17,8 +17,7 @@
 // token (#500) and Lend (#443) fill. The identity editor (its group, and the
 // accounts linked to it with Unlink and Link another account) opens from the
 // "Linked with" row; the name and colour are edited in place.
-import React, { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AccountUsagePoint } from '../../../../shared/account-types'
 import type { AccountLifecycle, AccountsSnapshot, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
@@ -34,7 +33,7 @@ import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
 import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
-import { RowMenu, type MenuItem } from '../../ui/RowMenu'
+import type { MenuItem } from '../../ui/RowMenu'
 import { SignInDot } from '../AccountLine'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
@@ -172,9 +171,10 @@ export interface AccountDetailsProps {
   theme: 'dark' | 'light'
   actions: AccountsPageActions
   nameOf: (profileId: string) => string | undefined
-  /** The place in the bar's head (AccountsPage's one RightBar) for the
-   *  "..." of the rare actions; null while the head is not drawn. */
-  menuSlot: HTMLElement | null
+  /** The rare actions, for the "..." in the bar's head (AccountsPage draws
+   *  the one RightBar and its head): reported after every render, so a
+   *  choice there runs this body's latest action. */
+  onMenuItems: (items: MenuItem[]) => void
   /** A change made here, for the line to show at once; undefined clears it. */
   onEdited: (key: string, edit: LineEdit | undefined) => void
   /** Changes each time Rename is chosen from the line's menu: the name field takes focus, its text selected. */
@@ -182,7 +182,7 @@ export interface AccountDetailsProps {
   slots?: AccountDetailsSlots
 }
 
-export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSlot, onEdited, focusName, slots }: AccountDetailsProps) {
+export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenuItems, onEdited, focusName, slots }: AccountDetailsProps) {
   const key = item.account
   const snapshot = data.accounts
   const profile = item.source === 'profile'
@@ -323,6 +323,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
     }
     if (signOutOffered && a.external) items.push({ key: 'sign-out', label: `Sign ${providerName} out on this computer...`, separated: items.length > 0, onSelect: () => setAck('logout') })
   }
+  useLayoutEffect(() => { onMenuItems(items) })
   const confirmAck = () => {
     const kind = ack
     setAck(null)
@@ -350,10 +351,6 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
 
   return (
     <>
-      {menuSlot && createPortal(
-        <RowMenu items={items} disabled={items.length === 0} label={`More actions for ${item.name}`} testId="accounts-bar-menu" itemTestId={(k) => `accounts-bar-menu-${k}`} width={236} />,
-        menuSlot,
-      )}
       <RightBarSection testId="accounts-bar-account">
         {!editable && (
           <FormRow label="Name" testId="accounts-bar-name-row">
