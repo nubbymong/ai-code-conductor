@@ -152,6 +152,9 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(k).not.toContain('in this release that does not change it')
     expect(k).toContain('turn on Remote sessions through the session helper (Settings, General, under Terminal; a preview) and add the machine on the Machines page.')
     expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
+    const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
+    expect(adr).toContain('That advice works for a tab the session helper holds')
+    expect(adr).not.toContain('which changes nothing yet')
   })
 
   it('image paste in a held tab is changed, not fixed, in an entry of its own that every system reads', () => {

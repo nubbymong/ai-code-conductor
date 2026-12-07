@@ -88,9 +88,14 @@ inbox); the frames' shapes on the app's side are
   tabs those are.
 - The `gateway` route is built but not reachable in production in 2.1.3-beta.31:
   no production path hands the app's in-process gateway to the record. A
-  tab's note can therefore say to turn the gateway on, which changes nothing
-  yet; the surfaces say so. Making the route reachable, or retiring it, is
-  open (lane L6's fragment, "needs a re-scope").
+  tab on this computer started with the gateway off reads `none`
+  (`gateway-off`), and its note says to turn the gateway on and restart the
+  tab. That advice works for a tab the session helper holds: its hooks
+  switch to its holder only while the gateway takes hook events
+  (`session-helper/manager.ts`), so after that restart it reads `holder`.
+  For any other tab here it changes nothing yet, as the tab then reads
+  `gateway-no-reply`; the surfaces say so. Making the route reachable, or
+  retiring it, is open (lane L6's fragment, "needs a re-scope").
 - A holder from before 2.1.3-beta.31 offers no `inbox`, so its tab reads
   `none` (`restart-once`) until that session is restarted once.
 - The hook mode now prints text that Claude Code adds to the conversation.
