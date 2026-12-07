@@ -71,10 +71,11 @@ second ssh to the same target, whatever else the result holds: no second first c
 came up. Text the machine or a proxy prints is only matched against fixed patterns; nothing it
 printed reaches a sentence, a command line or a record. The patterns match at the start of a line
 of standard error, so a machine whose shell prints such a line on purpose (after a session it
-really had, and an exit of 255) gets the card read Not reachable instead of a second probe: the same wording the
-lane already gave a lost connection, and no more authority than before. Case to attack: a machine
-that ends the first probe with 255 and prints a before-session line itself, to hide that it was
-reached; the outcome is the card marked Not reachable, and nothing is run, kept or sent.
+really had, and an exit of 255) gets the card read Not reachable instead of a second probe: the
+same wording the lane already gave a lost connection, and no more authority than before. Case to
+attack: a machine that ends the first probe with 255 and prints a before-session line itself, to
+hide that it was reached; the outcome is the card marked Not reachable, and nothing is run, kept
+or sent.
 
 ### Open points
 
