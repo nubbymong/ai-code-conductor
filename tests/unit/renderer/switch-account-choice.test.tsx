@@ -42,9 +42,9 @@ const getResumeTarget = vi.fn(async (_id: string): Promise<{ uuid: string; cwd: 
   logsdb: { getResumeTarget: (id: string) => getResumeTarget(id) },
 }
 
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, switchClaudeTabBack } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { restartSessionNow, takeFreshConversation } = await import('../../../src/renderer/hooks/useRestartSession')
-const { SwitchAccountTabHost, ACCOUNT_PROMPT_POLL_MS } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const { SwitchAccountTabHost, ACCOUNT_PROMPT_POLL_MS, ACCOUNT_PROMPT_END_GRACE_MS } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
@@ -101,7 +101,10 @@ describe('L5.1: the question before anything is killed', () => {
     expect(getResumeTarget).toHaveBeenCalledWith('sess-1')
     expect(byTest('switch-choice-dialog')).not.toBeNull()
     expect(byTest('switch-choice-dialog')!.textContent).toContain('Switch to Home')
-    expect(byTest('switch-choice-dialog')!.textContent).toContain('started on Work')
+    // Review NIT: it claims no owner for the conversation (an earlier "don't ask again" may have made it another's).
+    expect(byTest('switch-choice-dialog')!.textContent).toContain('This tab is on Work, with a conversation open.')
+    expect(byTest('switch-choice-dialog')!.textContent).not.toContain('started on Work')
+    expect(byTest('switch-choice-new')!.textContent).toContain('This one is not carried over.')
     expect(byTest('switch-choice-carry')!.textContent).toContain('Copying shares its history, including the files Claude read, with that account.')
     expect(document.activeElement).toBe(byTest('switch-choice-cancel'))
     expect(killSessionPtyMock).not.toHaveBeenCalled()
@@ -141,7 +144,7 @@ describe('L5.1: the question before anything is killed', () => {
     expect(takeFreshConversation('sess-1')).toBe(true)
     expect(takeFreshConversation('sess-1')).toBe(false)
     // Nothing to switch back to: the conversation never moved.
-    expect(claudeSwitchBackTarget('sess-1', 'p2')).toBeNull()
+    expect(claudeSwitchBackTarget(live())).toBeNull()
   })
 
   it('"Carry this conversation": the restart a switch always was (the picker mark, no fresh mark)', async () => {
@@ -152,7 +155,7 @@ describe('L5.1: the question before anything is killed', () => {
     expect(live()?.profileId).toBe('p2')
     expect(markPickerMock).toHaveBeenCalledWith('sess-1')
     expect(takeFreshConversation('sess-1')).toBe(false)
-    expect(claudeSwitchBackTarget('sess-1', 'p2')).toEqual({ from: 'p1' })
+    expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
   })
 
   it('a tab on no conversation switches at once, as before', async () => {
@@ -302,5 +305,94 @@ describe('L5.3 and L5.4: the notes on Claude Code\'s account prompt', () => {
     await mount(tab({ shellOnly: true }))
     await tick()
     expect(byTest('claude-account-prompt-note')).toBeNull()
+  })
+
+  // Review MINOR (L5.4): Exit, then the end, can fall either side of a read.
+  // A read between them that finds Claude Code's last frame, a blank screen
+  // or the shell (neither the prompt nor Claude Code going on) still ends there.
+  const LEFT = [row('~/work $ ')]
+  it('a read between the prompt and the end that shows neither: still an end at the prompt', async () => {
+    await mount(tab())
+    screen = PROMPT
+    await tick()
+    screen = LEFT
+    await tick()
+    await act(async () => { vi.advanceTimersByTime(200) })
+    await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
+    expect(byTest('claude-account-prompt-end')).not.toBeNull()
+  })
+
+  it('the prompt on the screen as the end arrives counts, with no read of it before', async () => {
+    await mount(tab())
+    screen = PROMPT
+    await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
+    expect(byTest('claude-account-prompt-end')).not.toBeNull()
+  })
+
+  it('the prompt seen longer ago than the grace, with neither since: not an end there', async () => {
+    await mount(tab())
+    screen = PROMPT
+    await tick()
+    screen = LEFT
+    await act(async () => { vi.advanceTimersByTime(ACCOUNT_PROMPT_END_GRACE_MS + ACCOUNT_PROMPT_POLL_MS) })
+    await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
+    expect(byTest('claude-account-prompt-end')).toBeNull()
+  })
+
+  // Review MINOR (L5.4): Switch back is offered only when it could go, and
+  // goes through the checks a switch makes.
+  const endAfterCarry = async (from: string | undefined) => {
+    await mount(tab({ profileId: from }))
+    await switchTo('p2')
+    await click('switch-choice-carry')
+    screen = PROMPT
+    await tick()
+    await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
+    expect(byTest('claude-account-prompt-end')).not.toBeNull()
+  }
+  it('an account removed, or marked inactive, since the switch: no Switch back, and nothing is switched to it', async () => {
+    await endAfterCarry('p1')
+    expect(byTest('claude-account-prompt-switch-back')).not.toBeNull()
+    await act(async () => { useAccountProfilesStore.setState({ profiles: [{ ...profile('p1', 'Work'), active: false } as never, profile('p2', 'Home')] } as never) })
+    expect(claudeSwitchBackTarget(live())).toBeNull()
+    expect(byTest('claude-account-prompt-switch-back')).toBeNull()
+    await act(async () => { useAccountProfilesStore.setState({ profiles: [profile('p2', 'Home')] } as never) })
+    expect(claudeSwitchBackTarget(live())).toBeNull()
+    killSessionPtyMock.mockClear()
+    expect(switchClaudeTabBack(live()!, () => { throw new Error('restarted') })).toBe(false)
+    expect(killSessionPtyMock).not.toHaveBeenCalled()
+    expect(live()?.profileId).toBe('p2')
+  })
+
+  it('from the default account: a local tab may go back to it; a tab through the session helper may not (its switch never goes there)', async () => {
+    await endAfterCarry(undefined)
+    expect(claudeSwitchBackTarget(live())).toEqual({ from: undefined })
+    expect(claudeSwitchBackTarget({ ...live()!, sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~' } as never })).toBeNull()
+    await click('claude-account-prompt-switch-back')
+    expect(live()?.profileId).toBeUndefined()
+    expect(claudeSwitchBackTarget({ ...live()!, profileId: 'p2' })).toBeNull()
+  })
+
+  // Review MINOR (L5.4): an SSH tab's next start would reconnect to the
+  // conversation it ran; "Start a new conversation" lets go of that latch too.
+  it('"Start a new conversation" on an SSH tab: no reconnect, and the fresh mark', async () => {
+    await mount(tab({ sessionType: 'ssh', sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~' } as never, sshReachedClaudeRunning: true, profileId: 'p2' }))
+    screen = PROMPT
+    await tick()
+    await act(async () => { useSessionStore.getState().updateSession('sess-1', { ptyExited: true }) })
+    await click('claude-account-prompt-start-new')
+    expect(live()?.sshReachedClaudeRunning).toBe(false)
+    expect(takeFreshConversation('sess-1')).toBe(true)
+  })
+
+  // Review NIT: a closed tab's record of where a switch took it from goes with it.
+  it('a closed tab forgets where it was switched from', async () => {
+    await mount(tab())
+    await switchTo('p2')
+    await click('switch-choice-carry')
+    expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
+    await act(async () => { useSessionStore.setState({ sessions: [] }) })
+    await act(async () => { root.render(<></>) })
+    expect(claudeSwitchBackTarget(tab({ profileId: 'p2' }))).toBeNull()
   })
 })

@@ -97,31 +97,59 @@ export function answerSwitchChoice(choice: 'carry' | 'new' | 'cancel'): void {
 const switchedFrom = new Map<string, { from: string | undefined; to: string | undefined }>()
 
 /** The account to switch back to for the end note, while the tab is still on
- *  the account it was switched to; null when the app did not switch it or it
- *  has moved since (`current`: the account it is on now). */
-export function claudeSwitchBackTarget(sessionId: string, current: string | undefined): { from: string | undefined } | null {
-  const s = switchedFrom.get(sessionId)
-  if (!s || (s.to ?? undefined) !== (current ?? undefined)) return null
+ *  the account it was switched to and the switch back could go; null when
+ *  the app did not switch it, it has moved since, or that account cannot be
+ *  switched to now: removed or marked inactive since (the switch's own
+ *  backstop), or, for a tab through the session helper, the machine's own
+ *  sign-in, which its switch never goes to (utils/helperSwitch.ts). */
+export function claudeSwitchBackTarget(session: Pick<Session, 'id' | 'profileId' | 'sshConfig'> | null | undefined): { from: string | undefined } | null {
+  if (!session) return null
+  const s = switchedFrom.get(session.id)
+  if (!s || (s.to ?? undefined) !== (session.profileId ?? undefined)) return null
+  if (!shouldSwitch(session.profileId, s.from)) return null
+  if (s.from === undefined) {
+    if (session.sshConfig) return null
+  } else {
+    const p = useAccountProfilesStore.getState().profiles.find((x) => x.id === s.from)
+    if (!p || !isAccountActive(p)) return null
+  }
   return { from: s.from }
 }
 
+/** A closed tab's record goes with it (SwitchAccountTabHost, as it unmounts). */
+export function forgetClaudeSwitchBack(sessionId: string): void {
+  switchedFrom.delete(sessionId)
+}
+
 /** planning #533 (L5.4): "Switch back": the tab starts again on the account
- *  it was switched from, carrying its conversation (which never left it).
- *  False when there is nothing to switch back to. */
+ *  it was switched from, carrying its conversation (which never left it),
+ *  through the checks a switch makes (claudeSwitchBackTarget). False when
+ *  there is nothing to switch back to, or the switch back did not go (the
+ *  record stays, so it can be pressed again). */
 export function switchClaudeTabBack(session: Session, restart: Restart): boolean {
-  const back = claudeSwitchBackTarget(session.id, session.profileId)
+  const back = claudeSwitchBackTarget(session)
   if (!back) return false
-  switchedFrom.delete(session.id)
-  if (session.sshConfig) return back.from !== undefined && switchHelperTabAccount(session, back.from, restart) !== 'none'
-  void persistLastUsedAccount(session.id, back.from)
-  return restart({ profileId: back.from })
+  let went: boolean
+  if (session.sshConfig) {
+    went = back.from !== undefined && switchHelperTabAccount(session, back.from, restart) !== 'none'
+  } else {
+    void persistLastUsedAccount(session.id, back.from)
+    went = restart({ profileId: back.from })
+  }
+  if (went) switchedFrom.delete(session.id)
+  return went
 }
 
 /** planning #533 (L5.4): "Start a new conversation" on the account the tab is
- *  on now: no resume (useRestartSession's freshConversation). */
+ *  on now: no resume (useRestartSession's freshConversation). An SSH tab's
+ *  next start would reconnect to the conversation it ran (the latch a run
+ *  that reached its CLI sets), so the latch is let go as well, as the helper
+ *  switch's new conversation does: the usual SSH path then starts its CLI
+ *  with no --continue, and a helper tab's launch resumes none. */
 export function startClaudeTabAfresh(session: Session, restart: Restart): boolean {
-  switchedFrom.delete(session.id)
-  return restart(undefined, { freshConversation: true })
+  const went = restart(session.sshConfig ? { sshReachedClaudeRunning: false } : undefined, { freshConversation: true })
+  if (went) switchedFrom.delete(session.id)
+  return went
 }
 
 /** Sessions whose "is it on a conversation?" read is out: a second pick meanwhile is ignored. */

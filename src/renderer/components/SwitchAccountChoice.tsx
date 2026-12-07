@@ -13,14 +13,16 @@
 //    offers Switch back (when the app switched the tab and knows from where)
 //    and Start a new conversation.
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionStore } from '../stores/sessionStore'
+import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import {
   answerSwitchChoice,
   claudeAccountName,
   claudeSwitchBackTarget,
+  forgetClaudeSwitchBack,
   isClaudeCodeTab,
   startClaudeTabAfresh,
   switchClaudeTabBack,
@@ -30,6 +32,7 @@ import {
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { PortalOnScreen } from '../stores/paneOcclusionStore'
 import { readSessionScreen } from './terminal/screenRegistry'
+import { readClaudeScreen } from '../../shared/claude-screen'
 import {
   claudeAccountPromptEndNote,
   claudeAccountPromptNote,
@@ -42,6 +45,18 @@ import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, Di
  *  tab in front, and the others. */
 export const ACCOUNT_PROMPT_POLL_MS = 1000
 export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = 3000
+/** How long after the prompt was last seen an end of Claude Code still counts
+ *  as an end there, when the reads since found neither the prompt nor Claude
+ *  Code going on (its last frame, a blank screen, the shell): an answer of
+ *  Exit, then its exit, can fall either side of a read. */
+export const ACCOUNT_PROMPT_END_GRACE_MS = 5000
+
+/** The screen shows Claude Code going on (its prompt box, or a turn running):
+ *  whatever the prompt was answered, it did not end there. */
+function claudeWentOn(rows: ReturnType<typeof readSessionScreen>): boolean {
+  const screen = readClaudeScreen(rows).screen
+  return screen === 'ready' || screen === 'busy'
+}
 
 /** The two readings name the same answers and the same selected one. */
 function sameReading(a: ClaudeAccountPromptReading | null, b: ClaudeAccountPromptReading | null): boolean {
@@ -74,10 +89,10 @@ export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }
     <PortalOnScreen>
       <DialogOverlay testId="switch-choice-overlay">
         <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[460px]" testId="switch-choice-dialog">
-          <DialogHeader titleId={titleId} title={`Switch to ${request.toName}`} subtitle={`This tab is on a conversation that started on ${request.fromName}. Claude Code keeps each conversation with the account that started it.`} />
+          <DialogHeader titleId={titleId} title={`Switch to ${request.toName}`} subtitle={`This tab is on ${request.fromName}, with a conversation open. Claude Code keeps each conversation with the account that started it.`} />
           <DialogBody className="flex flex-col gap-2">
             {option('carry', 'Carry this conversation', `Claude Code then asks whether to copy it to ${request.toName}. Copying shares its history, including the files Claude read, with that account.`)}
-            {option('new', 'Start a new conversation', `The tab starts on ${request.toName} with a new conversation. This one stays with ${request.fromName}.`)}
+            {option('new', 'Start a new conversation', `The tab starts on ${request.toName} with a new conversation. This one is not carried over.`)}
           </DialogBody>
           <DialogFooter left={<span className="text-xs" style={{ color: 'var(--text-muted)' }}>Cancel changes nothing.</span>}>
             <DialogButton ref={cancelRef} variant="secondary" onClick={cancel} testId="switch-choice-cancel">Cancel</DialogButton>
@@ -111,14 +126,27 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   const [noteHidden, setNoteHidden] = useState(false)
   const [endedThere, setEndedThere] = useState(false)
   const [endHidden, setEndHidden] = useState(false)
-  // Whether the last read of the screen, while Claude Code ran, found the prompt.
-  const lastSawPrompt = useRef(false)
+  // When a read of the screen, while Claude Code ran, last found the prompt
+  // (0: not since Claude Code went on, or since this run began).
+  const promptSeenAt = useRef(0)
+  // A Switch back that did not go: drawn again, so the end note reads the
+  // record afresh.
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  // Switch back is offered only to an account that can be switched to now
+  // (claudeSwitchBackTarget), so the end note follows the account list.
+  useAccountProfilesStore((s) => s.profiles)
+  const run = session?.createdAt
+
+  // A new run of the tab (a Restart, a Switch) starts with nothing seen.
+  useEffect(() => { promptSeenAt.current = 0 }, [run])
 
   useEffect(() => {
     if (!claude || exited) return
     const read = () => {
-      const next = readClaudeAccountPrompt(readSessionScreen(sessionId))
-      lastSawPrompt.current = next !== null
+      const rows = readSessionScreen(sessionId)
+      const next = readClaudeAccountPrompt(rows)
+      if (next !== null) promptSeenAt.current = Date.now()
+      else if (claudeWentOn(rows)) promptSeenAt.current = 0
       setReading((prev) => (sameReading(prev, next) ? prev : next))
       if (next === null) setNoteHidden(false)
     }
@@ -127,20 +155,28 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
     return () => clearInterval(t)
   }, [claude, exited, sessionId, shown])
 
-  // Claude Code ended: at the prompt, when it was the last thing it showed.
+  // Claude Code ended: at the prompt, when the prompt is on the screen now,
+  // or was seen a moment ago and nothing since showed Claude Code going on.
   useEffect(() => {
     if (exited) {
-      setEndedThere(lastSawPrompt.current)
+      const atExit = claude && readClaudeAccountPrompt(readSessionScreen(sessionId)) !== null
+      const seen = promptSeenAt.current
+      setEndedThere(atExit || (seen > 0 && Date.now() - seen <= ACCOUNT_PROMPT_END_GRACE_MS))
       setReading(null)
-      lastSawPrompt.current = false
+      promptSeenAt.current = 0
     } else {
       setEndedThere(false)
       setEndHidden(false)
     }
+    // Read once, as the end arrives; the tab's kind and id stand for its run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exited])
 
+  // NIT (review): a closed tab's record of where a switch took it from goes with it.
+  useEffect(() => () => { if (!useSessionStore.getState().getSession(sessionId)) forgetClaudeSwitchBack(sessionId) }, [sessionId])
+
   if (!session || !claude) return null
-  const back = endedThere ? claudeSwitchBackTarget(sessionId, session.profileId) : null
+  const back = endedThere ? claudeSwitchBackTarget(session) : null
   return (
     <>
       {request && <SwitchChoiceDialog request={request} />}
@@ -151,7 +187,7 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
           <p className="text-[11px] leading-snug mb-2" style={{ color: 'var(--text-muted)' }}>{claudeAccountPromptEndNote(back ? claudeAccountName(back.from) : null)}</p>
           <div className="flex gap-1.5 justify-end">
             <DialogButton variant="ghost" onClick={() => setEndHidden(true)} testId="claude-account-prompt-end-dismiss">Dismiss</DialogButton>
-            {back && <DialogButton variant="secondary" onClick={() => { switchClaudeTabBack(session, restart) }} testId="claude-account-prompt-switch-back">Switch back</DialogButton>}
+            {back && <DialogButton variant="secondary" onClick={() => { if (!switchClaudeTabBack(session, restart)) redraw() }} testId="claude-account-prompt-switch-back">Switch back</DialogButton>}
             <DialogButton variant="primary" onClick={() => { startClaudeTabAfresh(session, restart) }} testId="claude-account-prompt-start-new">Start a new conversation</DialogButton>
           </div>
         </div>
