@@ -469,7 +469,8 @@ async function addAskedAgainOn(name: string, a: Account, shell: ShellId): Promis
   const store = memoryStore()
   const linuxRow = HOST_HELPER_ROWS.find((row) => row.id === 'linux-x64')!
   const sha = createHash('sha256').update('a Linux row that is not sent').digest('hex')
-  const standIn: BundledHostHelper = { id: linuxRow.id, path: linuxRow.path, file: path.join(os.tmpdir(), `aicc-no-such-linux-helper-${sha.slice(0, 8)}`), version: helper.version, sha256: sha, size: 1, folder: `${helper.version}-${sha.slice(0, 12)}` }
+  // Its file is named beside the bundle's own helper (the bundle's folder), and is not there.
+  const standIn: BundledHostHelper = { id: linuxRow.id, path: linuxRow.path, file: path.join(path.dirname(helper.file), `no-such-linux-helper-${sha.slice(0, 8)}`), version: helper.version, sha256: sha, size: 1, folder: `${helper.version}-${sha.slice(0, 12)}` }
   expect(fs.existsSync(standIn.file)).toBe(false)
   const machines = new RemoteMachines({ runner, store, bundled: async () => ({ ok: true, helpers: [standIn, helper] }), inUse: () => inUse, log })
   const configs = [{ id: 'dialog', label: 'dialog host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remotePath: '~' } }]
