@@ -32,6 +32,7 @@ import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../.
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
+import { forgetMachineSessions } from '../session-accounts'
 import { RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
 import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
@@ -418,6 +419,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     // 2.1.3-beta.20 section 3.1.8: `forget`, only as `true`; anything else is Remove as before.
     const forget = !!opts && typeof opts === 'object' && (opts as Record<string, unknown>).forget === true
-    return answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER))
+    const removed = await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER))
+    // 2.1.3-beta.31, lane L1 (planning #534): the machine is off the list, so
+    // the record of its sessions goes too, and a session left running there
+    // stops counting its account as In use. Both paths (Remove, and Remove
+    // anyway); a Remove that failed forgot nothing.
+    if (removed.ok) forgetMachineSessions(did)
+    return removed
   })
 }
