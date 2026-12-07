@@ -183,7 +183,7 @@ export function useSwitchAccount(
       // through the session helper does (2.1.3-beta.20 section 5): each
       // account signs in on that machine in a folder of its own.
       if (session.sshConfig && !isHelperTab(session, throughHelper)) return
-      if ((session.provider ?? 'claude') !== 'claude') {
+      if (!isClaudeCodeTab(session)) {
         // 2.1.3-beta.25 plan phase 4: a Codex session on another machine switches
         // to a Codex account signed in on that machine (utils/helperSwitch.ts),
         // as a Claude Code tab there does.
