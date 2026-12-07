@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-06T08:59:00.435Z",
-  "head": "29976520321ef46eb5308b360ee2b5c2a454bed5",
-  "tree": "a531b015697860c59ecfa2539ac8e5303cfbffe1",
+  "generatedAt": "2026-12-07T16:08:37.544Z",
+  "head": "58ed678615d361f032ed23db25c474f5ff302ae7",
+  "tree": "d177054df40ccbb88b968fc6a1b14f3bc808ba8f",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4462,
-  "excludedFileCount": 770,
-  "scannedFileCount": 3692,
+  "trackedFileCount": 4517,
+  "excludedFileCount": 787,
+  "scannedFileCount": 3730,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1296,
-  "pathDigest": "64ed60189d8f5d0786c2b73c4a56f6de8abc7a3cdf1da6ce5b59ce2b08edd3fd",
+  "matchedPathCount": 1295,
+  "pathDigest": "80f28e10a0c418e9806bc48d800231fbe7b238b9fb2c7baf421376e6a557baea",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 193
+      "lineCount": 194
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 209
+      "lineCount": 208
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1816,7 +1816,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 7
     },
     {
       "path": "src/main/hooks/per-session-settings.ts",
@@ -2244,7 +2244,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 219
+      "lineCount": 227
     },
     {
       "path": "src/main/providers/codex/clipboard-paste.ts",
@@ -2260,7 +2260,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 38
+      "lineCount": 49
     },
     {
       "path": "src/main/providers/codex/conductor-tools.ts",
@@ -2444,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 206
+      "lineCount": 209
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3029,10 +3029,9 @@
       "path": "src/renderer/components/CommandBar.tsx",
       "predicates": [
         "P05",
-        "P07",
         "P11"
       ],
-      "lineCount": 69
+      "lineCount": 11
     },
     {
       "path": "src/renderer/components/ConductorMcpPage.tsx",
@@ -3198,9 +3197,10 @@
       "path": "src/renderer/components/SessionStatusStrip.tsx",
       "predicates": [
         "P05",
+        "P07",
         "P11"
       ],
-      "lineCount": 52
+      "lineCount": 111
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
@@ -3312,15 +3312,6 @@
         "P11"
       ],
       "lineCount": 2
-    },
-    {
-      "path": "src/renderer/components/command-bar/chips.tsx",
-      "predicates": [
-        "P04",
-        "P05",
-        "P11"
-      ],
-      "lineCount": 4
     },
     {
       "path": "src/renderer/components/conductor-mcp/AgentCanvasSubTool.tsx",
@@ -4197,7 +4188,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 226
+      "lineCount": 233
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4242,7 +4233,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 113
+      "lineCount": 115
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5314,7 +5305,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 73
+      "lineCount": 108
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -5348,7 +5339,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 53
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -5926,7 +5917,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 71
+      "lineCount": 96
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -7092,7 +7083,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 31
     },
     {
       "path": "tests/unit/main/session-input-third-provider.test.ts",
@@ -7569,7 +7560,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 61
+      "lineCount": 62
     },
     {
       "path": "tests/unit/providers/codex/hook-wrapper-start-folder.test.ts",
@@ -7601,7 +7592,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 186
+      "lineCount": 192
     },
     {
       "path": "tests/unit/providers/codex/insights-exec.test.ts",
@@ -7729,7 +7720,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 218
+      "lineCount": 245
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -8169,7 +8160,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 103
+      "lineCount": 102
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
@@ -8490,7 +8481,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 83
+      "lineCount": 86
     },
     {
       "path": "tests/unit/renderer/beta26-release-copy.test.ts",
@@ -8724,7 +8715,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/command-broadcast.test.ts",
@@ -8745,7 +8736,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 12
     },
     {
       "path": "tests/unit/renderer/commandbar-codex-toolbar.test.ts",
@@ -8754,7 +8745,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 73
+      "lineCount": 104
     },
     {
       "path": "tests/unit/renderer/commandbar-focus-handoff.test.tsx",
@@ -8769,7 +8760,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/commandbar-quickactions.test.ts",
@@ -8777,7 +8768,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 9
     },
     {
       "path": "tests/unit/renderer/commandbar-ssh-partner-connecting.test.tsx",
@@ -8886,7 +8877,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 46
+      "lineCount": 47
     },
     {
       "path": "tests/unit/renderer/held-terminal-lost.test.ts",
@@ -9355,7 +9346,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 7
     },
     {
       "path": "tests/unit/renderer/session-context-heading.test.ts",
@@ -9519,7 +9510,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 17
     },
     {
       "path": "tests/unit/renderer/session-status-strip-surface.test.tsx",
@@ -10019,7 +10010,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 74
+      "lineCount": 78
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
