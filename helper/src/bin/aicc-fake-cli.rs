@@ -278,8 +278,9 @@ fn spawn_own_group() -> io::Result<u32> {
 /// CLAUDE_CODE_GIT_BASH_PATH or by the folder of `git.exe` on PATH) and
 /// PowerShell without it; the event's JSON on its standard input, its
 /// timeout in seconds (60 when none); one that times out is ended with what
-/// it started (its process group on Unix, its process tree on Windows), and
-/// its output is read for no longer than READ_GRACE past its time. An `http`
+/// it started (its process group on Unix, a job object on Windows), and
+/// its output is read for no longer than READ_GRACE past its time (the
+/// record's `pipesClosed` says whether it was read to its end). An `http`
 /// hook is not run (it would be a network call): the record says it was
 /// skipped.
 ///
@@ -845,6 +846,7 @@ mod claude {
                         ("code", ran.code.map(|c| Value::Num(c.to_string())).unwrap_or(Value::Null)),
                         ("ms", Value::uint(ran.ms)),
                         ("timedOut", Value::Bool(ran.timed_out)),
+                        ("pipesClosed", Value::Bool(ran.pipes_closed)),
                         ("out", Value::str(&out)),
                         ("errBytes", Value::uint(ran.err_bytes)),
                         ("error", ran.error.as_deref().map(Value::str).unwrap_or(Value::Null)),
@@ -976,6 +978,9 @@ mod claude {
         code: Option<i32>,
         ms: u64,
         timed_out: bool,
+        /// Each of its output pipes was read to its end within the time given
+        /// for it: false while something it started still holds one.
+        pipes_closed: bool,
         out: Vec<u8>,
         err_bytes: u64,
         error: Option<String>,
@@ -989,7 +994,7 @@ mod claude {
         {
             use std::os::unix::process::CommandExt;
             // A process group of its own: a hook that times out is ended with
-            // whatever it started (end_tree).
+            // whatever it started (Tree::end).
             cmd.process_group(0);
         }
         #[cfg(windows)]
@@ -998,7 +1003,7 @@ mod claude {
             // CREATE_NO_WINDOW: the hook takes nothing of the session's console.
             cmd.creation_flags(0x0800_0000);
         }
-        let mut ran = Ran { launcher, code: None, ms: 0, timed_out: false, out: Vec::new(), err_bytes: 0, error: None };
+        let mut ran = Ran { launcher, code: None, ms: 0, timed_out: false, pipes_closed: false, out: Vec::new(), err_bytes: 0, error: None };
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -1007,6 +1012,8 @@ mod claude {
                 return ran;
             }
         };
+        // At once, before the hook can start anything: what it starts is in it too.
+        let tree = tree_of(&child);
         if let Some(mut stdin) = child.stdin.take() {
             // Dropped at the end of this block: the hook reads to its end.
             let _ = stdin.write_all(input.as_bytes());
@@ -1023,7 +1030,7 @@ mod claude {
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
                     ran.timed_out = true;
-                    end_tree(&mut child);
+                    tree.end(&mut child);
                     break;
                 }
                 Err(e) => {
@@ -1036,8 +1043,11 @@ mod claude {
         // the hook's own time: a program the hook started and that outlives
         // it may still hold the pipes, and the stand-in must not wait on it.
         let give_up = deadline + READ_GRACE;
-        ran.out = out.recv_timeout(give_up.saturating_duration_since(Instant::now())).unwrap_or_default();
-        ran.err_bytes = err.recv_timeout(give_up.saturating_duration_since(Instant::now())).map(|b| b.len() as u64).unwrap_or(0);
+        let out_read = out.recv_timeout(give_up.saturating_duration_since(Instant::now()));
+        let err_read = err.recv_timeout(give_up.saturating_duration_since(Instant::now()));
+        ran.pipes_closed = out_read.is_ok() && err_read.is_ok();
+        ran.out = out_read.unwrap_or_default();
+        ran.err_bytes = err_read.map(|b| b.len() as u64).unwrap_or(0);
         ran.ms = elapsed_ms(started);
         ran
     }
@@ -1063,30 +1073,52 @@ mod claude {
         kept
     }
 
-    /// A hook that ran out of time, ended with whatever it started: its
-    /// process group on Unix (its own, made when it started), its process
-    /// tree on Windows (`taskkill /T`); then the hook's own process, in case
-    /// that missed it.
-    fn end_tree(child: &mut std::process::Child) {
-        #[cfg(unix)]
-        {
-            kill_group(child.id());
+    /// What a hook started, kept so that a hook that runs out of time is ended
+    /// with it: its process group on Unix (its own, made when it started, so
+    /// only its id is needed), a job object on Windows (every process the hook
+    /// starts is in it, whatever its parentage; none when the job could not be
+    /// made, and `taskkill /T` is tried instead).
+    #[cfg(unix)]
+    struct Tree;
+    #[cfg(windows)]
+    struct Tree(Option<job::Job>);
+
+    #[cfg(unix)]
+    fn tree_of(_child: &std::process::Child) -> Tree {
+        Tree
+    }
+
+    #[cfg(windows)]
+    fn tree_of(child: &std::process::Child) -> Tree {
+        Tree(job::Job::around(child))
+    }
+
+    impl Tree {
+        /// The hook ended with everything it started, then the hook's own
+        /// process, in case that missed it.
+        fn end(&self, child: &mut std::process::Child) {
+            #[cfg(unix)]
+            {
+                kill_group(child.id());
+            }
+            #[cfg(windows)]
+            {
+                if !self.0.as_ref().is_some_and(|j| j.end()) {
+                    use std::os::windows::process::CommandExt;
+                    let taskkill = std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32").join("taskkill.exe")).unwrap_or_else(|| PathBuf::from("taskkill.exe"));
+                    let pid = child.id().to_string();
+                    let _ = Command::new(taskkill)
+                        .args(["/PID", pid.as_str(), "/T", "/F"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .creation_flags(0x0800_0000)
+                        .status();
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            let taskkill = std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32").join("taskkill.exe")).unwrap_or_else(|| PathBuf::from("taskkill.exe"));
-            let pid = child.id().to_string();
-            let _ = Command::new(taskkill)
-                .args(["/PID", pid.as_str(), "/T", "/F"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(0x0800_0000)
-                .status();
-        }
-        let _ = child.kill();
-        let _ = child.wait();
     }
 
     /// SIGKILL to the process group whose leader is process `pid`.
@@ -1099,6 +1131,62 @@ mod claude {
         // group that no longer exists is an error the call returns and this
         // ignores.
         let _ = unsafe { libc::kill(-leader, libc::SIGKILL) };
+    }
+
+    /// A job object on Windows with a hook's process in it. A process the hook
+    /// starts is in the job too, however its parentage runs (a shell's
+    /// background job, an `exec`), unless the job were to let it break away,
+    /// which it does not; ending the job ends them all.
+    #[cfg(windows)]
+    mod job {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
+
+        pub struct Job(HANDLE);
+
+        impl Job {
+            /// A new job holding `child`'s process; None when the job could not
+            /// be made or the process not put in it.
+            #[allow(unsafe_code)]
+            pub fn around(child: &std::process::Child) -> Option<Job> {
+                // SAFETY: CreateJobObjectW is given two null pointers (no security
+                // attributes, no name) and answers a handle or null; the handle and
+                // the process handle `child` keeps open while it is borrowed here
+                // go to AssignProcessToJobObject by value; a handle that cannot be
+                // used is closed.
+                unsafe {
+                    let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                    if job.is_null() {
+                        return None;
+                    }
+                    if AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+                        CloseHandle(job);
+                        return None;
+                    }
+                    Some(Job(job))
+                }
+            }
+
+            /// Every process in the job ended; whether the call said it was.
+            #[allow(unsafe_code)]
+            pub fn end(&self) -> bool {
+                // SAFETY: TerminateJobObject takes the handle CreateJobObjectW
+                // answered, which this value holds until it is dropped, and an exit
+                // code, both by value.
+                unsafe { TerminateJobObject(self.0, 1) != 0 }
+            }
+        }
+
+        impl Drop for Job {
+            #[allow(unsafe_code)]
+            fn drop(&mut self) {
+                // SAFETY: the handle CreateJobObjectW answered, closed once, here.
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
     }
 
     #[cfg(unix)]

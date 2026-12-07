@@ -466,5 +466,8 @@ fn a_hook_that_times_out_ends_with_what_it_started_and_the_stand_in_moves_on() {
     // Its 1 s, then the end of what it started; not the 20 s of the programs it started.
     let ms = hooks[0].get("ms").and_then(Value::as_u64).expect("its time");
     assert!(ms < 8000, "the hook's run took {ms} ms");
+    // Nothing the hook started still held its output pipes: its programs were ended, not waited out.
+    assert_eq!(hooks[0].get("pipesClosed").and_then(Value::as_bool), Some(true), "a program the hook started still held its pipes: {:?}", hooks[0]);
+    // The whole run, pipes and all (on Windows a program the hook left running also holds the pipe this test reads the program's output from, so the run only ends early if it was ended).
     assert!(started.elapsed() < Duration::from_secs(15), "the program took {:?}", started.elapsed());
 }
