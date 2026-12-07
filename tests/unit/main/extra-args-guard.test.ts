@@ -147,6 +147,50 @@ describe('the spawn schema answers a refused value with what the rule refuses', 
   }
 })
 
+// aicc_planning #544: the pty:spawn schema and the restore sanitizer read the
+// same rule as the dialog, so a channel option with its channels reaches the
+// launch, and every attempt the rule refuses is stopped at the IPC seam and
+// dropped from a saved session before any launch path sees it.
+describe('a channel option with its channels passes the spawn schema and a restore; the attempts do not', () => {
+  const channels = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official',
+    '--dangerously-load-development-channels=server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--verbose --dangerously-load-development-channels server:a plugin:b@c --add-dir=docs',
+  ]
+  for (const v of channels) {
+    it(`the schema takes ${JSON.stringify(v)}, and a restore keeps it`, () => {
+      expect(accepts(v)).toBe(true)
+      const log = vi.fn()
+      expect(sanitizeRestoredSpawnOptions({ cwd: 'C:/work', extraArgs: v }, log).extraArgs).toBe(v)
+      expect(log).not.toHaveBeenCalled()
+    })
+  }
+  const attempts = [
+    // a shell character in a channel: the charset
+    ...[';', '&', '|', '$', '`', '(', ')', '<', '>', "'", '"'].map((c) => `--dangerously-load-development-channels server:a${c}b`),
+    // an option smuggled after a channel, an empty or malformed channel, a channel with no option, no channel, a long name
+    '--dangerously-load-development-channels server:a --resume x', '--channels server:', '--channels plugin:x@', '--channels plugin:a@b@c',
+    '--channels server:-x', 'server:agent-orchestration', '--channels', '--dangerously-load-development-channels', `--channels server:${'a'.repeat(65)}`,
+    '--channels plugin:a@b docs', '--channels server:a\\b', '--CHANNELS plugin:a@b', '--chan plugin:a@b',
+    // every other dangerously- option
+    '--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a',
+  ]
+  for (const v of attempts) {
+    it(`the schema refuses ${JSON.stringify(v)}, and a restore drops it (logged)`, () => {
+      expect(accepts(v)).toBe(false)
+      const log = vi.fn()
+      const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', model: 'opus', extraArgs: v }, log)
+      expect(out.extraArgs).toBeUndefined()
+      expect(out.model).toBe('opus')
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/dropping invalid persisted extraArgs/))
+      expect(() => spawnOptionsSchema.parse(out)).not.toThrow()
+    })
+  }
+})
+
 describe('a restored Claude session whose saved extra arguments the rule refuses starts without them', () => {
   it('drops a short resume alias (logged), keeps the rest, and the strict parse then passes', () => {
     for (const bad of ['-r', '--verbose -r 11111111-1111-1111-1111-111111111111', '-c', '--session-id=11111111-1111-1111-1111-111111111111', 'mcp', '/logout',

@@ -177,6 +177,8 @@ describe('Claude Code\'s field is the same field', () => {
     expect(hint).toContain('an address (name://)')
     expect(hint).toMatch(/--add-dir=docs, and an option's value after an = sign/)
     expect(hint).not.toMatch(/exactly as typed/)
+    // aicc_planning #544: where a channel goes.
+    expect(hint).toMatch(/Channels are taken right after --channels or --dangerously-load-development-channels, each as server:name or plugin:name@marketplace\.$/)
   })
 
   // Fixer 10 (gate 3 quality nit 1): the label names its input, in both
@@ -279,5 +281,28 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     expect(saveButton().disabled).toBe(false)
     submit()
     expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--verbose')
+  })
+
+  // aicc_planning #544: the owner's value, a development channel, is taken and
+  // saved as typed; a refused option says its own reason under the field,
+  // naming the dialog's own control for the same thing.
+  it('Claude Code: a channel option with its channels saves as typed; --dangerously-skip-permissions says its own reason', () => {
+    const onConfirm = render({ initial: { id: 'c6', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
+    const f = field()
+    setInput(f.input, '--dangerously-skip-permissions')
+    expect(inline()?.textContent).toBe('Extra CLI arguments: "--dangerously-skip-permissions" changes the permission mode, or what Claude Code may do without asking; the app sets it from Permission mode')
+    expect(saveButton().disabled).toBe(true)
+    setInput(f.input, '--dangerously-load-development-channels server:agent-orchestration')
+    expect(inline()).toBeNull()
+    expect(saveButton().disabled).toBe(false)
+    submit()
+    expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--dangerously-load-development-channels server:agent-orchestration')
+  })
+
+  it('Claude Code: a channel with no channel option before it says where a channel goes', () => {
+    render({ initial: { id: 'c7', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
+    setInput(field().input, 'server:agent-orchestration')
+    expect(inline()?.textContent).toMatch(/^Extra CLI arguments: "server:agent-orchestration": a word that starts with an address .*; a channel goes right after --channels or --dangerously-load-development-channels$/)
+    expect(saveButton().disabled).toBe(true)
   })
 })
