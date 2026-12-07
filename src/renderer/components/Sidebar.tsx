@@ -5,7 +5,7 @@ import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
 import { commandSecretKey } from '../../shared/command-secret'
-import { reorderWithinScope, scopeIndex, dropPlaceAt, type DropPlace } from '../utils/reorderWithinScope'
+import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useCloudAgentStore } from '../stores/cloudAgentStore'
@@ -848,6 +848,26 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     ['loose', unsectionedUngroupedSessions.map((s) => s.id)] as const,
   ])
 
+  // #363: a loose list gets its "Ungrouped" header (and so can be collapsed)
+  // only when a group or section sits above it. The list below and the visible
+  // order next both read these two, so they cannot disagree.
+  const sectionLooseHeaded = (groupCount: number, looseCount: number) => groupCount > 0 && looseCount > 0
+  const unsectionedLooseHeaded =
+    unsectionedUngroupedSessions.length > 0 && (sessionSectionData.length > 0 || unsectionedSessionGroups.length > 0)
+  // planning #542: the cards in the order the Running tab draws them, with the
+  // collapsed lists left out. The arrow keys walk THIS order (they walked the
+  // store's flat array, which is not the order on screen once groups
+  // interleave), and Enter, Delete and Alt+Up/Down act on the card it names.
+  const visibleSessions: Session[] = [
+    ...sessionSectionData.flatMap(({ section, groups: sectionGroups, looseSessions }) => sessionSectionCollapsed[section.id] ? [] : [
+      ...sectionGroups.flatMap(({ group, sessions: groupSessions }) => (sessionGroupCollapsed[group.id] ? [] : groupSessions)),
+      ...(sectionLooseHeaded(sectionGroups.length, looseSessions.length) && ungroupedSessionsCollapsed[section.id] ? [] : looseSessions),
+    ]),
+    ...unsectionedSessionGroups.flatMap(({ group, sessions: groupSessions }) => (sessionGroupCollapsed[group.id] ? [] : groupSessions)),
+    ...(unsectionedLooseHeaded && ungroupedSessionsCollapsed[''] ? [] : unsectionedUngroupedSessions),
+  ]
+  const visibleSessionIndex = new Map(visibleSessions.map((s, i) => [s.id, i]))
+
   // Collapsed mode: just show the icon rail
   if (collapsed) {
     return (
@@ -928,6 +948,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setConfigDrag(null)
     setDragOverConfigId(null)
   }
+  /** Alt+Up / Alt+Down on a focused config row: one place up or down inside
+   *  its own list, by the drag's rule. Nothing moves at either end. The row
+   *  keeps the focus: React moves its element, and puts the focus back on an
+   *  element it moved once the new order is drawn. */
+  const moveConfig = (configId: string, step: -1 | 1) => {
+    const scopeIds = configScopes.idsOf.get(configScopes.keyOf.get(configId) ?? '')
+    const next = moveWithinScope(useConfigStore.getState().configs, scopeIds, configId, step)
+    if (next) reorderConfigs(next)
+  }
 
   // Helper to render a config row with DnD props
   const renderConfigRow = (config: TerminalConfig) => {
@@ -962,6 +991,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onDrop={scoped ? (e) => handleConfigDrop(e, config.id) : undefined}
         onDragEnd={handleConfigDragEnd}
         isDragOver={dragOverConfigId === config.id}
+        onMove={scoped ? (step) => moveConfig(config.id, step) : undefined}
         selectMode={selectMode}
         selected={selectedConfigIds.has(config.id)}
         onToggleSelected={() => toggleConfigSelected(config.id)}
@@ -1047,9 +1077,18 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
   const handleSessionDragEnd = () => setSessionDrag(null)
 
+  /** Alt+Up / Alt+Down (planning #542): move a card one place up or down
+   *  inside its own list, by the drag's rule. Nothing moves at either end of
+   *  the list. Returns whether it moved. */
+  const moveSession = (sessionId: string, step: -1 | 1): boolean => {
+    const scopeIds = sessionScopes.idsOf.get(sessionScopes.keyOf.get(sessionId) ?? '')
+    const store = useSessionStore.getState()
+    const neighbour = neighbourInScope(store.sessions, scopeIds, sessionId, step)
+    return !!neighbour && store.reorderSessions(scopeIds, sessionId, neighbour, step < 0 ? 'before' : 'after')
+  }
+
   // Helper to render a session row with multi-select and keyboard nav
   const renderSessionRow = (session: Session) => {
-    const flatIndex = sessions.indexOf(session)
     return (
       <SessionRow
         key={session.id}
@@ -1071,7 +1110,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // (a local read in main), for the menu's web-session item.
         onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY }) }}
         isSelected={selectedSessionIds.has(session.id)}
-        isFocused={focusedSessionIndex === flatIndex}
+        isFocused={focusedSessionIndex === visibleSessionIndex.get(session.id)}
         ordinal={sessionOrdinals.get(session.id)}
         draggable={sessionScopes.keyOf.has(session.id)}
         onDragStart={(e) => handleSessionDragStart(e, session.id)}
@@ -1518,23 +1557,39 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         className="flex-1 overflow-y-auto px-2 space-y-0.5 pb-2"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (sessions.length === 0) return
-          if (e.key === 'ArrowDown') {
+          if (visibleSessions.length === 0) return
+          if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            // Alt+Up / Alt+Down (planning #542) move the focused card inside
+            // its own list: the card that has the focus itself, else the one
+            // the arrow keys put the ring on.
             e.preventDefault()
-            setFocusedSessionIndex(prev => Math.min(prev + 1, sessions.length - 1))
+            const own = e.target !== e.currentTarget
+              ? (e.target as HTMLElement).closest?.('[data-session-id]')?.getAttribute('data-session-id')
+              : undefined
+            const id = own ?? visibleSessions[focusedSessionIndex]?.id
+            const step = e.key === 'ArrowUp' ? -1 : 1
+            const at = id ? visibleSessionIndex.get(id) : undefined
+            if (!id || at === undefined || !moveSession(id, step)) return
+            // A list is drawn as one block, so the card moved one place on
+            // screen: the ring follows it. A card that had the focus keeps it
+            // (React puts the focus back on an element it moves).
+            setFocusedSessionIndex(at + step)
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setFocusedSessionIndex(prev => Math.min(prev + 1, visibleSessions.length - 1))
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
             setFocusedSessionIndex(prev => Math.max(prev - 1, 0))
-          } else if (e.key === 'Enter' && focusedSessionIndex >= 0 && focusedSessionIndex < sessions.length) {
+          } else if (e.key === 'Enter' && focusedSessionIndex >= 0 && focusedSessionIndex < visibleSessions.length) {
             e.preventDefault()
-            const s = sessions[focusedSessionIndex]
+            const s = visibleSessions[focusedSessionIndex]
             setActiveSession(s.id)
             onViewChange('sessions')
-          } else if (e.key === 'Delete' && focusedSessionIndex >= 0 && focusedSessionIndex < sessions.length) {
+          } else if (e.key === 'Delete' && focusedSessionIndex >= 0 && focusedSessionIndex < visibleSessions.length) {
             e.preventDefault()
-            const s = sessions[focusedSessionIndex]
+            const s = visibleSessions[focusedSessionIndex]
             requestCloseSession(s.id)
-            setFocusedSessionIndex(prev => Math.min(prev, sessions.length - 2))
+            setFocusedSessionIndex(prev => Math.min(prev, visibleSessions.length - 2))
           } else if (e.key === 'Escape') {
             setSelectedSessionIds(new Set())
             setFocusedSessionIndex(-1)
@@ -1602,7 +1657,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                 {/* #363: loose sessions in this section get an "Ungrouped"
                     heading only when a group sits above them; a section of
                     nothing but loose sessions stays bare. */}
-                {sectionGroups.length > 0 && looseSessions.length > 0 ? (
+                {sectionLooseHeaded(sectionGroups.length, looseSessions.length) ? (
                   <div className="mb-1">
                     <UngroupedSessionsHeader
                       collapsed={ungroupedSessionsCollapsed[section.id]}
@@ -1646,7 +1701,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             — so it stops reading as the tail of the last group, while a
             sidebar of nothing but loose sessions stays clean. Mirrors the
             loose-configs divider rule above. */}
-        {unsectionedUngroupedSessions.length > 0 && (sessionSectionData.length > 0 || unsectionedSessionGroups.length > 0) ? (
+        {unsectionedLooseHeaded ? (
           <div className="mb-1">
             <UngroupedSessionsHeader
               collapsed={ungroupedSessionsCollapsed['']}

@@ -261,3 +261,189 @@ describe('Sidebar drag to reorder: the Saved tab (planning #542)', () => {
     expect(stored()).toEqual(['c3', 'cw', 'c2', 'l1', 'c1', 'l2'])
   })
 })
+
+/** A key as the browser sends it, from the element that has the focus. */
+function key(el: Element, k: string, mods: { altKey?: boolean; shiftKey?: boolean; ctrlKey?: boolean } = {}): KeyboardEvent {
+  const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods })
+  act(() => { el.dispatchEvent(ev) })
+  return ev
+}
+
+/**
+ * A browser takes the focus away from an element that is moved in the page
+ * (a move is a removal and an insertion, and the removal resets the focus);
+ * jsdom keeps it. React moves a keyed row's element when the order changes, and
+ * puts the focus back on an element it moved. The keyboard cases emulate the
+ * browser here, so they would see a moved row or card lose its focus.
+ */
+function loseFocusOnMove(): () => void {
+  const proto = Node.prototype as any
+  const insertBefore = proto.insertBefore
+  const appendChild = proto.appendChild
+  const blurIfMoving = (node: Node) => {
+    const active = document.activeElement as HTMLElement | null
+    if (active && node.isConnected && (node === active || node.contains(active))) active.blur()
+  }
+  proto.insertBefore = function (node: Node, child: Node | null) { blurIfMoving(node); return insertBefore.call(this, node, child) }
+  proto.appendChild = function (node: Node) { blurIfMoving(node); return appendChild.call(this, node) }
+  return () => { proto.insertBefore = insertBefore; proto.appendChild = appendChild }
+}
+
+describe('Sidebar Alt+Up and Alt+Down: the Running tab (planning #542)', () => {
+  let container: HTMLDivElement; let root: Root; let restoreFocusRule: () => void
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    restoreFocusRule = loseFocusOnMove()
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
+      sections: [],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
+    })
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
+  })
+  afterEach(() => { restoreFocusRule(); act(() => root.unmount()); container.remove() })
+
+  const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  const list = () => container.querySelector('[data-testid="running-tab"] [tabindex="0"]') as HTMLElement
+  const ring = () => container.querySelector('[data-testid="running-tab"] .card-focus')?.getAttribute('data-session-id') ?? null
+  const drawn = () => Array.from(container.querySelectorAll('[data-testid="running-tab"] [data-session-id]')).map((el) => el.getAttribute('data-session-id'))
+  const stored = () => useSessionStore.getState().sessions.map((s) => s.id)
+
+  it('the arrow keys walk the cards in the order on screen, not the store\'s array', () => {
+    render()
+    expect(drawn()).toEqual(['s1', 's2', 's3', 'w1', 'l1'])
+    key(list(), 'ArrowDown')
+    expect(ring()).toBe('s1')
+    key(list(), 'ArrowDown')
+    // The array's second session is w1; the second card on screen is s2.
+    expect(ring()).toBe('s2')
+    key(list(), 'ArrowDown'); key(list(), 'ArrowDown')
+    expect(ring()).toBe('w1')
+  })
+
+  it('the arrow keys skip a collapsed group', () => {
+    render()
+    const collapse = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="running-tab"] button[aria-label="Collapse group"]'))[0]
+    act(() => collapse.click())
+    expect(drawn()).toEqual(['w1', 'l1'])
+    key(list(), 'ArrowDown')
+    expect(ring()).toBe('w1')
+  })
+
+  it('Alt+Down and Alt+Up move the card with the ring inside its group, and the ring follows it', () => {
+    render()
+    key(list(), 'ArrowDown'); key(list(), 'ArrowDown')
+    expect(ring()).toBe('s2')
+    key(list(), 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['s1', 'w1', 's3', 'l1', 's2'])
+    expect(drawn()).toEqual(['s1', 's3', 's2', 'w1', 'l1'])
+    expect(ring()).toBe('s2')
+    key(list(), 'ArrowUp', { altKey: true }); key(list(), 'ArrowUp', { altKey: true })
+    expect(drawn()).toEqual(['s2', 's1', 's3', 'w1', 'l1'])
+    expect(stored()).toEqual(['s2', 'w1', 's1', 'l1', 's3'])
+    expect(ring()).toBe('s2')
+  })
+
+  it('nothing moves at either end of a group: the card never jumps into the next list', () => {
+    render()
+    key(list(), 'ArrowDown')
+    key(list(), 'ArrowUp', { altKey: true })
+    key(list(), 'ArrowDown'); key(list(), 'ArrowDown')
+    expect(ring()).toBe('s3')
+    key(list(), 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['s1', 'w1', 's2', 'l1', 's3'])
+    expect(ring()).toBe('s3')
+  })
+
+  it('Alt+Up on a card that has the focus moves that card, which keeps the focus and takes the ring', () => {
+    render()
+    const card = () => container.querySelector('[data-testid="running-tab"] [data-session-id="s3"]') as HTMLElement
+    act(() => card().focus())
+    key(card(), 'ArrowUp', { altKey: true })
+    expect(drawn()).toEqual(['s1', 's3', 's2', 'w1', 'l1'])
+    expect(document.activeElement).toBe(card())
+    expect(ring()).toBe('s3')
+    key(document.activeElement!, 'ArrowUp', { altKey: true })
+    expect(drawn()).toEqual(['s3', 's1', 's2', 'w1', 'l1'])
+    expect(document.activeElement).toBe(card())
+  })
+
+  it('Shift or Ctrl with Alt is not a move', () => {
+    render()
+    key(list(), 'ArrowDown')
+    key(list(), 'ArrowDown', { altKey: true, shiftKey: true })
+    key(list(), 'ArrowDown', { altKey: true, ctrlKey: true })
+    expect(stored()).toEqual(['s1', 'w1', 's2', 'l1', 's3'])
+  })
+
+  it('the cards say their keys', () => {
+    render()
+    expect(container.querySelector('[data-session-id="s1"]')!.getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown')
+  })
+})
+
+describe('Sidebar Alt+Up and Alt+Down: the Saved tab (planning #542)', () => {
+  let container: HTMLDivElement; let root: Root; let restoreFocusRule: () => void
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    restoreFocusRule = loseFocusOnMove()
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
+      sections: [],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home' }), cfg('l1'), cfg('c3', { groupId: 'home' }), cfg('l2')],
+    })
+  })
+  afterEach(() => { restoreFocusRule(); act(() => root.unmount()); container.remove() })
+
+  const render = () => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+  }
+  const row = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-config-id="${id}"]`) as HTMLElement
+  const stored = () => useConfigStore.getState().configs.map((c) => c.id)
+
+  it('a config row takes the focus, and says its keys', () => {
+    render()
+    expect(row('c1').getAttribute('tabindex')).toBe('0')
+    expect(row('c1').getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown')
+  })
+
+  it('Alt+Up and Alt+Down move the focused row inside its group, and it keeps the focus', () => {
+    render()
+    act(() => row('c1').focus())
+    key(row('c1'), 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['c2', 'cw', 'c1', 'l1', 'c3', 'l2'])
+    expect(document.activeElement).toBe(row('c1'))
+    key(document.activeElement!, 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['c2', 'cw', 'c3', 'l1', 'c1', 'l2'])
+    expect(document.activeElement).toBe(row('c1'))
+    key(document.activeElement!, 'ArrowUp', { altKey: true })
+    expect(stored()).toEqual(['c2', 'cw', 'c1', 'l1', 'c3', 'l2'])
+  })
+
+  it('nothing moves at either end of a group, nor in the loose list past its end', () => {
+    render()
+    act(() => row('c3').focus())
+    key(row('c3'), 'ArrowDown', { altKey: true })
+    act(() => row('c1').focus())
+    key(row('c1'), 'ArrowUp', { altKey: true })
+    act(() => row('l2').focus())
+    key(row('l2'), 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'l1', 'c3', 'l2'])
+  })
+
+  it('the loose list moves by the same rule', () => {
+    render()
+    act(() => row('l2').focus())
+    key(row('l2'), 'ArrowUp', { altKey: true })
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'l2', 'c3', 'l1'])
+  })
+
+  it('a key on one of the row\'s own buttons is the button\'s, not a move', () => {
+    render()
+    const edit = row('c1').querySelector('button[title="Edit"]') as HTMLElement
+    key(edit, 'ArrowDown', { altKey: true })
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'l1', 'c3', 'l2'])
+  })
+})

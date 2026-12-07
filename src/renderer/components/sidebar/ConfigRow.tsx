@@ -47,6 +47,9 @@ interface ConfigRowProps {
   onDrop?: (e: React.DragEvent) => void
   onDragEnd?: () => void
   isDragOver?: boolean
+  /** planning #542: Alt+Up (-1) / Alt+Down (+1) on the focused row moves it
+   *  one place inside its own list. The row is focusable for it. */
+  onMove?: (step: -1 | 1) => void
   /** Allow Multi Spawn (phase 4) — select mode is on for the whole Saved list. */
   selectMode?: boolean
   selected?: boolean
@@ -63,7 +66,7 @@ interface ConfigRowProps {
   onPromptHoverOut?: () => void
 }
 
-export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, isDragOver, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut }: ConfigRowProps) {
+export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, isDragOver, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut }: ConfigRowProps) {
   // Row anatomy (phase 6, signed-off replica): IDENTITY DOT far left, then the
   // type badge, then the name. The list is scanned by account colour first and
   // by type second, so the colour must be the leftmost thing on the row — it
@@ -128,9 +131,21 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
 
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 ${isDragOver ? 'border-t-2 border-blue' : ''}`}
+      className={`relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 focus-ring ${isDragOver ? 'border-t-2 border-blue' : ''}`}
       style={selected ? { background: 'color-mix(in srgb, var(--brand) 8%, transparent)' } : undefined}
       onContextMenu={onContextMenu}
+      // planning #542: the row itself takes the focus, so Alt+Up and Alt+Down
+      // can move it. Only on the row: a key on one of its buttons is the
+      // button's own.
+      tabIndex={onMove ? 0 : undefined}
+      aria-keyshortcuts={onMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+      onKeyDown={onMove ? (e) => {
+        if (e.target !== e.currentTarget) return
+        if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+        e.preventDefault()
+        onMove(e.key === 'ArrowUp' ? -1 : 1)
+      } : undefined}
       draggable={draggable}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
