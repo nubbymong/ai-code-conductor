@@ -5,6 +5,7 @@ import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
+import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
 export type SessionType = 'local' | 'ssh'
@@ -323,6 +324,16 @@ interface SessionState {
   /** Commit a new custom name. Blank/whitespace clears it (reverts to `label`).
    *  Always exits rename mode. */
   renameSession: (id: string, name: string) => void
+  /** planning #542: move `dragId` just before or after `targetId` inside one
+   *  sidebar list (`scopeIds`: a group's sessions, a section's loose ones, or
+   *  the unsectioned loose ones). Only the slots that list's sessions hold are
+   *  permuted (utils/reorderWithinScope), on the live array at the moment of
+   *  the call, so every other session (the Ask session, other groups) keeps its
+   *  index, and a telemetry tick since the drag started is never undone. The
+   *  tab strip reads the same array, so it follows; the session set is saved in
+   *  this order (useSessionAutosave keys on the ids in order). Returns whether
+   *  anything moved. */
+  reorderSessions: (scopeIds: ReadonlySet<string> | undefined, dragId: string, targetId: string, place: DropPlace) => boolean
 }
 
 /** An object made by a literal or Object.create(null): no class, no Date. */
@@ -457,7 +468,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       // clears the sidecar and a generic config label never becomes a "work name".
       window.electronAPI?.logs2?.renameSession?.({ sessionId: id, configLabel: effective, customName: trimmed })
     } catch { /* logging off / preload absent */ }
-  }
+  },
+
+  reorderSessions: (scopeIds, dragId, targetId, place) => {
+    const next = reorderWithinScope(get().sessions, scopeIds, dragId, targetId, place)
+    if (!next) return false
+    set({ sessions: next })
+    return true
+  },
 }))
 
 /**

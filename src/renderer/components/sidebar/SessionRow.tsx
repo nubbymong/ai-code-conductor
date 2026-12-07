@@ -33,6 +33,15 @@ interface SessionRowProps {
    *  present only when that config has 2+ instances. Rendered as a muted "#2"
    *  after the name so otherwise-identical rows are tellable apart. */
   ordinal?: number
+  /** planning #542: drag to reorder inside the card's own list (its group,
+   *  its section's loose list, or the loose list). The Sidebar owns the rules;
+   *  the card only carries the handlers. */
+  draggable?: boolean
+  onDragStart?: (e: React.DragEvent) => void
+  onDragOver?: (e: React.DragEvent) => void
+  onDragLeave?: (e: React.DragEvent) => void
+  onDrop?: (e: React.DragEvent) => void
+  onDragEnd?: () => void
 }
 
 // Map store SessionStatus -> UI SessionState (see ui/StatusDot). error wins over
@@ -55,7 +64,7 @@ function meterClass(pct: number): string {
   return 'meter-neutral'
 }
 
-export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal }: SessionRowProps) {
+export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd }: SessionRowProps) {
   const theme = useResolvedTheme()
   const identity = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
   const st = toSessionState(session.status, needsAttention)
@@ -186,6 +195,13 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
+      data-session-id={session.id}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       className={`session-card w-full text-left transition-all duration-150 group relative overflow-hidden ${
         isActive ? 'text-text' : 'text-subtext0 hover:text-text'
       } ${isFocused ? 'card-focus' : ''}`}

@@ -6,6 +6,7 @@ import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
 import { commandSecretKey } from '../../shared/command-secret'
 import { reorderLoose } from '../utils/reorderLoose'
+import { reorderWithinScope, scopeIndex, dropPlaceAt, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useCloudAgentStore } from '../stores/cloudAgentStore'
@@ -323,6 +324,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     }
     return ids
   }, [configs, groups, sections])
+  // planning #542: the session card being dragged, and the list (scope key) it
+  // was picked up from. A drop counts only inside that same list.
+  const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set())
   const [focusedSessionIndex, setFocusedSessionIndex] = useState(-1)
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -854,6 +858,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
            (!sid || !sections.some((sec) => sec.id === sid))
   })
 
+  // planning #542: each list the Running tab draws is one drag scope, built
+  // from the same values the list below renders, so a session's scope is the
+  // list it is drawn in (its config's group, its section's loose list, or the
+  // loose list), never a group its stored ids name but it is not drawn in.
+  const sessionScopes = scopeIndex([
+    ...sessionSectionData.flatMap(({ section, groups: sectionGroups, looseSessions }) => [
+      ...sectionGroups.map(({ group, sessions: groupSessions }) => [`group:${group.id}`, groupSessions.map((s) => s.id)] as const),
+      [`section:${section.id}`, looseSessions.map((s) => s.id)] as const,
+    ]),
+    ...unsectionedSessionGroups.map(({ group, sessions: groupSessions }) => [`group:${group.id}`, groupSessions.map((s) => s.id)] as const),
+    ['loose', unsectionedUngroupedSessions.map((s) => s.id)] as const,
+  ])
+
   // Collapsed mode: just show the icon rail
   if (collapsed) {
     return (
@@ -977,6 +994,37 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     )
   }
 
+  // planning #542: drag a session card above or below another card of the
+  // same list. The place comes from which half of the target the pointer is
+  // over. A target in another list, the card itself, or a place where the card
+  // already is gives no place, and so no drop: dragover is not accepted there.
+  const sessionDropAt = (e: React.DragEvent, targetId: string): DropPlace | null => {
+    if (!sessionDrag || sessionScopes.keyOf.get(targetId) !== sessionDrag.scope) return null
+    const place = dropPlaceAt(e.clientY, e.currentTarget.getBoundingClientRect())
+    const scopeIds = sessionScopes.idsOf.get(sessionDrag.scope)
+    return reorderWithinScope(useSessionStore.getState().sessions, scopeIds, sessionDrag.id, targetId, place) ? place : null
+  }
+  const handleSessionDragStart = (e: React.DragEvent, sessionId: string) => {
+    const scope = sessionScopes.keyOf.get(sessionId)
+    if (!scope) { e.preventDefault(); return }
+    setSessionDrag({ id: sessionId, scope })
+    e.dataTransfer.effectAllowed = 'move'
+  }
+  const handleSessionDragOver = (e: React.DragEvent, targetId: string) => {
+    if (!sessionDropAt(e, targetId)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+  }
+  const handleSessionDrop = (e: React.DragEvent, targetId: string) => {
+    e.preventDefault()
+    const place = sessionDropAt(e, targetId)
+    // The store permutes its LIVE array (reorderSessions), never this render's
+    // copy, and only the slots this list's sessions hold.
+    if (sessionDrag && place) useSessionStore.getState().reorderSessions(sessionScopes.idsOf.get(sessionDrag.scope), sessionDrag.id, targetId, place)
+    setSessionDrag(null)
+  }
+  const handleSessionDragEnd = () => setSessionDrag(null)
+
   // Helper to render a session row with multi-select and keyboard nav
   const renderSessionRow = (session: Session) => {
     const flatIndex = sessions.indexOf(session)
@@ -1003,6 +1051,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         isSelected={selectedSessionIds.has(session.id)}
         isFocused={focusedSessionIndex === flatIndex}
         ordinal={sessionOrdinals.get(session.id)}
+        draggable={sessionScopes.keyOf.has(session.id)}
+        onDragStart={(e) => handleSessionDragStart(e, session.id)}
+        onDragOver={(e) => handleSessionDragOver(e, session.id)}
+        onDrop={(e) => handleSessionDrop(e, session.id)}
+        onDragEnd={handleSessionDragEnd}
       />
     )
   }
