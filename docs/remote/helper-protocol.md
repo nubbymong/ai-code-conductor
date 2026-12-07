@@ -1709,8 +1709,8 @@ the last column of section 8's table):
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
 | `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended` |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
-| `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `offer` from 2.1.3-beta.31 (the session's inbox, below) |
-| `event` | none | `{seq, kind, payload, lost?}`, from the holder to the attached connection, only if that connection acked `hooks` (hook events, below) |
+| `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
+| `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
 | `status.set` | `status.taken` `{re, seq}` | `{id, payload}`; only on a connection that acked `status`, attached or not; while the session is ending, `not-found` (the status line, below) |
 | `status` | none | `{seq, payload}`, from the holder to each connection that acked `status` beside `local` (the status line, below) |
 | `mcp.open` | none | `{stream}`; from a relay that is not attached, for its one stream, and from the holder to the attached connection that acked `mcp`, on the holder's number for it, for a new stream or a kept one it is given; with no such connection, `not-connected`, or `mcp.away` for a relay that acked `away` while the program runs (tool streams, below) |
@@ -2028,7 +2028,10 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   even the ack. Otherwise the hook mode sends `hello.ack` with `caps`
   `["core","local","hooks"]` (from 2.1.3-beta.31
   `["core","local","hooks","inbox"]` when the hello offers `inbox`) and one
-  `hook.event`, and waits for the reply.
+  `hook.event`, and waits for the reply. To a holder that offers `inbox` the
+  event carries `spent` (below): the whole milliseconds the hook mode had
+  used of its 2 s when it sent it, so on a new connection after `busy` its
+  tries at the door are counted in it.
   A holder that serves 16 connections already turns the next away at its
   door: its hello, then `error` `busy` with no `re`, then the end of the
   connection. From 2.1.3-beta.31 the hook mode then connects again, about
@@ -2061,11 +2064,14 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   strings, with `"cut": true`: about 25 KiB at most. So a `hook.event` from
   the hook mode always fits the 64 KiB a frame may hold once the session is
   launched.
-- **`hook.event`** `{id, kind, payload}`: `kind` a kind the session takes
+- **`hook.event`** `{id, kind, payload, spent?}`: `kind` a kind the session takes
   (those its launch declared in `hookKinds`, or the nine), `payload` a JSON
   object of at most 65,280 bytes as compact JSON (64 KiB less 256, the
   room the `event` around it needs) that names none of its own members twice
-  and whose `hook_event_name` is `kind`. Any connection whose `hello.ack`
+  and whose `hook_event_name` is `kind`; `spent` (from 2.1.3-beta.31), when
+  given, a whole number of milliseconds up to 2^53 - 1, else `bad-field`
+  (a holder from before refuses the member `bad-field`, so the hook mode
+  sends it only to one that offers `inbox`). Any connection whose `hello.ack`
   named `hooks` may send it, attached to the terminal or not, within the
   limits above (16 connections, the budget of 20 `bad-field` or `too-large`
   replies in 60 s, the frame's JSON limit). A kind the session does not take; a
@@ -2084,9 +2090,11 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   queues it, answers, and leaves the writing to the app to its hook pump
   (below), so a hook mode's connection is never held, and never keeps its
   slot, while the app is slow.
-- **`event`** `{seq, kind, payload, lost?}`, from the holder, on channel 0, at
-  most 64 KiB of JSON: its payload is at most 65,280 bytes and the rest at
-  most 105. Each `hook.event` takes the session's next `seq`, from 1, and
+- **`event`** `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the
+  holder, on channel 0, at most 64 KiB of JSON: its payload is at most 65,280
+  bytes and the rest at most 105 (153 for the longest kind a launch may
+  declare; 76 more with the three numbers below). Each `hook.event` takes the
+  session's next `seq`, from 1, and
   waits in the session's queue of at most 256 events and 2 MiB of payload,
   the oldest dropped first; the next event sent carries `lost`, the number
   dropped before it, and an event with nothing dropped before it has no
@@ -2116,6 +2124,17 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   connection gets only what came after. An event
   whose send failed waits for the next attach, and the app drops a `seq` it
   has already seen (section 9). A holder that ends drops its queue.
+- **The numbers** (from 2.1.3-beta.31, plan step L13.4, fact F12). To an
+  attached connection that acked `inbox` beside `hooks`, an event whose
+  `hook.event` carried `spent` carries, after `lost`, all three of: `spent`,
+  as its hook mode said; `held`, the whole milliseconds it waited in the
+  queue, from its `seq` to its write; and `refused`, how many connections
+  the door turned away (`busy`) since the holder last wrote an event, with
+  the numbers or without. Each is a whole number up to 2^53 - 1. An event
+  whose `hook.event` had no `spent` (a hook mode from before) carries none
+  of them, and a connection that did not ack `inbox` is sent an event as
+  before, whatever its hook mode said. They are for reading how hook modes
+  fare under load: none changes what the holder does.
 
 **The status line (capability `status`, from 2.1.3-beta.18).** A session's
 status line can reach the app through its holder. A holder from 2.1.3-beta.18
@@ -2848,7 +2867,8 @@ offered an item. `term.launch` gained `inbox` with it, as it gained
 `appPid`. The hook command line's silence has one exception from then: the
 one JSON object it prints for an offer, and only then; its options and its
 exit status are as before. `inbox.put`, `inbox.take`, `inbox.list`,
-`inbox.state`, `inbox.took`, `inbox.printed` and `hook.taken`'s `offer` are
+`inbox.state`, `inbox.took`, `inbox.printed`, `hook.taken`'s `offer`,
+`hook.event`'s `spent`, and `event`'s `spent`, `held` and `refused` are
 frozen with it.
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
@@ -2882,8 +2902,9 @@ takes it back, and only the place that has it delivers it. The holder keeps
 the items in memory for the session's life: at most 32, each a key, one line,
 a state and an offer count. It only keeps and passes them on: it runs, opens
 and writes nothing for one. Step L13.2 of the beta.31 plan builds the store
-and its frames, and step L13.3 the hand-over, which offers `inbox`, last in
-the hello. A connection that does not ack it (an app or a hook mode from
+and its frames, step L13.3 the hand-over, which offers `inbox`, last in
+the hello, and step L13.4 the numbers an event carries to a connection that
+acked it (hook events, above). A connection that does not ack it (an app or a hook mode from
 before) sees no change: each inbox frame is a type it does not allow
 (`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
 

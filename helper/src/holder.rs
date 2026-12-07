@@ -77,6 +77,18 @@ pub struct HookEvent {
     pub bytes: usize,
 }
 
+/// When a hook event was queued, and what its hook mode said it had spent
+/// before it sent it (2.1.3-beta.31, plan step L13.4, fact F12): kept beside
+/// the event, in step with it, and not in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    /// When the holder queued it.
+    pub queued: Instant,
+    /// The milliseconds its hook mode had used when it sent it, its tries at
+    /// the holder's door included; None from a client that did not say.
+    pub spent: Option<u64>,
+}
+
 /// A session's hook events: each takes the next `seq` (from 1), then waits
 /// here until it is sent. The queue keeps at most `HOOK_QUEUE_EVENTS` events
 /// and `HOOK_QUEUE_BYTES` of payload, the oldest dropped first; the event
@@ -89,6 +101,8 @@ pub struct HookEvent {
 pub struct HookQueue {
     last_seq: u64,
     waiting: VecDeque<HookEvent>,
+    /// One per waiting event, in the same order (`Stamp`).
+    stamps: VecDeque<Stamp>,
     bytes: usize,
     lost: u64,
 }
@@ -101,17 +115,30 @@ impl HookQueue {
     /// Number an event and keep it; its `seq`. An event over a bound drops
     /// the oldest waiting until both bounds hold again.
     pub fn push(&mut self, kind: String, payload: Value, bytes: usize) -> u64 {
+        self.push_spent(kind, payload, bytes, None)
+    }
+
+    /// `push`, with what the event's hook mode said it had `spent`
+    /// (2.1.3-beta.31): stamped, with the time it was queued, beside it.
+    pub fn push_spent(&mut self, kind: String, payload: Value, bytes: usize, spent: Option<u64>) -> u64 {
         self.last_seq += 1;
         let seq = self.last_seq;
         self.bytes += bytes;
         self.waiting.push_back(HookEvent { seq, kind, payload, bytes });
+        self.stamps.push_back(Stamp { queued: Instant::now(), spent });
         while self.waiting.len() > 1 && (self.waiting.len() > HOOK_QUEUE_EVENTS || self.bytes > HOOK_QUEUE_BYTES) {
             if let Some(old) = self.waiting.pop_front() {
+                self.stamps.pop_front();
                 self.bytes -= old.bytes;
                 self.lost += 1;
             }
         }
         seq
+    }
+
+    /// The oldest waiting event's stamp (`Stamp`).
+    pub fn front_stamp(&self) -> Option<Stamp> {
+        self.stamps.front().copied()
     }
 
     /// The oldest waiting event, and how many were dropped before it: what
@@ -124,6 +151,7 @@ impl HookQueue {
     /// starts again from 0.
     pub fn sent(&mut self) {
         if let Some(ev) = self.waiting.pop_front() {
+            self.stamps.pop_front();
             self.bytes -= ev.bytes;
             self.lost = 0;
         }
@@ -645,6 +673,40 @@ mod tests {
         }
         q.sent_seq(seq, reported);
         assert_eq!(q.front().map(|(e, lost)| (e.seq, lost)), Some((9, 1)));
+    }
+
+    /// 2.1.3-beta.31 (plan step L13.4): each event's stamp stays beside it,
+    /// through drops at either bound and every way it is sent.
+    #[test]
+    fn each_event_keeps_its_own_stamp_whatever_is_dropped_or_sent() {
+        let mut q = HookQueue::new();
+        let before = Instant::now();
+        assert_eq!(q.front_stamp(), None);
+        for n in 1..=300u64 {
+            let spent = if n % 2 == 0 { Some(n * 10) } else { None };
+            q.push_spent("PreToolUse".to_string(), numbered(n), 40, spent);
+        }
+        assert_eq!(q.stamps.len(), q.waiting.len());
+        for (ev, stamp) in q.waiting.iter().zip(&q.stamps) {
+            assert_eq!(stamp.spent, if ev.seq % 2 == 0 { Some(ev.seq * 10) } else { None }, "seq {}", ev.seq);
+            assert!(stamp.queued >= before);
+        }
+        q.sent();
+        assert_eq!(q.front().map(|(e, _)| e.seq), Some(46));
+        assert_eq!(q.front_stamp().map(|s| s.spent), Some(Some(460)));
+        q.sent_seq(46, 0);
+        assert_eq!(q.front_stamp().map(|s| s.spent), Some(None));
+        // A plain push says nothing spent.
+        let mut plain = HookQueue::new();
+        plain.push("Stop".to_string(), numbered(1), 10);
+        assert_eq!(plain.front_stamp().map(|s| s.spent), Some(None));
+        // The bytes bound drops stamps with their events.
+        let mut big = HookQueue::new();
+        for n in 1..=40u64 {
+            big.push_spent("PostToolUse".to_string(), numbered(n), 60 * 1024, Some(n));
+        }
+        assert_eq!(big.stamps.len(), big.waiting.len());
+        assert_eq!(big.front().map(|(e, _)| e.seq), big.front_stamp().and_then(|s| s.spent));
     }
 
     #[test]

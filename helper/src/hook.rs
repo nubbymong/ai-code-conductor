@@ -190,7 +190,11 @@ fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant)
     // A send that fails still leaves what the holder wrote to read: a door
     // that turned the connection away wrote `busy` after its hello, and may
     // have closed the connection before the ack reached it.
-    let _ = client.send(hello::ack_message(1, caps)).and_then(|()| client.send(hook_event(kind, payload)));
+    // To a holder that offers `inbox` (2.1.3-beta.31, plan step L13.4), the
+    // event says what this hook mode had spent when it went, its tries at the
+    // door included; a holder from before refuses the member.
+    let message = if offers_inbox { hook_event_spent(kind, payload, Some(spent_by(deadline))) } else { hook_event(kind, payload) };
+    let _ = client.send(hello::ack_message(1, caps)).and_then(|()| client.send(message));
     loop {
         let Some(limit) = left(deadline) else { return Tried::Lost };
         match client.recv(limit) {
@@ -493,7 +497,25 @@ pub fn event_from(input: &[u8]) -> Option<(String, Value)> {
 
 /// The `hook.event` message for one event.
 pub fn hook_event(kind: &str, payload: Value) -> Value {
-    Value::obj(vec![("t", Value::str("hook.event")), ("id", Value::uint(EVENT_ID)), ("kind", Value::str(kind)), ("payload", payload)])
+    hook_event_spent(kind, payload, None)
+}
+
+/// `hook_event`, with `spent` after the payload when given (2.1.3-beta.31,
+/// plan step L13.4): the milliseconds the hook mode had used when it sent
+/// the event, its tries at the holder's door included.
+pub fn hook_event_spent(kind: &str, payload: Value, spent: Option<u64>) -> Value {
+    let mut members = vec![("t", Value::str("hook.event")), ("id", Value::uint(EVENT_ID)), ("kind", Value::str(kind)), ("payload", payload)];
+    if let Some(ms) = spent {
+        members.push(("spent", Value::uint(ms)));
+    }
+    Value::obj(members)
+}
+
+/// The whole milliseconds the hook mode has used of its `DEADLINE`, which
+/// ends at `deadline`: at most the deadline's 2000.
+fn spent_by(deadline: Instant) -> u64 {
+    let used = DEADLINE.saturating_sub(left(deadline).unwrap_or_default());
+    u64::try_from(used.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// True when the payload goes as it is: at most `CUT_OVER` bytes as compact
@@ -970,7 +992,8 @@ mod tests {
             let got = cut(payload);
             assert!(got.fits_depth(MAX_PAYLOAD_DEPTH), "payload {n} nests too deep");
             assert!(got.to_json().len() <= CUT_OVER, "payload {n} is {} bytes", got.to_json().len());
-            let message = hook_event(&kind, got);
+            // With the most `spent` the hook mode sends (2.1.3-beta.31).
+            let message = hook_event_spent(&kind, got, Some(2000));
             let bytes = frame::encode(&Frame::json(0, message.clone()), Direction::AppToHelper).expect("the message encodes");
             assert!(bytes.len() - 9 <= MAX_JSON_AFTER_LAUNCH, "message {n} is {} bytes", bytes.len() - 9);
             let parsed = request::parse_allowed(&message, Allowed { local: true, hooks: true, mcp: false, screen: false, status: false });
@@ -981,6 +1004,25 @@ mod tests {
                 }
                 other => panic!("payload {n}: {other:?}"),
             }
+        }
+    }
+
+    /// 2.1.3-beta.31 (plan step L13.4): `spent` follows the payload only when
+    /// given, and is at most the deadline's 2000 milliseconds.
+    #[test]
+    fn the_event_says_what_the_hook_mode_spent_only_when_given() {
+        let payload = || obj(vec![("hook_event_name", Value::str("Stop"))]);
+        assert_eq!(hook_event("Stop", payload()).to_json(), "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"}}");
+        assert_eq!(hook_event_spent("Stop", payload(), Some(1873)).to_json(), "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1873}");
+        let now = Instant::now();
+        let fresh = spent_by(now + DEADLINE);
+        assert!(fresh < 500, "a fresh deadline has spent {fresh}");
+        assert_eq!(spent_by(now), 2000);
+        let half = spent_by(now + DEADLINE / 2);
+        assert!((1000..1500).contains(&half), "{half}");
+        match request::parse_allowed(&hook_event_spent("Stop", payload(), Some(2000)), Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }) {
+            Ok(Request::HookEvent { spent, .. }) => assert_eq!(spent, Some(2000)),
+            other => panic!("{other:?}"),
         }
     }
 

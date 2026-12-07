@@ -196,7 +196,7 @@
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
-use crate::holder::{lock, HookEvent, HookQueue, Holder};
+use crate::holder::{lock, HookEvent, HookQueue, Holder, Stamp};
 use crate::json::Value;
 use crate::paste::{self, Upload};
 use crate::pids;
@@ -827,6 +827,11 @@ struct Serve {
     /// Wakes the hook pump (`hook_pump`): a new event, a connection that
     /// takes them, or the end.
     hook_wake: Condvar,
+    /// The connections turned away at the door (`busy`) since the hook pump
+    /// last wrote an event (`refused`, 2.1.3-beta.31, plan step L13.4): added
+    /// to at the door, taken from by the hook pump, its one reader, by what it
+    /// read once the event is written.
+    door_refused: AtomicU64,
     tools: Mutex<Tools>,
     status: Mutex<Status>,
     /// Wakes the status pump (`status_pump`): a new status, or the end.
@@ -917,9 +922,39 @@ fn code_value(code: i32) -> Value {
 /// `event`: one hook event, to the attached connection that takes them.
 /// `lost`, when not 0, is how many were dropped from the queue before it.
 pub fn event_message(ev: &HookEvent, lost: u64) -> Value {
+    event_message_numbered(ev, lost, None)
+}
+
+/// The three numbers an event carries to a connection that acked `inbox`,
+/// when its hook mode said what it spent (2.1.3-beta.31, plan step L13.4,
+/// fact F12): `spent`, the milliseconds the hook mode had used when it sent
+/// the event, its tries at the door included; `held`, the milliseconds the
+/// event waited in the holder's queue; `refused`, the connections the holder
+/// turned away at its door since it last wrote an event. Each at most
+/// 2^53 - 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Numbers {
+    pub spent: u64,
+    pub held: u64,
+    pub refused: u64,
+}
+
+/// `d` in whole milliseconds, at most `u64::MAX`.
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// `event_message`, with the three numbers after `lost` when there are some.
+pub fn event_message_numbered(ev: &HookEvent, lost: u64, numbers: Option<Numbers>) -> Value {
     let mut members = vec![("t", Value::str("event")), ("seq", Value::uint(ev.seq)), ("kind", Value::str(&ev.kind)), ("payload", ev.payload.clone())];
     if lost > 0 {
         members.push(("lost", Value::uint(lost)));
+    }
+    if let Some(n) = numbers {
+        let most = request::MAX_SAFE_INTEGER;
+        members.push(("spent", Value::uint(n.spent.min(most))));
+        members.push(("held", Value::uint(n.held.min(most))));
+        members.push(("refused", Value::uint(n.refused.min(most))));
     }
     Value::obj(members)
 }
@@ -1144,13 +1179,13 @@ impl Serve {
     /// (2.1.3-beta.31, plan D17): the caller answers its own connection at
     /// once, however slowly the app reads. Its `seq`; None while the session
     /// is ending.
-    fn post_hook(&self, kind: String, payload: Value, bytes: usize) -> Option<u64> {
+    fn post_hook(&self, kind: String, payload: Value, bytes: usize, spent: Option<u64>) -> Option<u64> {
         let seq = {
             let mut hooks = lock(&self.hooks);
             if self.ending.load(Ordering::SeqCst) {
                 return None;
             }
-            hooks.queue.push(kind, payload, bytes)
+            hooks.queue.push_spent(kind, payload, bytes, spent)
         };
         self.hook_wake.notify_all();
         Some(seq)
@@ -1292,7 +1327,7 @@ impl Serve {
     /// the event is at most 64 KiB of JSON.
     fn pump_one(&self, conn: &Arc<Conn>, gen: u64) {
         let _live = lock(&conn.live);
-        let (seq, lost, message) = {
+        let (seq, lost, seen, message) = {
             let mut hooks = lock(&self.hooks);
             if !hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
                 return;
@@ -1301,13 +1336,26 @@ impl Serve {
                 hooks.to = None;
                 return;
             }
-            let oldest = hooks.queue.front().map(|(ev, lost)| (ev.seq, lost, event_message(ev, lost)));
+            // The three numbers (2.1.3-beta.31), only to a connection that
+            // acked `inbox`, and only for an event whose hook mode said what
+            // it spent.
+            let seen = self.door_refused.load(Ordering::SeqCst);
+            let stamp = hooks.queue.front_stamp();
+            let numbers = match stamp {
+                Some(Stamp { queued, spent: Some(spent) }) if conn.inbox.load(Ordering::SeqCst) => Some(Numbers { spent, held: millis(queued.elapsed()), refused: seen }),
+                _ => None,
+            };
+            let oldest = hooks.queue.front().map(|(ev, lost)| (ev.seq, lost, seen, event_message_numbered(ev, lost, numbers)));
             match oldest {
                 Some(oldest) => oldest,
                 None => return,
             }
         };
         let written = conn.send_json_by(message, Instant::now() + transport::WRITE_TIMEOUT).is_ok();
+        if written {
+            // The count starts again from what came since it was read.
+            self.door_refused.fetch_sub(seen, Ordering::SeqCst);
+        }
         let mut hooks = lock(&self.hooks);
         if written {
             hooks.queue.sent_seq(seq, lost);
@@ -2168,6 +2216,9 @@ impl Serve {
             }
         };
         if !admitted {
+            // Counted for the next event that reports it (`refused`,
+            // 2.1.3-beta.31).
+            self.door_refused.fetch_add(1, Ordering::SeqCst);
             if let Ok(line) = self.hello_line() {
                 let _ = conn.send_bytes(format!("{line}\n").as_bytes());
             }
@@ -2538,13 +2589,13 @@ impl Serve {
                 }
                 Flow::Continue
             }
-            Request::HookEvent { id, kind, payload, bytes } => {
+            Request::HookEvent { id, kind, payload, bytes, spent } => {
                 // The main agent's Stop or prompt, from a hook mode that
                 // acked `inbox` (2.1.3-beta.31): its reply carries the held
                 // items. A connection that ends without saying it printed
                 // them puts them back (`disconnected`).
                 let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
-                match self.post_hook(kind, payload, bytes) {
+                match self.post_hook(kind, payload, bytes, spent) {
                     Some(seq) => {
                         let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
                         let _ = conn.send_json(hook_taken_offering(id, seq, &offer));
@@ -3148,6 +3199,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         }),
         hooks: Mutex::new(Hooks { queue: HookQueue::new(), to: None, inbox_to: None, inbox_changed: false }),
         hook_wake: Condvar::new(),
+        door_refused: AtomicU64::new(0),
         tools: Mutex::new(Tools { to: None, open: Vec::new(), last: 0 }),
         status: Mutex::new(Status { newest: None, last_seq: 0, last_round: None, to: Vec::new() }),
         status_wake: Condvar::new(),
@@ -3470,6 +3522,29 @@ mod tests {
         assert_eq!(hook_taken(2, 7).to_json(), "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7}");
     }
 
+    /// 2.1.3-beta.31 (plan step L13.4, fact F12): the three numbers follow
+    /// `lost`, all three or none, each at most 2^53 - 1; `event_message`
+    /// writes the same bytes as before.
+    #[test]
+    fn the_three_numbers_follow_lost_all_or_none() {
+        let n = Numbers { spent: 1873, held: 12, refused: 3 };
+        assert_eq!(event_message_numbered(&event(7), 0, None).to_json(), event_message(&event(7), 0).to_json());
+        assert_eq!(
+            event_message_numbered(&event(7), 0, Some(n)).to_json(),
+            "{\"t\":\"event\",\"seq\":7,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1873,\"held\":12,\"refused\":3}"
+        );
+        assert_eq!(
+            event_message_numbered(&event(45), 44, Some(Numbers { spent: 0, held: 0, refused: 0 })).to_json(),
+            "{\"t\":\"event\",\"seq\":45,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"lost\":44,\"spent\":0,\"held\":0,\"refused\":0}"
+        );
+        let most = event_message_numbered(&event(1), 0, Some(Numbers { spent: u64::MAX, held: u64::MAX, refused: u64::MAX }));
+        for key in ["spent", "held", "refused"] {
+            assert_eq!(most.get(key).and_then(Value::as_u64), Some(request::MAX_SAFE_INTEGER), "{key}");
+        }
+        assert_eq!(millis(Duration::from_micros(2_999)), 2);
+        assert_eq!(millis(Duration::MAX), u64::MAX);
+    }
+
     #[test]
     fn the_largest_event_fits_a_frame_once_launched_and_one_byte_more_is_too_large() {
         // The longest of the nine, and the longest kind a launch may declare.
@@ -3487,6 +3562,11 @@ mod tests {
             let event = event_message(&ev, u64::MAX).to_json();
             assert_eq!(event.len() - most.len(), around, "{kind}: the bytes around the payload");
             assert!(event.len() <= MAX_JSON_AFTER_LAUNCH, "{kind}: the largest event is {} bytes", event.len());
+            // With the three numbers at their most (2.1.3-beta.31).
+            let numbers = Numbers { spent: u64::MAX, held: u64::MAX, refused: u64::MAX };
+            let numbered = event_message_numbered(&ev, u64::MAX, Some(numbers)).to_json();
+            assert_eq!(numbered.len() - most.len(), around + 76, "{kind}: the bytes around the payload with the numbers");
+            assert!(numbered.len() <= MAX_JSON_AFTER_LAUNCH, "{kind}: the largest numbered event is {} bytes", numbered.len());
             // One byte more of payload is `too-large`, not a frame over the
             // limit: the hook.event carrying it, with the longest id, still fits.
             let over = payload_of(request::MAX_HOOK_PAYLOAD + 1);

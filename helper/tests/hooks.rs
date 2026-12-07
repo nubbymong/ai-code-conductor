@@ -1599,3 +1599,133 @@ fn a_slow_app_does_not_keep_the_main_agents_stop_from_its_offer() {
     assert_eq!(listed(&mut again), vec![item("c1:R2", "handed", 1)]);
     end(&held.0);
 }
+
+/// Post a `Notification` event numbered `n`, request `id`, on `client` (its
+/// hello acked), saying it `spent` that many milliseconds when given: the
+/// reply.
+fn post_on(client: &mut Client, id: u64, n: u64, spent: Option<u64>) -> Value {
+    let payload = Value::obj(vec![("hook_event_name", Value::str("Notification")), ("n", Value::uint(n))]);
+    let mut more = vec![("kind", Value::str("Notification")), ("payload", payload)];
+    if let Some(ms) = spent {
+        more.push(("spent", Value::uint(ms)));
+    }
+    client.send(msg("hook.event", id, more)).expect("send the event");
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) if num(&v, "re") == Some(id) => return v,
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("no answer to event {n}"),
+        }
+    }
+}
+
+/// The three numbers an event carries, as far as it carries them.
+fn numbers(event: &Value) -> (Option<u64>, Option<u64>, Option<u64>) {
+    (num(event, "spent"), num(event, "held"), num(event, "refused"))
+}
+
+/// The numbers (2.1.3-beta.31, planning #536, plan step L13.4, fact F12): to
+/// an app that acked `inbox`, an event whose hook mode said what it spent
+/// carries that, how long the event waited in the holder (`held`), and how
+/// many connections the door turned away since the holder last wrote an
+/// event (`refused`). The real hook mode says what it spent; an event that
+/// says nothing carries none of the three.
+#[test]
+fn an_app_that_acked_the_inbox_is_told_what_each_event_spent_how_long_it_waited_and_how_many_were_turned_away() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-numbers");
+    let work = Folder::new("work-numbers");
+    let sid = "hooks-numbers-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_INBOX);
+    let launched = launch_answer(&mut app, &work, vec![("inbox", Value::Bool(true))]);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    // An event that waits for the app to attach says how long it waited.
+    let mut hook = admitted(&held.0);
+    hook.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let taken = post_on(&mut hook, 2, 1, Some(17));
+    assert_eq!(t_of(&taken), "hook.taken", "{}", taken.to_json());
+    std::thread::sleep(Duration::from_millis(400));
+    attach(&mut app);
+    let first = app.events(1).remove(0);
+    let (spent, waited, refused) = numbers(&first);
+    assert_eq!((num(&first, "seq"), spent, refused), (Some(1), Some(17), Some(0)), "{}", first.to_json());
+    let waited = waited.expect("held");
+    assert!((400..WAIT.as_millis() as u64).contains(&waited), "held {waited} ms: {}", first.to_json());
+
+    // The real hook mode says what it spent, at most its deadline.
+    let ran = hook_to(&store_dir, sid, event_input("Notification", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let real = app.events(1).remove(0);
+    let (spent, waited, refused) = numbers(&real);
+    assert!(spent.is_some_and(|ms| ms <= DEADLINE.as_millis() as u64), "{}", real.to_json());
+    assert!(waited.is_some() && refused.is_some(), "{}", real.to_json());
+
+    // The door turns three away: the next event written says so, and only it.
+    let idle: Vec<Client> = (0..14).map(|_| admitted(&held.0)).collect();
+    // Whatever the door met while the hook mode's connection was still
+    // counted goes with this one.
+    post_on(&mut hook, 4, 2, Some(5));
+    assert!(numbers(&app.events(1).remove(0)).2.is_some());
+    for k in 1..=3 {
+        turned_away_at_the_door(&held.0, k);
+    }
+    post_on(&mut hook, 6, 3, Some(5));
+    let told = app.events(1).remove(0);
+    assert_eq!((numbers(&told).0, numbers(&told).2), (Some(5), Some(3)), "{}", told.to_json());
+    post_on(&mut hook, 8, 4, Some(5));
+    let again = app.events(1).remove(0);
+    assert_eq!(numbers(&again).2, Some(0), "{}", again.to_json());
+
+    // An event that says nothing spent (a hook mode from before) carries none,
+    // and once it is written the count starts again all the same.
+    for k in 4..=5 {
+        turned_away_at_the_door(&held.0, k);
+    }
+    post_on(&mut hook, 10, 5, None);
+    let plain = app.events(1).remove(0);
+    assert_eq!((num(&plain, "seq"), numbers(&plain)), (Some(6), (None, None, None)), "{}", plain.to_json());
+    post_on(&mut hook, 12, 6, Some(5));
+    let after = app.events(1).remove(0);
+    assert_eq!((num(&after, "seq"), numbers(&after).2), (Some(7), Some(0)), "{}", after.to_json());
+    drop(idle);
+    end(&held.0);
+}
+
+/// Connection `k` to a holder that serves 16 already: its hello, then
+/// `error` `busy` with no `re`.
+fn turned_away_at_the_door(rec: &Record, k: u64) {
+    let mut away = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+    match away.recv(WAIT) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => {
+            assert_eq!((t_of(&v), v.get("code").and_then(Value::as_str), v.get("re")), ("error", Some("busy"), None), "connection {k}: {}", v.to_json())
+        }
+        other => panic!("connection {k} was not turned away: {other:?}"),
+    }
+}
+
+/// The numbers go only to an app that acked `inbox` (2.1.3-beta.31, plan
+/// step L13.4): an app from before reads an event as it always did, whatever
+/// its hook mode said.
+#[test]
+fn an_app_that_did_not_ack_the_inbox_is_sent_none_of_the_numbers() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-numbers-old");
+    let work = Folder::new("work-numbers-old");
+    let sid = "hooks-numbers-02";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    let mut hook = admitted(&held.0);
+    hook.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let taken = post_on(&mut hook, 2, 1, Some(17));
+    assert_eq!(t_of(&taken), "hook.taken", "{}", taken.to_json());
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    for event in app.events(2) {
+        assert_eq!(numbers(&event), (None, None, None), "{}", event.to_json());
+        assert_eq!(event.keys(), Some(vec!["t", "seq", "kind", "payload"]), "{}", event.to_json());
+    }
+    end(&held.0);
+}

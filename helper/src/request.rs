@@ -171,7 +171,10 @@ pub enum Request {
     End { id: u64 },
     /// One hook event: its kind, and its payload, a JSON object of `bytes`
     /// as compact JSON (measured once, here).
-    HookEvent { id: u64, kind: String, payload: Value, bytes: usize },
+    /// `spent` (from 2.1.3-beta.31, plan step L13.4): the milliseconds the
+    /// hook mode had used when it sent the event, its tries at the door
+    /// included; it sends it only to a holder that offers `inbox`.
+    HookEvent { id: u64, kind: String, payload: Value, bytes: usize, spent: Option<u64> },
     /// A tool stream begins: the sender's number for it.
     McpOpen { stream: u64 },
     /// One JSON-RPC message on a tool stream, a JSON object or array of
@@ -216,7 +219,7 @@ const LOCAL_TYPES: [(&str, Fields); 5] = [
 const CORE_TYPES: [(&str, Fields); 1] = [("ping", (&["t", "id"], &[]))];
 
 /// The types a connection may send once `hooks` is acked.
-const HOOK_TYPES: [(&str, Fields); 1] = [("hook.event", (&["t", "id", "kind", "payload"], &[]))];
+const HOOK_TYPES: [(&str, Fields); 1] = [("hook.event", (&["t", "id", "kind", "payload"], &["spent"]))];
 
 /// The types a connection may send once `screen` is acked.
 const SCREEN_TYPES: [(&str, Fields); 2] = [("screen.read", (&["t", "id"], &[])), ("screen.tail", (&["t", "id", "count"], &[]))];
@@ -618,7 +621,15 @@ fn parse_hook_event(v: &Value, id: u64, declared: Option<&[String]>) -> Result<R
     if payload.get("hook_event_name").and_then(Value::as_str) != Some(kind.as_str()) {
         return refuse(CODE_BAD_FIELD, re, "payload.hook_event_name must be the event's kind");
     }
-    Ok(Request::HookEvent { id, kind, payload: payload.clone(), bytes })
+    // `spent` (from 2.1.3-beta.31): a whole number up to 2^53 - 1, or left out.
+    let spent = match v.get("spent") {
+        None => None,
+        Some(s) => match s.as_u64() {
+            Some(ms) if ms <= MAX_SAFE_INTEGER => Some(ms),
+            _ => return refuse(CODE_BAD_FIELD, re, "spent must be a whole number of milliseconds up to 2^53 - 1"),
+        },
+    };
+    Ok(Request::HookEvent { id, kind, payload: payload.clone(), bytes, spent })
 }
 
 /// Check a `status.set` (its keys already checked): `payload` an object of
@@ -1092,13 +1103,31 @@ mod tests {
         format!("{{\"t\":\"hook.event\",\"id\":2,\"kind\":\"{kind}\",\"payload\":{payload}}}")
     }
 
+    /// `spent` (2.1.3-beta.31, plan step L13.4): a whole number of
+    /// milliseconds up to 2^53 - 1, or left out; anything else is `bad-field`.
+    #[test]
+    fn a_hook_event_may_say_what_its_hook_mode_spent() {
+        let with = |spent: &str| format!("{{\"t\":\"hook.event\",\"id\":4,\"kind\":\"Stop\",\"payload\":{{\"hook_event_name\":\"Stop\"}},\"spent\":{spent}}}");
+        for (text, want) in [("0", 0u64), ("1873", 1873), ("9007199254740991", MAX_SAFE_INTEGER)] {
+            match hook(&with(text)).unwrap() {
+                Request::HookEvent { spent, .. } => assert_eq!(spent, Some(want), "{text}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        for bad in ["-1", "1.5", "\"12\"", "null", "9007199254740992", "true"] {
+            assert_eq!(hook(&with(bad)).unwrap_err().code, CODE_BAD_FIELD, "spent {bad}");
+        }
+        let twice = "{\"t\":\"hook.event\",\"id\":4,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1,\"spent\":2}";
+        assert_eq!(hook(twice).unwrap_err().code, CODE_BAD_FIELD);
+    }
+
     #[test]
     fn a_hook_event_reads_with_its_kind_and_payload_once_hooks_is_acked() {
         for kind in HOOK_KINDS {
             let text = format!("{{\"t\":\"hook.event\",\"id\":4,\"kind\":\"{kind}\",\"payload\":{{\"hook_event_name\":\"{kind}\",\"n\":1}}}}");
             match hook(&text).unwrap() {
-                Request::HookEvent { id, kind: k, payload, bytes } => {
-                    assert_eq!((id, k.as_str()), (4, kind));
+                Request::HookEvent { id, kind: k, payload, bytes, spent } => {
+                    assert_eq!((id, k.as_str(), spent), (4, kind, None));
                     let want = format!("{{\"hook_event_name\":\"{kind}\",\"n\":1}}");
                     assert_eq!(payload.to_json(), want);
                     assert_eq!(bytes, want.len());
