@@ -1464,9 +1464,14 @@ export class RemoteMachines {
     // rule, as the first may have ended before it kept a key (a key kept by
     // the first is the only one either takes). Not so where that 255 holds
     // one of ssh's own lines for a connection it could not make or keep
-    // (sshConnectionLine; fix round): that is ssh's own end, not the
-    // machine's, said at once, with no second ssh to a machine ssh has just
-    // said it could not reach.
+    // (sshConnectionLine; fix round) and nothing shows that anything ran
+    // there (nothing on standard output, no shell's own words: ssh prints
+    // some of those lines for a connection it LOST after it had one, so a
+    // shell's words or output beside such a line show that something ran):
+    // that is ssh's own end, not the machine's, said at once, with no second
+    // ssh to a machine ssh has just said it could not reach. With them it
+    // stays no answer, and the end branch's evidence rule (below) words the
+    // outcome.
     // A probe's own ssh failure (but an unexplained one), said as itself. Its
     // ssh reached nothing (no answer, no route, refused, a name not found,
     // a connection lost): the card reads Not reachable. One this computer
@@ -1479,7 +1484,9 @@ export class RemoteMachines {
     // answer the questions). Where the first answered (a home folder check
     // refused, Git Bash's MINGW), its own reason stands, as before.
     const unreached = (r: ExecResult): ProvisionRefused | null => {
-      const f = sshEndUnexplained(r) ? (sshConnectionLine(r.stderr) ? SSH_NOT_CONNECTED : null) : this.sshFailed(target.host, r)
+      const f = sshEndUnexplained(r)
+        ? (sshConnectionLine(r.stderr) && r.stdout === '' && shellNamedBy([r]) === null ? SSH_NOT_CONNECTED : null)
+        : this.sshFailed(target.host, r)
       return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}) } : null
     }
     const pf = unreached(probed.r)
@@ -1648,7 +1655,8 @@ export class RemoteMachines {
     }
     // 2.1.3-beta.31 (lane L18): neither probe got an answer (before, one
     // sentence asked whether the first probe's shell was there). A connection
-    // ssh said it could not make or keep was said above, at once. Ends that
+    // ssh said it could not make or keep, with nothing to show that anything
+    // ran there, was said above, at once. Ends that
     // all gave nothing at all are said as they are. The machine is said to be
     // reached only on evidence that something ran there: anything printed
     // on standard output (a probe's own answer is some), an exit but ssh's

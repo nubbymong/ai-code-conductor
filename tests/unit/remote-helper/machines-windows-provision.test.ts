@@ -563,6 +563,39 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(mixed.scripts()).toEqual(['probe'])
   })
 
+  // Recheck MINOR (fix round, then this one): ssh also prints a connection line for a connection it
+  // LOST after it had one ("Connection to <host> closed by remote host.", "client_loop: send
+  // disconnect: ..."). Where the same result shows that something ran there (a shell's own words, or
+  // anything on standard output) the line is no proof that nothing did: the first probe stays no
+  // answer, the other probe is asked, and the machine is added. Only a result with neither stops at
+  // once (the pin above: UNNAMED_LOST, nothing else, scripts stay ['probe']).
+  it('a connection line after a shell\'s own words or any output (ssh lost a connection it had): still no answer, the other probe is asked, and the machine is added', async () => {
+    const closed = 'Connection to render.lan closed by remote host.\r\n'
+    const sent = 'client_loop: send disconnect: Connection reset\r\n'
+    // cmd.exe's own words (the measured CMD_SH_STDERR), then the line.
+    for (const line of [closed, sent]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr: CMD_SH_STDERR + line }))
+      const m = machines(ssh)
+      const { done } = await addFrom(m)
+      expect(ssh.scripts(), line).toEqual(['probe', 'w:probe'])
+      expect(done.message, line).toBe(askAgainText('render-box', 'Windows'))
+      expect(done.message, line).not.toContain('could not be reached')
+      const second = await m.add(done.again!.token)
+      expect(second, line).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(m.list()[0], line).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
+    }
+    // Anything on standard output (no shell words), then the line.
+    const out = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? windowsHost()(c) : { code: 255, stdout: 'hello\r\n', stderr: closed, noStatus: true }) }))
+    const viaOut = await addFrom(machines(out))
+    expect(out.scripts()).toEqual(['probe', 'w:probe'])
+    expect(viaOut.done.message).toBe(askAgainText('render-box', 'Windows'))
+    // The second probe's, where the first got no answer: the end branch's evidence rule words it (a shell's words are evidence), not "could not be reached".
+    const both = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, stderr: CMD_SH_STDERR + closed, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
+    const viaSecond = await addFrom(machines(both))
+    expect(both.scripts()).toEqual(['probe', 'w:probe'])
+    expect(viaSecond.done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
+  })
+
   it('the second probe\'s lost connection, where the first got no answer (cmd.exe\'s 255): said as one, and a Check marks the card Not reachable', async () => {
     const lost = (c: Call): Answer => (c.windows ? { code: 255, stderr: UNNAMED_LOST, noStatus: true } : { code: 255 })
     const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: lost }))
