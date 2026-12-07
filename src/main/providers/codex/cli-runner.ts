@@ -793,13 +793,24 @@ export function makeCodexKillTree(
     ;(timer as unknown as { unref?: () => void }).unref?.()
     p.then((v) => { clearTimeout(timer); resolve(v) }, () => { clearTimeout(timer); resolve(null) })
   })
+  /** One read, bounded, or why it gave no table: a throw or a rejection
+   *  (with its error), no answer in time, or an answer that is not a list. */
+  const readOrWhy = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | string> => {
+    if (!reader) return Promise.resolve('had no reader')
+    const started = Date.now()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(`gave no answer in ${ms} ms`), ms)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      Promise.resolve().then(reader).then(
+        (t) => { clearTimeout(timer); resolve(Array.isArray(t) ? { table: t, started } : 'gave an answer that is not a list') },
+        (e: unknown) => { clearTimeout(timer); resolve(`failed: ${codexReadErrorWhy(e)}`) },
+      )
+    })
+  }
   /** One read, bounded: a throw, a rejection, no answer in time or an answer
    *  that is not a list is null. */
-  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> => {
-    if (!reader) return Promise.resolve(null)
-    const started = Date.now()
-    return bounded(Promise.resolve().then(reader), ms).then((t) => (Array.isArray(t) ? { table: t, started } : null))
-  }
+  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> =>
+    readOrWhy(reader, ms).then((a) => (typeof a === 'string' ? null : a))
   /** The whole chain from a table no older than a kill-time read may be;
    *  only the wrapper line from an older one. */
   const pidsFrom = (pid: number, a: Answer, scope: CodexKillScope): number[] =>
@@ -941,19 +952,25 @@ export function makeCodexKillTree(
       const rec = observed.get(child)
       // A read already under way may be the one that saw the run's helpers.
       if (rec && rec.inFlight.size) await bounded(Promise.all([...rec.inFlight]), CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      const now = await read(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      if (!now || !rec) return
+      const now = await readOrWhy(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
+      if (!rec) return
+      // L17: a step of an observed run that ends nothing says why, in one
+      // line, as a kill does (round 4): its read failed, or nothing the
+      // records prove is running (and who holds the root's pid now), so a
+      // helper left running shows in CI or a field log which way it went.
+      const none = (why: string) => { try { log(`[codex] no leftover kill for ${pid}: ${why}`) } catch { /* a log never breaks the cleanup */ } }
+      if (typeof now === 'string') { none(`the table read ${now}`); return }
       if (platform !== 'win32') {
         // The run led its own process group (detached). The group is
         // signalled only while a member the records saw is still running
         // with the start time they saw (round 3): then the group id is still
         // the run's. Never a child's pid.
-        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } }
+        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } } else none(codexLeftoverNoneWhy(pid, now.table, rec.members))
         return
       }
       if (!systemRoot || !isWindowsAbsolute(systemRoot)) return
       const pids = codexLeftoverPids(pid, now.table, rec.members, window)
-      if (!pids.length) return
+      if (!pids.length) { none(codexLeftoverNoneWhy(pid, now.table, rec.members)); return }
       const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe')
       await new Promise<void>((resolve) => {
         let k: ChildProcess
@@ -1092,6 +1109,44 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
     if (e && typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))) return true
   }
   return false
+}
+
+/** Text for one log line: control characters and runs of space made one
+ *  space, cut to `max`. */
+const oneLine = (s: string, max: number): string => s.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max)
+
+/** L17: a failed table read's error in a few words, for the leftovers
+ *  step's line: its code, a kill (the read's own timeout) or signal, and its
+ *  message -- of a failed command, only what follows the command line it
+ *  repeats (its stderr). */
+function codexReadErrorWhy(e: unknown): string {
+  const o = (e !== null && typeof e === 'object' ? e : {}) as { code?: unknown; signal?: unknown; killed?: unknown; message?: unknown }
+  const parts: string[] = []
+  if (typeof o.code === 'number' || typeof o.code === 'string') parts.push(`code ${o.code}`)
+  if (o.killed === true) parts.push('killed')
+  if (typeof o.signal === 'string') parts.push(`signal ${o.signal}`)
+  let msg = typeof o.message === 'string' ? o.message : typeof e === 'string' ? e : ''
+  if (msg.startsWith('Command failed:')) { const nl = msg.indexOf('\n'); msg = nl < 0 ? '' : msg.slice(nl + 1) }
+  msg = oneLine(msg, 200)
+  if (msg) parts.push(msg)
+  return parts.length ? parts.join(', ') : 'no reason given'
+}
+
+/** L17: why the leftovers step of a run whose table read answered ended
+ *  nothing, for its one line: no read recorded the run, or none of what the
+ *  reads recorded is running (or only the root's own row is still listed);
+ *  and, when a process other than the root holds the root's pid now, its
+ *  image name. */
+function codexLeftoverNoneWhy(rootPid: number, table: readonly CodexProcessEntry[], members: ReadonlyMap<string, CodexRunMember>): string {
+  const recorded = (e: CodexProcessEntry) => typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))
+  const listed = table.filter((e) => e && recorded(e))
+  const why = !members.size
+    ? 'no read taken while it ran recorded it'
+    : listed.length && listed.every((e) => e.pid === rootPid)
+      ? 'only its root is still listed'
+      : `none of the ${members.size} processes its reads recorded is running`
+  const held = table.filter((e) => e && e.pid === rootPid && !recorded(e))
+  return held.length ? `${why}; its pid is now held by ${held.map((e) => oneLine(String(e.name ?? ''), 64) || 'a process with no name').join(', ')}` : why
 }
 
 /** P3.9 round 3 (Windows; K1): what is provably left of a run whose root has

@@ -2260,6 +2260,95 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(lines).toEqual(['[codex] leftover kill of 15: taskkill exit 128: ERROR: The process with PID 15 could not be terminated. Reason: Access is denied.'])
   })
 
+  // L17 (review round 1, MINOR): a leftovers step of an observed run that
+  // ends nothing says why, in one line, so a helper left running (CI, a
+  // field log) shows which way the step went: its read failed (its code and
+  // what follows the command line a failed command repeats), no read
+  // recorded the run, or nothing recorded is running (or only the root's own
+  // row), with whatever else holds the root's pid now. A run never observed
+  // says nothing.
+  it('L17: a Windows leftovers step that ends nothing says why, in one line', async () => {
+    const FT2 = 11_644_473_600_000
+    const lines: string[] = []
+    const calls: Array<readonly string[]> = []
+    const spawn = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+    const now = Date.now()
+    const rootRow: CodexProcessEntry = { pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }
+    let answer: CodexProcessEntry[] | Error = [rootRow, { pid: 15, ppid: 12, name: 'git.exe', created: now - 20 + FT2 }]
+    const win = makeCodexKillTree('win32', spawn, 'C:\\Windows', async () => { if (answer instanceof Error) throw answer; return answer }, null, undefined, (l) => { lines.push(l) })
+    const kid = (pid: number, exitCode: number | null = null) => Object.assign(new EventEmitter(), { pid, exitCode, signalCode: null, kill: vi.fn() })
+    const run = kid(12)
+    win.observe!(run as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    const w = { since: now - 100, until: now }
+    answer = Object.assign(new Error('Command failed: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command q\nGet-CimInstance : Access denied\r\n'), { code: 1 })
+    await win.leftovers!(run as never, w)
+    answer = [{ pid: 12, ppid: 600, name: 'powershell.exe', created: now + 1_000 + FT2 }, { pid: 40, ppid: 12, name: 'conhost.exe', created: now + 1_010 + FT2 }]
+    await win.leftovers!(run as never, w)
+    answer = [rootRow]
+    await win.leftovers!(run as never, w)
+    answer = []
+    await win.leftovers!(run as never, w)
+    // A run whose reads recorded nothing (its read at the start failed).
+    const blind = kid(13)
+    answer = new Error('ETIMEDOUT')
+    win.observe!(blind as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    blind.exitCode = 1
+    answer = []
+    await win.leftovers!(blind as never, w)
+    // Never observed: nothing said.
+    await win.leftovers!(kid(14, 1) as never, w)
+    expect(calls).toEqual([])
+    expect(lines).toEqual([
+      '[codex] no leftover kill for 12: the table read failed: code 1, Get-CimInstance : Access denied',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by powershell.exe',
+      '[codex] no leftover kill for 12: only its root is still listed',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running',
+      '[codex] no leftover kill for 13: no read taken while it ran recorded it',
+    ])
+  })
+
+  it('L17: a leftovers step whose table read never answers says so once its bound has passed', async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const lines: string[] = []
+      const now = Date.now()
+      let hang = false
+      const win = makeCodexKillTree('win32', (() => { throw new Error('no spawn') }) as never, 'C:\\Windows', () => (hang ? new Promise<CodexProcessEntry[]>(() => {}) : Promise.resolve([{ pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }])), null, undefined, (l) => { lines.push(l) })
+      const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+      win.observe!(run as never, now - 100, 'start')
+      await vi.advanceTimersByTimeAsync(0)
+      run.exitCode = 1
+      hang = true
+      const done = win.leftovers!(run as never, { since: now - 100, until: now })
+      await vi.advanceTimersByTimeAsync(CODEX_PROCESS_TABLE_TIMEOUT_MS - 1)
+      expect(lines).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      await done
+      expect(lines).toEqual([`[codex] no leftover kill for 12: the table read gave no answer in ${CODEX_PROCESS_TABLE_TIMEOUT_MS} ms`])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('L17: a POSIX leftovers step that signals no group says why, in one line; one that signals it says nothing more', async () => {
+    const groups: number[] = []
+    const lines: string[] = []
+    const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+    let table: CodexProcessEntry[] = [{ pid: 12, ppid: 1, name: 'node', created: 100 }, { pid: 13, ppid: 12, name: 'git', created: 101 }]
+    const posix = makeCodexKillTree('linux', (() => { throw new Error('no spawn') }) as never, undefined, async () => table, null, (g) => { groups.push(g) }, (l) => { lines.push(l) })
+    posix.observe!(run as never, Date.now())
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    table = [{ pid: 12, ppid: 1, name: 'bash', created: 999 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    table = [{ pid: 13, ppid: 1, name: 'git', created: 101 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    expect(groups).toEqual([12])
+    expect(lines).toEqual(['[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by bash'])
+  })
+
   it('K2: the reads are bounded per run and at once', async () => {
     let reads = 0
     let release!: () => void
