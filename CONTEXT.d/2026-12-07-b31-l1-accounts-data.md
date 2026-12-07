@@ -52,9 +52,11 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
   after its tab closes and goes only when its place was listed and holds no session for it (a
   machine's kept list in `kept.ts`; This computer's helper status, taken as complete only with
   the helper off or ready; the left-running list for the usual SSH path), when its machine is
-  removed (the machine Remove door calls `forgetMachineSessions` after a Remove that succeeded,
+  removed (the machine list's `forgotten` hook calls `forgetMachineSessions` as a Remove ends,
   Remove anyway included, so the machine's entries leave the record then and a session left
-  running there stops counting its account; a Remove that failed forgets nothing), or past 500
+  running there stops counting its account; a Remove that failed forgets nothing; lane L12a
+  moved the call there from the Remove door, so a Remove that outlives the door's wait still
+  forgets), or past 500
   entries (the closed one seen longest ago first; any session the save's left-running list holds counts as
   seen now, whatever its place). A place that could not be listed, and
   any listing before this run's first save, removes nothing. `toHeld` falls back to it, and
@@ -68,9 +70,11 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
 
 ### Hand-overs (outside this lane's files)
 
-- The machine Remove door (`ipc/remote-machines-handlers.ts`, MACHINES_REMOTE_REMOVE) calls
-  `forgetMachineSessions(did)` after a Remove that succeeded: handed over at first, built in the
-  fix round that followed the recheck (`2026-12-07-b31-l1n-remove-forgets-record.md`).
+- A removed machine's entries leave the record: handed over at first, built in the fix round
+  that followed the recheck (`2026-12-07-b31-l1n-remove-forgets-record.md`) as a call at the
+  Remove door, and moved by lane L12a (`2026-12-07-b31-l12a-follow-ups.md`) into the machine
+  list's `forgotten` hook (`ipc/remote-machines-handlers.ts`: `forgetHostAccounts(did);
+  forgetMachineSessions(did)`), which runs on Remove and on Remove anyway.
 - The renderer's own typing of `window.electronAPI.accounts` (`renderer/types/electron.d.ts`,
   lane L0's file) mirrors the block in `preload/index.ts`; lane L2's page needs it.
 - This lane ships with lane L2: hydrate drops `accountUsageSort` and `accountUsageProvider`, and
@@ -92,7 +96,8 @@ the owner's rule for betas the adversarial round runs once before stable. Lines 
   (control and spoofing characters become spaces, 120 characters); an entry kept for a machine
   that never answers again (it counts through the left-running list while that list names the
   session, and through the kept list only while a listing shows its program running; bounded
-  at 500; dropped when the machine is removed from the app, by the Remove door's call to
-  `forgetMachineSessions` on both Remove and Remove anyway, so a session left running on a
-  removed machine stops counting its account); a record that cannot be
+  at 500; dropped when the machine is removed from the app, by the machine list's `forgotten`
+  hook calling `forgetMachineSessions` on both Remove and Remove anyway (lane L12a moved the
+  call there from the Remove door), so a session left running on a removed machine stops
+  counting its account); a record that cannot be
   read is never written over.
