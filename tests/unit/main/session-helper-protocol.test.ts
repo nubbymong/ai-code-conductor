@@ -880,5 +880,37 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
         for (const k of m.keys) expect(INBOX_KEY_RE.test(k), v.name).toBe(true)
       }
     })
+
+    it("each item the holder offers the hook mode is one the app could put; each offer item the hook mode refuses, the app's rules refuse too", () => {
+      type Offer = Array<{ key: string; line: string }>
+      expect(I.taken.valid.length).toBeGreaterThanOrEqual(4)
+      for (const v of I.taken.valid as Array<Vector & { offer: Offer }>) {
+        const m = JSON.parse(v.json)
+        expect(m.t, v.name).toBe('hook.taken')
+        expect(m.offer ?? [], v.name).toEqual(v.offer)
+        expect(v.offer.length, v.name).toBeLessThanOrEqual(INBOX_ITEMS_MAX)
+        for (const it of v.offer) {
+          expect(INBOX_KEY_RE.test(it.key), v.name).toBe(true)
+          expect(canvasMarkerLineOk(it.line), v.name).toBe(true)
+        }
+      }
+      const ABOUT_ITEM = ['a key of another shape', 'an empty line', 'a line of 401 characters', 'a line with a line end']
+      const items = named(I.taken.invalid, ABOUT_ITEM)
+      expect(items.map((v) => v.name).sort()).toEqual([...ABOUT_ITEM].sort())
+      for (const v of items) {
+        const [it] = JSON.parse(v.json).offer as Offer
+        expect(INBOX_KEY_RE.test(it.key) && canvasMarkerLineOk(it.line), v.name).toBe(false)
+      }
+    })
+
+    it("the hook mode's spent is a whole number of milliseconds the app reads as an event's number", () => {
+      expect(I.hook_events.valid.length).toBeGreaterThanOrEqual(5)
+      for (const v of I.hook_events.valid as Array<Vector & { spent: number | null }>) {
+        const m = JSON.parse(v.json)
+        expect(m.t, v.name).toBe('hook.event')
+        expect(m.spent ?? null, v.name).toBe(v.spent)
+        if (v.spent !== null) expect(Number.isSafeInteger(v.spent) && v.spent >= 0, v.name).toBe(true)
+      }
+    })
   })
 })

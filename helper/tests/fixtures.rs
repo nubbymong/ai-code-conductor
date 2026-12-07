@@ -1037,3 +1037,62 @@ fn the_inbox_limits_match_the_constants() {
     assert_eq!(bytes, m("state_bytes"));
     assert!(bytes <= n("frame_bytes"), "the largest inbox.state is {bytes} bytes");
 }
+
+#[test]
+fn the_hook_modes_spent_reads_and_is_written_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox").get("hook_events").expect("hook_events");
+    let hooks_acked = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
+    let valid = items(part, "valid");
+    assert!(valid.len() >= 5, "only {} valid hook_events vectors", valid.len());
+    for case in valid {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let want = match case.get("spent").expect("spent") {
+            Value::Null => None,
+            v => Some(v.as_u64().expect("spent is a whole number")),
+        };
+        match request::parse_allowed(&value, hooks_acked).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text)) {
+            Request::HookEvent { kind, payload, spent, .. } => {
+                assert_eq!(spent, want, "{name}");
+                assert_eq!(kind, text(case, "kind"), "{name}");
+                // What the hook mode sends for that event, byte for byte.
+                assert_eq!(hook::hook_event_spent(&kind, payload, spent).to_json(), text(case, "json"), "{name}");
+            }
+            other => panic!("{name}: read as {other:?}"),
+        }
+    }
+    let invalid = items(part, "invalid");
+    assert!(invalid.len() >= 6, "only {} invalid hook_events vectors", invalid.len());
+    for case in invalid {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = request::parse_allowed(&value, hooks_acked).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+    }
+}
+
+#[test]
+fn hook_taken_with_its_offer_is_the_documented_bytes_and_reads() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox").get("taken").expect("taken");
+    let n = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    let valid = items(part, "valid");
+    assert!(valid.len() >= 4, "only {} valid taken vectors", valid.len());
+    for case in valid {
+        let name = text(case, "name");
+        let offer: Vec<(String, String)> = items(case, "offer").iter().map(|it| (text(it, "key").to_string(), text(it, "line").to_string())).collect();
+        let message = serve::hook_taken_offering(n(case, "re"), n(case, "seq"), &offer);
+        assert_eq!(message.to_json(), text(case, "json"), "{name}");
+        // What the hook mode reads of it: the offer, or none when it is empty.
+        let read = inbox::read_offer(&json::parse(text(case, "json").as_bytes()).expect("JSON"));
+        assert_eq!(read, if offer.is_empty() { None } else { Some(offer) }, "{name}");
+    }
+    let invalid = items(part, "invalid");
+    assert!(invalid.len() >= 8, "only {} invalid taken vectors", invalid.len());
+    for case in invalid {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        assert_eq!(inbox::read_offer(&value), None, "{name}: the hook mode would print this offer");
+    }
+}
