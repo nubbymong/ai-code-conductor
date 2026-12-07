@@ -334,7 +334,9 @@ mod claude {
     const TICK: Duration = Duration::from_millis(100);
     /// How long an `ESC` that ended a read waits for a byte to follow before
     /// it is an Esc: far more than the pause between the two halves of a key
-    /// sequence a terminal cut in two.
+    /// sequence a terminal cut in two. What follows it joins it only when it
+    /// makes a sequence (`v`, `[`, `O`, a printable character for Alt and that
+    /// key); a control character or DEL after it settles it as an Esc first.
     const ESC_WAIT: Duration = Duration::from_millis(300);
     /// How long the start of a longer escape sequence (a control sequence, a
     /// paste's marker) a read ended inside waits for the rest before it is
@@ -677,6 +679,15 @@ mod claude {
                                 i += 2;
                             }
                         }
+                        // A control character (below 0x20: ESC, CR, Ctrl+C, Backspace,
+                        // ...) or DEL after an `ESC` is no key sequence's second half:
+                        // the Esc stands alone and ends what it ends, and the character
+                        // is read as its own key next (`i` still points at it). The
+                        // app's quit keys for a running turn are an Esc and, 100 ms
+                        // later, a Ctrl+C: joined, they would be one Alt+Ctrl+C, the
+                        // turn would run on and the Ctrl+C be lost.
+                        Some(next) if next.is_ascii_control() => self.escape(),
+                        // Any other character: Alt and that key, taken together.
                         Some(_) => i += 1,
                     },
                     '\x16' => self.paste_key("ctrl+v"),
@@ -1012,7 +1023,13 @@ mod claude {
                 return ran;
             }
         };
-        // At once, before the hook can start anything: what it starts is in it too.
+        // Right after the spawn. On Unix the hook already leads a group of its own
+        // (made as it started). On Windows the job is made and the hook put in it
+        // now, so what the hook starts after that is in it too; std::process cannot
+        // start a process suspended, so a program the hook starts in the first
+        // instant, before this call returns, would be outside the job and outlive a
+        // timeout's kill. The shell's own start-up takes far longer than the call,
+        // which makes that practically impossible: a window, not a guarantee.
         let tree = tree_of(&child);
         if let Some(mut stdin) = child.stdin.take() {
             // Dropped at the end of this block: the hook reads to its end.
@@ -1076,7 +1093,8 @@ mod claude {
     /// What a hook started, kept so that a hook that runs out of time is ended
     /// with it: its process group on Unix (its own, made when it started, so
     /// only its id is needed), a job object on Windows (every process the hook
-    /// starts is in it, whatever its parentage; none when the job could not be
+    /// starts after the job holds it is in it, whatever its parentage; see
+    /// `job::Job::around` for the instant before; none when the job could not be
     /// made, and `taskkill /T` is tried instead).
     #[cfg(unix)]
     struct Tree;
@@ -1134,9 +1152,13 @@ mod claude {
     }
 
     /// A job object on Windows with a hook's process in it. A process the hook
-    /// starts is in the job too, however its parentage runs (a shell's
-    /// background job, an `exec`), unless the job were to let it break away,
-    /// which it does not; ending the job ends them all.
+    /// starts after that is in the job too, however its parentage runs (a
+    /// shell's background job, an `exec`), unless the job were to let it break
+    /// away, which it does not; ending the job ends them all. The hook is
+    /// already running when it is put in: std::process cannot spawn suspended,
+    /// so a process it starts in that first instant is outside the job and
+    /// survives the kill. A shell's own start-up takes far longer than the
+    /// call, so that is practically impossible, but it is not excluded.
     #[cfg(windows)]
     mod job {
         use std::os::windows::io::AsRawHandle;

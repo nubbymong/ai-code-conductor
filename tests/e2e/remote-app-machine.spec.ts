@@ -96,7 +96,9 @@
  *      row's text), whether each decision reached the fake CLI and how (its
  *      own record of what it was given), whether the app saw the
  *      picture's placeholder, and after each restart the sizes the tab and
- *      the holder have (numbers only). It records; it does not judge: a
+ *      the holder have (numbers only) and how many runs of the fake CLI the
+ *      press started (runsStarted; the RC1-ROW line names a restart that
+ *      started more than one). It records; it does not judge: a
  *      decision that never arrived is a reading (RC1 reproduced), not a
  *      failure. The fake CLI reads no clipboard, so "seen" means the app
  *      read the placeholder its key put there; on Linux the app sends that
@@ -1580,24 +1582,30 @@ async function rc1Route(id: string, from: number, ms: number): Promise<{ held: b
 
 /**
  * Wait until tab `id`'s terminal view shows the fake CLI's ready, empty prompt: its pointer row with nothing typed, its
- * footer, no busy row. With `run` (the first eight characters of a run's session id) it must also be THAT run's
- * screen: the fake CLI names its run on its first row, so the view of the run a Restart replaced, not yet cleared,
- * cannot pass for the new run's prompt.
+ * footer, no busy row. With `run` (a function giving the first eight characters of a run's session id, called on each
+ * poll) it must also be THAT run's screen: the fake CLI names its run on its first row, so the view of the run a
+ * Restart replaced, not yet cleared, cannot pass for the new run's prompt. `run` is a function and not an id taken
+ * once so that it names the NEWEST run each time: a Restart that started two runs would otherwise leave the wait on
+ * the first one's screen, and the failure would blame the prompt. While it gives no id, nothing passes.
  */
-async function rc1Ready(page: Page, id: string, what: string, ms: number, run?: string): Promise<void> {
+async function rc1Ready(page: Page, id: string, what: string, ms: number, run?: () => string | undefined): Promise<void> {
   const pointerRow = new RegExp(`^ {0,2}${String.fromCodePoint(0x276f)}\\s*$`)
-  const named = run ? new RegExp(`^aicc-fake-cli ${escape(run)}:`) : null
   const until = Date.now() + ms
   let screen = ''
   while (Date.now() < until) {
     screen = await screenOf(page, id)
     const rows = screen.split('\n')
-    if (rows.some((r) => pointerRow.test(r)) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt') && (!named || rows.some((r) => named.test(r)))) return
+    const runNow = run?.()
+    const ofRun = !run || (runNow !== undefined && rows.some((r) => new RegExp(`^aicc-fake-cli ${escape(runNow)}:`).test(r)))
+    if (rows.some((r) => pointerRow.test(r)) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt') && ofRun) return
     await sleep(250)
   }
   rc1[`screen-${what}`] = screen.split('\n').filter((l) => l.trim()).slice(-30)
   throw new Error(`${what}: the fake CLI's ready prompt did not show within ${ms} ms`)
 }
+
+/** The first eight characters of the session id of the newest run of the fake CLI that has started (what its first row names); undefined while none has. */
+const rc1NewestRun = (): string | undefined => rc1Of('start').pop()?.session.slice(0, 8)
 
 /** The holder's size for the newest run of the fake CLI, `<cols>x<rows>`: the one its start record names, and the one its latest resize record names (its own view of its terminal, kept as the tab's fit reaches it); null for no run. */
 function rc1HolderSize(): { start: string; now: string } | null {
@@ -1795,15 +1803,16 @@ if (HOSTS) {
         while (Date.now() < until && rc1Of('start').length <= runsBefore) await sleep(200)
         const newRun = rc1Of('start').length > runsBefore
         let ready = false
-        // That run's own screen: its first row carries the first eight characters of its session id.
-        const runId = rc1Of('start')[runsBefore]?.session.slice(0, 8)
-        if (newRun) ready = await rc1Ready(page, id, `restart-${i}`, Math.max(1000, until - Date.now()), runId).then(() => true, () => false)
+        // The newest run's own screen, named afresh on each poll: its first row carries the first eight characters of its session id.
+        if (newRun) ready = await rc1Ready(page, id, `restart-${i}`, Math.max(1000, until - Date.now()), rc1NewestRun).then(() => true, () => false)
         // Read, not waited for: the line comes before the run it names starts.
         const r = await rc1Route(id, lineFrom, 0)
         const ms = Date.now() - clicked
         // A reading, taken after the press's own time is counted: the tab's size and the holder's (RC1's candidate b); it waits up to 3 s for the view's columns.
         const sizes = await rc1Sizes(page, id, 3000)
-        restarts.push({ i, ms, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line', sizes })
+        // How many runs of the fake CLI this one press started, counted once the sizes are read (a second start would have come by then): above one, the restart started a run too many, which RC1 may need.
+        const runsStarted = rc1Of('start').length - runsBefore
+        restarts.push({ i, ms, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line', runsStarted, sizes })
         if (!newRun || !ready) throw new Error(`restart ${i}: ${newRun ? 'the fake CLI\'s prompt did not show again' : 'no new run of the fake CLI'} within its time`)
       }
       const took = Date.now() - first
@@ -1887,6 +1896,8 @@ if (HOSTS) {
         runs: runs.map((r) => `${r.raw === true ? 'raw' : 'not-raw'}:stop=${String((r.commandHooks as Record<string, unknown> | undefined)?.Stop ?? '?')}`).join(' '),
         markerStillHeld: rc1Lines.slice(launchFrom).filter((l) => l.includes(`[canvas-marker] ${id}: a marker for Claude Code is still held`)).length,
         restarts: restarts.map((r) => `${String(r.i)}:${String(r.ms)}ms:${String(r.hooks)}`).join(' '),
+        // Only when a restart started more than one run of the fake CLI: which restart, and how many runs (restart:runs).
+        ...(restarts.some((r) => Number(r.runsStarted) > 1) ? { restartsStartingManyRuns: restarts.filter((r) => Number(r.runsStarted) > 1).map((r) => `${String(r.i)}:${String(r.runsStarted)}`).join(' ') } : {}),
         restartWindowMs: took,
         // After each restart: h = the holder's size now (its own latest record), t = the tab's (the view's columns, waited for up to 3 s, and the rows its view shows; ? is a size that did not come); a ! marks a restart where the two differ. The columns main applied are in the readings file (steps.restarts), where a held tab has none.
         sizes: restarts.map((r) => `${String(r.i)}:h${r.sizes.holderNow ?? '?'}/t${r.sizes.tab}${r.sizes.same === false ? '!' : ''}`).join(' '),

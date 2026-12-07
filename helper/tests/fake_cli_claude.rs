@@ -25,7 +25,9 @@
 //!  7. Without the variable, or with another value, it is the line program.
 //!  8. (Fix round, review of lane L7r.) An escape sequence a read ends inside
 //!     (`ESC` then `v`, a bracketed paste's markers) is read whole, and a lone
-//!     Esc still ends a turn; a prompt a UserPromptSubmit hook blocks, taken
+//!     Esc still ends a turn, also when the input stays open after it; an Esc
+//!     followed by a control character (the app's Esc, then Ctrl+C) is two
+//!     keys, not Alt and that key; a prompt a UserPromptSubmit hook blocks, taken
 //!     from the queue, does not strand the prompts after it; a Stop hook that
 //!     always blocks is heeded three times and the fourth block ends the turn;
 //!     a hook that times out ends with what it started, and the stand-in moves
@@ -413,6 +415,37 @@ fn a_lone_esc_still_ends_a_turn() {
     let rows = r.rows();
     assert!(rows.iter().any(|l| l.contains("Interrupted by user")), "{}", rows.join("\n"));
     assert!(!rows.iter().any(|l| l.contains("esc to interrupt")), "still busy:\n{}", rows.join("\n"));
+}
+
+#[test]
+fn an_esc_held_while_the_input_stays_open_is_an_esc_when_its_wait_is_over() {
+    let dir = Folder::new("held-esc");
+    // The Esc comes and the input stays open (the app's real case): 1 s of it, far past the 300 ms the program waits, then a line. The wait's timer must settle the Esc as an Esc, so the line is a prompt of its own; were the timer never to fire, the line would join the Esc as Alt+a and the prompt would be `fter`.
+    let r = run_paced(&dir, &[], Some("claude"), &[&b"busy 30\n"[..], &b"\x1b"[..], &b"after\n"[..]], 1000);
+    assert_eq!(r.code, Some(0), "{:?}", r.records);
+    assert_eq!(r.records("interrupted").len(), 1, "{:?}", r.records);
+    let prompts = r.records("prompt");
+    let texts: Vec<String> = prompts.iter().map(|p| p.get("text").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+    assert_eq!(texts, vec!["busy 30", "after"], "the line after the Esc was not a prompt of its own");
+    // The Esc was settled before the line came, not by it.
+    let interrupted_at = r.records("interrupted")[0].get("at").and_then(Value::as_u64).expect("its time");
+    let after_at = prompts[1].get("at").and_then(Value::as_u64).expect("its time");
+    assert!(interrupted_at < after_at, "the Esc was settled at {interrupted_at}, the line came at {after_at}");
+    // Only the second prompt's turn ended by itself; the first was interrupted.
+    assert_eq!(r.records("turn-end").len(), 1, "{:?}", r.records("turn-end"));
+}
+
+#[test]
+fn an_esc_then_a_ctrl_c_are_two_keys_not_one_alt_ctrl_c() {
+    let dir = Folder::new("esc-ctrl-c");
+    // The app's own quit keys for Claude Code (CLAUDE_EXIT_KEYS): an Esc, then a Ctrl+C 100 ms later. Joined as Alt+Ctrl+C, the Esc would not interrupt the turn and the Ctrl+C would be lost, and the turn would run its 30 s.
+    let started = Instant::now();
+    let r = run_paced(&dir, &[], Some("claude"), &[&b"busy 30\n"[..], &b"\x1b"[..], &b"\x03"[..]], 100);
+    assert_eq!(r.code, Some(0), "{:?}", r.records);
+    assert_eq!(r.records("interrupted").len(), 1, "the Esc did not interrupt the turn: {:?}", r.records);
+    assert!(r.records("turn-end").is_empty(), "the turn ran to its end: {:?}", r.records("turn-end"));
+    // The Ctrl+C then quit the idle prompt, well before the turn's 30 s.
+    assert!(started.elapsed() < Duration::from_secs(15), "the program took {:?}", started.elapsed());
 }
 
 #[test]

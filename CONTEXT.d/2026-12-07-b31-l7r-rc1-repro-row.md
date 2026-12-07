@@ -29,7 +29,7 @@ scope on 2026-12-07 ("Yes") and plan v4 on the Agent Canvas the same day ("Appro
 - `AICC_FAKE_CLI_LOG`: a record a line of what it was given (start with its command-hook counts,
   prompt, hook, context, stop-block, turn-end, paste-key, exit), which the row reads to say
   whether a decision reached it and how.
-- Tests: `helper/tests/fake_cli_claude.rs` (thirteen after the fix round, on pipes, every Helper
+- Tests: `helper/tests/fake_cli_claude.rs` (fifteen after the second fix round, on pipes, every Helper
   job's OS); the existing fake CLI tests are unchanged.
 
 ### The row (`tests/e2e/remote-app-machine.spec.ts`, a describe of its own, last)
@@ -67,6 +67,19 @@ windows-x64): RC1 was not reproduced. After eight restarts (4.4 s, 6.9 s and 7.2
 decisions reached the fake CLI (the idle one typed at its prompt, the one filed during the turn
 through a Stop hook's block) and the picture's placeholder was seen; the only why-not-ready word
 logged was `busy`, once, for the decision filed during the turn. RC1's trigger is still unnamed.
+
+**Result after the fix round** (run 47907958036 on 908d7b1e1, attempt 1, dispatched with `helper`
+and `remote_helper_e2e`; the row on linux-x64, macos-arm64 and windows-x64, every job the run
+started green): RC1 was not reproduced. Each restart's own run's prompt showed again, the restarts
+took 10.1 s, 14.4 s and 11.4 s in all, and the holder's size and the tab's were equal after all
+eight restarts on every leg (`sizeMismatches` 0; at the end 207x42 on linux-x64, 125x24 on
+macos-arm64 and windows-x64). The decision during the turn was filed 259 ms (linux-x64), 314 ms
+(macos-arm64) and 270 ms (windows-x64) into the 15 s turn (`filedInTurn` true: it was a decision
+during a turn). Both decisions reached the fake CLI on every leg (the idle one typed at its prompt,
+the one filed during the turn through a Stop hook's block), and the picture's placeholder was
+seen. The only why-not-ready word logged was `busy`, once, for the decision filed during the turn;
+no marker was still held. The list above of what the row does not exercise stands: a row that finds
+nothing does not clear RC1, and RC1's trigger is still unnamed.
 
 ### Fix round (review of lane L7r)
 
@@ -107,6 +120,35 @@ Every finding of the independent review, fixed in new commits:
 - The doc of the Stop-block cap says what the code does: three more turns, the fourth block ends
   the turn (a test pins it).
 
+### Second fix round (independent recheck of lane L7r, tip 908d7b1e1)
+
+- An Esc is joined only with a follower that makes a sequence: `v`, `[`, `O`, or a printable
+  character (Alt and that key). A control character (below 0x20, so ESC, CR, Ctrl+C) or DEL after
+  it settles the held Esc as an Esc first and is read as its own key. Before, the fix round's
+  join swallowed the next character, control keys included: the app's quit keys for Claude Code
+  (Esc at 0 ms, Ctrl+C at 100 ms, `/exit` at 300 ms; `CLAUDE_EXIT_KEYS`) read as one Alt+Ctrl+C,
+  so the Esc did not interrupt a running turn and the Ctrl+C was lost. The row does not send those
+  keys today (a held tab is closed through the helper); the stand-in must not add an artefact on a
+  key sequence the app documents. A test pins it (`busy 30`, an Esc, a Ctrl+C 100 ms later: one
+  `interrupted`, no `turn-end`, exit 0 well before the turn's 30 s).
+- A second test holds the Esc while the input stays open past its wait (`busy 30`, an Esc, then
+  `after` a second later): the wait's timer, not a closed input, settles the Esc, and `after` is a
+  prompt of its own, not Alt+a and `fter`. A timer that never fired would have passed the old
+  lone-Esc test, whose input closed at once.
+- The row names the newest run: the ready wait after a restart resolves the newest `start`
+  record's session on each poll (it took the first start record after the press), and the readings
+  hold `runsStarted` for each restart (the runs the press started, counted once the sizes are
+  read); the RC1-ROW line names a restart that started more than one (`restartsStartingManyRuns`,
+  absent otherwise). A double start is a reading that RC1 may need, and it would not be blamed on
+  the prompt.
+- The comment on the Windows job object no longer claims a guarantee: the job is made right after
+  the spawn, and a program the hook starts in the first instant would be outside it
+  (`std::process` cannot spawn suspended); the shell's own start-up makes that practically
+  impossible. The Unix group is made as the hook starts, so it has no such window.
+- Not run on this PC (no Rust toolchain; the app is never launched here): the Rust tests and the
+  row are checked in CI only. A Node model of the key reading (the Esc arm, the held-Esc timer,
+  Ctrl+C, Enter, a busy turn) gave the red and the green of the two new tests before the build.
+
 ### ADR-009 note for #320
 
 Not security-sensitive: no IPC, preload, MCP, PTY argv, credential or updater code is touched,
@@ -116,7 +158,8 @@ it is given names, as the real CLI does, and makes no network call. The fix roun
 binary alone, a process-group `kill` (Unix; one `unsafe` call with its SAFETY comment, on a group
 the binary itself made) and a job object (Windows; the same crate's `windows-sys` calls the helper
 already makes, each with its SAFETY comment, over a job holding only the hook it started) for a
-hook that timed out. The row's readings hold why
+hook that timed out. The second fix round adds no `unsafe`, no dependency and no file outside the
+lane's four: it changes how a key is read, a comment and the row's readings. The row's readings hold why
 words, counts, the fake CLI's own records of test data, and the main process's session helper, canvas, marker, decision record and paste lines (which
 carry no screen row, A15). Only when a wait for the fake CLI's ready prompt fails do the readings
 keep its last rows, as the file's other waits do: the stand-in's own test screen.
