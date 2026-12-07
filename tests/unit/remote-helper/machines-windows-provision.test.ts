@@ -736,7 +736,8 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
 
   it('a cmd.exe machine whose PowerShell does not start: it was reached, neither answered, and its ssh shell is named from cmd.exe\'s own words', async () => {
     const notFound = "'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
-    // The sh probe as under cmd.exe (255, nothing printed); the Windows probe: cmd.exe finds no powershell.exe.
+    // The sh probe as under cmd.exe before lane L19, its text on the command line (255, nothing printed; the end the
+    // line sent now does not have, see the lane L19 pin below); the Windows probe: cmd.exe finds no powershell.exe.
     const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { stderr: notFound, code: 1, noStatus: true } : { code: 255 }) }))
     const { done } = await addFrom(machines(ssh))
     expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
@@ -767,6 +768,29 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect((await addFrom(machines(forced))).done).toEqual({ ok: false, message: MACHINE_TEXT.unknownEnd('render.lan') })
   })
 
+  // 2.1.3-beta.31 (lane L19, review of it): the sh probe's text goes on standard input now, and
+  // cmd.exe's end of it holds only /bin/sh's path not found, exit 1 (CMD_SH_STDIN_STDERR), none of
+  // the words shellNamedBy reads. Before, the probe's own words ('return' not recognized) named
+  // cmd.exe even where the Windows probe said nothing. Now a cmd.exe machine whose Windows probe
+  // ends with none of cmd.exe's words is said to be reached (the sh probe's exit 1 is a remote
+  // command's own end), and no shell is named: nothing is guessed from a path not found.
+  it('lane L19: a cmd.exe machine whose Windows probe ends without any of cmd.exe\'s words: it was reached, and its ssh shell is not named', async () => {
+    const reachedUnnamed = "render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper's questions there."
+    const cmd = windowsHost({ ...WIN, shell: '' })
+    for (const windowsEnd of [{ code: 255, noStatus: true }, { code: 1, noStatus: true }]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? windowsEnd : cmd(c)) }))
+      const { done } = await addFrom(machines(ssh))
+      expect(ssh.scripts(), JSON.stringify(windowsEnd)).toEqual(['probe', 'w:probe'])
+      // The sh probe's end, as lane L19 sends it: its text on standard input, and cmd.exe's own end of it.
+      expect(ssh.calls[0]).toMatchObject({ script: 'probe', windows: false, textOnStdin: true })
+      expect(done, JSON.stringify(windowsEnd)).toEqual({ ok: false, message: reachedUnnamed })
+      expect(done.message).toBe(MACHINE_TEXT.noAnswer('render.lan', false, null))
+      expect(done.message).not.toContain('cmd.exe')
+    }
+    // What the sh probe's end names: nothing (the only shell words there are Windows' own, for a path).
+    expect(shellNamedBy([{ stdout: '', stderr: CMD_SH_STDIN_STDERR }])).toBeNull()
+  })
+
   it('the machine was reached on evidence: an exit that is not ssh\'s 255, anything on standard output, or a shell\'s own words; its shell is not named without them', async () => {
     const reached = (shell: string) => `render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper's questions there${shell}.`
     // The second probe ended with exit 1 (a remote command's own end), in words no shell is known by.
@@ -775,7 +799,7 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     // Anything on standard output.
     const out = new Ssh(failing('windows', { code: 255, stdout: 'hello\r\n', noStatus: true }, failing('sh', { code: 255 })))
     expect((await addFrom(machines(out))).done).toEqual({ ok: false, message: reached('') })
-    // A shell's own words, on an ssh that ended with 255 (the measured end: CMD_SH_STDERR).
+    // A shell's own words, on an ssh that ended with 255 (the end of the line sent before lane L19: CMD_SH_STDERR).
     const words = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
     expect((await addFrom(machines(words))).done).toEqual({ ok: false, message: reached(' (its ssh shell is cmd.exe)') })
   })
