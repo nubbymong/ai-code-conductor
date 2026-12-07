@@ -247,10 +247,13 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
   })
 
-  it('the README keeps both hand-merged lines: the update restore and the Usage heading', () => {
+  it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
     expect(readme).toContain('On Windows they do survive an app update when you choose Save sessions: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
-    expect(readme).toContain('while Anthropic rate-limits those checks, the page\'s Usage heading counts down to the next one, once for the whole page.')
+    // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
+    // heading; the countdown is a line under the page's contexts.
+    // beta31-release-copy.test.ts pins the new sentence.
+    expect(readme).toContain('while Anthropic rate-limits those checks, a line under the page\'s contexts counts down to the next one, once for the whole page.')
   })
 
   it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {

@@ -223,5 +223,12 @@ describe('the tips, the cards, the user guide and README', () => {
     const r = read('README.md')
     expect(r).toContain('is a dashboard of every Claude Code and')
     expect(r).toContain('Remove, or Archive once the account is inactive.')
+    // Fix round 1: the usage strip's paragraph described the ledger L2
+    // removed, and the Command buttons bullet the retired band labels.
+    expect(r).toContain('account\'s usage at once, one line each with one figure: how much of its fullest limit is used.')
+    expect(r).toContain('while Anthropic rate-limits those checks, a line under the page\'s contexts counts down to the next one, once for the whole page.')
+    expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
+    expect(r).toContain('**make inactive** the ones you are not using')
+    expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
   })
 })
