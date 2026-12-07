@@ -16,6 +16,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
+import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 
 // The REAL shipped schema, not a mirror. An earlier draft of this file copied
 // the field definition, which meant reverting the fix in the source left every
@@ -101,7 +102,9 @@ describe('extraArgs still accepts what it is for', () => {
   const ok = [
     '--verbose',
     '--debug --verbose',
-    'C:\\Users\\me\\thing.json',
+    // 2.1.3-beta.31 (aicc_planning #544 part 2): a bare first word is
+    // refused (below); a Windows path is taken as an option's value.
+    '--mcp-config=C:\\Users\\me\\thing.json',
     '--add-dir C:\\Users\\me\\project',
     '--add-dir /home/me/project',
     '--foo=bar',
@@ -119,11 +122,11 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
   const refused = [
     '-r', '-R', '-c', '-p', '-w', '-r=11111111-1111-1111-1111-111111111111', '-cp',
     '--session-id=11111111-1111-1111-1111-111111111111', '--fork-session', '--continue', '--resum',
-    '--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--permission-prompt-tool=x',
-    '--setting-sources=user', '--strict-mcp-config', '--plugin-dir=x', '--print', '--output-format=json',
+    '--dangerously-skip-permissions', '--permission-prompt-tool=x',
+    '--plugin-dir=x', '--print', '--output-format=json',
     'mcp', 'update', '/logout', '--verbose /model', '@home',
     // shown in the CLI's help or not: the conversation, where or how it runs, the settings it reads
-    '--agent=x', '--agent-id=x', '--prefill-b64=eA', '--messaging-socket-path=x', '--channels=x', '--watch-artifact=x',
+    '--agent-id=x', '--prefill-b64=eA', '--messaging-socket-path=x', '--channels=x', '--watch-artifact=x',
     '--deep-link-origin', '--deep-link-cwd-b64=eA', '--handle-uri=x', '--await-claim', '--daemon-worker', '--update',
     '--safe-mode', '--bare', '--client-data-url=https://example.test/c',
     // a word that names a server for the session to run on
@@ -136,8 +139,66 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
   }
 })
 
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): the table's allowed
+// options pass the spawn schema and a restore, spelled exactly and with a
+// value their check takes; spelled otherwise, or with a value the check
+// refuses, they do not. --restricted is refused beside a Bypass permission
+// mode (the object's own check, which sees the mode), and a bare first word
+// is refused (the app's own --mcp-config, last before the user's words,
+// would read it as one more config file).
+describe('the allowed options at the IPC seam and on a restore', () => {
+  const taken = [
+    '--setting-sources=user', '--setting-sources=user,project,local', '--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\mcp\\m.json',
+    '--strict-mcp-config', '--plugin-dir=/opt/p', '--plugin-dir-no-mcp=D:/p', '--agent=reviewer', '--teammate-mode=in-process',
+    '--allow-dangerously-skip-permissions', '--restricted', '--verbose --agent=x',
+  ]
+  for (const v of taken) {
+    it(`the schema takes ${JSON.stringify(v)}, and a restore keeps it`, () => {
+      expect(accepts(v)).toBe(true)
+      const log = vi.fn()
+      expect(sanitizeRestoredSpawnOptions({ cwd: 'C:/work', extraArgs: v }, log).extraArgs).toBe(v)
+      expect(log).not.toHaveBeenCalled()
+    })
+  }
+  const refusedValues = [
+    '--setting-sources=user,user', '--setting-sources=user,remote', '--setting-sources', '--setting-sources user',
+    '--mcp-config=mcp.json', '--mcp-config /home/me/mcp.json', '--plugin-dir=x', '--plugin-dir-no-mcp=./p',
+    '--agent=../x', '--agent', '--teammate-mode=tmux', '--teammate-mode=auto', '--strict-mcp-config=true', '--restricted=yes',
+    '--Agent=x', '--agen=x', '--agent-x=y', '--restricted-mode', '--restricted --allow-dangerously-skip-permissions',
+    'C:\\Users\\me\\thing.json', 'notes.md --verbose',
+  ]
+  for (const v of refusedValues) {
+    it(`the schema refuses ${JSON.stringify(v)} with the rule's own reason, and a restore drops it (logged with it)`, () => {
+      const r = spawnOptionsSchema.safeParse({ extraArgs: v })
+      expect(r.success).toBe(false)
+      const why = claudeExtraArgsProblem(v)
+      expect(why).not.toBeNull()
+      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${why}`)
+      const log = vi.fn()
+      const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', model: 'opus', extraArgs: v }, log)
+      expect(out.extraArgs).toBeUndefined()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`: ${why}`))
+      expect(() => spawnOptionsSchema.parse(out)).not.toThrow()
+    })
+  }
+  it('--restricted beside a Bypass permission mode: refused at the seam, dropped on a restore, saying why; with another mode, taken', () => {
+    const r = spawnOptionsSchema.safeParse({ extraArgs: '--restricted', permissionMode: 'bypassPermissions' })
+    expect(r.success).toBe(false)
+    const why = claudeExtraArgsProblem('--restricted', { permissionMode: 'bypassPermissions' })
+    expect(why).toMatch(/Bypass/)
+    expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${why}`)
+    const log = vi.fn()
+    const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', permissionMode: 'bypassPermissions', extraArgs: '--restricted' }, log)
+    expect(out.extraArgs).toBeUndefined()
+    expect(out.permissionMode).toBe('bypassPermissions')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`: ${why}`))
+    expect(spawnOptionsSchema.safeParse({ extraArgs: '--restricted', permissionMode: 'plan' }).success).toBe(true)
+    expect(sanitizeRestoredSpawnOptions({ permissionMode: 'plan', extraArgs: '--restricted' }).extraArgs).toBe('--restricted')
+  })
+})
+
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
+  const MESSAGE = 'extraArgs must not include an option the table refuses (one the app sets from its own control, one that is not a session, runs once, is Claude Code\'s own or has a reason of its own; the session dialog says each option\'s own reason), an allowed option spelled otherwise or with a value its check refuses (each value after an = sign), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor start with a word that is not an option, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
   // aicc_planning #544 part 1: a channel option with no channel, a channel in
   // the wrong place or a misspelled channel option is refused with the same
   // message, which now says where a channel is taken.
@@ -150,6 +211,9 @@ describe('the spawn schema answers a refused value with what the rule refuses', 
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
       expect(r.success).toBe(false)
       expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(MESSAGE)
+      // aicc_planning #544 part 2 (owner, item 3): and its own real reason,
+      // never only the catch-all.
+      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${claudeExtraArgsProblem(v)}`)
     })
   }
 })

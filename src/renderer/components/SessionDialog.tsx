@@ -13,6 +13,7 @@ import { generateId } from '../utils/id'
 import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
+import { claudeExtraArgsMarks } from '../../shared/extra-args-marks'
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { configFolderRefusal, machineSystemsOfCards } from '../../shared/remote-os'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -474,9 +475,12 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const extraArgsProblem = (() => {
     const value = uiProvider === 'claude' ? extraArgs.trim() : uiProvider === 'codex' ? codexExtraArgs.trim() : ''
     if (!value) return null
-    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value)
+    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { permissionMode })
     return problem ? `Extra CLI arguments: ${problem}` : null
   })()
+  // aicc_planning #544 part 2 (S32): the warning lines for the Claude Code
+  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle).
+  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), permissionMode).warnings
 
   const validationMsg = (() => {
     if (!uiProvider) return 'Choose what this launcher runs'
@@ -819,7 +823,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // reader says it with the field; the footer's status line, always in the
   // page, is the one that announces it. Fixer 10 (gate 3 quality nit 1): the
   // label names the input (its id from the help key), not its placeholder.
-  const extraArgsField = (f: { value: string; onChange: (v: string) => void; helpKey: string; placeholder: string; hint: React.ReactNode; problem: string | null }) => (
+  const extraArgsField = (f: { value: string; onChange: (v: string) => void; helpKey: string; placeholder: string; hint: React.ReactNode; problem: string | null; warnings?: readonly string[] }) => (
     <div>
       <div className="flex items-center gap-1.5 mb-1">
         <label htmlFor={`${f.helpKey}-input`} className="text-xs text-[var(--text-secondary)]">Extra CLI arguments</label>
@@ -839,6 +843,12 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       {f.problem && (
         <p id={`${f.helpKey}-problem`} data-testid="extra-args-problem" className="text-[11px] mt-1 leading-snug text-[var(--status-warning)]">{f.problem}</p>
       )}
+      {/* aicc_planning #544 part 2 (S32): an accepted option that lets
+          something other than the user put text into the session, or lets
+          Claude Code act without asking, says so in the Bypass hint's tone. */}
+      {!f.problem && f.warnings?.map((w) => (
+        <p key={w} data-testid="extra-args-warning" className="text-[11px] mt-1 leading-snug text-[var(--status-danger)]">{w}</p>
+      ))}
       <Hint k={f.helpKey}>{f.hint}</Hint>
     </div>
   )
@@ -1394,18 +1404,21 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       onChange: setExtraArgs,
                       helpKey: 'xargs',
                       problem: extraArgsProblem,
+                      warnings: claudeExtraArgsWarnings,
                       placeholder: sessionType === 'ssh' ? '--add-dir /srv/shared' : '--verbose --add-dir F:\\shared_libs',
                       hint: (
                         <>
-                          Advanced. Added to the claude command after the app's own options. Shell characters are
-                          blocked, and so is anything the app sets or that changes the conversation, where or how it
-                          runs, its permission mode or the settings it reads: --model, --effort, --permission-mode,
-                          --settings, --mcp-config, --agent and --agents, --plugin-dir, --resume, --continue,
-                          --session-id, --print, --worktree, --cloud, --bare and --safe-mode. A plain word such as mcp
-                          (or /logout), or a word that starts with an address (name://), is refused too: give a folder
-                          as --add-dir=docs, and an option's value after an = sign. Channels are taken right after
-                          --channels or --dangerously-load-development-channels, each as server:&lt;name&gt; or
-                          plugin:&lt;name&gt;@&lt;marketplace&gt;.
+                          Advanced. Added to the claude command after the app's own options; start with an option.
+                          Shell characters are blocked. Taken, each value after an = sign: --setting-sources,
+                          --mcp-config and --plugin-dir (a full path), --strict-mcp-config, --agent=&lt;name&gt;,
+                          --teammate-mode=in-process, --allow-dangerously-skip-permissions and --restricted, and
+                          channels right after --channels or --dangerously-load-development-channels, each as
+                          server:&lt;name&gt; or plugin:&lt;name&gt;@&lt;marketplace&gt;. Refused, each with its own reason
+                          under the field: an option the app sets from its own control (--model is Starting model,
+                          --permission-mode is Permission mode, --resume is the resume list), one that would not be a
+                          conversation in this tab (--print, --cloud), one to run once (--init, --fork-session), and
+                          --settings, --worktree, --bare and --safe-mode. A plain word such as mcp (or /logout), or a
+                          word that starts with an address (name://), is refused too: give a folder as --add-dir=docs.
                         </>
                       ),
                     })}

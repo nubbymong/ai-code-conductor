@@ -144,11 +144,15 @@ export function sanitizeRestoredSpawnOptions<T>(
     }
   }
   if (out.extraArgs !== undefined) {
-    // The cap, charset, trailing backslash and managed-flag refine the schema
-    // applies (claudeExtraArgsProblem, src/shared/extra-args.ts).
-    const ok = claudeExtraArgsProblem(out.extraArgs) === null
-    if (!ok) {
-      log('[pty] #397: dropping invalid persisted extraArgs; the session launches without them')
+    // The cap, charset, trailing backslash and the table's rule the schema
+    // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
+    // launch's permission mode as repaired above (--restricted refuses Bypass,
+    // aicc_planning #544 part 2). The log says why; the tab says it too, as it
+    // reads its saved arguments against the same rule
+    // (src/shared/extra-args-marks.ts).
+    const problem = claudeExtraArgsProblem(out.extraArgs, { permissionMode: out.permissionMode })
+    if (problem !== null) {
+      log(`[pty] #397: dropping invalid persisted extraArgs; the session launches without them: ${problem}`)
       out.extraArgs = undefined
     }
   }
