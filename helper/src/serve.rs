@@ -192,7 +192,11 @@
 //! connection while it is held. The hook pump also writes `inbox.state` to
 //! the attached connection that acked `inbox`, under that connection's gate
 //! as it writes an event, after a change it is told of under the hook lock
-//! (`mark_inbox`); it reads the inbox once that lock is let go.
+//! (`mark_inbox`); it reads the inbox once that lock is let go, still under
+//! the gate. The app's own inbox frames are read and answered under the
+//! same gate (`inbox_app`: the gate, then the serve state, then the inbox),
+//! so the pump's lists and those answers reach the app in the order the
+//! inbox changed.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -1261,10 +1265,13 @@ impl Serve {
     /// Write `inbox.state`, with no `re`, to `conn`, attached by attach `gen`
     /// and acked `inbox` (2.1.3-beta.31): under that connection's gate, as
     /// `pump_one` writes an event, so it never comes inside an attach's
-    /// reply and replay or after the connection's last word. The mark is
-    /// cleared before the inbox is read, so a change made while this is
-    /// written is told again. A connection that does not take it in time is
-    /// cut, and the next attach reads the list itself.
+    /// reply and replay or after the connection's last word. The inbox is
+    /// read under that gate too, which the app's own inbox frames take
+    /// (`inbox_app`), so this list and their answers reach the app in the
+    /// order the inbox changed. The mark is cleared before the inbox is read,
+    /// so a change made while this is written is told again. A connection
+    /// that does not take it in time is cut, and the next attach reads the
+    /// list itself.
     fn pump_inbox(&self, conn: &Arc<Conn>, gen: u64) {
         let _live = lock(&conn.live);
         {
@@ -1369,8 +1376,14 @@ impl Serve {
     /// only while it is the connection attached to the terminal
     /// (`not-connected` otherwise), and only in a session whose launch asked
     /// for the inbox (`bad-field` otherwise). A put of a new key into a full
-    /// inbox is `busy`. The answer is written once the inbox's lock is let go.
+    /// inbox is `busy`. The inbox is read or changed, and the answer written,
+    /// under `conn`'s gate, which the hook pump holds from its read of the
+    /// inbox to the end of its `inbox.state` (`pump_inbox`): so the app hears
+    /// of each change in the order the inbox changed, and no list the pump
+    /// read before this frame follows this frame's answer (plan D6). The
+    /// answer is written once the inbox's lock is let go.
     fn inbox_app(&self, conn: &Conn, frame: inbox::AppFrame) -> Result<(), Refusal> {
+        let _live = lock(&conn.live);
         let re = Some(frame.id());
         let asked = {
             let st = lock(&self.state);

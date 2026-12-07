@@ -2942,7 +2942,12 @@ before) sees no change: each inbox frame is a type it does not allow
   that connection's gate as an event is, so never inside an attach's reply
   and replay or after its last word, once for every change since the last
   one. A connection that does not take it in 5 s is closed; the next attach
-  reads the list itself.
+  reads the list itself. The pump reads the list under that gate, and the
+  holder reads or changes the inbox for a put, a take or a list, and writes
+  its answer, under the same gate. So the app hears of each change in the
+  order the inbox changed: a list the pump read before one of the app's
+  frames never follows that frame's answer, and a frame that comes while
+  the pump is writing to the app waits for that write.
 - **The offer.** The hook mode acks `inbox` beside `hooks` when the hello
   offers it. To the main agent's `Stop` or `UserPromptSubmit` from such a
   connection (an event whose payload names no `agent_id`: a subagent's
