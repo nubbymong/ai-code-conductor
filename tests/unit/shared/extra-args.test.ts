@@ -35,42 +35,89 @@ describe('Claude extra CLI arguments: what passes (options the app leaves to the
   for (const v of ok) it(`takes ${JSON.stringify(v)}`, () => taken(v))
 })
 
-describe('every option that changes the conversation, where or how it runs, its permission mode or the settings it reads is refused, shown in the help or not', () => {
-  const classes: Record<string, string[]> = {
-    // what the conversation hears and is: its agent, a team it joins, messages pushed into it, text put into its input
+// #544 part 1, item C: every refusal says its own reason, the family's: what
+// the option does and, where the app has its own control for the same thing,
+// that control by its name on screen. Pinned word for word.
+const WHY = {
+  model: 'sets the model; the app sets it from Starting model',
+  effort: 'sets the effort; the app sets it from Starting effort',
+  permission: 'changes the permission mode, or what Claude Code may do without asking; the app sets it from Permission mode',
+  files: 'sets the settings, MCP servers, agents or plugins Claude Code loads, in place of or beside the ones the app gives every session, which carry its hooks, status line and tools',
+  conversation: 'picks the conversation the session runs, or changes it; the app does that with the resume list a session opens with, and with Restart',
+  agent: "runs the session as an agent, or as a teammate in a team, with that agent's own tools and permission mode",
+  input: "puts text into the session's input, or lets another program send messages into the conversation",
+  where: "changes where the session runs: another folder, the background, another terminal or another machine; the app runs it in the config's Working directory (Remote directory over SSH), connected as Local, SSH or SSH Persistent",
+  settingsRead: "changes which settings Claude Code reads, or turns them off, and the app's hooks, status line and tools with them",
+  driven: 'makes the session answer once and exit, run its setup and exit, or take its input from a program instead of this terminal',
+  helper: "starts one of Claude Code's helpers or commands in place of a conversation",
+} as const
+
+describe('every option that changes the conversation, where or how it runs, its permission mode or the settings it reads is refused, shown in the help or not, with its own reason', () => {
+  const families: Record<keyof typeof WHY, string[]> = {
+    model: ['--model=x', '--model x.y', '--model-x', '--Model=x', '--model\\=x'],
+    effort: ['--effort=high'],
+    permission: [
+      '--permission-mode=plan', '--permission-prompt-tool=x', '--permission-prompts=none', '--dangerously-skip-permissions',
+      '--Dangerously-Skip-Permissions', '--dangerously-anything-else', '--allow-dangerously-skip-permissions',
+      '--inherit-permission-mode=bypassPermissions', '--enable-auto-mode', '--plan-mode-required',
+      '--dangerously-load-development-channels-x', '--dangerously-load-development-channels-x=server:a',
+    ],
+    files: [
+      '--settings=x.json', '--settings-x', '--se\\tting\\s=x', '--setting-sources=user', '--mcp-config=x.json', '--strict-mcp-config',
+      '--agents=x.json', '--plugin-dir=x', '--plugin-dir-no-mcp=x', '--plugin-url=https://example.test/p.zip',
+    ],
     conversation: [
-      '--agent=reviewer', '--agent-id=x', '--agent-name=x', '--agent-type=x', '--agent-color=red', '--team-name=x',
-      '--teammate-mode=tmux', '--parent-session-id=x', '--watch-artifact=x', '--watch-artifact-no-autoreact=x',
-      '--messaging-socket-path=x', '--prefill=x', '--prefill-b64=eA', '--reply-on-resume',
+      '--resume', '--resume=x', '--RESUME', '--res\\ume', '\\--resume', '--resume-session-at=x', '--resume-drops-turn=x', '--continue',
+      '--session-id=11111111-1111-1111-1111-111111111111', '--fork-session', '--from-pr=12', '--teleport', '--rewind-files=x',
+      '--reply-on-resume',
     ],
-    // the folder, the terminal or the machine it runs in
+    agent: [
+      '--agent', '--agent=reviewer', '--agent-id=x', '--agent-name=x', '--agent-type=x', '--agent-color=red', '--team-name=x',
+      '--teammate-mode=tmux', '--parent-session-id=x',
+    ],
+    input: ['--watch-artifact=x', '--watch-artifact-no-autoreact=x', '--messaging-socket-path=x', '--prefill=x', '--prefill-b64=eA'],
     where: [
-      '--deep-link-origin', '--deep-link-cwd-b64=eA', '--deep-link-repo=o/r', '--deep-link-last-fetch=1', '--handle-uri=x',
-      '--tmux', '--tmux=classic', '--routine=x',
+      '--worktree', '--worktree=x', '--tmux', '--tmux=classic', '--cloud', '--cloud=x', '--remote', '--remote=x', '--environment=x',
+      '--pool=x', '--attach-serve=x', '--background', '--bg', '--routine=x', '--desktop', '--deep-link-origin', '--deep-link-cwd-b64=eA',
+      '--Deep-Link-Cwd-B64=eA', '--deep-link-cwd\\-b64=eA', '--deep-link-repo=o/r', '--deep-link-last-fetch=1', '--handle-uri=x',
     ],
-    // a program drives it instead of the terminal, or it runs something other than a conversation
-    how: [
-      '--await-claim', '--await-initialize', '--session-mirror', '--init', '--init-only', '--maintenance',
-      '--preload', '--bg-spare', '--bg-pty-host', '--daemon-worker', '--eval-mock-server', '--claude-in-chrome-mcp',
-      '--chrome-native-host', '--gh-standin', '--update', '--upgrade',
+    settingsRead: ['--managed-settings=x', '--project-config-root=x', '--client-data-url=https://example.test/c', '--bare', '--safe-mode', '--restricted'],
+    driven: [
+      '--print', '--print-x', '--output-format=json', '--input-format=stream-json', '--sdk-url=wss://example.test', '--await-claim',
+      '--await-initialize', '--session-mirror', '--init', '--init-only', '--maintenance',
     ],
-    permissionMode: ['--plan-mode-required'],
-    settings: ['--bare', '--safe-mode', '--restricted', '--client-data-url=https://example.test/c'],
+    helper: [
+      '--preload', '--bg-spare', '--bg-pty-host', '--daemon-worker', '--eval-mock-server', '--claude-in-chrome-mcp', '--chrome-native-host',
+      '--gh-standin', '--update', '--upgrade',
+    ],
   }
-  for (const [cls, words] of Object.entries(classes)) {
+  for (const [family, words] of Object.entries(families) as Array<[keyof typeof WHY, string[]]>) {
     for (const v of words) {
-      it(`refuses ${JSON.stringify(v)} (${cls})`, () => {
+      it(`refuses ${JSON.stringify(v)} (${family}), naming it and saying why`, () => {
         refused(v)
-        expect(claudeExtraArgsProblem(v)).toMatch(/is set by the app/)
+        expect(claudeExtraArgsProblem(v)).toBe(`"${v.split(' ')[0]}" ${WHY[family]}`)
       })
     }
   }
-  it('refuses them anywhere in the list, in another case and with a backslash', () => {
-    for (const v of ['--verbose --deep-link-origin', '--Deep-Link-Cwd-B64=eA', '--deep-link-cwd\\-b64=eA', '--add-dir=docs --safe-mode']) refused(v)
+  it('refuses them anywhere in the list, naming the word refused', () => {
+    expect(claudeExtraArgsProblem('--verbose --deep-link-origin')).toBe(`"--deep-link-origin" ${WHY.where}`)
+    expect(claudeExtraArgsProblem('--add-dir=docs --safe-mode')).toBe(`"--safe-mode" ${WHY.settingsRead}`)
+    expect(claudeExtraArgsProblem('--verbose --prefill-b64=eA')).toBe(`"--prefill-b64=eA" ${WHY.input}`)
+    expect(claudeExtraArgsProblem('--verbose --resume=x')).toBe(`"--resume=x" ${WHY.conversation}`)
   })
-  it('the message names the option and every class', () => {
-    expect(claudeExtraArgsProblem('--verbose --prefill-b64=eA')).toBe(
-      '"--prefill-b64=eA" is set by the app, or changes the conversation, where or how it runs, its permission mode or the settings it reads')
+  it('a leading part of a refused option says which family it starts', () => {
+    expect(claudeExtraArgsProblem('--resum')).toBe(`"--resum" is the start of an option that ${WHY.conversation}`)
+    expect(claudeExtraArgsProblem('--perm')).toBe(`"--perm" is the start of an option that ${WHY.permission}`)
+    expect(claudeExtraArgsProblem('--sett')).toBe(`"--sett" is the start of an option that ${WHY.files}`)
+    expect(claudeExtraArgsProblem('--mod')).toBe(`"--mod" is the start of an option that ${WHY.model}`)
+    expect(claudeExtraArgsProblem('--dangerously-load')).toBe(`"--dangerously-load" ${WHY.permission}`)
+    expect(claudeExtraArgsProblem('--dangerously')).toBe(`"--dangerously" ${WHY.permission}`)
+    expect(claudeExtraArgsProblem('--upg')).toBe(`"--upg" is the start of an option that ${WHY.helper}`)
+  })
+  it('no refusal says the old catch-all reason', () => {
+    for (const words of Object.values(families)) {
+      for (const v of words) expect(claudeExtraArgsProblem(v)).not.toMatch(/is set by the app, or changes the conversation/)
+    }
   })
 })
 
@@ -114,8 +161,10 @@ describe('an option the app sets is refused in any spelling', () => {
   ]
   for (const v of managed) it(`refuses ${JSON.stringify(v)}`, () => refused(v))
 
-  it('says the option is the app\'s, and names it', () => {
-    expect(claudeExtraArgsProblem('--verbose --resume=x')).toMatch(/"--resume=x" is set by the app/)
+  it('names the option, and says why', () => {
+    expect(claudeExtraArgsProblem('--verbose --resume=x')).toBe(`"--resume=x" ${WHY.conversation}`)
+    expect(claudeExtraArgsProblem('--ide --session-id=x')).toBe(`"--session-id=x" ${WHY.conversation}`)
+    expect(claudeExtraArgsProblem('--add-dir=/srv --print')).toBe(`"--print" ${WHY.driven}`)
   })
 })
 
@@ -127,7 +176,13 @@ describe('a managed option\'s one-letter form is refused, and a short option sta
 
   it('says how to give a short option', () => {
     expect(claudeExtraArgsProblem('-dr')).toMatch(/short option on its own/)
-    expect(claudeExtraArgsProblem('-r')).toMatch(/is set by the app/)
+  })
+  it('a one-letter form says the long option it is short for, and its reason', () => {
+    expect(claudeExtraArgsProblem('-r')).toBe(`"-r" is short for --resume, which ${WHY.conversation}`)
+    expect(claudeExtraArgsProblem('-C')).toBe(`"-C" is short for --continue, which ${WHY.conversation}`)
+    expect(claudeExtraArgsProblem('-p')).toBe(`"-p" is short for --print, which ${WHY.driven}`)
+    expect(claudeExtraArgsProblem('--verbose -w')).toBe(`"-w" is short for --worktree, which ${WHY.where}`)
+    expect(claudeExtraArgsProblem('-\\r')).toBe(`"-\\r" is short for --resume, which ${WHY.conversation}`)
   })
 })
 

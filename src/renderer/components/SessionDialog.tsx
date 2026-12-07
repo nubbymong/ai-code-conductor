@@ -1375,7 +1375,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                           --settings, --mcp-config, --agent and --agents, --plugin-dir, --resume, --continue,
                           --session-id, --print, --worktree, --cloud, --bare and --safe-mode. A plain word such as mcp
                           (or /logout), or a word that starts with an address (name://), is refused too: give a folder
-                          as --add-dir=docs, and an option's value after an = sign.
+                          as --add-dir=docs, and an option's value after an = sign. Channels are taken right after
+                          --channels or --dangerously-load-development-channels, each as server:name or
+                          plugin:name@marketplace.
                         </>
                       ),
                     })}

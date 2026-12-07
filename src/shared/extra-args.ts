@@ -50,25 +50,73 @@ export function extraArgsBaseProblem(v: unknown): string | null {
  *  Kept on purpose, a user's own choices that change none of these:
  *  --allowedTools, --disallowedTools and --tools (tool rules of the user's
  *  own; the app sets none on an interactive launch), --add-dir, --name, the
- *  system prompt options, --debug and --debug-file, --fallback-model. */
-const CLAUDE_MANAGED_LONG = [
-  // set by the app
-  'model', 'effort', 'permission', 'settings', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'agents', 'plugin',
-  // the conversation a launch runs, its agent, a team it joins, and what is pushed into it or put in its input
-  'resume', 'continue', 'session-id', 'fork-session', 'from-pr', 'teleport', 'rewind-files', 'reply-on-resume',
-  'agent', 'team-name', 'teammate-mode', 'parent-session-id', 'watch-artifact', 'messaging-socket-path', 'prefill',
+ *  system prompt options, --debug and --debug-file, --fallback-model.
+ *  Each family says what its options do and, where the app has its own
+ *  control for the same thing, names that control as the screen does (the
+ *  session dialog's Starting model, Starting effort, Permission mode, Working
+ *  directory and Remote directory, its Local, SSH and SSH Persistent; the
+ *  resume list a session opens with; the session's Restart). */
+type ClaudeRefusedFamily = { readonly stems: readonly string[]; readonly does: string; readonly app?: string }
+const CLAUDE_REFUSED_FAMILIES: readonly ClaudeRefusedFamily[] = [
+  // set by the app: the model, the effort, the permission mode, and the files the app gives every session
+  { stems: ['model'], does: 'sets the model', app: 'the app sets it from Starting model' },
+  { stems: ['effort'], does: 'sets the effort', app: 'the app sets it from Starting effort' },
+  {
+    stems: ['permission', 'dangerously', 'allow-dangerously-skip-permissions', 'inherit-permission-mode', 'enable-auto-mode', 'plan-mode-required'],
+    does: 'changes the permission mode, or what Claude Code may do without asking', app: 'the app sets it from Permission mode',
+  },
+  {
+    stems: ['settings', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'agents', 'plugin'],
+    does: 'sets the settings, MCP servers, agents or plugins Claude Code loads, in place of or beside the ones the app gives every session, which carry its hooks, status line and tools',
+  },
+  // the conversation a launch runs
+  {
+    stems: ['resume', 'continue', 'session-id', 'fork-session', 'from-pr', 'teleport', 'rewind-files', 'reply-on-resume'],
+    does: 'picks the conversation the session runs, or changes it', app: 'the app does that with the resume list a session opens with, and with Restart',
+  },
+  // its agent, and a team it joins
+  { stems: ['agent', 'team-name', 'teammate-mode', 'parent-session-id'], does: 'runs the session as an agent, or as a teammate in a team, with that agent\'s own tools and permission mode' },
+  // what is put in its input or pushed into it, other than a channel
+  { stems: ['watch-artifact', 'messaging-socket-path', 'prefill'], does: 'puts text into the session\'s input, or lets another program send messages into the conversation' },
   // where it runs: the folder, the terminal, the machine
-  'worktree', 'tmux', 'cloud', 'remote', 'environment', 'pool', 'attach-serve', 'background', 'bg', 'routine', 'desktop',
-  'deep-link', 'handle-uri',
-  // permissions
-  'dangerously', 'allow-dangerously-skip-permissions', 'inherit-permission-mode', 'enable-auto-mode', 'plan-mode-required',
+  {
+    stems: ['worktree', 'tmux', 'cloud', 'remote', 'environment', 'pool', 'attach-serve', 'background', 'bg', 'routine', 'desktop', 'deep-link', 'handle-uri'],
+    does: 'changes where the session runs: another folder, the background, another terminal or another machine',
+    app: 'the app runs it in the config\'s Working directory (Remote directory over SSH), connected as Local, SSH or SSH Persistent',
+  },
   // where settings are read from, or which are read
-  'managed-settings', 'project-config-root', 'client-data-url', 'bare', 'safe-mode', 'restricted',
+  {
+    stems: ['managed-settings', 'project-config-root', 'client-data-url', 'bare', 'safe-mode', 'restricted'],
+    does: 'changes which settings Claude Code reads, or turns them off, and the app\'s hooks, status line and tools with them',
+  },
   // how it runs: a program drives it instead of the terminal, or it answers once and exits
-  'print', 'input-format', 'output-format', 'sdk-url', 'await', 'session-mirror', 'init', 'maintenance',
+  {
+    stems: ['print', 'input-format', 'output-format', 'sdk-url', 'await', 'session-mirror', 'init', 'maintenance'],
+    does: 'makes the session answer once and exit, run its setup and exit, or take its input from a program instead of this terminal',
+  },
   // how it runs: a helper or a command in place of a conversation (read before the option parser)
-  'preload', 'daemon-worker', 'eval-mock-server', 'claude-in-chrome-mcp', 'chrome-native-host', 'gh-standin', 'update', 'upgrade',
-] as const
+  {
+    stems: ['preload', 'daemon-worker', 'eval-mock-server', 'claude-in-chrome-mcp', 'chrome-native-host', 'gh-standin', 'update', 'upgrade', 'bg-pty-host', 'bg-spare'],
+    does: 'starts one of Claude Code\'s helpers or commands in place of a conversation',
+  },
+]
+/** What a family's options do, and the app's own control for it. */
+const claudeRefusedWhy = (f: ClaudeRefusedFamily): string => (f.app ? `${f.does}; ${f.app}` : f.does)
+/** The family that refuses a long option name, or null: the one with the
+ *  longest stem the name is in full or extends with a hyphen (`own`: so
+ *  --bg-spare is a helper's, not --bg's), else the first with a stem the name
+ *  is a leading part of. */
+function claudeRefusedFamilyOf(name: string): { family: ClaudeRefusedFamily; own: boolean } | null {
+  let own: { family: ClaudeRefusedFamily; stem: string } | null = null
+  for (const family of CLAUDE_REFUSED_FAMILIES) {
+    for (const stem of family.stems) {
+      if ((name === stem || name.startsWith(`${stem}-`)) && (!own || stem.length > own.stem.length)) own = { family, stem }
+    }
+  }
+  if (own) return { family: own.family, own: true }
+  const start = CLAUDE_REFUSED_FAMILIES.find((f) => f.stems.some((m) => m.startsWith(name)))
+  return start ? { family: start, own: false } : null
+}
 /** Real options the matching above also catches that change none of those
  *  things: Remote Control lets the user's own account drive this same session
  *  (Claude Code turns it on by default); without these, `remote` would refuse
@@ -76,8 +124,9 @@ const CLAUDE_MANAGED_LONG = [
  *  in Chrome; `chrome-native-host` would refuse it as a shortened name. */
 const CLAUDE_KEPT_LONG: ReadonlySet<string> = new Set(['remote-control', 'remote-control-session-name-prefix', 'chrome'])
 /** Their one-letter forms: -c (--continue), -r (--resume), -p (--print) and
- *  -w (--worktree), matched in lower case. */
-const CLAUDE_MANAGED_SHORT: ReadonlySet<string> = new Set(['c', 'r', 'p', 'w'])
+ *  -w (--worktree), matched in lower case, each refused with its long
+ *  option's reason. */
+const CLAUDE_MANAGED_SHORT: ReadonlyMap<string, string> = new Map([['c', 'continue'], ['r', 'resume'], ['p', 'print'], ['w', 'worktree']])
 /** A word Claude Code would read, in the first-argument place, as one of its
  *  commands (mcp, update, doctor, ...): the list grows between versions, so
  *  the shape is refused. With a leading slash, its opening prompt would be a
@@ -144,8 +193,6 @@ function claudeChannelOption(words: readonly string[], i: number, name: string):
   return { last: j - 1 }
 }
 
-const CLAUDE_MANAGED_REASON = 'is set by the app, or changes the conversation, where or how it runs, its permission mode or the settings it reads'
-
 /** Why the words of a Claude Code session's extra CLI arguments are refused,
  *  or null: a word that starts or ends with a comma (a comma belongs inside
  *  a word, such as --allowedTools=Bash,Edit); an option the app sets (or that
@@ -173,9 +220,9 @@ function claudeExtraArgWordsProblem(v: string): string | null {
         i = channel.last
         continue
       }
-      if (CLAUDE_MANAGED_LONG.some((m) => m.startsWith(name) || name.startsWith(`${m}-`))) {
-        return `"${word}" ${CLAUDE_MANAGED_REASON}`
-      }
+      const refused = claudeRefusedFamilyOf(name)
+      if (refused?.own) return `"${word}" ${claudeRefusedWhy(refused.family)}`
+      if (refused) return `"${word}" is the start of an option that ${claudeRefusedWhy(refused.family)}`
       // --channels shortened or extended (`--chan`, `--channels-x`): not
       // the option, so not taken.
       if ('channels'.startsWith(name) || name.startsWith('channels-')) {
@@ -184,11 +231,14 @@ function claudeExtraArgWordsProblem(v: string): string | null {
     } else if (w.startsWith('-')) {
       const letters = w.slice(1)
       if (!/^[a-z]$/.test(letters)) return `"${word}": give a short option on its own, such as -d, or use its long form`
-      if (CLAUDE_MANAGED_SHORT.has(letters)) return `"${word}" ${CLAUDE_MANAGED_REASON}`
+      const long = CLAUDE_MANAGED_SHORT.get(letters)
+      const family = long ? claudeRefusedFamilyOf(long) : null
+      if (family) return `"${word}" is short for --${long}, which ${claudeRefusedWhy(family.family)}`
     } else if (w.startsWith('@')) {
       return `"${word}": PowerShell reads a word that starts with @ as a variable`
     } else if (CLAUDE_ADDRESS_WORD_RE.test(w)) {
-      return `"${word}": a word that starts with an address (such as name://) can name a server for Claude to run the session on; give an option's value after an = sign (--option=value)`
+      const channel = CLAUDE_CHANNEL_RE.test(word) ? '; a channel goes right after --channels or --dangerously-load-development-channels' : ''
+      return `"${word}": a word that starts with an address (such as name://) can name a server for Claude to run the session on; give an option's value after an = sign (--option=value)${channel}`
     } else if (CLAUDE_COMMAND_WORD_RE.test(w)) {
       const asPath = w.startsWith('/') ? `${word}/` : `./${word}`
       return `"${word}": Claude would read this word as one of its commands, and a word that is not a flag or a flag's value is its opening prompt; give a folder as the value of --add-dir: --add-dir=${word}, or --add-dir ${asPath}`
