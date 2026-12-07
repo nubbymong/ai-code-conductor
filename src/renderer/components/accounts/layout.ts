@@ -22,7 +22,6 @@ export const LEDGER_INSET = '-mx-3 px-3'
 
 /** One line per account: one shape, 40 px, whatever the account says. */
 export const LINE_PX = 40
-export const LINE_HEIGHTS_PX: readonly number[] = [LINE_PX]
 
 /** The spark: as wide as the window allows up to SPARK_MAX_PX, never under
  *  SPARK_MIN_PX; SPARK_HEIGHT_PX tall. */

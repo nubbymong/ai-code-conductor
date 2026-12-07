@@ -155,16 +155,10 @@ export function MetersPending() {
   )
 }
 
-/** A bar's fill, from the share USED: the same steps the status line paints
- *  at, so a line never disagrees with the footer's meter for the same window. */
-export function fillColour(percentUsed: number): string {
-  const used = Math.min(100, Math.max(0, percentUsed))
-  return used >= 90 ? 'var(--color-red)' : used >= 70 ? 'var(--color-peach)' : used >= 50 ? 'var(--color-yellow)' : 'var(--color-green)'
-}
-
 /** The plan beside an account's name: a quiet 11 px label in a hairline. No
  *  Refreshing and no Most room pill (#509, #510): the page never reads an
- *  account itself, and the groups and the summary already say which has room. */
+ *  account itself, and the groups and the room order already say which has
+ *  room. */
 export function PlanPill({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
     <span

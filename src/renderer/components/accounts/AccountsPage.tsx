@@ -235,7 +235,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   useEffect(() => { setContextState(JSON.parse(savedContext) as AccountContext) }, [savedContext])
   // The overview: one tile per provider the page has on.
   const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])
-  const tileProviders = PROVIDER_IDS.filter((p) => (p === PROFILES_PROVIDER ? data.profiles.on : registryOn.has(p)))
+  // A tile per provider that is on: Claude Code's while its profiles are,
+  // every other's while the registry lists it.
+  const onNow = new Set<ProviderId>(registryOn)
+  onNow.delete(PROFILES_PROVIDER)
+  if (data.profiles.on) onNow.add(PROFILES_PROVIDER)
+  const tileProviders = PROVIDER_IDS.filter((p) => onNow.has(p))
   // A saved provider that is not on now: every line shows, and the choice is
   // kept for when it is back.
   const context: AccountContext = chosenContext.providerId && !tileProviders.includes(chosenContext.providerId)
