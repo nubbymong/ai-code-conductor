@@ -240,7 +240,9 @@ fn spawn_own_group() -> io::Result<u32> {
 
 /// The Claude Code stand-in (the module comment above; 2.1.3-beta.31, lane
 /// L7r): its screen, its keys and its hooks. Its screen is drawn whole on
-/// every change: a first row naming the stand-in, the conversation (each
+/// every change: a first row naming the stand-in and the run (the first eight
+/// characters of its session id, so a screen tells this run's from the last
+/// one's), the conversation (each
 /// prompt, `● Done.` at each turn's end, what a hook added), then a status
 /// row while a turn runs (its hint, "esc to interrupt", is what the app reads
 /// as busy) or a blank one, a blank row, the prompt box (a rule, the pointer
@@ -256,14 +258,18 @@ fn spawn_own_group() -> io::Result<u32> {
 /// the app sends for Claude Code's image paste, put the next `[Image #N]`
 /// placeholder at the prompt, as Claude Code does once it has read a picture:
 /// this program reads no clipboard, so a placeholder here says the key
-/// arrived, not that a picture was there.
+/// arrived, not that a picture was there. A read of the terminal may end
+/// inside an escape sequence (`ESC`, then `v` in the next read; a paste's
+/// markers): the start of it waits for the rest, and an `ESC` that nothing
+/// follows for ESC_WAIT is an Esc.
 ///
 /// A prompt runs the UserPromptSubmit hooks while its turn already shows as
 /// running, then the turn runs for 1.5 s (`busy <seconds>`: that many, up to
 /// 120); at its end the Stop hooks run, still inside the turn. A Stop hook
 /// that prints `{"decision":"block","reason":...}` starts another turn with
-/// `stop_hook_active` true, as Claude Code carries on with the reason, at
-/// most four times in a row. What a SessionStart or UserPromptSubmit hook
+/// `stop_hook_active` true, as Claude Code carries on with the reason, three
+/// more turns at most (the fourth block in a row is recorded and ends the
+/// turn). What a SessionStart or UserPromptSubmit hook
 /// prints (plain text, or `hookSpecificOutput.additionalContext`) is added to
 /// the conversation. A prompt typed while a turn runs waits for it. Each hook
 /// a `--settings` file or JSON names for the event (`hooks.<event>[].hooks[]`)
@@ -271,8 +277,11 @@ fn spawn_own_group() -> io::Result<u32> {
 /// Windows Git for Windows' `bin\bash.exe -c <command>` (found by
 /// CLAUDE_CODE_GIT_BASH_PATH or by the folder of `git.exe` on PATH) and
 /// PowerShell without it; the event's JSON on its standard input, its
-/// timeout in seconds (60 when none). An `http` hook is not run (it would be
-/// a network call): the record says it was skipped.
+/// timeout in seconds (60 when none); one that times out is ended with what
+/// it started (its process group on Unix, its process tree on Windows), and
+/// its output is read for no longer than READ_GRACE past its time. An `http`
+/// hook is not run (it would be a network call): the record says it was
+/// skipped.
 ///
 /// `--version` prints VERSION_LINE; `-p`/`--print` and Claude Code's own
 /// subcommands say they are not part of the stand-in and end 1. When its
@@ -291,7 +300,9 @@ mod claude {
     /// A file the mode appends what it did to, one JSON object a line (`t`
     /// names what): `start`, `prompt`, `queued`, `hook` (each hook run, what
     /// it printed and how it ended), `hook-skipped`, `context`, `stop-block`,
-    /// `turn-end`, `interrupted`, `paste-key` and `exit`. Unset: no file.
+    /// `turn-end`, `interrupted`, `paste-key`, `resize` (the terminal's size
+    /// changed: the size it has now, as `start` names the one it began with) and
+    /// `exit`. Unset: no file.
     pub const LOG_VAR: &str = "AICC_FAKE_CLI_LOG";
     /// What `--version` prints: the version ci.yml pins for the real CLI.
     pub const VERSION_LINE: &str = "2.1.332 (Claude Code)";
@@ -306,17 +317,32 @@ mod claude {
     const BUSY_ROW: &str = "\u{273b} Working\u{2026} (esc to interrupt)";
     /// The footer, two columns in.
     const FOOTER: &str = "  ? for shortcuts";
-    /// The first row.
-    const BANNER: &str = "aicc-fake-cli: a stand-in for Claude Code's screen and hooks; no model answers";
+    /// The first row after `aicc-fake-cli <the first eight characters of the
+    /// session id>`.
+    const BANNER_TAIL: &str = ": a stand-in for Claude Code's screen and hooks; no model answers";
     /// The end of a bracketed paste.
     const PASTE_END: [char; 6] = ['\x1b', '[', '2', '0', '1', '~'];
     /// A turn's length, unless its prompt is `busy <seconds>`.
     const TURN: Duration = Duration::from_millis(1500);
     const LONGEST_TURN_SECS: u64 = 120;
-    /// How many Stops in a row the hooks may block.
+    /// How many Stops in a row the hooks block: a turn is started again after
+    /// each of the first three, and the fourth ends it (a block is recorded
+    /// either way).
     const STOP_BLOCKS_MAX: u32 = 4;
     /// How often the mode looks at the clock and at the terminal's size.
     const TICK: Duration = Duration::from_millis(100);
+    /// How long an `ESC` that ended a read waits for a byte to follow before
+    /// it is an Esc: far more than the pause between the two halves of a key
+    /// sequence a terminal cut in two.
+    const ESC_WAIT: Duration = Duration::from_millis(300);
+    /// How long the start of a longer escape sequence (a control sequence, a
+    /// paste's marker) a read ended inside waits for the rest before it is
+    /// dropped, or typed into a paste.
+    const HELD_SEQUENCE: Duration = Duration::from_secs(1);
+    /// How long past its own time a hook's output is read: a hook ended at its
+    /// time has closed its pipes by then, unless something it started still
+    /// holds them.
+    const READ_GRACE: Duration = Duration::from_secs(2);
     /// The most of a hook's output kept, and of a settings file read.
     const HOOK_OUT_MAX: u64 = 64 * 1024;
     const SETTINGS_MAX: u64 = 4 * 1024 * 1024;
@@ -388,7 +414,11 @@ mod claude {
                 match rx.recv_timeout(TICK) {
                     Ok(bytes) => cli.keys(&bytes),
                     Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => input_open = false,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        input_open = false;
+                        // No byte will follow an escape it held back.
+                        cli.release_held(true);
+                    }
                 }
             } else if cli.turn.is_none() && cli.queued.is_empty() {
                 // Its input ended: once no turn is left to run, it ends too.
@@ -396,12 +426,14 @@ mod claude {
             } else {
                 std::thread::sleep(TICK);
             }
+            cli.release_held(false);
             if cli.turn.as_ref().is_some_and(|t| Instant::now() >= t.until) {
                 cli.end_turn();
             }
             if let Some(size) = term::size() {
                 if size != cli.size {
                     cli.size = size;
+                    cli.note("resize", vec![("cols", Value::uint(u64::from(size.0))), ("rows", Value::uint(u64::from(size.1)))]);
                     cli.draw();
                 }
             }
@@ -435,6 +467,12 @@ mod claude {
         size: (u16, u16),
         /// The start of a character a read cut off.
         pending: Vec<u8>,
+        /// The start of an escape sequence a read ended inside (an `ESC` alone,
+        /// a control sequence with no final character yet, the first characters
+        /// of a paste's end marker) and when it was held: the next read gives
+        /// the rest (`keys`), or `release_held` decides it did not come.
+        held: String,
+        held_at: Option<Instant>,
         /// A bracketed paste that has not ended yet.
         paste: Option<String>,
         quit: Option<i32>,
@@ -460,6 +498,8 @@ mod claude {
                     Err(e) => settings_errors.push(e),
                 }
             }
+            // The first row names the run, so a screen of this run is told from the last run's.
+            let first_row = format!("aicc-fake-cli {}{BANNER_TAIL}", session.get(..8).unwrap_or(session.as_str()));
             Cli {
                 session,
                 cwd,
@@ -469,11 +509,13 @@ mod claude {
                 log: std::env::var_os(LOG_VAR).filter(|v| !v.is_empty()).map(PathBuf::from),
                 input: String::new(),
                 images: 0,
-                lines: vec![BANNER.to_string()],
+                lines: vec![first_row],
                 turn: None,
                 queued: Vec::new(),
                 size: (80, 24),
                 pending: Vec::new(),
+                held: String::new(),
+                held_at: None,
                 paste: None,
                 quit: None,
             }
@@ -507,10 +549,11 @@ mod claude {
             }
         }
 
-        /// What one read of the terminal gave.
+        /// What one read of the terminal gave, after what an earlier read left
+        /// inside an escape sequence.
         fn keys(&mut self, bytes: &[u8]) {
             self.pending.extend_from_slice(bytes);
-            let text = match std::str::from_utf8(&self.pending) {
+            let decoded = match std::str::from_utf8(&self.pending) {
                 Ok(s) => {
                     let s = s.to_string();
                     self.pending.clear();
@@ -529,15 +572,55 @@ mod claude {
                     s
                 }
             };
+            let mut text = std::mem::take(&mut self.held);
+            self.held_at = None;
+            text.push_str(&decoded);
+            self.feed(&text, false);
+            self.draw();
+        }
+
+        /// The start of an escape sequence the read ended inside, kept for the
+        /// next read.
+        fn hold(&mut self, start: &[char]) {
+            self.held = start.iter().collect();
+            self.held_at = Some(Instant::now());
+        }
+
+        /// An escape the last read ended inside whose rest has not come: an
+        /// `ESC` alone is an Esc once ESC_WAIT has passed, a longer one is
+        /// settled after HELD_SEQUENCE (or at once when `force`d, the input
+        /// having ended: nothing will follow). Drawn after.
+        fn release_held(&mut self, force: bool) {
+            let Some(since) = self.held_at else { return };
+            let patience = if self.held == "\x1b" && self.paste.is_none() { ESC_WAIT } else { HELD_SEQUENCE };
+            if !force && since.elapsed() < patience {
+                return;
+            }
+            let text = std::mem::take(&mut self.held);
+            self.held_at = None;
+            self.feed(&text, true);
+            self.draw();
+        }
+
+        /// The keys in `text`. `last` says nothing will follow it: an escape
+        /// sequence it ends inside is then settled (an `ESC` alone is an Esc, a
+        /// longer unfinished one is dropped, the start of a paste's end marker
+        /// is pasted text); otherwise that start is held for the next read.
+        fn feed(&mut self, text: &str, last: bool) {
             let chars: Vec<char> = text.chars().collect();
             let mut i = 0;
             while i < chars.len() && self.quit.is_none() {
                 let c = chars[i];
                 if self.paste.is_some() {
-                    if chars[i..].starts_with(&PASTE_END) {
+                    let rest = &chars[i..];
+                    if rest.starts_with(&PASTE_END) {
                         let pasted = self.paste.take().unwrap_or_default();
                         self.input.push_str(&pasted);
                         i += PASTE_END.len();
+                    } else if !last && rest.len() < PASTE_END.len() && PASTE_END.starts_with(rest) {
+                        // The end marker, cut by the read: its start waits for the rest.
+                        self.hold(rest);
+                        break;
                     } else {
                         if let Some(p) = self.paste.as_mut() {
                             p.push(if c == '\r' || c == '\n' { ' ' } else { c });
@@ -549,6 +632,12 @@ mod claude {
                 i += 1;
                 match c {
                     '\x1b' => match chars.get(i) {
+                        // Nothing after it in this read: an Esc, if nothing follows.
+                        None if !last => {
+                            self.hold(&chars[i - 1..]);
+                            break;
+                        }
+                        None => self.escape(),
                         Some('v') => {
                             i += 1;
                             self.paste_key("alt+v");
@@ -560,15 +649,34 @@ mod claude {
                             while end < chars.len() && !('\u{40}'..='\u{7e}').contains(&chars[end]) {
                                 end += 1;
                             }
-                            let params: String = chars[start.min(chars.len())..end.min(chars.len())].iter().collect();
-                            if chars.get(end) == Some(&'~') && params == "200" {
-                                self.paste = Some(String::new());
+                            if end >= chars.len() {
+                                // No final character yet: the read ended inside it.
+                                if !last {
+                                    self.hold(&chars[i - 1..]);
+                                    break;
+                                }
+                                i = chars.len();
+                            } else {
+                                let params: String = chars[start..end].iter().collect();
+                                if chars[end] == '~' && params == "200" {
+                                    self.paste = Some(String::new());
+                                }
+                                i = end + 1;
                             }
-                            i = end + 1;
                         }
-                        Some('O') => i += 2,
+                        Some('O') => {
+                            // One character follows it; a read may have ended before it.
+                            if i + 1 >= chars.len() {
+                                if !last {
+                                    self.hold(&chars[i - 1..]);
+                                    break;
+                                }
+                                i = chars.len();
+                            } else {
+                                i += 2;
+                            }
+                        }
                         Some(_) => i += 1,
-                        None => self.escape(),
                     },
                     '\x16' => self.paste_key("ctrl+v"),
                     '\r' | '\n' => self.submit(),
@@ -594,7 +702,6 @@ mod claude {
                     c => self.input.push(c),
                 }
             }
-            self.draw();
         }
 
         /// Claude Code's image paste key: the next placeholder at the prompt.
@@ -681,7 +788,11 @@ mod claude {
                     return;
                 }
             }
-            if !self.queued.is_empty() {
+            // What waited for the turn runs next. A prompt a UserPromptSubmit
+            // hook blocks starts no turn, so the one after it is taken up too:
+            // left queued, it would never run, and the program, its input
+            // ended, would wait on it for ever.
+            while self.turn.is_none() && self.quit.is_none() && !self.queued.is_empty() {
                 let next = self.queued.remove(0);
                 self.prompt(next);
             }
@@ -874,6 +985,13 @@ mod claude {
         let started = Instant::now();
         let (mut cmd, launcher) = launcher(command);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            // A process group of its own: a hook that times out is ended with
+            // whatever it started (end_tree).
+            cmd.process_group(0);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -893,8 +1011,8 @@ mod claude {
             // Dropped at the end of this block: the hook reads to its end.
             let _ = stdin.write_all(input.as_bytes());
         }
-        let out = child.stdout.take().map(|o| std::thread::spawn(move || keep(o)));
-        let err = child.stderr.take().map(|e| std::thread::spawn(move || keep(e)));
+        let out = reader_of(child.stdout.take());
+        let err = reader_of(child.stderr.take());
         let deadline = started + Duration::from_secs(timeout_secs.clamp(1, 600));
         loop {
             match child.try_wait() {
@@ -905,8 +1023,7 @@ mod claude {
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
                     ran.timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    end_tree(&mut child);
                     break;
                 }
                 Err(e) => {
@@ -915,10 +1032,26 @@ mod claude {
                 }
             }
         }
-        ran.out = out.and_then(|h| h.join().ok()).unwrap_or_default();
-        ran.err_bytes = err.and_then(|h| h.join().ok()).map(|b| b.len() as u64).unwrap_or(0);
+        // Read to the end of each pipe, but for no longer than READ_GRACE past
+        // the hook's own time: a program the hook started and that outlives
+        // it may still hold the pipes, and the stand-in must not wait on it.
+        let give_up = deadline + READ_GRACE;
+        ran.out = out.recv_timeout(give_up.saturating_duration_since(Instant::now())).unwrap_or_default();
+        ran.err_bytes = err.recv_timeout(give_up.saturating_duration_since(Instant::now())).map(|b| b.len() as u64).unwrap_or(0);
         ran.ms = elapsed_ms(started);
         ran
+    }
+
+    /// A thread that reads `from` as `keep` does, and the channel its result
+    /// comes on (a closed channel when there is nothing to read).
+    fn reader_of(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel();
+        if let Some(from) = from {
+            std::thread::spawn(move || {
+                let _ = tx.send(keep(from));
+            });
+        }
+        rx
     }
 
     /// At most HOOK_OUT_MAX of what `from` gives; the rest read and dropped,
@@ -928,6 +1061,44 @@ mod claude {
         let _ = (&mut from).take(HOOK_OUT_MAX).read_to_end(&mut kept);
         let _ = io::copy(&mut from, &mut io::sink());
         kept
+    }
+
+    /// A hook that ran out of time, ended with whatever it started: its
+    /// process group on Unix (its own, made when it started), its process
+    /// tree on Windows (`taskkill /T`); then the hook's own process, in case
+    /// that missed it.
+    fn end_tree(child: &mut std::process::Child) {
+        #[cfg(unix)]
+        {
+            kill_group(child.id());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let taskkill = std::env::var_os("SystemRoot").map(|root| PathBuf::from(root).join("System32").join("taskkill.exe")).unwrap_or_else(|| PathBuf::from("taskkill.exe"));
+            let pid = child.id().to_string();
+            let _ = Command::new(taskkill)
+                .args(["/PID", pid.as_str(), "/T", "/F"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(0x0800_0000)
+                .status();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// SIGKILL to the process group whose leader is process `pid`.
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    fn kill_group(pid: u32) {
+        let Ok(leader) = libc::pid_t::try_from(pid) else { return };
+        // SAFETY: kill takes a process id (negative: the group of that id) and a
+        // signal number, both by value, and touches no memory of this program; a
+        // group that no longer exists is an error the call returns and this
+        // ignores.
+        let _ = unsafe { libc::kill(-leader, libc::SIGKILL) };
     }
 
     #[cfg(unix)]
