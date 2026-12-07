@@ -33,7 +33,7 @@ const { default: SessionRow } = await import('../../../src/renderer/components/s
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
-const { CHANNEL_TOOLTIP, LEFT_OUT_LEAD } = await import('../../../src/shared/extra-args-marks')
+const { CHANNEL_TOOLTIP, LEFT_OUT_LEAD, RESTRICTED_LINE } = await import('../../../src/shared/extra-args-marks')
 const { claudeExtraArgsProblem } = await import('../../../src/shared/extra-args')
 const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 /** An assistant other than Claude Code, by the registry, not by name. */
@@ -85,12 +85,38 @@ describe('the tab (S31, S34, S36)', () => {
     renderTabs([makeSession({ id: 'a', label: 'Agent', extraArgs: '--agent=reviewer --restricted --setting-sources=user' })])
     const t = tab('Agent')
     expect(t.querySelector('[data-testid^="tab-extra-args-mark"]')).toBeNull()
+    // Review fix round (MAJOR): --restricted and --setting-sources say what
+    // the app's own settings file still carries, never that only managed
+    // settings apply.
     expect(t.getAttribute('title')).toBe([
       'Agent', '/x',
       'Runs as the agent reviewer, whose definition can set its own tools, model and permission mode.',
-      'Restricted: managed settings and the app\'s own still apply, and Bypass is refused.',
+      RESTRICTED_LINE,
       'Reads settings only from: user.',
+      'Your user settings and the hooks of your user, project and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.',
     ].join('\n'))
+  })
+  // Review fix round (MINOR): the tab reads its words on the machine its
+  // launch runs on, as the door does: a drive path on a Mac or Linux machine
+  // is left out at a start, so the tab says so; on Windows it is taken.
+  it('a drive path: left out on a Mac or Linux computer, taken on Windows and on an SSH Windows machine', () => {
+    const w = window as unknown as { electronPlatform?: string }
+    const was = w.electronPlatform
+    try {
+      const drive = '--mcp-config=C:\\m.json'
+      w.electronPlatform = 'linux'
+      renderTabs([
+        makeSession({ id: 'a', label: 'Here', extraArgs: drive }),
+        makeSession({ id: 'b', label: 'Win', extraArgs: drive, sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remoteOs: 'windows' } as never }),
+      ])
+      expect(tab('Here').querySelector('[data-testid="tab-extra-args-mark-left-out"]')!.getAttribute('aria-label')).toBe(`${LEFT_OUT_LEAD} ${claudeExtraArgsProblem(drive, { host: 'posix' })}`)
+      expect(tab('Win').querySelector('[data-testid^="tab-extra-args-mark"]')).toBeNull()
+      w.electronPlatform = 'win32'
+      renderTabs([makeSession({ id: 'a', label: 'Here', extraArgs: drive })])
+      expect(tab('Here').querySelector('[data-testid^="tab-extra-args-mark"]')).toBeNull()
+    } finally {
+      w.electronPlatform = was
+    }
   })
   it('saved arguments the rule refuses: the slashed-circle mark, and the tooltip says they were left out and why', () => {
     renderTabs([makeSession({ id: 'a', label: 'Old', extraArgs: '--restricted', permissionMode: 'bypassPermissions' })])

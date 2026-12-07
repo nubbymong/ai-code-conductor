@@ -14,7 +14,7 @@ import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
 import { useProviderAccountChip, useEmailChipColourKey } from '../../hooks/useAccountChip'
-import { claudeExtraArgsMarks, extraArgsMark, type ExtraArgsMarks } from '../../../shared/extra-args-marks'
+import { claudeTabArgMarks, extraArgsMark, type ExtraArgsMarks } from '../../../shared/extra-args-marks'
 import { isClaudeCodeTab } from '../../hooks/useSwitchAccount'
 
 interface SessionRowProps {
@@ -148,7 +148,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // "S18 Ubuntu A" as "S..").
   const shownName = session.customName?.trim() || session.label
   // aicc_planning #544 part 2 (S31, S34): the tab's extra CLI arguments mark.
-  const argMarks = isClaudeCodeTab(session) && session.extraArgs ? claudeExtraArgsMarks(session.extraArgs, session.permissionMode) : null
+  const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
   const nameFloorCh = Math.min(10, Array.from(shownName).length + 1)
   const providerLabel = session.shellOnly ? 'shell' : (session.provider ?? 'claude')
   const metaLine = `${session.modelName ?? session.model ?? ''}${providerLabel ? ` · ${providerLabel}` : ''}`.trim()

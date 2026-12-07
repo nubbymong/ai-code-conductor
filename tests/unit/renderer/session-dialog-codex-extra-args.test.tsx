@@ -37,7 +37,7 @@ import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { snapshot } from './accounts-snapshot-harness'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
-import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING } from '../../../src/shared/extra-args-marks'
+import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, SETTINGS_CARRIED_WARNING } from '../../../src/shared/extra-args-marks'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 let container: HTMLDivElement
@@ -381,5 +381,42 @@ describe('the warning line under the field (S32)', () => {
     expect(inline()).toBeNull()
     submit()
     expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--restricted')
+  })
+  // Review fix round (MAJOR): --restricted and --setting-sources narrow less
+  // in the app than their names say; the dialog says what still applies.
+  it('--restricted, or --setting-sources leaving a file out, says the settings and hooks the app still carries', () => {
+    claude()
+    setInput(field().input, '--restricted')
+    expect(warnings()).toEqual([SETTINGS_CARRIED_WARNING])
+    setInput(field().input, '--setting-sources=project')
+    expect(warnings()).toEqual([SETTINGS_CARRIED_WARNING])
+    setInput(field().input, '--setting-sources=user,project,local')
+    expect(warnings()).toEqual([])
+  })
+})
+
+// Review fix round (MINOR): a path value is held to the machine the launch
+// reads it on, as the door holds it: this computer's own for a local config.
+describe('a drive path is held to the machine the session runs on', () => {
+  const claude = () => render({ initial: { id: 'w1', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: '/home/me/proj', color: '' } })
+  it('on a Mac or Linux computer: refused under the field with its reason, and Save waits; on Windows, taken', () => {
+    const w = window as unknown as { electronPlatform?: string }
+    try {
+      w.electronPlatform = 'linux'
+      claude()
+      setInput(field().input, '--mcp-config=C:\\tools\\mcp.json')
+      expect(inline()?.textContent).toBe(`Extra CLI arguments: ${claudeExtraArgsProblem('--mcp-config=C:\\tools\\mcp.json', { host: 'posix' })}`)
+      expect(inline()?.textContent).toMatch(/is a Windows drive path, and this session runs on a Mac or Linux machine/)
+      expect(saveButton().disabled).toBe(true)
+      setInput(field().input, '--mcp-config=/home/me/mcp.json')
+      expect(inline()).toBeNull()
+    } finally {
+      w.electronPlatform = 'win32'
+    }
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    claude()
+    setInput(field().input, '--mcp-config=C:\\tools\\mcp.json')
+    expect(inline()).toBeNull()
   })
 })

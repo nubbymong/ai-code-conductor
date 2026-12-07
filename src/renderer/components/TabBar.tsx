@@ -12,7 +12,7 @@ import { useCanvasQueue } from '../lib/canvasQueue'
 import { useCanvasTotalsStore } from '../stores/canvasTotalsStore'
 import { CanvasDecisionTabMark } from './CanvasDecisionNotices'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
-import { claudeExtraArgsMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
+import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 
 /** The session's display name: user-assigned work name, else the config label. */
@@ -227,7 +227,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         const originLine = session.customName?.trim() ? `${session.label} · ${session.workingDirectory}` : session.workingDirectory
         // aicc_planning #544 part 2 (S31, S34, S36): what its extra CLI
         // arguments load, or why a start left them out.
-        const argMarks = isClaudeCodeTab(session) && session.extraArgs ? claudeExtraArgsMarks(session.extraArgs, session.permissionMode) : null
+        const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
         const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
 
         return (

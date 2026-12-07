@@ -13,7 +13,7 @@ import { generateId } from '../utils/id'
 import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
-import { claudeExtraArgsMarks } from '../../shared/extra-args-marks'
+import { claudeExtraArgsMarks, claudeLaunchHostOf } from '../../shared/extra-args-marks'
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { configFolderRefusal, machineSystemsOfCards } from '../../shared/remote-os'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -472,15 +472,25 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // held to the rule its assistant's launch uses (src/shared/extra-args.ts): a
   // refused value is said under the field and holds Save back, since a launch
   // drops it (pty:spawn's restore sanitizer runs on every spawn).
+  // aicc_planning #544 part 2, review fix round (MINOR): the kind of machine
+  // the launch reads the words on, as the door decides it (a Windows machine
+  // by the same rule as the folder's, above; this computer's own for a local
+  // config), so a drive path given to a Mac or Linux machine is refused here
+  // with its reason. Not known (an SSH target whose config does not say
+  // Windows, before the added machines are read): the rule takes it.
+  const extraArgsHost = sessionType === 'ssh'
+    ? claudeLaunchHostOf({ remoteOs: initial?.sshConfig?.remoteOs, username: sshUser.trim() || 'root', host: sshHost.trim(), port: sshPort }, null, machinesLoaded || machinesAsked ? machineSystemsOfCards(machineViews) : null)
+    : sessionType === 'local' ? claudeLaunchHostOf(null, window.electronPlatform, null) : undefined
   const extraArgsProblem = (() => {
     const value = uiProvider === 'claude' ? extraArgs.trim() : uiProvider === 'codex' ? codexExtraArgs.trim() : ''
     if (!value) return null
-    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { permissionMode })
+    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { permissionMode, host: extraArgsHost })
     return problem ? `Extra CLI arguments: ${problem}` : null
   })()
   // aicc_planning #544 part 2 (S32): the warning lines for the Claude Code
-  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle).
-  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), permissionMode).warnings
+  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle; the
+  // settings the app still carries under --restricted or --setting-sources).
+  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), { permissionMode, host: extraArgsHost }).warnings
 
   const validationMsg = (() => {
     if (!uiProvider) return 'Choose what this launcher runs'
