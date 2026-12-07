@@ -30,7 +30,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
-import { DRIVE_PATH_NEEDS_MACHINE } from '../../../src/shared/remote-os'
+import { DRIVE_PATH_NEEDS_MACHINE, MACHINES_NOT_READ_YET } from '../../../src/shared/remote-os'
 import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 
 const FOLDER = 'C:\\Users\\Zoë O\'Neil\\My Work'
@@ -39,8 +39,11 @@ const sshInitial = (over: Record<string, unknown> = {}) => ({
   id: 'c1', label: 'Win work', workingDirectory: '', color: '', sessionType: 'ssh', provider: 'claude',
   sshConfig: { host: 'winbox.lan', port: 22, username: 'zoe', remotePath: FOLDER, ...over },
 })
-/** A machine's card as the Machines page holds it: only the fields the rule reads. */
-const view = (target: string, kind: string) => ({ did: 'd'.repeat(32), target, kind }) as never
+/** A machine's card as the Machines page holds it: only the fields the rule reads. A Windows
+ *  machine's card names its ssh shell (machines.ts views(): a record of the Windows flavour only);
+ *  `shell: null` is a card of the windows kind with none (a POSIX record whose system reads MINGW). */
+const view = (target: string, kind: string, shell: string | null = kind === 'windows' ? 'cmd.exe' : null) =>
+  ({ did: 'd'.repeat(32), target, kind, ...(shell !== null ? { shell } : {}) }) as never
 
 function setValue(el: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set
@@ -54,9 +57,14 @@ describe('SessionDialog: the folder rule reads the machine the form names (plann
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
-    useHostAccountsStore.setState({ machines: [view('zoe@winbox.lan:22', 'windows'), view('dev@rocky.lan:22', 'linux')] })
+    // The Machines page's store as read (`loaded`): the rows below that read it before it is are their own.
+    useHostAccountsStore.setState({ machines: [view('zoe@winbox.lan:22', 'windows'), view('dev@rocky.lan:22', 'linux')], loaded: true })
   })
-  afterEach(() => { act(() => root.unmount()); container.remove(); useHostAccountsStore.setState({ machines: [] }) })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    delete (window as any).electronAPI.machines
+  })
 
   const render = (initial: Record<string, unknown>) => {
     act(() => { root.render(React.createElement(SessionDialog, { initial, onConfirm: vi.fn(), onCancel: vi.fn() } as any)) })
@@ -116,5 +124,65 @@ describe('SessionDialog: the folder rule reads the machine the form names (plann
     useHostAccountsStore.setState({ machines: [] })
     render(sshInitial({ remoteOs: 'windows' }))
     expect(validation()).toBe('')
+  })
+
+  // Lane L10's fix round (review MAJOR): the store is filled only where something asks for it
+  // (the Machines page, a helper tab, a sign-in notice). The app just started, the Windows machine
+  // added on an earlier day: the dialog reads the machines itself, and until they come it says it
+  // is checking, never D25 for a machine that is added.
+  const remoteState = (machines: unknown[]) => ({ available: true, switchOn: true, bundled: { ok: false, why: 'none' }, machines, candidates: [] })
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+  it('the store not read yet: the dialog reads the machines when it opens, says it is checking, then takes the drive path; Save waits for the read', async () => {
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    let answer: (v: unknown) => void = () => {}
+    const state = vi.fn(() => new Promise((r) => { answer = r }))
+    ;(window as any).electronAPI.machines = { remote: { state, accounts: vi.fn().mockResolvedValue({ machines: [] }) } }
+    render(sshInitial())
+    expect(state).toHaveBeenCalledTimes(1)
+    expect(validation()).toBe(MACHINES_NOT_READ_YET)
+    expect(validation()).not.toBe(DRIVE_PATH_NEEDS_MACHINE)
+    expect(saveDisabled()).toBe(true)
+    await act(async () => { answer(remoteState([view('zoe@winbox.lan:22', 'windows')])) })
+    await settle()
+    expect(validation()).toBe('')
+    expect(saveDisabled()).toBe(false)
+  })
+
+  it('the same read finds the machine not added: D25 once it has answered', async () => {
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    ;(window as any).electronAPI.machines = { remote: { state: vi.fn().mockResolvedValue(remoteState([view('dev@rocky.lan:22', 'linux')])), accounts: vi.fn().mockResolvedValue({ machines: [] }) } }
+    render(sshInitial())
+    await settle()
+    expect(validation()).toBe(DRIVE_PATH_NEEDS_MACHINE)
+  })
+
+  it('a read that fails ends the wait: the rule reads no machine (as main\'s door does), so D25, never a line that waits for ever', async () => {
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    ;(window as any).electronAPI.machines = { remote: { state: vi.fn().mockRejectedValue(new Error('no answer')), accounts: vi.fn().mockRejectedValue(new Error('no answer')) } }
+    render(sshInitial())
+    expect(validation()).toBe(MACHINES_NOT_READ_YET)
+    await settle()
+    expect(validation()).toBe(DRIVE_PATH_NEEDS_MACHINE)
+  })
+
+  it('an edit of a config whose folder only a Windows machine takes (a backslash) is not refused while the read is out', async () => {
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    let answer: (v: unknown) => void = () => {}
+    ;(window as any).electronAPI.machines = { remote: { state: vi.fn(() => new Promise((r) => { answer = r })), accounts: vi.fn().mockResolvedValue({ machines: [] }) } }
+    render(sshInitial({ remotePath: '~\\Work' }))
+    expect(validation()).toBe(MACHINES_NOT_READ_YET)
+    await act(async () => { answer(remoteState([view('zoe@winbox.lan:22', 'windows')])) })
+    await settle()
+    expect(validation()).toBe('')
+  })
+
+  // Lane L10's fix round (review NIT): the dialog reads a card as main reads its record (the
+  // flavour), not by its kind alone.
+  it('a card of the windows kind with no ssh shell (a POSIX record whose system reads MINGW) keeps the door\'s colon sentence', () => {
+    useHostAccountsStore.setState({ machines: [view('zoe@winbox.lan:22', 'windows', null)], loaded: true })
+    render(sshInitial())
+    expect(validation()).toBe(remoteFolderRefusal(FOLDER, false))
+    expect(saveDisabled()).toBe(true)
   })
 })

@@ -16,6 +16,9 @@
  * remote-os-windows-machine.test.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { machineSystemsOfCards } from '../../../src/shared/remote-os'
+import { FakeSsh } from '../remote-helper/fake-ssh'
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
@@ -230,5 +233,38 @@ describe('the End target of a session left running', () => {
     configsOnDisk = [sshCfg('cfgW', { remoteOs: 'windows' })]
     await endRemote({}, { sessionId: SID, configId: 'cfgW' })
     expect(endTarget()?.remoteOs).toBe('windows')
+  })
+})
+
+// Lane L10's fix round (review NIT): the New Session dialog decides Windows from the machine's
+// card (shared/remote-os.ts machineSystemsOfCards), main from its record's flavour (machineSystems).
+// Over the real RemoteMachines and the records it reads, both say the same of each machine,
+// including a POSIX record whose system reads MINGW, which its card shows as the windows kind.
+describe('the dialog reads a machine card as main reads its record', () => {
+  const SHA = 'a'.repeat(64)
+  const helper = (path: string) => ({ path, version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` })
+  const WIN = {
+    did: 'b'.repeat(32), host: 'win.lan', port: 22, user: 'dev', label: 'Win', addedAt: 1, os: 'Windows', arch: 'AMD64',
+    home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
+    helper: helper('windows-x64/aicc-helper.exe'), check: { at: 1, ok: true },
+    flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows',
+  }
+  const LINUX = {
+    did: 'e'.repeat(32), host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1, os: 'Linux', arch: 'x86_64',
+    home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null, path: '/usr/bin', lang: null,
+    helper: helper('linux-x64/aicc-helper'), check: { at: 1, ok: true },
+  }
+  /** A record of a build before 2.1.3-beta.30 for a Windows computer reached through Git Bash: POSIX. */
+  const MINGW = { ...LINUX, did: 'f'.repeat(32), host: 'gitbash.lan', label: 'Git Bash', os: 'MINGW64_NT-10.0-26100', home: '/c/Users/dev', shell: '/usr/bin/bash' }
+
+  it('Windows for the record of the Windows flavour only, on both sides', () => {
+    const file = { value: { v: 1, installId: '1'.repeat(32), machines: [WIN, MINGW, LINUX] } as unknown }
+    const machines = new RemoteMachines({ runner: new FakeSsh({ answer: () => ({ code: 1 }) }), store: { read: () => file.value, write: (v: unknown) => { file.value = v } }, bundled: async () => ({ ok: false, why: 'none' }), inUse: () => 0, log: () => {} })
+    setRemoteHelperDeps({ machines } as never)
+    const cards = machines.views(() => null)
+    // The control: every record read, and the MINGW one's card is the windows kind.
+    expect(cards.map((c) => [c.target, c.kind])).toEqual([['dev@win.lan:22', 'windows'], ['dev@gitbash.lan:22', 'windows'], ['dev@rocky.lan:22', 'linux']])
+    expect(machineSystems()).toEqual([{ target: 'dev@win.lan:22', windows: true }, { target: 'dev@gitbash.lan:22', windows: false }, { target: 'dev@rocky.lan:22', windows: false }])
+    expect(machineSystemsOfCards(cards)).toEqual(machineSystems())
   })
 })

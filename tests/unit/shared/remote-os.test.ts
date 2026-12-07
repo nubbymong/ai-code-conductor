@@ -6,8 +6,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   DRIVE_PATH_NEEDS_MACHINE,
+  MACHINES_NOT_READ_YET,
   configFolderRefusal,
-  remoteIsWindows,
+  machineSystemsOfCards,
   resolveRemoteOs,
   sshTargetOf,
   sshTargetText,
@@ -26,7 +27,6 @@ const toRocky = { username: 'dev', host: 'rocky.lan', port: 2222 }
 describe('resolveRemoteOs: the config\'s own Windows, else the machine\'s, else the config\'s own value', () => {
   it('a dialog-made config for a Windows machine reads Windows', () => {
     expect(resolveRemoteOs(toWin, MACHINES)).toBe('windows')
-    expect(remoteIsWindows(toWin, MACHINES)).toBe(true)
   })
 
   it('a config that says Windows is Windows whatever the machines say', () => {
@@ -77,6 +77,26 @@ describe('the target text: the one form a machine\'s card and the rule both use'
     expect(sshTargetText({ username: 'dev', host: 'rocky.lan' })).toBe('dev@rocky.lan:22')
     expect(sshTargetOf(toWin)).toBe(WIN.target)
     expect(sshTargetOf({ ...toWin, port: '0022' })).toBe(WIN.target)
+  })
+})
+
+describe('machineSystemsOfCards: the dialog reads a card as main reads its record (fix round, review NIT)', () => {
+  it('a card reads Windows when it names its ssh shell, which only a record of the Windows flavour gives', () => {
+    const cards = [
+      { target: 'a@win.lan:22', kind: 'windows', shell: 'cmd.exe' },
+      // A POSIX record whose system reads MINGW, MSYS or CYGWIN: the windows kind, no shell, not Windows to the door.
+      { target: 'b@gitbash.lan:22', kind: 'windows' },
+      { target: 'c@rocky.lan:22', kind: 'rocky' },
+      { target: 'd@odd.lan:22', kind: 'linux', shell: 'cmd.exe' },
+      { target: 'e@win2.lan:22', kind: 'windows', shell: '' },
+    ] as const
+    expect(machineSystemsOfCards(cards as never)).toEqual([
+      { target: 'a@win.lan:22', windows: true },
+      { target: 'b@gitbash.lan:22', windows: false },
+      { target: 'c@rocky.lan:22', windows: false },
+      { target: 'd@odd.lan:22', windows: false },
+      { target: 'e@win2.lan:22', windows: false },
+    ])
   })
 })
 
@@ -146,6 +166,21 @@ describe('configFolderRefusal: the dialog\'s folder rule (plan steps L10.3 and L
       expect(configFolderRefusal('~/My Work', ssh, MACHINES)).toBeNull()
       expect(configFolderRefusal('~', ssh, MACHINES)).toBeNull()
     }
+  })
+
+  it('the machines not read yet (null): a folder only Windows takes waits, never D25 or a refusal the read may prove false (fix round, review MAJOR)', () => {
+    // A drive path, and a backslash folder, for a target that may be an added Windows machine.
+    expect(configFolderRefusal(drive, toWin, null)).toBe(MACHINES_NOT_READ_YET)
+    expect(configFolderRefusal('~\\Work', toWin, null)).toBe(MACHINES_NOT_READ_YET)
+    // What the read then says: taken for the Windows machine, D25 when no machine is added.
+    expect(configFolderRefusal(drive, toWin, MACHINES)).toBeNull()
+    expect(configFolderRefusal(drive, toWin, [])).toBe(DRIVE_PATH_NEEDS_MACHINE)
+    // A folder every system refuses, or takes, does not wait for the read.
+    expect(configFolderRefusal('C:\\Work&x', toWin, null)).toBe(remoteFolderRefusal('C:\\Work&x', false))
+    expect(configFolderRefusal('~/My Work', toWin, null)).toBeNull()
+    // A config marked Windows by hand needs no read.
+    expect(configFolderRefusal(drive, { ...toRocky, remoteOs: 'windows' }, null)).toBeNull()
+    for (const dash of [0x2013, 0x2014]) expect(MACHINES_NOT_READ_YET).not.toContain(String.fromCharCode(dash))
   })
 
   it('the sentence is one plain sentence that says to add the machine first', () => {
