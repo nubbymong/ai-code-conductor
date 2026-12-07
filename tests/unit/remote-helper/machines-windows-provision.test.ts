@@ -369,13 +369,17 @@ describe('C4 and C8: which system, and which row', () => {
     }
   })
 
-  it('a Linux question and no answer from either probe: it says it looked for /bin/sh; a Windows question: for PowerShell', async () => {
-    for (const [remoteOs, words, order] of [[undefined, '/bin/sh', ['probe', 'w:probe']], ['windows', 'PowerShell', ['w:probe', 'probe']]] as const) {
+  // 2.1.3-beta.31 (lane L18): the machine was reached (it printed), and both probes are named, in the
+  // order asked; before, one sentence asked whether the first probe's shell was there.
+  it('a Linux question and no answer from either probe: it was reached, and neither /bin/sh nor PowerShell answered; a Windows question: the two the other way round', async () => {
+    for (const [remoteOs, order] of [[undefined, ['probe', 'w:probe']], ['windows', ['w:probe', 'probe']]] as const) {
       const ssh = new Ssh(() => ({ stdout: 'nothing here\n' }))
       const { done } = await addFrom(machines(ssh), remoteOs)
-      expect(done).toEqual({ ok: false, message: `render.lan did not answer the session helper's questions (is ${words} there?).` })
+      expect(done).toEqual({ ok: false, message: MACHINE_TEXT.noAnswer('render.lan', remoteOs === 'windows', null) })
       expect(ssh.scripts()).toEqual(order)
     }
+    expect(MACHINE_TEXT.noAnswer('render.lan', false, null)).toBe('render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there.')
+    expect(MACHINE_TEXT.noAnswer('render.lan', true, 'cmd.exe')).toBe('render.lan was reached, but neither PowerShell nor /bin/sh answered the session helper\'s questions there (its ssh shell is cmd.exe).')
   })
 
   it('WSL behind the Windows ssh server is refused before anything is sent; WSL through its own ssh server is added as Linux, and its card says so', async () => {

@@ -497,6 +497,25 @@ export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timed
   return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
 }
 
+/** ssh's own lines, past the five sshFailure names, for a connection it
+ *  could not make or keep, as OpenSSH prints them (a function's name and a
+ *  colon may come first): a connect() error, a key exchange or banner cut
+ *  short, no algorithm in common, a connection closed, reset or timed out, a
+ *  disconnect the machine sent, a server that stopped answering, and a bad
+ *  file or option of the user's own ssh configuration. */
+const SSH_CONNECTION_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host |kex_exchange_identification: |ssh_exchange_identification: |banner exchange: |Connection (?:closed|reset) by |Connection timed out during banner exchange|Connection to \S+ (?:closed by remote host|timed out while waiting|port \d+: )|Unable to negotiate with |Received disconnect from |Disconnected from |Timeout, server \S+ not responding|send disconnect: |Bad owner or permissions on )|^.*: (?:line \d+: Bad configuration option|terminating, \d+ bad configuration options)/m
+
+/**
+ * 2.1.3-beta.31 (lane L18): whether an ssh's standard error holds one of
+ * ssh's own lines for a connection it could not make or keep
+ * (SSH_CONNECTION_LINE). ssh prints such a line for each one at its default
+ * log level, and none for a remote command's exit status: an unexplained 255
+ * (sshEndUnexplained) without one is the machine's own end.
+ */
+export function sshConnectionLine(stderr: string): boolean {
+  return SSH_CONNECTION_LINE.test(stderr)
+}
+
 /**
  * How ssh ended on this computer, when its exit is not a remote command's: a
  * signal (POSIX), or an exit status no remote command gives (outside 0 to
