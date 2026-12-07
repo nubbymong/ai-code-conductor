@@ -8,10 +8,15 @@
 // wears a mark while any is listed. Resume, while this tab has a canvas in
 // flight or a decision not reached, warns once that the conversation here
 // does not know the picked canvas's plan, and runs only on "Resume anyway".
+// Fix round 1 (review MAJOR 1): a decision on its way is shown too, with why it
+// waits (gateway-off's words, S25); one offered has Copy and no Send again;
+// the tab's mark is in the danger colour only when one did not get through;
+// a Dismiss main refuses (one on its way it could not claim) says so.
 // Mutants this must catch: Send again missing for an ENDED decision; Dismiss
 // offered before Copy, or not calling main's remove; the front page without
 // the notice; the tab without the mark; Resume running at once with a canvas
-// in flight.
+// in flight; Send again offered for one offered; the mark red for a decision
+// merely on its way; a refused Dismiss that says nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -152,6 +157,35 @@ describe('the notice on the Agent Canvas front page', () => {
     expect(testid('canvas-decision-notice')).toBeNull()
   })
 
+  it('one on its way: its route\'s words (the gateway off at the start, S25), Send again and Copy', async () => {
+    noticesMock.mockResolvedValue([{ key: KEY, line: LINE, reason: 'gateway-off', ended: false, canvasId: CANVAS }])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    const text = testid('canvas-decision-notice-text')!.textContent ?? ''
+    expect(text).toContain(`The agent has not got "${LINE}" yet: the app's hooks gateway was off when this tab started`)
+    expect(text).toContain('turn the hooks gateway on and restart the tab')
+    expect(testid('canvas-decision-notice')!.getAttribute('data-failed')).toBeNull()
+    expect(testid('canvas-decision-notice-send-again')).toBeTruthy()
+    expect(testid('canvas-decision-notice-copy')).toBeTruthy()
+  })
+
+  it('one offered (a reply that carries it is open): on its way, Copy, and no Send again', async () => {
+    noticesMock.mockResolvedValue([{ key: KEY, line: LINE, ended: false, offered: true, canvasId: CANVAS }])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(testid('canvas-decision-notice-text')!.textContent).toContain('it is on its way: a reply that carries it to the agent is open now.')
+    expect(testid('canvas-decision-notice-send-again')).toBeNull()
+    expect(testid('canvas-decision-notice-copy')).toBeTruthy()
+  })
+
+  it('a Dismiss main refuses (one on its way it could not claim) stays, and says so', async () => {
+    noticesMock.mockResolvedValue([{ key: KEY, line: LINE, ended: false, withHolder: true, canvasId: CANVAS }])
+    dismissDecisionMock.mockResolvedValueOnce({ dismissed: false })
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    await click(testid('canvas-decision-notice-copy'))
+    await click(testid('canvas-decision-notice-dismiss'))
+    expect(dismissDecisionMock).toHaveBeenCalledWith({ sessionId: SID, key: KEY })
+    expect(testid('canvas-decision-notice-kept')!.textContent).toContain('It could not be dismissed now')
+  })
+
   it('nothing listed: no notice', async () => {
     await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
     expect(testid('canvas-decision-notices')).toBeNull()
@@ -164,10 +198,21 @@ describe('the mark on the session\'s tab', () => {
     await show(<CanvasDecisionTabMark sessionId={SID} />)
     const mark = testid('tab-canvas-decision-mark')!
     expect(mark.getAttribute('title')).toMatch(/^2 canvas decisions have not reached the agent\./)
+    expect(mark.getAttribute('data-failed')).toBe('true')
+    expect(mark.style.background).toContain('--status-danger')
     noticesMock.mockResolvedValue([])
     await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh(SID) })
     await settle()
     expect(testid('tab-canvas-decision-mark')).toBeNull()
+  })
+
+  it('only decisions on their way: the warning colour, and words that say so', async () => {
+    noticesMock.mockResolvedValue([{ key: KEY, line: LINE, reason: 'gateway-no-reply', ended: false, canvasId: CANVAS }])
+    await show(<CanvasDecisionTabMark sessionId={SID} />)
+    const mark = testid('tab-canvas-decision-mark')!
+    expect(mark.getAttribute('data-failed')).toBeNull()
+    expect(mark.style.background).toContain('--status-warning')
+    expect(mark.getAttribute('title')).toMatch(/^A canvas decision is on its way to the agent\./)
   })
 })
 

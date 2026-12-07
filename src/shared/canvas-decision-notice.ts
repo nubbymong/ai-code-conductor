@@ -5,10 +5,15 @@
  * plain words, Send again and Copy, and Dismiss once it is copied.
  *
  * Main lists them from the app's decision record (main/canvas/decision-
- * notices.ts): each one the record keeps undelivered with a failure reason
- * (DECISION_FAILURE_REASONS), or ENDED (its session, or the app's last run,
- * ended first). One on its way is not a failure and is not listed. The renderer checks
- * what it is given here (parseDecisionNotices) before it shows a word of it.
+ * notices.ts): every decision the record has not delivered (plan section
+ * 3.4, "Shown while held: yes" on every route): one waiting, with the reason
+ * it waits (the route's, S21 and S25: why this tab has no delivery at the
+ * turn's end), one offered (a reply that carries it is open: on its way, so
+ * Copy and no Send again), one whose delivery failed
+ * (DECISION_FAILURE_REASONS), and one ENDED (its session, or the app's last
+ * run, ended first). It leaves the list when it reaches the agent. The
+ * renderer checks what it is given here (parseDecisionNotices) before it
+ * shows a word of it.
  *
  * Everything shown is the app's own: the marker line the app built, and a
  * reason word the record keeps. A reason this file does not know is shown as
@@ -26,6 +31,11 @@ export interface CanvasDecisionNotice {
   /** Its session, or the app's last run, ended before it was delivered: only
    *  the user's Send again delivers it now. */
   ended: boolean
+  /** A reply that carries it to the agent is open now: on its way, so it is
+   *  not sent again (a claim would wait for that reply's word). */
+  offered?: boolean
+  /** It is with the session's helper, which hands it in at the turn's end. */
+  withHolder?: boolean
   /** The canvas it was filed on. */
   canvasId?: string
 }
@@ -54,6 +64,8 @@ export function parseDecisionNotices(raw: unknown): CanvasDecisionNotice[] {
     if (typeof n.key !== 'string' || !KEY_RE.test(n.key)) continue
     if (typeof n.line !== 'string' || n.line.length === 0 || [...n.line].length > LINE_MAX || CONTROL_RE.test(n.line)) continue
     const notice: CanvasDecisionNotice = { key: n.key, line: n.line, ended: n.ended === true }
+    if (n.offered === true) notice.offered = true
+    if (n.withHolder === true) notice.withHolder = true
     if (typeof n.reason === 'string' && REASON_RE.test(n.reason)) notice.reason = n.reason
     if (typeof n.canvasId === 'string' && CANVAS_RE.test(n.canvasId)) notice.canvasId = n.canvasId
     out.push(notice)
@@ -65,16 +77,28 @@ export function parseDecisionNotices(raw: unknown): CanvasDecisionNotice[] {
  * The reasons that mean a decision did not get through: the typing's (the
  * prompt not ready in time, a question on screen, a line too tall, not drawn,
  * refused), the queue's (full), and the ENDED one. A decision listed with one
- * of these, or ENDED, is a failure the user is told about.
+ * of these, or ENDED, is a failure: the tab's mark says so in the danger
+ * colour.
  *
- * Not here: the reasons a decision has no hook reply to ride (decision-inbox.ts
- * NoReplyWhy: a usual SSH tab, the gateway off or unable to answer, a holder
- * without the inbox) and a holder's refusal of a put. Each of those leaves the
- * decision with the app, typed at the idle prompt as usual: on its way, not
- * failed. If that typing fails, the typing's own reason replaces it.
+ * Not here, and still listed (plan section 3.4: a decision that is waiting or
+ * offered shows too): the reasons a decision has no hook reply to ride
+ * (decision-inbox.ts NoReplyWhy: a usual SSH tab, the gateway off or unable
+ * to answer, a holder without the inbox, the hooks switch's
+ * no-gateway-hooks, a provider that keeps its input box) and the holder's
+ * two (a put it refused, a put it never answered). Each leaves the decision
+ * on its way at the idle prompt, or with the holder until it says; the
+ * notice says which (S21, S25). If the typing fails, its own reason replaces
+ * it.
  */
 export const DECISION_FAILURE_REASONS: ReadonlySet<string> = new Set([
   'busy-timeout', 'prompt-on-screen', 'too-tall', 'not-drawn', 'refused-text', 'queue-full', 'session-gone', 'app-restarted',
+])
+
+/** The reasons a decision waits on its way, each with its own words below:
+ *  the route's (S21, S25) and the holder's two. */
+export const DECISION_WAITING_REASONS: ReadonlySet<string> = new Set([
+  'usual-ssh', 'gateway-off', 'gateway-no-reply', 'no-gateway-hooks', 'restart-once', 'holder-no-inbox', 'composer',
+  'holder-unconfirmed', 'holder-put-failed',
 ])
 
 /** Why, after "The agent has not got <line>:". Every reason the record keeps
@@ -92,21 +116,68 @@ export const DECISION_REASON_WORDS: Readonly<Record<string, string>> = {
   'queue-full': 'too many decisions were waiting for this session at once',
   'session-gone': 'the session ended, or was restarted, before it got there',
   'app-restarted': 'the app closed, or was updated, before it got there',
+  // The route's reasons (S25): no delivery at the turn's end on this tab, and
+  // how to get it where there is a way.
+  'usual-ssh': 'this tab is on the usual SSH path, which has no delivery at the turn\'s end. It goes in at the session\'s idle prompt; remote sessions through the session helper get it at the turn\'s end',
+  'gateway-off': 'the app\'s hooks gateway was off when this tab started, so the tab has no delivery at the turn\'s end. It goes in at the session\'s idle prompt; turn the hooks gateway on and restart the tab to get it at the turn\'s end',
+  'gateway-no-reply': 'the app\'s hooks gateway cannot hand it in at the turn\'s end for this tab, so it goes in at the session\'s idle prompt',
+  'no-gateway-hooks': 'this tab\'s hooks reach neither its session helper nor the app\'s hooks gateway, so the tab has no delivery at the turn\'s end. It goes in at the session\'s idle prompt',
+  // A holder without the inbox (S21): older than the app's own helper, or not.
+  'restart-once': 'this session runs on an older session helper, which cannot hand it in at the turn\'s end. It goes in at the session\'s idle prompt; restart this session once to get it at the turn\'s end',
+  'holder-no-inbox': 'this session\'s helper cannot hand it in at the turn\'s end, so it goes in at the session\'s idle prompt',
+  'composer': 'it goes in through the session\'s input box when the session is free',
+  // The holder's own two.
+  'holder-unconfirmed': 'the session helper did not answer when the app handed it over. It is kept until the helper says whether it has it',
+  'holder-put-failed': 'the session helper did not take it, so it goes in at the session\'s idle prompt',
 }
+
+/** Why a decision on its way with no reason waits: with the session's
+ *  helper, or with the app. */
+const WITH_HOLDER_WORDS = 'the session helper has it, and hands it in at the turn\'s end'
+const WITH_APP_WORDS = 'it goes in when the session\'s prompt is ready'
+/** A reason not known here. */
+const NOT_YET_WORDS = 'it has not been delivered yet'
+/** One offered: a reply that carries it is open. */
+const OFFERED_WORDS = 'it is on its way: a reply that carries it to the agent is open now'
+
+/** Whether a notice is a failure (the mark's danger colour), not a decision
+ *  on its way. */
+export function decisionNoticeFailed(n: Pick<CanvasDecisionNotice, 'ended' | 'reason'>): boolean {
+  return n.ended || (typeof n.reason === 'string' && DECISION_FAILURE_REASONS.has(n.reason))
+}
+
+/** Whether Send again is offered: not while a reply that carries it is open
+ *  (main refuses it too: decision-notices.ts). */
+export function decisionNoticeSendable(n: Pick<CanvasDecisionNotice, 'offered'>): boolean {
+  return n.offered !== true
+}
+
+const known = (reason: string | undefined): reason is string =>
+  typeof reason === 'string' && Object.prototype.hasOwnProperty.call(DECISION_REASON_WORDS, reason)
 
 /** The one sentence for a notice: the line, why, and what Send again does. */
 export function decisionNoticeText(n: CanvasDecisionNotice): string {
-  const why = (n.reason && Object.prototype.hasOwnProperty.call(DECISION_REASON_WORDS, n.reason))
-    ? DECISION_REASON_WORDS[n.reason]
-    : 'it has not been delivered yet'
+  const failed = decisionNoticeFailed(n)
+  // A reason this file does not know is never shown as itself.
+  let why = NOT_YET_WORDS
+  if (n.offered && !failed) why = OFFERED_WORDS
+  else if (known(n.reason)) why = DECISION_REASON_WORDS[n.reason]
+  else if (n.reason === undefined && !failed) why = n.withHolder ? WITH_HOLDER_WORDS : WITH_APP_WORDS
+  const yet = !failed && why !== NOT_YET_WORDS ? ' yet' : ''
   const tail = n.ended
     ? ' Send again gives it to the session running in this tab now, once its prompt is ready.'
     : ''
-  return `The agent has not got "${n.line}": ${why}.${tail}`
+  return `The agent has not got "${n.line}"${yet}: ${why}.${tail}`
 }
 
-/** The tab's mark: how many, in words for its tooltip. */
-export function decisionTabMarkText(count: number): string {
+/** The tab's mark: how many, in words for its tooltip; `failed` when any of
+ *  them did not get through (decisionNoticeFailed). */
+export function decisionTabMarkText(count: number, failed = true): string {
+  if (!failed) {
+    return count === 1
+      ? 'A canvas decision is on its way to the agent. Open the Agent Canvas to see why it has not got there yet.'
+      : `${count} canvas decisions are on their way to the agent. Open the Agent Canvas to see why they have not got there yet.`
+  }
   return count === 1
     ? 'A canvas decision has not reached the agent. Open the Agent Canvas to send it again or copy it.'
     : `${count} canvas decisions have not reached the agent. Open the Agent Canvas to send them again or copy them.`

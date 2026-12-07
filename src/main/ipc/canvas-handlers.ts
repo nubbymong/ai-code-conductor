@@ -1552,7 +1552,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.handle(IPC.CANVAS_DECISION_DISMISS, async (e, args: unknown) => {
     if (!trusted(e)) return refused('decision dismiss', { dismissed: false })
     const { sessionId, key } = decisionNoticeSchema.parse(args)
-    return { dismissed: dismissDecisionNotice(sessionId, key) }
+    return { dismissed: await dismissDecisionNotice(sessionId, key) }
   })
 
   onDecisionInboxChanged((sessionId) => {
