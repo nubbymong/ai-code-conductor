@@ -19,7 +19,11 @@
 // once its run is gone, after the close's push; the front page reads on every
 // mount, and a push for a session with no tab here reads once more
 // CLOSED_REREAD_MS later. Mutants: the late read dropped; the mount read gated
-// on a first read again.
+// on a first read again. Lane L12a: a front page already open reads again at
+// about 2 s, 5 s and 15 s after the push, and stops once it lists the
+// decision or the session's own read lists no ENDED one. Mutants: one late
+// read only; no stop on the own read; no stop once listed; a failed own read
+// taken as none left; a later push that does not set the times.
 // Resume from the canvas button's queue popover (fix round 1, review MAJOR 4)
 // warns the same way, read at click time.
 // Mutants this must catch: Send again missing for an ENDED decision; Dismiss
@@ -208,6 +212,9 @@ describe('the notice on the Agent Canvas front page', () => {
 
 describe("a closed tab's decision on the front page", () => {
   const closed = { ...ended, sessionId: 'closed-session' }
+  /** The closed session's own read (canvas:decisionNotices) lists its ENDED
+   *  decision, as main's record does until the decision is dismissed. */
+  const ownReadListsEnded = () => noticesMock.mockImplementation(async (a: { sessionId: string }) => (a.sessionId === 'closed-session' ? [ended] : []))
 
   it("its line and why, Copy, then Dismiss by the closed tab's session id; never Send again", async () => {
     closedMock.mockResolvedValue([closed])
@@ -241,6 +248,9 @@ describe("a closed tab's decision on the front page", () => {
   it('a push while the closed session still runs in main: the read at the push lists nothing, the read CLOSED_REREAD_MS later lists it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
+      // Lane L12a: the closed session's own read lists its ENDED decision, as
+      // main's record does (it lists ENDED ones too), so it is waited for.
+      ownReadListsEnded()
       closedMock.mockResolvedValue([])
       await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
       const atMount = closedMock.mock.calls.length
@@ -259,6 +269,110 @@ describe("a closed tab's decision on the front page", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // Lane L12a (L7's fix round 2 left this): a held tab's exit, over the
+  // helper connection, can mark the session gone in main more than 2 s after
+  // the close's push. The front page already open reads again at about 2 s,
+  // 5 s and 15 s after the push, and stops once it lists the decision or the
+  // session's own read lists no ENDED decision of it.
+  describe('a front page already open when the run ends more than 2 s after the push', () => {
+    /** The push of the close, with the front page open and read once. */
+    async function openThenPush(): Promise<number> {
+      await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+      const atMount = closedMock.mock.calls.length
+      expect(atMount, 'the front page read once').toBeGreaterThan(0)
+      await act(async () => { pushed!({ sessionId: 'closed-session' }) })
+      await settle()
+      expect(closedMock, 'the read at the push').toHaveBeenCalledTimes(atMount + 1)
+      return atMount
+    }
+    async function wait(ms: number): Promise<void> {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await settle()
+    }
+
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('still running at the push and at 2 s, gone by 5 s: the open front page lists it without a remount, and reads no more once it does', async () => {
+      ownReadListsEnded()
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(2_000)
+      expect(closedMock, 'the read at 2 s').toHaveBeenCalledTimes(atMount + 2)
+      expect(testid('canvas-closed-decision-notice')).toBeNull()
+      // The run's exit has now marked the session gone in main.
+      closedMock.mockResolvedValue([closed])
+      await wait(3_000)
+      expect(closedMock, 'the read at 5 s').toHaveBeenCalledTimes(atMount + 3)
+      expect(testid('canvas-closed-decision-notice-text')!.textContent).toContain(`A closed tab's agent did not get "${LINE}": its tab was closed before it got there.`)
+      // Listed: no read at 15 s.
+      await wait(60_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 3)
+    })
+
+    it('still running at 5 s, gone by 15 s: the read at 15 s lists it', async () => {
+      ownReadListsEnded()
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(5_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 3)
+      expect(testid('canvas-closed-decision-notice')).toBeNull()
+      closedMock.mockResolvedValue([closed])
+      await wait(10_000)
+      expect(closedMock, 'the read at 15 s').toHaveBeenCalledTimes(atMount + 4)
+      expect(testid('canvas-closed-decision-notice')).not.toBeNull()
+    })
+
+    it('never listed: the reads at 2 s, 5 s and 15 s, then none', async () => {
+      ownReadListsEnded()
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(15_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 4)
+      await wait(120_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 4)
+      expect(testid('canvas-closed-decision-notice')).toBeNull()
+    })
+
+    it("a push whose session's own read lists no ENDED decision (its last one dismissed, say): the read at the push and none after", async () => {
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(15_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 1)
+    })
+
+    it("a session's own read that failed says nothing: the reads go on", async () => {
+      noticesMock.mockImplementation(async (a: { sessionId: string }) => {
+        if (a.sessionId === 'closed-session') throw new Error('no answer')
+        return []
+      })
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(15_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 4)
+    })
+
+    it('two closes in a row: the later push sets the times, and each session is waited for until it is listed', async () => {
+      noticesMock.mockImplementation(async (a: { sessionId: string }) => (a.sessionId === 'closed-session' || a.sessionId === 'closed-two' ? [ended] : []))
+      closedMock.mockResolvedValue([])
+      const atMount = await openThenPush()
+      await wait(1_000)
+      await act(async () => { pushed!({ sessionId: 'closed-two' }) })
+      await settle()
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 2)
+      // The first session is gone and listed; the second still runs.
+      closedMock.mockResolvedValue([closed])
+      await wait(1_500)
+      expect(closedMock, 'no read 2 s after the first push').toHaveBeenCalledTimes(atMount + 2)
+      await wait(500)
+      expect(closedMock, '2 s after the later push').toHaveBeenCalledTimes(atMount + 3)
+      expect(testid('canvas-closed-decision-notice')).not.toBeNull()
+      // The second is still waited for: the reads at 5 s and 15 s after the later push.
+      await wait(13_000)
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 5)
+    })
   })
 
   it('a front page that read once reads again on its next mount: the closed session running at the first read, gone at the second, is listed', async () => {

@@ -96,9 +96,13 @@ const remoteSignals: RemoteSignalDeps = {
  *  runs five more execs; a Check may upload too. */
 export const REMOTE_STATE_TIMEOUT_MS = 10_000
 export const REMOTE_ACTION_TIMEOUT_MS = 300_000
-/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, its
- *  sign-out of each of this computer's account folders there, and its
- *  removal, so the answer never says "no answer" while Remove still runs. */
+/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, one
+ *  sign-out exec (REMOVE_SIGN_OUT_EXEC_MS) and its removal. Since 2.1.3-beta.25
+ *  (phase 4) its sign-outs are one such exec per provider (signOutForRemove),
+ *  so a Remove that is slow at more than one provider's can outlive this wait:
+ *  the answer says "no answer" while Remove still runs, and the machine list
+ *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
+ *  which takes what the app keeps of the machine with it; lane L12a). */
 export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000
 /** A sign-out waits for its list of kept sessions, its read before, its one
  *  or two sign-outs (the machine's own sign-in and a folder left there) and
@@ -206,7 +210,14 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     machines = new RemoteMachines({
       runner, store: fileStore(recordsFile), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
-      signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText, forgotten: forgetHostAccounts,
+      signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
+      // A machine off the list goes with what the app keeps of it: its
+      // accounts' last read, and (2.1.3-beta.31, planning #534) the app's
+      // record of the sessions it ran there, so a session left running there
+      // stops counting its account as In use. The list calls this as it
+      // forgets the machine, on Remove and on Remove anyway, so a Remove that
+      // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did) },
       // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,
@@ -419,12 +430,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     // 2.1.3-beta.20 section 3.1.8: `forget`, only as `true`; anything else is Remove as before.
     const forget = !!opts && typeof opts === 'object' && (opts as Record<string, unknown>).forget === true
-    const removed = await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER))
-    // 2.1.3-beta.31, lane L1 (planning #534): the machine is off the list, so
-    // the record of its sessions goes too, and a session left running there
-    // stops counting its account as In use. Both paths (Remove, and Remove
-    // anyway); a Remove that failed forgot nothing.
-    if (removed.ok) forgetMachineSessions(did)
-    return removed
+    // The record of the machine's sessions goes in the list's `forgotten`
+    // hook (where the list is made), as the machine leaves the list; not
+    // here, where an answer past the wait says "no answer" while the Remove
+    // still runs (2.1.3-beta.31, lane L12a).
+    return answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER))
   })
 }

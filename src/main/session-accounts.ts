@@ -28,13 +28,14 @@
  *    neither does any listing before this run's first save (which tabs are
  *    open is not known yet);
  *  - when its tab names no account any more (it became terminal only, say);
- *  - when its machine is removed from the app: the machine Remove door
- *    (ipc/remote-machines-handlers.ts) calls forgetMachineSessions after a
- *    Remove that succeeded, and after Remove anyway, so the machine's entries
- *    leave the record at that moment and a session left running there stops
- *    counting its account (the left-running list is read against the record
- *    and never asks whether the machine is still listed). A Remove that failed
- *    forgets nothing;
+ *  - when its machine is removed from the app: the machine list's
+ *    `forgotten` hook (wired in ipc/remote-machines-handlers.ts) calls
+ *    forgetMachineSessions as the machine leaves the list, on Remove and on
+ *    Remove anyway, also when the Remove ends after the door's answer said it
+ *    did not answer in time. So the machine's entries leave the record at
+ *    that moment and a session left running there stops counting its account
+ *    (the left-running list is read against the record and never asks whether
+ *    the machine is still listed). A Remove that failed forgets nothing;
  *  - past ENTRIES_MAX, the closed one seen longest ago first.
  *
  * Electron-free (it is imported by remote-helper/kept.ts, which the
@@ -330,9 +331,9 @@ export function noteThisComputerListing(status: { helper?: { state?: unknown }; 
   }
 }
 
-/** Machine `did` was removed from the app (the Remove door calls this, for
- *  Remove and for Remove anyway): its entries go with it, but for a tab still
- *  open (its next save notes it again). Never throws. */
+/** Machine `did` was removed from the app (the machine list's `forgotten`
+ *  hook calls this, for Remove and for Remove anyway): its entries go with
+ *  it, but for a tab still open (its next save notes it again). Never throws. */
 export function forgetMachineSessions(did: string): void {
   try {
     if (!deps || typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return

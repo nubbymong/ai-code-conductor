@@ -22,6 +22,7 @@ pub mod hello;
 pub mod holder;
 pub mod hook;
 pub mod hostclip;
+pub mod inbox;
 pub mod json;
 pub mod paste;
 pub mod pids;

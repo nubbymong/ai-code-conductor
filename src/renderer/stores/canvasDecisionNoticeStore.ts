@@ -29,6 +29,13 @@ import {
  * the helper connection, for a held tab) marks it gone after. So the front
  * page reads on every mount, not only its first, and a push for a session
  * with no tab here reads once more CLOSED_REREAD_MS later.
+ *
+ * Lane L12a: a held tab's exit can mark it gone more than 2 s after the push,
+ * and a front page already open then would list the decision only at its next
+ * mount. So the front pages read again at each of CLOSED_REREAD_AT_MS after
+ * the push, until a front page lists a decision of that session, or the
+ * session's own read lists no ENDED decision of it (nothing of it is left for
+ * a front page), or the last of them.
  */
 
 interface DecisionNoticeState {
@@ -45,6 +52,14 @@ interface DecisionNoticeState {
 /** The latest read per session wins: an older answer arriving late is dropped. */
 const epochs = new Map<string, number>()
 const closedEpochs = new Map<string, number>()
+
+/** Lane L12a: the sessions with no tab here that a push named and the front
+ *  pages still read again for, each in one of two states. 'waiting': the push
+ *  named it and nothing says yet that no decision of it is left. 'none-left':
+ *  the session's own read since that push answered with no ENDED decision of
+ *  it. A read that failed says nothing, so it leaves the session 'waiting'. */
+type ClosedWait = 'waiting' | 'none-left'
+const closedWaiting = new Map<string, ClosedWait>()
 
 export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) => ({
   bySessionId: {},
@@ -76,13 +91,16 @@ export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) =>
     const epoch = (epochs.get(sessionId) ?? 0) + 1
     epochs.set(sessionId, epoch)
     let list: CanvasDecisionNotice[]
+    let answered = true
     try {
       list = parseDecisionNotices(await read({ sessionId }))
     } catch {
       // An unread record shows nothing rather than inventing a notice.
       list = []
+      answered = false
     }
     if (epochs.get(sessionId) !== epoch) return
+    if (answered && closedWaiting.has(sessionId)) closedWaiting.set(sessionId, list.some((n) => n.ended) ? 'waiting' : 'none-left')
     set((s) => {
       const bySessionId = { ...s.bySessionId }
       if (list.length > 0) bySessionId[sessionId] = list
@@ -94,16 +112,43 @@ export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) =>
 
 let listening = false
 
-/** How long after a push for a session with no tab here the closed-tab lists
- *  read once more: the push of a close comes before the run's exit marks the
- *  session gone in main, so the read at the push can still see it running. */
-export const CLOSED_REREAD_MS = 2_000
+/** When, after a push for a session with no tab here, the closed-tab lists
+ *  read again (each from the push): the push of a close comes before the
+ *  run's exit marks the session gone in main, so the read at the push can
+ *  still see it running, and a held tab's exit (over the helper connection)
+ *  can take longer than the first wait (lane L12a). */
+export const CLOSED_REREAD_AT_MS: readonly number[] = [2_000, 5_000, 15_000]
+/** The first of them. */
+export const CLOSED_REREAD_MS = CLOSED_REREAD_AT_MS[0]
 let closedReread: ReturnType<typeof setTimeout> | null = null
 
 /** Every front page that has read the closed tabs' list, read again. */
 function rereadClosedLists(): void {
   const store = useCanvasDecisionNoticeStore.getState()
   for (const asker of Object.keys(store.closedLoaded)) void store.refreshClosed(asker)
+}
+
+/** A waited-for session is waited for no more: a front page lists a
+ *  decision of it (main reads it gone), or its own read since the push
+ *  listed no ENDED decision of it (its last one dismissed, say). */
+function closedSettled(sessionId: string): boolean {
+  if (closedWaiting.get(sessionId) === 'none-left') return true
+  const lists = Object.values(useCanvasDecisionNoticeStore.getState().closedByAsker)
+  return lists.some((list) => list.some((n) => n.sessionId === sessionId))
+}
+
+/** The read at CLOSED_REREAD_AT_MS[step] after the push, unless every
+ *  waited-for session is settled by then; after the last, none is waited for. */
+function scheduleClosedReread(step: number): void {
+  if (step >= CLOSED_REREAD_AT_MS.length) { closedWaiting.clear(); return }
+  const at = CLOSED_REREAD_AT_MS[step]
+  closedReread = setTimeout(() => {
+    closedReread = null
+    for (const id of [...closedWaiting.keys()]) if (closedSettled(id)) closedWaiting.delete(id)
+    if (closedWaiting.size === 0) return
+    rereadClosedLists()
+    scheduleClosedReread(step + 1)
+  }, at - (step > 0 ? CLOSED_REREAD_AT_MS[step - 1] : 0))
 }
 
 /** Read a session again on main's push. Once for the renderer's life; idempotent. */
@@ -115,15 +160,19 @@ export function setupCanvasDecisionNoticeListener(): void {
   subscribe((e) => {
     const sessionId = (e as { sessionId?: unknown } | null)?.sessionId
     if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 128) {
-      void useCanvasDecisionNoticeStore.getState().refresh(sessionId)
       // A session with no tab here (one just closed, or a closed tab's
-      // decision dismissed): the front pages that list closed tabs read now,
-      // and once more after the run's exit has had time to mark it gone (the
-      // latest such push sets when).
-      if (!useSessionStore.getState().sessions.some((x) => x.id === sessionId)) {
+      // decision dismissed): waited for from this push, so its own read
+      // below says whether anything of it is left for a front page.
+      const noTab = !useSessionStore.getState().sessions.some((x) => x.id === sessionId)
+      if (noTab) closedWaiting.set(sessionId, 'waiting')
+      void useCanvasDecisionNoticeStore.getState().refresh(sessionId)
+      // The front pages that list closed tabs read now, and again at each of
+      // CLOSED_REREAD_AT_MS while the run's exit may not yet have marked it
+      // gone (the latest such push sets when).
+      if (noTab) {
         rereadClosedLists()
         if (closedReread !== null) clearTimeout(closedReread)
-        closedReread = setTimeout(() => { closedReread = null; rereadClosedLists() }, CLOSED_REREAD_MS)
+        scheduleClosedReread(0)
       }
     }
   })
@@ -167,6 +216,7 @@ export function _resetCanvasDecisionNoticesForTest(): void {
   listening = false
   if (closedReread !== null) clearTimeout(closedReread)
   closedReread = null
+  closedWaiting.clear()
   epochs.clear()
   closedEpochs.clear()
   useCanvasDecisionNoticeStore.setState({ bySessionId: {}, loaded: {}, closedByAsker: {}, closedLoaded: {} })
