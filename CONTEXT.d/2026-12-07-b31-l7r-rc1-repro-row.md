@@ -149,6 +149,20 @@ Every finding of the independent review, fixed in new commits:
   row are checked in CI only. A Node model of the key reading (the Esc arm, the held-Esc timer,
   Ctrl+C, Enter, a busy turn) gave the red and the green of the two new tests before the build.
 
+**Result after the second fix round** (run 47916351139 on 957c91e61, attempt 1, dispatched with
+`helper` and `remote_helper_e2e` as run 47907958036 was; every job it started green): the fifteen
+tests of `fake_cli_claude.rs` passed on the five Helper legs (windows-2025, windows-11-arm,
+macos-latest, ubuntu-latest, ubuntu-24.04-arm), the two new ones among them. RC1 was not
+reproduced on linux-x64, macos-arm64 or windows-x64: the eight restarts took 10.2 s, 13.3 s and
+11.6 s in all, no restart started more than one run of the fake CLI (`restartsStartingManyRuns`
+absent), the holder's size and the tab's were equal after every restart (`sizeMismatches` 0; 207x42
+on linux-x64, 125x24 on the other two), the decision during the turn was filed 262, 269 and 264 ms
+into the 15 s turn (`filedInTurn` true), both decisions reached the fake CLI (the idle one typed at
+its prompt, the one in the turn through a Stop hook's block) and the picture's placeholder was
+seen. The only why-not-ready word logged was `busy`, once on linux-x64 and on windows-x64 (the
+decision filed during the turn), none on macos-arm64; no marker was still held. The list of what
+the row does not exercise stands, and RC1's trigger is still unnamed.
+
 ### ADR-009 note for #320
 
 Not security-sensitive: no IPC, preload, MCP, PTY argv, credential or updater code is touched,
