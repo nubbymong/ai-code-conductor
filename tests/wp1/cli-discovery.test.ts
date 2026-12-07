@@ -2012,6 +2012,23 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(0, now, new Map(), w)).toEqual([])
   })
 
+  // L17 (beta.31; CI run 47758152053, fake-cli.test.ts:441): Windows gives a
+  // freed pid to a new process within seconds, so by the leftovers read --
+  // two seconds after the root exited -- the root's pid may be another
+  // process's. That voided every proof, the records' own included, and a
+  // helper the reads had recorded was left running.
+  it("L17: the root's pid another process's by the leftovers read: what the records prove is still ended; that process and its child never", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const now: CodexProcessEntry[] = [
+      { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 32_000) },  // the root's pid, another process's now
+      { pid: 2040, ppid: 1000, name: 'conhost.exe', created: at(T0 + 32_010) },     // that process's child
+      { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) },          // the recorded helper, still running
+      { pid: 1013, ppid: 1012, name: 'conhost.exe', created: at(T0 + 1_510) },      // its child
+      { pid: 7777, ppid: 4, name: 'Code.exe', created: at(T0 - 3_600_000) },
+    ]
+    expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 30_000 })).toEqual([1013, 1012])
+  })
+
   it('the records: the root only when its row is its own; below it by start time; a pid another process holds now never', () => {
     // A root row started after the read began is a later holder of its pid.
     expect(records([{ pid: 1000, ppid: 1, name: 'x.exe', created: at(T0 + 5_000) }], T0 + 1_000).size).toBe(0)
@@ -2239,6 +2256,46 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       const r = await p
       expect(r).toMatchObject({ ok: false, code: 'failed' })
       expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
+    } finally { vi.useRealTimers() }
+  })
+
+  // L17 (beta.31): the CI failure through the reviewer and the runner, on the
+  // npm shim route (cmd.exe, node, a helper node started detached): the reads
+  // taken while codex ran record its helper; by the leftovers read another
+  // process holds the root's pid, and has a child of its own.
+  it("L17: codex failing at once, its root's pid another process's by the leftovers read: the helper the reads recorded is ended, nothing else", async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const t = Date.now()
+      const calls: Array<readonly string[]> = []
+      const taskkill = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+      const ran: CodexProcessEntry[] = [
+        { pid: 12, ppid: 1, name: 'cmd.exe', created: FT2 + t - 5 },
+        { pid: 13, ppid: 12, name: 'node.exe', created: FT2 + t - 4 },
+        { pid: 15, ppid: 13, name: 'node.exe', created: FT2 + t - 3 },
+      ]
+      let table = ran
+      const root = Object.assign(new FakeChild(true), { pid: 12, exitCode: null as number | null, signalCode: null as string | null, kill: vi.fn() })
+      const deps: CodexRunDeps = { platform: 'win32', spawn: (() => root) as never, killTree: makeCodexKillTree('win32', taskkill, 'C:\\Windows', async () => table, null, undefined, () => {}) }
+      const p = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run({
+        executable: 'C:\\npm\\codex.cmd', cwd: 'D:\\p', prompt: 'x', timeoutMs: 180_000, env: { SystemRoot: 'C:\\Windows' }, purpose: 'analysis',
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      root.stdout.emit('data', JSON.stringify({ type: 'turn.failed', error: { message: 'unexpected status 400 Bad Request' } }) + '\n')
+      await vi.advanceTimersByTimeAsync(0)
+      table = [
+        { pid: 12, ppid: 600, name: 'powershell.exe', created: FT2 + t + 1_000 },
+        { pid: 40, ppid: 12, name: 'conhost.exe', created: FT2 + t + 1_010 },
+        ran[2],
+      ]
+      root.exitCode = 1
+      root.emit('exit', 1)
+      await vi.advanceTimersByTimeAsync(CODEX_EXEC_EXIT_SETTLE_MS + 10)
+      const r = await p
+      expect(r).toMatchObject({ ok: false, code: 'failed' })
+      expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
+      expect(calls).toEqual([['/F', '/PID', '15']])
     } finally { vi.useRealTimers() }
   })
 })
