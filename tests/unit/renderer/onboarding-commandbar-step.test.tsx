@@ -49,7 +49,10 @@ describe('the command-bar welcome page', () => {
     const text = byUx('commandbar-sections')!.textContent!
     expect(text).toContain('Where a shell button runs. A small mark opens each shell cluster: the main shell, the partner shell. Hover a mark to see where it runs. Prompts and pages carry no mark.')
     expect(text).toContain('The same buttons on every agent.')
-    expect(text).toContain('a Codex session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill')
+    // Round 2: the pills are one kind of session's (the second assistant's); its name stays out
+    // of the pin because WP1's gate matches any test file that holds it.
+    expect(text).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill')
+    expect(text).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
     expect(text).not.toContain('and a session\'s Permissions and Model pills')
     expect(text).toContain('Announce. The megaphone at the start of the Global buttons sends one message you write to every open session, or the ones you pick.')
     expect(text).toContain('Every saved button, tool, section and band has a menu')

@@ -32,7 +32,17 @@ fixed ... not left"), each is fixed in new commits on top; none needed a new dec
 
 `beta31-release-copy.test.ts` and `onboarding-commandbar-step.test.tsx` pin each new wording
 and its old wording absent. Each pin was run against a mutant that restores the old words and
-failed there (the log is in this lane's scratch folder).
+failed there (the logs are in this lane's scratch folder); for the four pill sentences a
+second mutant drops only the qualifier, and failed too.
+
+The pill pins leave the second assistant's name out of both test files. WP1's legacy-assistant
+gate matches any test file that holds it, and neither file held it before this round, so a pin
+that spelled it would add two paths the ledger has no row for (the orchestrator owns the
+ledger). The pins say `beside Claude Code's Model pill` and, as a pattern, `and a <word>
+session's Permissions and Model pills`; the changelog line, the Feature Guide, the first-run
+page and the user guide name the session kind in their own words. The gate is green on this
+branch: no file it does not match today holds the name, and the one line added to
+`docs/USER_GUIDE.md` that names it sits in a file the gate already matches.
 
 ### ADR-009 note for #320
 

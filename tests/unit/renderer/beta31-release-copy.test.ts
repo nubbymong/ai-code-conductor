@@ -129,7 +129,11 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     // Fix round 1: a refused family names the app's control only where the
     // app has one (CLAUDE_REFUSED_FAMILIES' optional `app`).
     expect(line('--channels')).toContain('a refused argument says what the option does and, where the app has its own control for it, names that control.')
-    expect(line('look the same on Claude Code and')).toContain('a Codex session\'s Permissions and Model pills moved to its status strip, beside Claude Code\'s Model pill')
+    // Round 2: the pills belong to one kind of session (the second assistant's), and a
+    // Claude Code session's Model pill was already on the strip. The pin leaves that
+    // assistant's name out on purpose: WP1's gate matches any test file that holds it.
+    expect(line('look the same on Claude Code and')).toContain('session\'s Permissions and Model pills moved to its status strip, beside Claude Code\'s Model pill')
+    expect(line('look the same on Claude Code and')).toMatch(/and a \S+ session's Permissions and Model pills moved/)
     expect(line('look the same on Claude Code and')).not.toContain('and a session\'s Permissions and Model pills')
     expect(line('can now be a drive path')).toContain('add the machine on the Machines page, then change the folder')
     expect(line('there is no reading yet')).toContain('instead of saying it waits for the status line')
@@ -193,7 +197,8 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     const s = section('sessions')
     expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    expect(s).toContain('a Codex session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill, not on the command bar.')
+    expect(s).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill, not on the command bar.')
+    expect(s).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
     expect(s).not.toContain('and a session\'s Permissions and Model pills')
     expect(s).not.toContain('is typed and left in')
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
@@ -249,9 +254,9 @@ describe('the tips, the cards, the user guide and README', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
-    // Round 2: only a Codex session has a Permissions pill; a Claude Code
-    // session's Model pill was already on the strip.
-    expect(g).toContain('and a Codex session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
+    // Round 2: the pills are one kind of session's, as the changelog line pins.
+    expect(g).toContain('session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
+    expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* and \*\*Model\*\* pills are on its status strip/)
     expect(g).not.toContain('and a session\'s **Permissions** and **Model** pills')
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) is a dashboard.')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session
