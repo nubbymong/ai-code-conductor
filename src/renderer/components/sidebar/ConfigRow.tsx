@@ -135,7 +135,7 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
 
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 focus-ring`}
+      className="relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 focus-ring"
       style={selected ? { background: 'color-mix(in srgb, var(--brand) 8%, transparent)' } : undefined}
       onContextMenu={onContextMenu}
       // planning #542: the row itself takes the focus, so Alt+Up and Alt+Down
