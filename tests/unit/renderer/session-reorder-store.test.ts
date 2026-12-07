@@ -8,6 +8,8 @@
 // moment of the call. A new session is appended (addSession), so it lands at
 // the bottom of its list.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createElement, act } from 'react'
+import { createRoot } from 'react-dom/client'
 import type { SessionState as SavedState, SavedSession } from '../../../src/shared/types'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
 
@@ -20,7 +22,10 @@ const save = vi.fn(async (_state: SavedState) => true)
   pty: { tabsRestored: () => {}, tabsComingBack: () => {} },
 }
 
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSessionAutosave } = await import('../../../src/renderer/hooks/useSessionAutosave')
 const { buildSessionState, restoreSavedSessions } = await import('../../../src/renderer/session-persistence')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -89,5 +94,33 @@ describe('the order survives a save and a restore', () => {
     })
     expect(ok).toBe(true)
     expect(ids()).toEqual(expected)
+  })
+})
+
+describe('a reorder is saved on its own', () => {
+  // The autosave compares the session ids IN ORDER (sessionsKey, and again
+  // accountsKey), so a reorder (same ids, new order, no add and no remove)
+  // writes the file by itself. If both keys were ever sorted or compared as a
+  // set, a reorder would wait for the next add, remove or quit, and a crash in
+  // between would lose the order.
+  it('a reorder with no add or remove makes the autosave write the new order', () => {
+    vi.useFakeTimers()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const Host = () => { useSessionAutosave(); return null }
+    act(() => { root.render(createElement(Host)) })
+    try {
+      expect(useSessionStore.getState().reorderSessions(home, 'h3', 'h1', 'before')).toBe(true)
+      // The file may go out at once or after the debounce; either way it is
+      // written, once, and holds the new order.
+      vi.advanceTimersByTime(1000)
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save.mock.calls.at(-1)![0].sessions.map((s: SavedSession) => s.id)).toEqual(['h3', 'ask', 'w1', 'h1', 'h2'])
+    } finally {
+      act(() => { root.unmount() })
+      container.remove()
+      vi.useRealTimers()
+    }
   })
 })
