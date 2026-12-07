@@ -134,9 +134,11 @@ export interface SessionInputPorts {
 /** aicc_planning #544 part 2 (L16.4): a run screen that can say whether its
  *  CLI's prompt is up to take typed text, and if not the answer that says
  *  why (null when up; the Claude Code package's, from 2.1.3-beta.31). Not yet
- *  a member of SessionRunScreen (providers/types.ts): read where a run screen
- *  has it, by its shape, never by a provider's name. */
-type PromptRefusalReader = { promptRefusal?: (sessionId: string, typing: RunScreenTyping) => Promise<PromptButtonResult | null> }
+ *  a member of SessionRunScreen (providers/types.ts, a file no beta.31 lane
+ *  that reaches it owns): read where a run screen has it, by its shape, never
+ *  by a provider's name. Declared once, here, where it is read; the Claude
+ *  Code package's run screen gives it (providers/claude/run-screen.ts). */
+export type PromptRefusalReader = { promptRefusal?: (sessionId: string, typing: RunScreenTyping) => Promise<PromptButtonResult | null> }
 
 let ports: SessionInputPorts | null = null
 

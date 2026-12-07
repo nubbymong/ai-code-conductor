@@ -21,6 +21,7 @@ import { logInfo } from '../../debug-logger'
 import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
+import type { PromptRefusalReader } from '../../session-input'
 import { randomId } from '../../../shared/id'
 import { readsHookReplyBy } from '../../canvas/decision-inbox'
 
@@ -420,13 +421,11 @@ async function claudeClipboard(sessionId: string, key: string, sentence: string 
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-/** aicc_planning #544 part 2 (L16.4): a run screen that says whether its
- *  CLI's prompt is up to take typed text, and if not why; session-input
- *  reads the same shape (its PromptRefusalReader). */
-type PromptRefusalReader = { promptRefusal: (sessionId: string, typing: RunScreenTyping) => Promise<PromptButtonResult | null> }
-
-/** The Claude Code package's run screen (SessionProvider.runScreen). */
-export const CLAUDE_RUN_SCREEN: SessionRunScreen & PromptRefusalReader = {
+/** The Claude Code package's run screen (SessionProvider.runScreen), with
+ *  aicc_planning #544 part 2's (L16.4) reading of whether its prompt is up
+ *  to take typed text: the shape session-input reads (PromptRefusalReader,
+ *  declared there once), given here. */
+export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader> = {
   open: () => {},
   feed: () => {},
   resize: () => {},
