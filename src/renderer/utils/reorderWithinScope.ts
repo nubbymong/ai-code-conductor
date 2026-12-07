@@ -128,3 +128,26 @@ export function scopeIndex(lists: Iterable<readonly [key: string, ids: Iterable<
 export function dropPlaceAt(clientY: number, rect: { top: number; height: number }): DropPlace {
   return clientY < rect.top + rect.height / 2 ? 'before' : 'after'
 }
+
+/** The drop line: the row the pointer is over, and the side of it the dragged
+ *  row would land on. */
+export interface DropMark { id: string; place: DropPlace }
+
+/**
+ * The drop line after a dragover of row `id`: `place` is where a drop there
+ * would land, or null when no drop is offered there, which clears the line
+ * (the row under the pointer takes no drop, so no line is true anywhere). The
+ * same mark comes back unchanged, so a dragover that fires many times a second
+ * redraws nothing.
+ */
+export function nextDropMark(prev: DropMark | null, id: string, place: DropPlace | null): DropMark | null {
+  if (!place) return null
+  return prev?.id === id && prev.place === place ? prev : { id, place }
+}
+
+/** The drop line after the pointer leaves row `id`: cleared only when it is on
+ *  that row, so a late leave of the last row cannot clear the line already on
+ *  the next one. */
+export function leaveDropMark(prev: DropMark | null, id: string): DropMark | null {
+  return prev?.id === id ? null : prev
+}

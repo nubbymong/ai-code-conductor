@@ -5,7 +5,7 @@ import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
 import { commandSecretKey } from '../../shared/command-secret'
-import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, type DropPlace } from '../utils/reorderWithinScope'
+import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useCloudAgentStore } from '../stores/cloudAgentStore'
@@ -97,6 +97,13 @@ interface Props {
  *  scanner sees them. */
 const PANEL_TAB_ICON_CLASS = 'shrink-0 @max-[13.75rem]/panel-tabs:hidden'
 const PANEL_TAB_CLASS = 'flex-1 min-w-0 h-8 px-1 @max-[13.75rem]/panel-tabs:px-0.5 rounded-lg flex items-center justify-center gap-1.5 @max-[13.75rem]/panel-tabs:gap-1 text-xs font-semibold transition-colors focus-ring'
+
+/** planning #542: a dragleave into one of the row's own children is not a
+ *  leave of the row (the pointer is still over it). */
+function dragStaysInside(e: React.DragEvent): boolean {
+  const to = e.relatedTarget
+  return to instanceof Node && e.currentTarget.contains(to)
+}
 
 export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
   const launchConfig = useLaunchConfig()
@@ -310,10 +317,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // planning #542: the config row being dragged, and the list (scope key) it
   // was picked up from. A drop counts only inside that same list.
   const [configDrag, setConfigDrag] = useState<{ id: string; scope: string } | null>(null)
-  const [dragOverConfigId, setDragOverConfigId] = useState<string | null>(null)
+  // planning #542: the drop line, on the row the pointer is over (see DropMark).
+  const [configDropMark, setConfigDropMark] = useState<DropMark | null>(null)
   // planning #542: the session card being dragged, and the list (scope key) it
   // was picked up from. A drop counts only inside that same list.
   const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
+  const [sessionDropMark, setSessionDropMark] = useState<DropMark | null>(null)
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set())
   const [focusedSessionIndex, setFocusedSessionIndex] = useState(-1)
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -921,16 +930,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     const scope = configScopes.keyOf.get(configId)
     if (!scope) { e.preventDefault(); return }
     setConfigDrag({ id: configId, scope })
+    setConfigDropMark(null)
     e.dataTransfer.effectAllowed = 'move'
   }
   const handleConfigDragOver = (e: React.DragEvent, configId: string) => {
-    if (!configDropAt(e, configId)) {
-      if (dragOverConfigId === configId) setDragOverConfigId(null)
-      return
-    }
+    const place = configDropAt(e, configId)
+    setConfigDropMark((prev) => nextDropMark(prev, configId, place))
+    if (!place) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
-    setDragOverConfigId(configId)
+  }
+  const handleConfigDragLeave = (e: React.DragEvent, configId: string) => {
+    if (dragStaysInside(e)) return
+    setConfigDropMark((prev) => leaveDropMark(prev, configId))
   }
   const handleConfigDrop = (e: React.DragEvent, targetConfigId: string) => {
     e.preventDefault()
@@ -942,11 +954,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       : null
     if (reordered) reorderConfigs(reordered)
     setConfigDrag(null)
-    setDragOverConfigId(null)
+    setConfigDropMark(null)
   }
   const handleConfigDragEnd = () => {
     setConfigDrag(null)
-    setDragOverConfigId(null)
+    setConfigDropMark(null)
   }
   /** Alt+Up / Alt+Down on a focused config row: one place up or down inside
    *  its own list, by the drag's rule. Nothing moves at either end. The row
@@ -988,9 +1000,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         draggable={scoped}
         onDragStart={scoped ? (e) => handleConfigDragStart(e, config.id) : undefined}
         onDragOver={scoped ? (e) => handleConfigDragOver(e, config.id) : undefined}
+        onDragLeave={scoped ? (e) => handleConfigDragLeave(e, config.id) : undefined}
         onDrop={scoped ? (e) => handleConfigDrop(e, config.id) : undefined}
         onDragEnd={handleConfigDragEnd}
-        isDragOver={dragOverConfigId === config.id}
+        dropLine={configDropMark?.id === config.id ? configDropMark.place : undefined}
         onMove={scoped ? (step) => moveConfig(config.id, step) : undefined}
         selectMode={selectMode}
         selected={selectedConfigIds.has(config.id)}
@@ -1060,12 +1073,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     const scope = sessionScopes.keyOf.get(sessionId)
     if (!scope) { e.preventDefault(); return }
     setSessionDrag({ id: sessionId, scope })
+    setSessionDropMark(null)
     e.dataTransfer.effectAllowed = 'move'
   }
   const handleSessionDragOver = (e: React.DragEvent, targetId: string) => {
-    if (!sessionDropAt(e, targetId)) return
+    const place = sessionDropAt(e, targetId)
+    setSessionDropMark((prev) => nextDropMark(prev, targetId, place))
+    if (!place) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
+  }
+  const handleSessionDragLeave = (e: React.DragEvent, targetId: string) => {
+    if (dragStaysInside(e)) return
+    setSessionDropMark((prev) => leaveDropMark(prev, targetId))
   }
   const handleSessionDrop = (e: React.DragEvent, targetId: string) => {
     e.preventDefault()
@@ -1074,8 +1094,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // copy, and only the slots this list's sessions hold.
     if (sessionDrag && place) useSessionStore.getState().reorderSessions(sessionScopes.idsOf.get(sessionDrag.scope), sessionDrag.id, targetId, place)
     setSessionDrag(null)
+    setSessionDropMark(null)
   }
-  const handleSessionDragEnd = () => setSessionDrag(null)
+  const handleSessionDragEnd = () => {
+    setSessionDrag(null)
+    setSessionDropMark(null)
+  }
 
   /** Alt+Up / Alt+Down (planning #542): move a card one place up or down
    *  inside its own list, by the drag's rule. Nothing moves at either end of
@@ -1115,8 +1139,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         draggable={sessionScopes.keyOf.has(session.id)}
         onDragStart={(e) => handleSessionDragStart(e, session.id)}
         onDragOver={(e) => handleSessionDragOver(e, session.id)}
+        onDragLeave={(e) => handleSessionDragLeave(e, session.id)}
         onDrop={(e) => handleSessionDrop(e, session.id)}
         onDragEnd={handleSessionDragEnd}
+        dropLine={sessionDropMark?.id === session.id ? sessionDropMark.place : undefined}
       />
     )
   }

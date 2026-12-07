@@ -15,6 +15,8 @@ import {
   moveWithinScope,
   scopeIndex,
   dropPlaceAt,
+  nextDropMark,
+  leaveDropMark,
   type DropPlace,
 } from '../../../src/renderer/utils/reorderWithinScope'
 
@@ -230,5 +232,32 @@ describe('reorderWithinScope: property', () => {
       expect(after.indexOf(id)).toBe(before.indexOf(id) + step)
     }
     expect(moved).toBeGreaterThan(300)
+  })
+})
+
+describe('nextDropMark (the drop line, planning #542)', () => {
+  it('puts the line on the row and side a drop would land on', () => {
+    expect(nextDropMark(null, 'a', 'before')).toEqual({ id: 'a', place: 'before' })
+    expect(nextDropMark({ id: 'a', place: 'before' }, 'a', 'after')).toEqual({ id: 'a', place: 'after' })
+    expect(nextDropMark({ id: 'a', place: 'before' }, 'b', 'after')).toEqual({ id: 'b', place: 'after' })
+  })
+
+  it('gives back the same mark when nothing changed, so a dragover redraws nothing', () => {
+    const mark = { id: 'a', place: 'after' as const }
+    expect(nextDropMark(mark, 'a', 'after')).toBe(mark)
+  })
+
+  it('a row under the pointer that takes no drop clears the line, wherever it was', () => {
+    const mark = { id: 'b', place: 'after' as const }
+    expect(nextDropMark(mark, 'b', null)).toBeNull()
+    expect(nextDropMark(mark, 'a', null)).toBeNull()
+    expect(nextDropMark(null, 'a', null)).toBeNull()
+  })
+
+  it('leaving a row clears the line only when it is on that row', () => {
+    const mark = { id: 'b', place: 'after' as const }
+    expect(leaveDropMark(mark, 'b')).toBeNull()
+    expect(leaveDropMark(mark, 'a')).toBe(mark)
+    expect(leaveDropMark(null, 'a')).toBeNull()
   })
 })

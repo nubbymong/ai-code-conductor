@@ -447,3 +447,116 @@ describe('Sidebar Alt+Up and Alt+Down: the Saved tab (planning #542)', () => {
     expect(stored()).toEqual(['c1', 'cw', 'c2', 'l1', 'c3', 'l2'])
   })
 })
+
+/** A dragleave from `el`, the pointer going to `to` (null: out of the page). */
+function leave(el: Element, to: Element | null): void {
+  const ev = new MouseEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: to })
+  Object.defineProperty(ev, 'dataTransfer', { value: { effectAllowed: '', dropEffect: '', setData() {}, getData() { return '' }, types: [] } })
+  act(() => { el.dispatchEvent(ev) })
+}
+
+describe('Sidebar drop line (planning #542, L9.5)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
+      sections: [],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
+    })
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+
+  const render = (tab: 'running' | 'saved') => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    if (tab === 'saved') act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+  }
+  const card = (id: string) => container.querySelector(`[data-testid="running-tab"] [data-session-id="${id}"]`)!
+  const crow = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-config-id="${id}"]`)!
+  /** Every drop line drawn, as "row id:place". */
+  const lines = (attr: 'data-session-id' | 'data-config-id') =>
+    Array.from(container.querySelectorAll('[data-testid="drop-line"]')).map((l) => `${l.closest(`[${attr}]`)!.getAttribute(attr)}:${l.getAttribute('data-place')}`)
+
+  it('Running: a line on the side of the card the drop would land on, and on one card only', () => {
+    render('running')
+    expect(lines('data-session-id')).toEqual([])
+    fire(card('s1'), 'dragstart')
+    fire(card('s2'), 'dragover', BOTTOM)
+    expect(lines('data-session-id')).toEqual(['s2:after'])
+    fire(card('s3'), 'dragover', TOP)
+    expect(lines('data-session-id')).toEqual(['s3:before'])
+    const line = container.querySelector('[data-testid="drop-line"]') as HTMLElement
+    expect(line.getAttribute('aria-hidden')).toBe('true')
+    expect(line.style.top).toBe('0px')
+  })
+
+  it('Running: no line where a drop would move nothing, nor on a card of another list', () => {
+    render('running')
+    fire(card('s1'), 'dragstart')
+    fire(card('s2'), 'dragover', BOTTOM)
+    expect(lines('data-session-id')).toEqual(['s2:after'])
+    // s1 is already just above s2: the top half of s2 is where it is.
+    fire(card('s2'), 'dragover', TOP)
+    expect(lines('data-session-id')).toEqual([])
+    fire(card('s1'), 'dragover', BOTTOM)
+    expect(lines('data-session-id')).toEqual([])
+    fire(card('w1'), 'dragover', TOP)
+    fire(card('l1'), 'dragover', BOTTOM)
+    expect(lines('data-session-id')).toEqual([])
+  })
+
+  it('Running: the line goes when the pointer leaves the card, stays while it moves over the card\'s own parts, and goes on drop and dragend', () => {
+    render('running')
+    fire(card('s1'), 'dragstart')
+    fire(card('s3'), 'dragover', BOTTOM)
+    leave(card('s3'), card('s3').firstElementChild)
+    expect(lines('data-session-id')).toEqual(['s3:after'])
+    // A late leave of a card the line is no longer on does not clear it.
+    fire(card('s2'), 'dragover', BOTTOM)
+    leave(card('s3'), card('s2'))
+    expect(lines('data-session-id')).toEqual(['s2:after'])
+    leave(card('s2'), null)
+    expect(lines('data-session-id')).toEqual([])
+    fire(card('s3'), 'dragover', BOTTOM)
+    fire(card('s3'), 'drop', BOTTOM)
+    expect(lines('data-session-id')).toEqual([])
+    // Home is now s2, s3, s1.
+    fire(card('s3'), 'dragstart')
+    fire(card('s2'), 'dragover', TOP)
+    expect(lines('data-session-id')).toEqual(['s2:before'])
+    fire(card('s3'), 'dragend')
+    expect(lines('data-session-id')).toEqual([])
+  })
+
+  it('Saved: the same line on config rows, and none outside the dragged row\'s list', () => {
+    render('saved')
+    fire(crow('c3'), 'dragstart')
+    fire(crow('c1'), 'dragover', TOP)
+    expect(lines('data-config-id')).toEqual(['c1:before'])
+    fire(crow('c1'), 'dragover', BOTTOM)
+    expect(lines('data-config-id')).toEqual(['c1:after'])
+    // The pointer reaches a row where the drop would move nothing (c3 is
+    // already just below c2): no line, the one on c1 included.
+    fire(crow('c2'), 'dragover', BOTTOM)
+    expect(lines('data-config-id')).toEqual([])
+    fire(crow('c1'), 'dragover', BOTTOM)
+    fire(crow('cw'), 'dragover', TOP)
+    fire(crow('cl'), 'dragover', TOP)
+    expect(lines('data-config-id')).toEqual([])
+    fire(crow('c1'), 'dragover', TOP)
+    leave(crow('c1'), null)
+    expect(lines('data-config-id')).toEqual([])
+    fire(crow('c1'), 'dragover', TOP)
+    fire(crow('c1'), 'drop', TOP)
+    expect(lines('data-config-id')).toEqual([])
+    expect(useConfigStore.getState().configs.map((c) => c.id)).toEqual(['c3', 'c1', 'c2', 'cw', 'cl'])
+  })
+
+  it('Saved: the old top-border mark is gone; the line is the only drop mark', () => {
+    render('saved')
+    fire(crow('c3'), 'dragstart')
+    fire(crow('c1'), 'dragover', TOP)
+    expect(container.querySelector('[data-testid="saved-tab"] .border-t-2')).toBeNull()
+  })
+})

@@ -46,7 +46,11 @@ interface ConfigRowProps {
   onDragOver?: (e: React.DragEvent) => void
   onDrop?: (e: React.DragEvent) => void
   onDragEnd?: () => void
-  isDragOver?: boolean
+  /** planning #542: the drop line, while a row of this list is dragged over
+   *  this one: above it ('before') or below it ('after'). Only a drop that
+   *  would move something draws it. */
+  dropLine?: 'before' | 'after'
+  onDragLeave?: (e: React.DragEvent) => void
   /** planning #542: Alt+Up (-1) / Alt+Down (+1) on the focused row moves it
    *  one place inside its own list. The row is focusable for it. */
   onMove?: (step: -1 | 1) => void
@@ -66,7 +70,7 @@ interface ConfigRowProps {
   onPromptHoverOut?: () => void
 }
 
-export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, isDragOver, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut }: ConfigRowProps) {
+export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut }: ConfigRowProps) {
   // Row anatomy (phase 6, signed-off replica): IDENTITY DOT far left, then the
   // type badge, then the name. The list is scanned by account colour first and
   // by type second, so the colour must be the leftmost thing on the row — it
@@ -131,7 +135,7 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
 
   return (
     <div
-      className={`relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 focus-ring ${isDragOver ? 'border-t-2 border-blue' : ''}`}
+      className={`relative flex items-center gap-1.5 rounded py-1 px-2 group transition-colors hover:bg-surface0/50 focus-ring`}
       style={selected ? { background: 'color-mix(in srgb, var(--brand) 8%, transparent)' } : undefined}
       onContextMenu={onContextMenu}
       // planning #542: the row itself takes the focus, so Alt+Up and Alt+Down
@@ -149,11 +153,23 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
       draggable={draggable}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       data-testid="config-row"
       data-config-id={config.id}
     >
+      {dropLine && (
+        // planning #542: where the dragged row would land. Drawn only for a drop
+        // that moves something, inside the dragged row's own list.
+        <span
+          aria-hidden="true"
+          data-testid="drop-line"
+          data-place={dropLine}
+          className="absolute left-0 right-0 h-0.5 rounded-full pointer-events-none"
+          style={{ [dropLine === 'before' ? 'top' : 'bottom']: 0, background: 'var(--accent)' }}
+        />
+      )}
       {/* Select mode: the tick box sits FAR LEFT, ahead of every identity mark.
           A running one-at-a-time config gets a muted LOCK in its place instead
           — there is nothing to tick, and the popover says why. */}

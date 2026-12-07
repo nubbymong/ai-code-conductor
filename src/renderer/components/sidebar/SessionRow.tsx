@@ -42,6 +42,10 @@ interface SessionRowProps {
   onDragLeave?: (e: React.DragEvent) => void
   onDrop?: (e: React.DragEvent) => void
   onDragEnd?: () => void
+  /** planning #542: the drop line, while a card of this list is dragged over
+   *  this one: above it ('before') or below it ('after'). Only a drop that
+   *  would move something draws it. */
+  dropLine?: 'before' | 'after'
 }
 
 // Map store SessionStatus -> UI SessionState (see ui/StatusDot). error wins over
@@ -64,7 +68,7 @@ function meterClass(pct: number): string {
   return 'meter-neutral'
 }
 
-export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd }: SessionRowProps) {
+export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine }: SessionRowProps) {
   const theme = useResolvedTheme()
   const identity = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
   const st = toSessionState(session.status, needsAttention)
@@ -346,6 +350,18 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             data-testid="context-meter-fill"
           />
         </div>
+      )}
+      {dropLine && (
+        // planning #542: where the dragged card would land. Drawn only for a
+        // drop that moves something, inside the dragged card's own list, and
+        // drawn last so the attention tint never covers it.
+        <span
+          aria-hidden="true"
+          data-testid="drop-line"
+          data-place={dropLine}
+          className="absolute left-0 right-0 h-0.5 rounded-full pointer-events-none"
+          style={{ [dropLine === 'before' ? 'top' : 'bottom']: 0, background: 'var(--accent)' }}
+        />
       )}
     </button>
   )
