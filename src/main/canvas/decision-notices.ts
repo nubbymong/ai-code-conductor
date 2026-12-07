@@ -63,6 +63,24 @@ export function decisionNoticesFor(sessionId: string): CanvasDecisionNotice[] {
   return undelivered(sessionId).slice(0, DECISION_NOTICES_MAX).map(noticeOf)
 }
 
+/** The review ids of each canvas whose decision the record has not
+ *  delivered (ENDED ones too: the agent did not get them), for the Library's
+ *  owed words (canvas-library-rows.ts undeliveredReviewsOf). */
+export function undeliveredReviewsByCanvas(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  const inbox = decisionInbox()
+  if (!inbox) return out
+  for (const i of inbox.all()) {
+    if (isDelivered(i.state) || !i.canvasId || !i.key.startsWith(`${i.canvasId}:`)) continue
+    const reviewId = i.key.slice(i.canvasId.length + 1)
+    if (!/^R[0-9]{1,9}$/.test(reviewId)) continue
+    const set = out.get(i.canvasId) ?? new Set<string>()
+    set.add(reviewId)
+    out.set(i.canvasId, set)
+  }
+  return out
+}
+
 const listedItem = (sessionId: string, key: string): DecisionInboxRecordItem | undefined =>
   undelivered(sessionId).find((i) => i.key === key)
 

@@ -111,6 +111,7 @@ vi.mock('../../../src/main/canvas/decision-notices', () => ({
   sendDecisionNoticeAgain: h.rec('sendDecisionNoticeAgain', () => true),
   dismissDecisionNotice: h.rec('dismissDecisionNotice', () => true),
   closedTabDecisionNoticesFor: h.rec('closedTabDecisionNoticesFor', () => []),
+  undeliveredReviewsByCanvas: h.rec('undeliveredReviewsByCanvas', () => new Map()),
 }))
 vi.mock('../../../src/main/canvas/canvas-review-store', () => ({
   MAX_SKETCH_PNG_BYTES: 4 * 1024 * 1024,

@@ -44,7 +44,7 @@ import {
 } from '../canvas/canvas-evidence'
 import { setCanvasFrameNavigatedSink } from '../canvas/ccc-ux-protocol'
 import { deliverCanvasMarker } from '../canvas/canvas-marker-delivery'
-import { closedTabDecisionNoticesFor, decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain } from '../canvas/decision-notices'
+import { closedTabDecisionNoticesFor, decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain, undeliveredReviewsByCanvas } from '../canvas/decision-notices'
 import { onDecisionInboxChanged } from '../canvas/decision-inbox'
 import { resolveClaudeMarkerAnswer, setClaudeMarkerSender } from '../canvas/claude-marker-typing'
 import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE, markerRefOf } from '../../shared/canvas-marker-line'
@@ -898,6 +898,9 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // Resolved HERE from main's own spawn record, never accepted from the
     // renderer, so a caller cannot ask to see another project by naming it.
     const projectCwd = canvasCwdForSession(sessionId)
+    // 2.1.3-beta.31 (planning #536, RC2): a round whose decision has not
+    // reached the agent is worded so ("not yet with the agent").
+    const undelivered = undeliveredReviewsByCanvas()
     return buildLibraryRows({
       askingSessionId: sessionId,
       ...(projectCwd ? { projectCwd } : {}),
@@ -907,6 +910,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
       ...(filter ? { filter } : {}),
       configNameOf,
       spawnLabelOf: canvasConfigNameForSession,
+      undeliveredReviewsOf: (canvasId) => undelivered.get(canvasId),
     })
   })
 
