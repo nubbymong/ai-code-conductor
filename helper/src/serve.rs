@@ -219,10 +219,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The session's canvas decisions (2.1.3-beta.31, planning #536): kept in
-/// `inbox.rs`, beside this file, and read by the serve loop.
-#[path = "inbox.rs"]
-pub mod inbox;
+/// The session's canvas decisions (2.1.3-beta.31, planning #536): the
+/// crate's `inbox` module (`lib.rs`), read by the serve loop. Named here
+/// as well, so `serve::inbox` (the hook mode's path to it) stays as it was.
+pub use crate::inbox;
 
 /// The capability that allows hook events.
 pub const HOOKS_CAP: &str = "hooks";

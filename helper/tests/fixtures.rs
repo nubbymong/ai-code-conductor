@@ -13,7 +13,7 @@ use aicc_helper::request::{self, Allowed, Request};
 use aicc_helper::ring::DEFAULT_RING_BYTES;
 use aicc_helper::screen::{self, Screen};
 use aicc_helper::store::{self, Listing, Record};
-use aicc_helper::{paste, relay, serve, transport};
+use aicc_helper::{inbox, paste, relay, serve, transport};
 use std::fs;
 
 fn load(name: &str) -> Value {
@@ -843,4 +843,197 @@ fn paste_vectors_read_as_the_fixtures_say() {
     let stored = part.get("stored").expect("stored");
     let re = stored.get("re").and_then(Value::as_u64).expect("re");
     assert_eq!(paste::stored_message(re, text(stored, "sha256")).to_json(), text(stored, "json"));
+}
+
+// ── local.json `inbox`: the session's canvas decisions (capability `inbox`,
+// from 2.1.3-beta.31; planning #536). The app reads the same vectors in
+// tests/unit/main/session-helper-protocol.test.ts ─────────────────────────────
+
+/// One of the app's inbox frames as read, in the shape of a vector's `expect`.
+fn inbox_described(f: &inbox::AppFrame) -> Value {
+    let head = |t: &str, id: u64| vec![("type", Value::str(t)), ("id", Value::uint(id))];
+    match f {
+        inbox::AppFrame::Put { id, key, line } => {
+            let mut m = head("inbox.put", *id);
+            m.push(("key", Value::str(key)));
+            m.push(("line", Value::str(line)));
+            Value::obj(m)
+        }
+        inbox::AppFrame::Take { id, keys } => {
+            let mut m = head("inbox.take", *id);
+            m.push(("keys", Value::Arr(keys.iter().map(|k| Value::str(k)).collect())));
+            Value::obj(m)
+        }
+        inbox::AppFrame::List { id } => Value::obj(head("inbox.list", *id)),
+    }
+}
+
+/// An inbox that went through a vector's `steps`: `["put", key, line]`,
+/// `["offer", conn]`, `["printed", conn, keys]` and `["returned", conn]`.
+fn inbox_after(case: &Value) -> inbox::Inbox {
+    let mut ib = inbox::Inbox::new();
+    for step in items(case, "steps") {
+        let s = step.as_array().expect("a step is an array");
+        let conn = || s.get(1).and_then(Value::as_u64).expect("a connection");
+        match s.first().and_then(Value::as_str).expect("a step's word") {
+            "put" => {
+                let key = s.get(1).and_then(Value::as_str).expect("a key");
+                let line = s.get(2).and_then(Value::as_str).expect("a line");
+                ib.put(key, line).expect("a put that fits");
+            }
+            "offer" => {
+                ib.offer(conn());
+            }
+            "printed" => {
+                let keys: Vec<String> = s.get(2).and_then(Value::as_array).expect("keys").iter().map(|k| k.as_str().expect("a key").to_string()).collect();
+                ib.printed(conn(), &keys);
+            }
+            "returned" => {
+                ib.returned(conn());
+            }
+            other => panic!("unknown step {other}"),
+        }
+    }
+    ib
+}
+
+#[test]
+fn the_apps_inbox_frames_read_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let requests = doc.get("inbox").expect("inbox").get("requests").expect("requests");
+    let mut ran = 0;
+    for case in items(requests, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        assert!(value.get("t").and_then(Value::as_str).map_or(false, inbox::is_app_type), "{name}: not an app frame");
+        let frame = inbox::parse_app(&value).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        assert_eq!(inbox_described(&frame).to_json(), case.get("expect").expect("expect").to_json(), "{name}");
+        ran += 1;
+    }
+    let mut codes: Vec<&str> = Vec::new();
+    for case in items(requests, "invalid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = inbox::parse_app(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        codes.push(refusal.code);
+        ran += 1;
+    }
+    assert!(ran >= 30, "only {ran} inbox frame vectors");
+    for code in [request::CODE_BAD_FIELD, request::CODE_TOO_LARGE] {
+        assert!(codes.contains(&code), "no vector refused with {code}");
+    }
+}
+
+#[test]
+fn the_hook_modes_printed_word_reads_and_is_written_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let printed = doc.get("inbox").expect("inbox").get("printed").expect("printed");
+    for case in items(printed, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        assert_eq!(value.get("t").and_then(Value::as_str), Some(inbox::PRINTED), "{name}");
+        let keys = inbox::parse_printed(&value).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        assert_eq!(keys, strings(case, "keys"), "{name}");
+        // What the hook mode sends for those keys, byte for byte.
+        assert_eq!(inbox::printed_message(&keys).to_json(), text(case, "json"), "{name}");
+    }
+    let invalid = items(printed, "invalid");
+    assert!(invalid.len() >= 6, "only {} invalid printed vectors", invalid.len());
+    for case in invalid {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = inbox::parse_printed(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        // It carries no id, so no refusal of it names one.
+        assert_eq!(refusal.re, None, "{name}");
+    }
+}
+
+#[test]
+fn inbox_messages_are_the_documented_bytes() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox");
+    let mut types: Vec<&str> = Vec::new();
+    for case in items(part, "messages") {
+        let name = text(case, "name");
+        let mut ib = inbox_after(case);
+        let re = case.get("re").and_then(Value::as_u64);
+        let message = match text(case, "type") {
+            "inbox.state" => inbox::state_message(re, &ib),
+            "inbox.took" => {
+                let keys: Vec<String> = strings(case, "take").iter().map(|k| k.to_string()).collect();
+                let took = ib.take(&keys);
+                inbox::took_message(re.expect("a take's answer names its re"), &took)
+            }
+            other => panic!("{name}: unknown type {other}"),
+        };
+        assert_eq!(message.to_json(), text(case, "json"), "{name}");
+        assert!(frame::encode(&frame::Frame::json(0, message), Direction::HelperToApp).is_ok(), "{name}");
+        // After a take: the list the pump would write next.
+        if let Some(after) = case.get("after") {
+            assert_eq!(inbox::state_message(None, &ib).to_json(), after.as_str().expect("after is text"), "{name}: after");
+        }
+        types.push(text(case, "type"));
+    }
+    for t in ["inbox.state", "inbox.took"] {
+        assert!(types.contains(&t), "no {t} vector");
+    }
+}
+
+#[test]
+fn an_events_three_numbers_are_the_documented_bytes() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox");
+    let n = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    let events = items(part, "events");
+    assert!(events.len() >= 3, "only {} event vectors", events.len());
+    for case in events {
+        let name = text(case, "name");
+        let payload = case.get("payload").expect("payload").clone();
+        let bytes = payload.to_json().len();
+        let ev = HookEvent { seq: n(case, "seq"), kind: text(case, "kind").to_string(), payload, bytes };
+        let numbers = serve::Numbers { spent: n(case, "spent"), held: n(case, "held"), refused: n(case, "refused") };
+        let message = serve::event_message_numbered(&ev, n(case, "lost"), Some(numbers));
+        assert_eq!(message.to_json(), text(case, "json"), "{name}");
+        assert!(frame::encode(&frame::Frame::json(0, message), Direction::HelperToApp).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn the_inbox_limits_match_the_constants() {
+    let doc = load("local.json");
+    let part = doc.get("inbox").expect("inbox");
+    assert_eq!(text(part, "cap"), inbox::CAP);
+    assert_eq!(serve::INBOX_CAP, inbox::CAP);
+    // A holder offers it last, on every system.
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(inbox::CAP));
+    assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
+    assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
+    let l = part.get("limits").expect("limits");
+    let n = |k: &str| l.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    assert_eq!(n("items"), inbox::ITEMS_MAX as u64);
+    assert_eq!(n("line_chars"), inbox::LINE_MAX as u64);
+    assert_eq!(n("offers"), u64::from(inbox::OFFERS_MAX));
+    assert_eq!(n("key_chars"), inbox::KEY_MAX as u64);
+    // The largest inbox.state, built as the vector says: its size, within
+    // what the app reads of one.
+    let largest = part.get("largest").expect("largest");
+    let m = |k: &str| largest.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    assert_eq!(m("items"), inbox::ITEMS_MAX as u64);
+    assert_eq!(m("key_chars"), inbox::KEY_MAX as u64);
+    assert_eq!(m("offers"), u64::from(inbox::OFFERS_MAX));
+    let mut ib = inbox::Inbox::new();
+    for i in 1..=inbox::ITEMS_MAX {
+        ib.put(&format!("k{i:0>127}"), "x").expect("fits");
+    }
+    for conn in 1..u64::from(inbox::OFFERS_MAX) {
+        ib.offer(conn);
+        ib.returned(conn);
+    }
+    ib.offer(u64::from(inbox::OFFERS_MAX));
+    assert!(ib.items().iter().all(|it| it.state.word() == text(largest, "state") && u64::from(it.offers) == m("offers") && it.key.len() == inbox::KEY_MAX));
+    let bytes = inbox::state_message(Some(m("re")), &ib).to_json().len() as u64;
+    assert_eq!(bytes, m("state_bytes"));
+    assert!(bytes <= n("frame_bytes"), "the largest inbox.state is {bytes} bytes");
 }
