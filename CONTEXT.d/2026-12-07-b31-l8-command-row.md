@@ -86,10 +86,10 @@ What this lane gives the attack surface, for that pass to attack:
 - Announce's text carries no control character but the line feed and the tab: a CRLF or a
   lone CR becomes a line feed, and every other C0 control, DEL and C1 is dropped in the
   renderer before the text goes to any session.
-- The bracketed paste: every control character but a line feed, a carriage return and a tab is
-  refused before anything is written, the escape character with them. A refused text is not
-  typed at all, by any route; the answer is "not sent". So no paste-end marker inside a
-  message reaches a session.
+- The app's own bracketed paste (the provider that takes one): every control character but a
+  line feed, a carriage return and a tab is refused before anything is written, the escape
+  character with them. A text it refuses is not typed at all; the answer is "not sent". So no
+  paste-end marker inside a message can close the app's bracketed paste early.
 - A paste sent without the characters the composer dropped is confirmed on screen first and
   sent once; the count is the only thing added to the answer.
 - The take-back keys go only while the composer holds nothing but a part of the app's own
