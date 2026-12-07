@@ -28,7 +28,11 @@
  *    neither does any listing before this run's first save (which tabs are
  *    open is not known yet);
  *  - when its tab names no account any more (it became terminal only, say);
- *  - when its machine is removed from the app (forgetMachineSessions);
+ *  - when its machine is removed from the app: forgetMachineSessions does it,
+ *    but the machine Remove door (ipc/remote-machines-handlers.ts, another
+ *    lane's file) does not call it yet, so until it does an entry for a
+ *    removed machine is bounded only by ENTRIES_MAX, and is counted only
+ *    through a live source (a machine that is not listed has none);
  *  - past ENTRIES_MAX, the closed one seen longest ago first.
  *
  * Electron-free (it is imported by remote-helper/kept.ts, which the
@@ -204,7 +208,8 @@ function onThisComputer(e: SessionAccountEntry): boolean {
  * The app saved its tabs (session:save, the same state noteSavedTabs reads).
  * Each tab that runs on an account is noted (its account, title and place);
  * a tab that names none any more loses its entry. A closed tab's entry on the
- * usual SSH path goes when the save's left-running list does not hold it.
+ * usual SSH path goes when the save's left-running list does not hold it; an
+ * entry of any place that list holds was seen now.
  * Never throws: a save is never stopped by the record.
  */
 export function noteSavedSessions(state: unknown): void {
@@ -252,9 +257,13 @@ export function noteSavedSessions(state: unknown): void {
         if (typeof sid === 'string') left.add(sid)
       }
       for (const [id, e] of entries) {
-        if (open.has(id) || e.overSsh !== true) continue
+        if (open.has(id)) continue
+        // Whatever its place: a session the list holds was seen now, so a
+        // helper session left running on a machine nobody lists is not the
+        // first to go past ENTRIES_MAX. Only a session on the usual SSH path
+        // is removed by the list not holding it.
         if (left.has(id)) e.seenAt = at
-        else { entries.delete(id); changed = true }
+        else if (e.overSsh === true) { entries.delete(id); changed = true }
       }
     }
     openTabs = open

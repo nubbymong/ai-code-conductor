@@ -11,7 +11,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   initSessionAccounts, _resetSessionAccountsForTest, noteSavedSessions, noteThisComputerListing, forgetMachineSessions,
-  recordedAccountId, sessionAccountEntries, sessionTitleOf, SESSION_TITLE_MAX,
+  recordedAccountId, sessionAccountEntries, sessionTitleOf, ENTRIES_MAX, SESSION_TITLE_MAX,
 } from '../../../src/main/session-accounts'
 import { machineSessions } from '../../../src/main/remote-helper/kept'
 import { heldAgentSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -113,6 +113,63 @@ describe('the record', () => {
       { sessionId: 'bad4', providerId: FIRST, accountId: WORK, title: 'E', machineId: 'not-a-did' },
     ] }))
     expect(sessionAccountEntries().map((e) => e.sessionId)).toEqual(['ok1'])
+  })
+})
+
+describe('the bound', () => {
+  const tabs = (prefix: string, from: number, to: number) => Array.from({ length: to - from }, (_, n) => tab(`${prefix}${from + n}`, { profileId: WORK }))
+
+  it('past ENTRIES_MAX the closed entries seen longest ago go first; the open tabs stay', () => {
+    // 150 closed entries seen at 1000, 150 more seen at 2000, then 300 tabs open at 3000.
+    clock = 1000
+    save(tabs('c', 0, 150))
+    save([])
+    clock = 2000
+    save(tabs('c', 150, 300))
+    save([])
+    expect(sessionAccountEntries()).toHaveLength(300)
+    clock = 3000
+    save(tabs('o', 0, 300))
+    expect(sessionAccountEntries()).toHaveLength(ENTRIES_MAX)
+    // 600 would be kept: the 100 closed entries seen longest ago went.
+    for (let n = 0; n < 100; n++) expect(entry(`c${n}`)).toBeUndefined()
+    for (let n = 100; n < 300; n++) expect(entry(`c${n}`)).toBeDefined()
+    for (let n = 0; n < 300; n++) expect(entry(`o${n}`)).toBeDefined()
+    // And what is kept is what the file holds.
+    const written = JSON.parse(readFileSync(file, 'utf8')).sessions as Array<{ sessionId: string }>
+    expect(written).toHaveLength(ENTRIES_MAX)
+    expect(written.some((e) => e.sessionId === 'c0')).toBe(false)
+  })
+
+  it('every closed entry goes before any open tab does', () => {
+    clock = 1000
+    save(tabs('a', 0, 400))
+    // The next save holds 400 other tabs: the first 400 are closed now, 800 in all.
+    clock = 2000
+    save(tabs('b', 0, 400))
+    expect(sessionAccountEntries()).toHaveLength(ENTRIES_MAX)
+    for (let n = 0; n < 400; n++) expect(entry(`b${n}`)).toBeDefined()
+    for (let n = 0; n < 300; n++) expect(entry(`a${n}`)).toBeUndefined()
+    for (let n = 300; n < 400; n++) expect(entry(`a${n}`)).toBeDefined()
+  })
+
+  it('a helper session the left-running list holds is seen now, so it is not the first to go', () => {
+    // A helper session on a machine nobody lists: closed, seen at 1000.
+    clock = 1000
+    save([tab('h1', { provider: SECOND, providerAccountId: ACCT, sessionType: 'ssh', remoteVia: 'helper', remoteDid: DID })])
+    save([])
+    // 499 closed entries seen later: 500 in all, the bound just met.
+    clock = 2000
+    save(tabs('d', 0, ENTRIES_MAX - 1))
+    save([])
+    expect(sessionAccountEntries()).toHaveLength(ENTRIES_MAX)
+    // One more entry: the save's left-running list holds h1, so one of the d entries goes, not h1.
+    clock = 5000
+    save([tab('n1', { profileId: WORK })], [{ sessionId: 'h1', mux: 'helper', did: DID, label: 'Tab h1' }])
+    expect(sessionAccountEntries()).toHaveLength(ENTRIES_MAX)
+    expect(entry('h1')).toBeDefined()
+    expect(entry('d0')).toBeUndefined()
+    expect(entry('n1')).toBeDefined()
   })
 })
 
