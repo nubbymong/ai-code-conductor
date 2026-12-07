@@ -286,8 +286,10 @@ export const trainingSteps: TrainingStep[] = [
       ],
     },
     // No dedicated capture of the Ask pill or the help session exists yet; the
-    // shell shot shows the sidebar it launches from and the ? button that opens
-    // this guide. (Future capture: step-ask-conductor.jpg.)
+    // shell shot shows a session like the one Ask Conductor opens. Since
+    // 2.1.3-beta.31 it is cropped to the tabs, the session header and the
+    // terminal: its rail, command row and footer were from before beta.31.
+    // (Future capture: step-ask-conductor.jpg.)
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -958,7 +960,11 @@ export const trainingSteps: TrainingStep[] = [
       'Create **quick command buttons** with customizable arguments',
       'Live **statusline** shows tokens, cost, and rate limits',
     ],
-    screenshotFilename: 'step-tips.jpg',
+    // step-tips.jpg shows the old Settings rail, which still lists the Codex
+    // page a release retired, and a shortcut list from before two more
+    // shortcuts were added, so the neutral shell shot stands in until a
+    // recapture (scripts/capture-training-screenshots.ts writes step-tips.jpg).
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'dynamic-workflows',

@@ -28,6 +28,17 @@ const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => 
 const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
 const tipBody = (id: string): string => flat(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body)
 const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
+/** A JPEG's size, from its first start-of-frame marker (baseline or progressive). */
+const jpegSize = (file: string): { width: number, height: number } => {
+  const b = readFileSync(resolve(ROOT, file))
+  let i = 2
+  while (i + 9 < b.length) {
+    const marker = b[i + 1]
+    if (marker >= 0xc0 && marker <= 0xc3) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) }
+    i += 2 + b.readUInt16BE(i + 2)
+  }
+  throw new Error(`${file}: no start-of-frame marker`)
+}
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.31')!
 const previous = changelog.find((e) => e.version === '2.1.3-beta.30')!
@@ -211,6 +222,17 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(card('tips')).toContain('**Announce**')
     expect(card('tips')).toContain('Alt+Up / Alt+Down')
     expect(card('machines')).toContain('**Carry this conversation** or **Start a new conversation**')
+  })
+
+  it('the cards show no superseded screen: the shell shot is cropped to the session, and the tips card uses it', () => {
+    // Fix round 1: v2-shell-hero.jpg showed the command row before Announce,
+    // the rail before Machines and Accounts moved, and a 2.1.1-beta.2 footer;
+    // it is cropped to the tabs, the session header and the terminal.
+    // step-tips.jpg showed the retired Settings tab and an older shortcut
+    // list, so the tips card takes the cropped shot until a recapture.
+    expect(jpegSize('src/renderer/assets/training/v2-shell-hero.jpg')).toEqual({ width: 1024, height: 648 })
+    expect(trainingSteps.find((s) => s.id === 'tips')!.screenshotFilename).toBe('v2-shell-hero.jpg')
+    expect(trainingSteps.filter((s) => s.screenshotFilename.startsWith('step-tips'))).toEqual([])
   })
 
   it('the user guide and README', () => {
