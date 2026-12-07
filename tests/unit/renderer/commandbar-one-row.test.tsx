@@ -182,7 +182,7 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(order).toEqual(['command-add', 'command-band-core', 'command-band-global', 'command-band-config'])
   })
 
-  it('each band is a toolbar named for its scope with ONE tab stop: the first chip is tabbable, the rest are not', async () => {
+  it('each band is a toolbar named for its scope with ONE tab stop: Announce in the Global band, the first chip in the Session band', async () => {
     await render()
     const global = byTestId('command-band-global')!
     const session = byTestId('command-band-config')!
@@ -192,7 +192,10 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(session.getAttribute('aria-label')).toBe('Session commands')
     const globalChips = allByTestId('command-chip', global)
     expect(globalChips.length).toBe(3)
-    expect(globalChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])
+    // aicc_planning#538 (fix round 1): Announce, the Global band's first
+    // child, is its one stop; the band's arrow keys reach the chips.
+    expect(byTestId('command-announce', global)!.tabIndex).toBe(0)
+    expect(globalChips.map((c) => c.tabIndex)).toEqual([-1, -1, -1])
     const sessionChips = allByTestId('command-chip', session)
     expect(sessionChips.length).toBe(3)
     expect(sessionChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])

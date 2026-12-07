@@ -161,18 +161,24 @@ export function announceTitle(typeOnly: boolean): string {
  * stronger wash while its box is open. Not a saved command: no id in the
  * store, so it is never dragged, never folded into "N more" (the fold reads
  * only chips with a command id), never listed in Manage commands, and it has
- * no edit or delete menu (a right-click on it does nothing).
+ * no edit or delete menu (a right-click on it does nothing). Fix round 1:
+ * the band's one tab stop, and the first stop of its arrow keys (the bar
+ * hands `onKeyDown`).
  */
-export function AnnounceButton({ open, typeOnly, onPress }: {
+export function AnnounceButton({ open, typeOnly, onPress, onKeyDown }: {
   /** Its compose box is open. */
   open: boolean
   /** Prompt buttons are set to "Type it only". */
   typeOnly: boolean
   onPress: (anchor: DOMRect) => void
+  /** The band's arrow keys (ArrowRight and End to its buttons). */
+  onKeyDown?: (e: React.KeyboardEvent) => void
 }) {
   return (
     <button
       type="button"
+      tabIndex={0}
+      onKeyDown={onKeyDown}
       className={CHIP_CLASS}
       style={{
         color: 'var(--brand)',

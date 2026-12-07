@@ -21,6 +21,9 @@
  *    send, and the note says "Typed into".
  *  - Plan D24 (fix round 1): a session sent the rest of the text without the
  *    characters its prompt dropped is named in the note; red on 2da16e413.
+ *  - Fix round 1: Announce is the Global band's one tab stop, and the band's
+ *    arrow keys reach it (Left or Home from a button) and leave it (Right or
+ *    End); red on 2da16e413, where it and the first button were two stops.
  *
  * Red on b522f332f: there was no Announce.
  */
@@ -146,6 +149,31 @@ describe('Announce on the bar (change 1)', () => {
     }
     render('ask')
     expect(byTest('command-announce')).toBeNull()
+  })
+
+  it('fix round 1: it is the Global band\'s one tab stop, and the arrow keys go between it and the buttons', async () => {
+    COMMANDS = [
+      { id: 'p1', label: 'Resume', prompt: 'resume', scope: 'global', kind: 'prompt', target: 'claude', order: 0 },
+      { id: 'p2', label: 'Review', prompt: 'review', scope: 'global', kind: 'prompt', target: 'claude', order: 1 },
+    ]
+    render()
+    const band = byTest('command-band-global')!
+    const announce = byTest<HTMLButtonElement>('command-announce')!
+    const chips = Array.from(band.querySelectorAll<HTMLElement>('[data-testid="command-chip"]'))
+    expect(chips).toHaveLength(2)
+    const stops = Array.from(band.querySelectorAll<HTMLElement>('button, [tabindex]')).filter((el) => el.tabIndex === 0)
+    expect(stops).toEqual([announce])
+    act(() => { announce.focus() })
+    await key('ArrowRight', announce)
+    expect(document.activeElement).toBe(chips[0])
+    await key('ArrowLeft', chips[0])
+    expect(document.activeElement).toBe(announce)
+    await key('End', announce)
+    expect(document.activeElement).toBe(chips[1])
+    await key('Home', chips[1])
+    expect(document.activeElement).toBe(announce)
+    await key('ArrowLeft', announce)
+    expect(document.activeElement).toBe(announce)
   })
 
   it('its title says what it does and names no harness', () => {

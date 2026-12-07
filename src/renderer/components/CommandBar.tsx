@@ -835,10 +835,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   // ---- keyboard (roving focus inside a band; Alt+arrows reorder) --------------
+  // aicc_planning#538 (fix round 1): the arrow keys' stops in a band are its
+  // chips, after Announce in the Global band, which is then its one tab stop.
+  const BAND_FOCUS_STOPS = '[data-testid="command-announce"], [data-testid="command-chip"]'
+  const announceKeyDown = (e: React.KeyboardEvent) => {
+    const el = e.currentTarget as HTMLElement
+    const stops = Array.from(el.closest('[data-band]')?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
+    if (e.key === 'ArrowRight') { e.preventDefault(); stops[Math.min(stops.length - 1, stops.indexOf(el) + 1)]?.focus() }
+    else if (e.key === 'End') { e.preventDefault(); stops[stops.length - 1]?.focus() }
+    else if (e.key === 'ArrowLeft' || e.key === 'Home') e.preventDefault()
+  }
   const chipKeyDown = (e: React.KeyboardEvent, cmd: CustomCommand, plan: BandPlan) => {
     const el = e.currentTarget as HTMLElement
     const bandEl = el.closest('[data-band]')
-    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>('[data-testid="command-chip"]') ?? [])
+    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
     const i = chips.indexOf(el)
     const ordered = plan.chips
     const idx = ordered.findIndex((c) => c.id === cmd.id)
@@ -938,6 +948,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               open={announceAt !== null}
               typeOnly={typeOnly}
               onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+              onKeyDown={announceKeyDown}
             />
           )}
           {/* Scope labels are gone (owner: the two command types don't need
@@ -1000,7 +1011,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                           caps={caps}
                           band={band}
                           sectionName={sectionName(cmd.sectionId)}
-                          tabIndex={i === 0 ? 0 : -1}
+                          tabIndex={i === 0 && !announce ? 0 : -1}
                           onClick={(e) => handleClick(cmd, e)}
                           onContextMenu={(e) => openMenu(e, { kind: 'command', id: cmd.id })}
                           onKeyDown={(e) => chipKeyDown(e, cmd, plan)}
