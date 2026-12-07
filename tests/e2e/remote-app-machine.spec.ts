@@ -29,7 +29,7 @@
  *   E9 (lane L7 part 2g, Windows) With the machine removed, a Terminal only
  *      tab takes the usual SSH path and signs in as the space-name account:
  *      its shell names that account.
- *   E10 (2.1.3-beta.31 plan step L10.6, planning #543; run after E5, while
+ *   E13 (2.1.3-beta.31 plan step L10.6, planning #543; run after E5, while
  *      the machine E1 added is there) The path a user takes: a config made
  *      in the New Session dialog, which names no Remote OS. On Windows its
  *      remote directory is a drive path under the account's profile folder
@@ -40,6 +40,17 @@
  *      Remote OS; its tab starts through the session helper in that folder.
  *      On Linux and macOS the control: the same dialog refuses a drive path
  *      for the added machine in the spawn door's sentence, and Save is held.
+ *      (Numbered E13, not E10: E10 and E11 name other checks of these jobs,
+ *      the password check and the scrollback reading.)
+ *   E14 (lane L10's fix round, Windows; after E9, with the machine E7
+ *      removed) The rest of that path, the steps the dialog's own sentence
+ *      (D25) names: the dialog-made config, edited, says to add the machine
+ *      first for its drive path; it is saved with ~; the machine is added
+ *      from it on the Machines page (the first question for a Linux machine
+ *      or a Mac, since the config names no Remote OS, then the question asked
+ *      again for Windows) and checked; the folder is changed back to the
+ *      drive path, which the dialog now takes; its tab starts there through
+ *      the session helper. The machine is removed again after.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -222,9 +233,9 @@ const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
 /** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (the usual SSH path). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
-/** E10 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
+/** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
-/** E10, Windows: the folder that config names, a drive path under the account's profile folder (a name
+/** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
  *  with a space) to a folder whose name holds an apostrophe; set and made in beforeAll. */
 let DIALOG_FOLDER = ''
 /** E8: the door's sentence for a folder holding `&` (shared/remote-names.ts remoteFolderRefusal), for the system the config names. */
@@ -800,7 +811,7 @@ async function closeTab(page: Page, label: string, kept: boolean): Promise<void>
 }
 
 /**
- * E10 (planning #543): open the New Session dialog as a user does (the sidebar's Saved tab, "+ New",
+ * E13 (planning #543): open the New Session dialog as a user does (the sidebar's Saved tab, "+ New",
  * Config), pick a Claude Code session over SSH (it ends on disconnect), and type the machine's host and
  * port, the label and `folder`; the user name is typed by the caller. The dialog and its footer's line.
  */
@@ -817,6 +828,69 @@ async function newSshConfigDialog(page: Page, folder: string) {
   await dialog.locator('input[placeholder="e.g. App Dev"]').fill(DIALOG_LABEL)
   await dialog.locator('input[placeholder="~"]').fill(folder)
   return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), user: dialog.locator('input[placeholder="root"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }
+}
+
+/** E14 (planning #543): open saved config `label` in its dialog as a user does (its row's Edit, on the sidebar's Saved tab). */
+async function editConfigDialog(page: Page, label: string) {
+  await page.locator('[data-testid="panel-tab-saved"]').click()
+  const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
+  await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
+  await row.hover()
+  await row.locator('[data-testid="config-row-hover-actions"] button[title="Edit"]').click()
+  const dialog = page.locator('[data-testid="session-dialog"]')
+  await expect(dialog, `the dialog of ${label} did not open`).toBeVisible({ timeout: 10_000 })
+  return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), folder: dialog.locator('input[placeholder="~"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }
+}
+
+/** E13 and E14 (planning #543): the config the New Session dialog made, as the app saved it; null until it is written. */
+function dialogConfig(): { id?: string; sshConfig?: Record<string, unknown> } | null {
+  try {
+    const configs = JSON.parse(fs.readFileSync(path.join(dataDir, 'resources', 'CONFIG', 'configs.json'), 'utf8')) as Array<{ id?: string; label?: string; sshConfig?: Record<string, unknown> }>
+    return configs.find((c) => c.label === DIALOG_LABEL) ?? null
+  } catch {
+    return null // not written yet, or caught mid-write
+  }
+}
+
+/**
+ * E14 (lane L10's fix round): Add from saved config `configId`, which names no Remote OS, on a Windows
+ * machine, as a user does: the first question is for a Linux machine or a Mac; Install finds the machine
+ * is Windows, sends nothing, and the question is asked again for its own files (machines.ts askAgain);
+ * Install again adds it. Its device id.
+ */
+async function addMachineAskedAgain(page: Page, configId: string, what: string): Promise<string> {
+  // Leave the page and come back, so its Add list is a read made after the config's last save.
+  await openPage(page, 'insights')
+  await openPage(page, 'machines')
+  const section = page.locator('[data-testid="remote-machines"]')
+  await expect(section, 'the Machines page has no other-machines section').toBeVisible({ timeout: 20_000 })
+  const before = await page.locator('[data-testid="remote-machine"]').count()
+  const select = section.getByLabel('Saved SSH config to add')
+  const option = select.locator(`option[value="${configId}"]`)
+  await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
+  const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)
+  if (!addable) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
+  await select.selectOption(configId)
+  await page.locator('[data-testid="remote-add"]').click()
+  const consent = page.locator('[data-testid="remote-consent"]')
+  await expect(consent, `${what}: the question before the install did not come`).toBeVisible({ timeout: 60_000 })
+  note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
+  const again = consent.locator('[data-testid="remote-consent-again"]')
+  expect(await again.count(), `${what}: the first question was already the one asked again`).toBe(0)
+  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
+  // The machine turned out to be Windows: nothing was sent, and the question is asked again, for its own files.
+  await expect(again, `${what}: the question was not asked again for a Windows machine`).toBeVisible({ timeout: 120_000 })
+  note(`${what}-asked-again`, { again: await again.innerText(), question: (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()) })
+  expect(await page.locator('[data-testid="remote-machine"]').count(), `${what}: a machine was added before the question was asked again`).toBe(before)
+  await watchNotice(page)
+  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
+  const said = await nextNotice(page, `${what}: Add`)
+  note(`${what}-add`, said)
+  expect(said.ok, `${what}: Add said: ${said.text}`).toBe(true)
+  await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(before + 1, { timeout: 30_000 })
+  const did = await page.locator('[data-testid="remote-machine"]').last().getAttribute('data-did')
+  if (!did || !/^[A-Za-z0-9_-]{8,}$/.test(did)) throw new Error(`${what}: the new card names no device id (${did})`)
+  return did
 }
 
 /** The session holders of the machine `did` running on this runner: a `hold` of its store (E4 reads one live, so E7's "none left" is a read that can find one). */
@@ -838,7 +912,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E10; E9 on the windows-x64 entry only)', () => {
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13; E9 on the windows-x64 entry only)', () => {
   test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 
@@ -882,7 +956,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // On Windows made by this runner's administrator in the account's profile, whose access it takes on.
     fs.mkdirSync(FOLDER, { recursive: true })
     run.folderReal = fs.realpathSync(FOLDER)
-    // E10 (planning #543), Windows: the dialog-made config's folder, an apostrophe in its name, made the same way.
+    // E13 (planning #543), Windows: the dialog-made config's folder, an apostrophe in its name, made the same way.
     if (IS_WIN) {
       DIALOG_FOLDER = path.join(machineHome, `O'Brien's Work aicc-app-e2e-${RUN}`)
       fs.mkdirSync(DIALOG_FOLDER, { recursive: true })
@@ -1026,7 +1100,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E10: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper (planning #543)', async () => {
+    test('E13: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper (planning #543)', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const { dialog, said, user, save } = await newSshConfigDialog(page, DIALOG_FOLDER)
@@ -1039,31 +1113,24 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await save.click()
       await expect(dialog).toHaveCount(0, { timeout: 10_000 })
       // What the dialog saved names no Remote OS (nothing set by hand): the machine's record decides it.
-      const configsFile = path.join(dataDir, 'resources', 'CONFIG', 'configs.json')
-      const savedSsh = (): Record<string, unknown> | null => {
-        try {
-          return (JSON.parse(fs.readFileSync(configsFile, 'utf8')) as Array<{ label?: string; sshConfig?: Record<string, unknown> }>).find((c) => c.label === DIALOG_LABEL)?.sshConfig ?? null
-        } catch {
-          return null // not written yet, or caught mid-write
-        }
-      }
+      const savedSsh = (): Record<string, unknown> | null => dialogConfig()?.sshConfig ?? null
       await expect.poll(savedSsh, { timeout: 15_000 }).not.toBeNull()
-      note('E10-saved', savedSsh())
+      note('E13-saved', savedSsh())
       expect(savedSsh()?.remotePath).toBe(DIALOG_FOLDER)
       expect(savedSsh()?.remoteOs, 'the dialog-made config names a Remote OS').toBeUndefined()
       // A new config is launched when it is created.
       const id = await openSession(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
-      note('E10-route', route.line)
+      note('E13-route', route.line)
       expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
-      await shows(page, id, 'FAKE-CLI READY', 'E10-banner', 60_000)
+      await shows(page, id, 'FAKE-CLI READY', 'E13-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
-      await shows(page, id, new RegExp(`cwd: (${escape(DIALOG_FOLDER)}|${escape(run.dialogFolderReal!)})$`, 'mi'), 'E10-folder')
+      await shows(page, id, new RegExp(`cwd: (${escape(DIALOG_FOLDER)}|${escape(run.dialogFolderReal!)})$`, 'mi'), 'E13-folder')
       await closeTab(page, DIALOG_LABEL, false)
     })
   } else {
-    test('E10: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held (planning #543)', async () => {
+    test('E13: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held (planning #543)', async () => {
       test.setTimeout(60_000)
       const page = pageOf()
       const folder = 'C:\\Users\\O\'Brien\\My Work'
@@ -1074,7 +1141,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await user.fill(hosts.user)
       await expect(said, 'the dialog took a drive path for a Linux machine or a Mac').toHaveText(remoteFolderRefusal(folder, false)!, { timeout: 10_000 })
       await expect(save).toBeDisabled()
-      note('E10-control', await said.innerText())
+      note('E13-control', await said.innerText())
       await dialog.locator('[data-testid="session-dialog-cancel"]').click()
       await expect(dialog).toHaveCount(0, { timeout: 10_000 })
     })
@@ -1185,6 +1252,54 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await type(page, id, `${SAY.usual()}\r`)
       await shows(page, id, new RegExp(`USUAL:${escape(hosts.user)}$`, 'mi'), 'E9-usual', 30_000)
       await closeTab(page, USUAL.label, false)
+    })
+
+    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added from it (asked again for Windows), then its folder is changed to the drive path and its tab starts there through the session helper (planning #543)', async () => {
+      test.setTimeout(480_000)
+      const page = pageOf()
+      const configId = dialogConfig()?.id
+      if (!configId) throw new Error('E14: the config E13 made in the New Session dialog is not saved')
+      const savedSsh = (): Record<string, unknown> | null => dialogConfig()?.sshConfig ?? null
+      // The machine is not added now: the config's drive path gets the one sentence to add it first (D25), and Save is held.
+      let edit = await editConfigDialog(page, DIALOG_LABEL)
+      await expect(edit.said, 'the dialog did not say to add the machine first for a machine that is not added').toHaveText(DRIVE_PATH_NEEDS_MACHINE, { timeout: 15_000 })
+      await expect(edit.save).toBeDisabled()
+      // The sentence's own way out: a folder under ~ for now.
+      await edit.folder.fill('~')
+      await expect.poll(() => edit.said.innerText(), { message: 'the dialog refused ~', timeout: 10_000 }).toBe('')
+      await edit.save.click()
+      await expect(edit.dialog).toHaveCount(0, { timeout: 10_000 })
+      await expect.poll(() => savedSsh()?.remotePath, { timeout: 15_000 }).toBe('~')
+      // Add the machine there from that config, which names no Remote OS: asked again for Windows, then added and checked.
+      const did = await addMachineAskedAgain(page, configId, 'E14')
+      await checkMachine(page, did, 'E14')
+      note('E14-card', (await cardOf(page, did).innerText()).split('\n').filter((l) => l.trim()))
+      expect(savedSsh()?.remoteOs, 'Add set a Remote OS on the config').toBeUndefined()
+      // Then change the folder to the drive path: the dialog now takes it, for the machine added as Windows.
+      edit = await editConfigDialog(page, DIALOG_LABEL)
+      await edit.folder.fill(DIALOG_FOLDER)
+      await expect.poll(() => edit.said.innerText(), { message: 'the dialog refused the drive path for the machine added from the config', timeout: 15_000 }).toBe('')
+      await edit.save.click()
+      await expect(edit.dialog).toHaveCount(0, { timeout: 10_000 })
+      await expect.poll(() => savedSsh()?.remotePath, { timeout: 15_000 }).toBe(DIALOG_FOLDER)
+      note('E14-saved', savedSsh())
+      expect(savedSsh()?.remoteOs, 'the config names a Remote OS').toBeUndefined()
+      // Its tab starts in that folder, through the session helper on the machine this test added.
+      const from = mainLines.length
+      const id = await launchConfig(page, DIALOG_LABEL)
+      const route = await routeOf(id, from)
+      note('E14-route', route.line)
+      expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+      await shows(page, id, 'FAKE-CLI READY', 'E14-banner', 60_000)
+      await type(page, id, 'pwd\r')
+      // A Windows path's letters in either case.
+      await shows(page, id, new RegExp(`cwd: (${escape(DIALOG_FOLDER)}|${escape(run.dialogFolderReal!)})$`, 'mi'), 'E14-folder')
+      await closeTab(page, DIALOG_LABEL, false)
+      // The machine goes again, as E7 left it, before the saved password's case.
+      const held = await holdersGone(did, 180_000)
+      note('E14-held-before-remove', held)
+      expect(held, 'a session holder of the machine still runs after its tab was closed').toEqual([])
+      await removeMachine(page, did, 'E14')
     })
   }
 
