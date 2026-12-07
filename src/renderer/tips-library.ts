@@ -1915,4 +1915,24 @@ export const TIPS_LIBRARY: Tip[] = [
       },
     },
   },
+
+  // aicc_planning #544 part 1: a channel is taken in a Claude Code config's
+  // extra CLI arguments on every launch path, on every system, so the tip
+  // names no platform; only Claude Code has channels, so it carries its mark.
+  {
+    id: 'tip.claude-channels',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'A Claude Code session can load a channel',
+        title: 'Channels in a Claude Code Session',
+        body: 'A **channel** is an MCP server that can push messages into a Claude Code conversation: a chat bridge, an alert from your CI, or a program of your own. Messages can then arrive in the session that nobody typed, so load only channels you trust.\n\nPut it in the config\'s **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session\'s MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces: for example `--channels plugin:telegram@claude-plugins-official`, or `--dangerously-load-development-channels server:webhook` for a server of your own. **--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.\n\nAn argument the app refuses says why under the field, and names the app\'s own control to use instead where it has one.',
+        actionLabel: 'Got it',
+        focusHint: 'Session config -- Session startup, Extra CLI arguments',
+      },
+    },
+  },
 ]

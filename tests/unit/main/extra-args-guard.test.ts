@@ -137,12 +137,64 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
 })
 
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash'
-  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,']) {
+  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
+  // aicc_planning #544 part 1: a channel option with no channel, a channel in
+  // the wrong place or a misspelled channel option is refused with the same
+  // message, which now says where a channel is taken.
+  const channelAttempts = ['--channels', '--channels foo', '--chan server:a', 'server:a', '--dangerously-load-development-channels server:a --resume x']
+  // The other kinds the shared rule refuses through the same refine: a
+  // malformed option name, a short-option cluster, a word that starts with @.
+  const otherKinds = ['--_x', '-dv', '@x']
+  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,', ...otherKinds, ...channelAttempts]) {
     it(`the message for ${JSON.stringify(v)} names the rule`, () => {
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
       expect(r.success).toBe(false)
       expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(MESSAGE)
+    })
+  }
+})
+
+// aicc_planning #544: the pty:spawn schema and the restore sanitizer read the
+// same rule as the dialog, so a channel option with its channels reaches the
+// launch, and every attempt the rule refuses is stopped at the IPC seam and
+// dropped from a saved session before any launch path sees it.
+describe('a channel option with its channels passes the spawn schema and a restore; the attempts do not', () => {
+  const channels = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official',
+    '--dangerously-load-development-channels=server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--verbose --dangerously-load-development-channels server:a plugin:b@c --add-dir=docs',
+  ]
+  for (const v of channels) {
+    it(`the schema takes ${JSON.stringify(v)}, and a restore keeps it`, () => {
+      expect(accepts(v)).toBe(true)
+      const log = vi.fn()
+      expect(sanitizeRestoredSpawnOptions({ cwd: 'C:/work', extraArgs: v }, log).extraArgs).toBe(v)
+      expect(log).not.toHaveBeenCalled()
+    })
+  }
+  const attempts = [
+    // a shell character in a channel: the charset
+    ...[';', '&', '|', '$', '`', '(', ')', '<', '>', "'", '"'].map((c) => `--dangerously-load-development-channels server:a${c}b`),
+    // an option smuggled after a channel, an empty or malformed channel, a channel with no option, no channel, a long name
+    '--dangerously-load-development-channels server:a --resume x', '--channels server:', '--channels plugin:x@', '--channels plugin:a@b@c',
+    '--channels server:-x', 'server:agent-orchestration', '--channels', '--dangerously-load-development-channels', `--channels server:${'a'.repeat(65)}`,
+    '--channels plugin:a@b docs', '--channels server:a\\b', '--CHANNELS plugin:a@b', '--chan plugin:a@b',
+    // every other dangerously- option, the development option mis-spelt, and a backslash before the hyphen that ends a list
+    '--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a', '--dangerously-load-development-channel server:a',
+    '--channels plugin:a@b \\-d', '--channels \\--resume',
+  ]
+  for (const v of attempts) {
+    it(`the schema refuses ${JSON.stringify(v)}, and a restore drops it (logged)`, () => {
+      expect(accepts(v)).toBe(false)
+      const log = vi.fn()
+      const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', model: 'opus', extraArgs: v }, log)
+      expect(out.extraArgs).toBeUndefined()
+      expect(out.model).toBe('opus')
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/dropping invalid persisted extraArgs/))
+      expect(() => spawnOptionsSchema.parse(out)).not.toThrow()
     })
   }
 })

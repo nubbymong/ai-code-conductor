@@ -39,6 +39,8 @@ const CLAUDE_ONLY = [
   // both and carry no mark.
   // 2.1.3-beta.21: a Codex review asked for from a Claude Code helper tab runs on its machine.
   'tip.review-on-machine',
+  // aicc_planning #544 part 1: channels are Claude Code's own.
+  'tip.claude-channels',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
