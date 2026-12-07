@@ -49,15 +49,17 @@ The runs. A = CI run 47841325035 (dispatch at 2da16e413). B = CI run 47856165202
 58ed67861; windows_tests, snap_e2e, paste_e2e=readings, remote_helper_e2e, codex_rc_version
 0.157.1). In both, every job was green except "Test part 4 of 4" on the two Windows images,
 which failed on the WP1 legacy gate file alone; commit 0a3bea211 reconciled that, and the
-dispatch after this round shows it. Nothing below is claimed beyond what those runs, the unit
+dispatch after this round shows it. C = CI run 47868013875 (dispatch at 58416c482, the same inputs
+as B): every job green, Test part 4 included. A and B predate the take-back change in
+composer-submit.ts (1b7b0c265); only C ran the nine legs on it. Nothing below is claimed beyond what those runs, the unit
 tests and the runs on this PC did.
 
 Table 1. The submit primitive against the REAL Codex CLI, in a bare terminal (no app):
 
     host system                | minimum        | pinned         | rc (0.157.1)
-    windows-x64 (windows-2025) | TESTED A, B    | TESTED A, B    | TESTED A, B
-    macos-arm64 (macos-latest) | TESTED A, B    | TESTED A, B    | TESTED A, B
-    linux-x64 (ubuntu-latest)  | TESTED A, B    | TESTED A, B    | TESTED A, B
+    windows-x64 (windows-2025) | TESTED A, B, C | TESTED A, B, C | TESTED A, B, C
+    macos-arm64 (macos-latest) | TESTED A, B, C | TESTED A, B, C | TESTED A, B, C
+    linux-x64 (ubuntu-latest)  | TESTED A, B, C | TESTED A, B, C | TESTED A, B, C
     windows-arm64              | NOT TESTED (no real-CLI leg runs on that runner)
     macos-x64                  | NOT TESTED (macos-latest is arm64)
     linux-arm64                | NOT TESTED
@@ -104,6 +106,11 @@ simulation only (codex-composer-submit.test.ts, "a folded text"); NOT TESTED aga
 CLI on any host system. D24 assumes the placeholder names the code points less the dropped
 ones. If Codex counts them before dropping, the first branch of the confirm takes the paste,
 it is sent with no count, and the bar says nothing.
+
+Row: the take-back of a paste that begins with blank lines, and of an emoji-only line on Windows
+(1b7b0c265). TESTED by the unit simulation only (codex-composer-submit.test.ts, the fix round 2
+block, under both ctrlUJoins variants); NOT TESTED against the real CLI on any host system: the
+real-CLI legs take back three plain lines only.
 
 The words "nine real-CLI Codex legs" mean Table 1's nine cells (3 host systems by 3 CLI
 versions), the primitive in a bare terminal. They do not say that a Codex tab in the app on
