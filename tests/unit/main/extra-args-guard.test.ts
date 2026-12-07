@@ -137,12 +137,15 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
 })
 
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
+  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
   // aicc_planning #544 part 1: a channel option with no channel, a channel in
   // the wrong place or a misspelled channel option is refused with the same
   // message, which now says where a channel is taken.
   const channelAttempts = ['--channels', '--channels foo', '--chan server:a', 'server:a', '--dangerously-load-development-channels server:a --resume x']
-  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,', ...channelAttempts]) {
+  // The other kinds the shared rule refuses through the same refine: a
+  // malformed option name, a short-option cluster, a word that starts with @.
+  const otherKinds = ['--_x', '-dv', '@x']
+  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,', ...otherKinds, ...channelAttempts]) {
     it(`the message for ${JSON.stringify(v)} names the rule`, () => {
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
       expect(r.success).toBe(false)

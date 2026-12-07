@@ -494,7 +494,7 @@ export const spawnOptionsSchema = z.object({
     // line continuation, which hangs the session on a `>` prompt waiting for
     // input that never comes.
     (v) => extraArgsRefineOk(v),
-    { message: 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one' },
+    { message: 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one' },
   ).optional(),
   disableAutoMemory: z.boolean().optional(),
   enableCodexReview: z.boolean().optional(),
