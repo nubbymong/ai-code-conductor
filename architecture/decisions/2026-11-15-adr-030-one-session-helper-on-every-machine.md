@@ -1399,7 +1399,12 @@ Windows hosts as built (2.1.3-beta.30, 2026-12-06; aicc_planning#492 and aicc_pl
 L4 to L8). Add takes a Windows machine, x64 or Arm64 (Windows 10 version 1809, Windows Server 2019
 or later, its OpenSSH server on), from the app on every system (aicc_planning#491). Add asks the
 question for the system its config's Remote OS names, and asks again, before anything is sent,
-when the probe reads the other kind. Every exec there is one fixed Windows PowerShell script sent
+when the probe reads the other kind. No control in the session dialog sets a config's remote OS
+yet, so a config made in the app names none: its Add asks for the sh files first and asks again
+once the probe reads Windows, and the dialog and the spawn door hold its session folder to the
+POSIX folder rule (no drive path, no backslash: `remoteFolderRefusal(folder, remoteOs ===
+'windows')`). Every live check marked its configs Windows by hand, so that path is unit tested
+only. Every exec there is one fixed Windows PowerShell script sent
 as `-EncodedCommand`, the same text under whatever its OpenSSH DefaultShell is (cmd.exe, Windows
 PowerShell, PowerShell 7 or Git Bash), so nothing is typed into that shell; its status travels as
 a line, `AICC-EXIT <nonce> <status>` on standard error, read as 0 to 254 and as 1 otherwise, never

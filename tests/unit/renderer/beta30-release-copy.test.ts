@@ -224,8 +224,14 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       'Git for Windows is not needed there',
       'a cmd.exe post-connect command that holds %',
       'image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet',
-      'A session\'s folder there may be a Windows path that starts with a drive letter, and may hold letters of any script, digits, spaces, an apostrophe, backslashes and forward slashes, and . _ - ~; any other symbol in it is refused with a sentence that names it.',
+      // L9 fix round (the review's MAJOR 1): no control sets a config's remote
+      // OS, so Add asks as for a Linux machine or a Mac first, and the folder
+      // rule is the POSIX one (no drive path, no backslash).
+      'Add asks the question as for a Linux machine or a Mac, since a saved SSH config cannot yet mark its machine as Windows, and when the machine turns out to be Windows it asks again, before anything is sent.',
+      'A session\'s folder on a Windows machine is given under your home folder there (~/My Work, for example), and may hold letters of any script, digits, spaces, an apostrophe, forward slashes and . _ - ~; a drive path and a backslash are refused for now, since a saved SSH config cannot yet mark its machine as Windows, and so is any other symbol, each with a sentence that names it.',
     ]) expect(w, part).toContain(part)
+    expect(w).not.toContain('may be a Windows path that starts with a drive letter')
+    expect(w).not.toContain('remote OS names')
     // The card's own words, as the main process writes them.
     const machines = read('src/main/remote-helper/machines.ts')
     expect(machines).toContain('\'SSH Persistent tabs are kept here after a disconnect, until you end them.\'')
@@ -331,7 +337,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   it('the Machines card lists Windows machines, says what Add asks and puts there, and what its card shows', () => {
     const m = card('machines')
     expect(m).toContain('The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system)')
-    expect(m).toContain('**Add a machine** asks the question for the system its config\'s remote OS names, and asks again, before anything is sent, when the machine turns out to be another kind.')
+    expect(m).toContain('**Add a machine** asks the question as for a Linux machine or a Mac, since a saved SSH config cannot yet mark its machine as Windows, and when the machine turns out to be Windows it asks again, before anything is sent.')
     expect(m).toContain('gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script')
     expect(m).toContain('its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash), and whether **SSH Persistent tabs are kept here** after a disconnect or **are not kept here (no re-attach)**')
     expect(m).toContain('the few the helper cannot run there keep the usual SSH path, and the tab says why in a line above its terminal')
@@ -368,7 +374,8 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       'Three files go into a private folder in your account\'s local application data folder there',
       'SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for Windows is not needed there.',
       'keep the usual SSH path, and the tab says why and what to change',
-      'a drive path such as C:\\Users\\me\\My Work',
+      'Add asks the question as for a Linux machine or a Mac, since a saved SSH config cannot yet mark its machine as Windows, and when the machine turns out to be Windows it asks again, before anything is sent.',
+      'A session\'s folder on such a machine is given under your home folder there, as in ~/My Work: a drive path such as C:\\Users\\me, a backslash and any other symbol the app does not take are refused for now',
       'for example: The remote directory cannot hold & (U+0026).',
       'A sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet',
       'reach the machine with its saved password, not a key: a key sign-in cannot unlock the Windows data protection that sign-in is kept with.',
@@ -380,8 +387,10 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
 })
 
 // The surface sweep: adding a Windows machine is a step a user would not find
-// alone (its OpenSSH server, its Remote OS, the password for an account), so a
-// tip says how, as tip.remote-add-mac does for a Mac.
+// alone (its OpenSSH server, the question asked again, the folder under the
+// home, the password for an account), so a tip says how, as tip.remote-add-mac
+// does for a Mac. L9 fix round (the review's MAJOR 1): the app has no Remote
+// OS control, so the tip never asks for one.
 describe('a tip says how to add a Windows machine', () => {
   it('on every system, pointing at the Machines page, with what it needs and what is not there yet', () => {
     const t = tip('tip.remote-add-windows')
@@ -390,7 +399,9 @@ describe('a tip says how to add a Windows machine', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     const b = flat(t.variants.primary.body)
     expect(b).toContain('the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later')
-    expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it with its **Remote OS** set to Windows')
+    expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent.')
+    expect(b).toContain('Give a session\'s folder there under your home folder, as in ' + '\u0060~/My Work\u0060' + ': a drive path is not taken yet.')
+    expect(b).not.toContain('Remote OS')
     expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key')
     expect(b).toContain('Code reviews are not available on a Windows machine yet')
   })
@@ -434,6 +445,9 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     const adr = read('architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md')
     expect(adr).toContain('opens as a labelled plain terminal. **As built in 2.1.3-beta.30 (2026-12-06):** a Windows machine is added and its tabs run through the helper ("Windows hosts as built")')
     expect(adr).toContain('Windows hosts as built (2.1.3-beta.30, 2026-12-06;')
+    // L9 fix round (the review's MAJOR 1): what a config made in the app does.
+    expect(adr).toContain('No control in the session dialog sets a config\'s remote OS yet, so a config made in the app names none: its Add asks for the sh files first and asks again once the probe reads Windows, and the dialog and the spawn door hold its session folder to the POSIX folder rule')
+    expect(adr).toContain('Every live check marked its configs Windows by hand, so that path is unit tested only.')
     expect(adr).toContain('`<LocalApplicationData>\\aicc\\<device id>\\helper\\<folder>`: `aicc-helper.exe`, `conpty\\conpty.dll` and `conpty\\OpenConsole.exe`')
     expect(adr).toContain('Each hold\'s own reading (`AICC-JOB inside|outside`) is checked against the record')
     expect(adr).toContain('config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
@@ -461,6 +475,26 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     expect(p).toContain('- **Launch on Windows: `envBase` and `pathFirst`** (from 2.1.3-beta.30')
     expect(read('src/main/remote-helper/session.ts')).toContain('{ envBase: \'own\', conpty: \'bundled\' }')
     expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('if ($s -lt 0 -or $s -gt 254) { $s = 1 }')
+  })
+})
+
+// L9 fix round (the review's MAJOR 1): the session dialog has no Remote OS
+// control (no renderer code writes sshConfig.remoteOs), and the dialog and the
+// spawn door take a drive path only for a config that names Windows. So no
+// user surface may tell a user to set it, or promise a drive-path folder.
+describe('no surface promises a Remote OS setting or a drive-path folder the app cannot reach', () => {
+  it('the changelog entry, the Feature Guide, the tips, the tour cards, the user guide and README', () => {
+    const said = [
+      everything,
+      knowledge,
+      ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)),
+      ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)),
+      read('docs/USER_GUIDE.md'),
+      read('README.md'),
+    ].join('\n')
+    expect(said).not.toMatch(/remote OS names|Remote OS\*\* set to Windows|with its Remote OS set|may be a drive path|a drive path such as C:\\Users\\me\\My Work|may be a Windows path that starts with a drive letter/)
+    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === \'windows\')')
+    expect(read('src/main/ipc/pty-handlers.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === \'windows\')')
   })
 })
 

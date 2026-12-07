@@ -155,9 +155,10 @@ instance of it. You can run many sessions from the same config.
   jump host signs in by key as before.
 - **A Windows machine.** With the same preview on, the Machines page adds a
   Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows
-  Server 2019 or later, with its OpenSSH server on. Add asks the question for
-  the system its config's remote OS names, and asks again, before anything is
-  sent, when the machine turns out to be another kind. Three files go into a
+  Server 2019 or later, with its OpenSSH server on. Add asks the question as
+  for a Linux machine or a Mac, since a saved SSH config cannot yet mark its
+  machine as Windows, and when the machine turns out to be Windows it asks
+  again, before anything is sent. Three files go into a
   private folder in your account's local application data folder there (the
   session helper and its two console files, each checked by its SHA-256),
   put there with PowerShell commands, so nothing is typed into the machine's
@@ -169,14 +170,15 @@ instance of it. You can run many sessions from the same config.
   helper cannot run there (a container, a saved sudo password with a
   post-connect command, a cmd.exe command that holds %, among them) keep the
   usual SSH path, and the tab says why and what to change. A session's folder
-  there may be a drive path such as C:\Users\me\My Work; a folder with a
-  symbol the app does not take is refused with a sentence that names it, for
-  example: The remote directory cannot hold & (U+0026). A sign-in name with an
-  apostrophe, a backtick, & ( ) { or } cannot be reached yet: the ssh on this
-  computer refuses such a name on its command line, so Add and Check say so
-  before connecting. For an account you sign in there, reach the machine with
-  its saved password, not a key: a key sign-in cannot unlock the Windows data
-  protection that sign-in is kept with.
+  on such a machine is given under your home folder there, as in ~/My Work: a
+  drive path such as C:\Users\me, a backslash and any other symbol the app
+  does not take are refused for now, each with a sentence that names the
+  character, for example: The remote directory cannot hold & (U+0026). A
+  sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached
+  yet: the ssh on this computer refuses such a name on its command line, so
+  Add and Check say so before connecting. For an account you sign in there,
+  reach the machine with its saved password, not a key: a key sign-in cannot
+  unlock the Windows data protection that sign-in is kept with.
 - **SSH Persistent where logind ends your processes at logout.** With the
   same preview on, an SSH Persistent tab goes through the session helper on a
   checked machine. Where the machine's logind does not end your processes
