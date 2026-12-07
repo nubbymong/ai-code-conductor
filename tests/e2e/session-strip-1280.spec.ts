@@ -93,9 +93,10 @@
  * 2.1.3-beta.31 (aicc_planning#538 change 8): a session's Permissions and
  * Model pills moved to the strip's controls, each with its note ("Restart
  * session to apply"). The last two cases draw those controls from the same
- * class constants: at 1024 px with a working session's row, a pill's note
- * gives way first, to nothing, the pills and buttons whole and the row drawn
- * as with no note; with room the note is whole.
+ * class constants: in a width sweep with a working session's row, a pill's
+ * note gives way first (while it keeps a width the context track is whole
+ * and every last figure shown), the pills and buttons always whole, and it
+ * goes to nothing within the sweep; with room the note is whole.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -829,16 +830,27 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
 })
 
 test.describe("a session's Permissions and Model pills in the strip's controls (aicc_planning#538 change 8)", () => {
-  test("at 1024 px a pill's note gives way first, to nothing: the pills and buttons whole, the row drawn as with no note", async () => {
-    const withNote = await measure(NOW, 'working', STRIP_WIDTH, pillControls(true), LOCAL_TAB)
-    const without = await measure(NOW, 'working', STRIP_WIDTH, pillControls(false), LOCAL_TAB)
-    expect(withNote.pillsWhole, 'every pill and button is whole').toBe(true)
-    expect(withNote.pillNote, 'the note is drawn').not.toBeNull()
-    expect(withNote.pillNote!.scroll, 'the note has a text').toBeGreaterThan(0)
-    expect(withNote.pillNote!.client, 'the note gave way to nothing').toBeLessThan(1)
-    expectSameRow(withNote, without, 'the row with a pill\'s note')
-    expect(withNote.zoneScroll - withNote.zoneClient).toBe(without.zoneScroll - without.zoneClient)
-    test.info().annotations.push({ type: 'aicc_planning#538: pill note', description: `at ${STRIP_WIDTH} px the note kept ${withNote.pillNote!.client} of ${withNote.pillNote!.scroll} px; the telemetry cut ${without.zoneScroll - without.zoneClient} px with or without it` })
+  test("a pill's note gives way first: while it keeps a width the telemetry gives nothing, and the pills and buttons stay whole", async () => {
+    test.setTimeout(120_000)
+    // A width sweep, a working session's row: wherever the note keeps 1 px or
+    // more, the context track is at its full 64 px (within the 1 px the
+    // telemetry's own weight of the shrink takes) and every last figure is
+    // shown; at every width every pill and button is whole.
+    let noteWent = Number.NaN
+    for (let w = 1600; w >= 900; w -= 10) {
+      const r = await measure(NOW, 'working', w, pillControls(true), LOCAL_TAB)
+      expect(r.pillsWhole, `${w} px: every pill and button is whole`).toBe(true)
+      expect(r.pillNote, `${w} px: the note is drawn`).not.toBeNull()
+      if (r.pillNote!.client >= 1) {
+        expect(r.trackWidth, `${w} px: the track is whole while the note keeps ${r.pillNote!.client} px`).toBeGreaterThanOrEqual(63)
+        expect(r.figures, `${w} px: every last figure is shown while the note keeps a width`).toEqual(ALL_SHOWN)
+      } else if (Number.isNaN(noteWent)) {
+        noteWent = w
+      }
+    }
+    expect(noteWent, 'the note gave way to nothing within the sweep').not.toBeNaN()
+    const at = await measure(NOW, 'working', STRIP_WIDTH, pillControls(true), LOCAL_TAB)
+    test.info().annotations.push({ type: 'aicc_planning#538: pill note', description: `the note gone from ${noteWent} px down; at ${STRIP_WIDTH} px it keeps ${at.pillNote!.client} of ${at.pillNote!.scroll} px, the track ${at.trackWidth.toFixed(1)} px` })
   })
 
   test('with room the note is whole, the pills too', async () => {
