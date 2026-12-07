@@ -71,7 +71,7 @@
 // so the remote-helper-e2e job runs it under plain Node against a real host
 // (tests/live/remote-paste.live.ts).
 import type { NativeImage } from 'electron'
-import { notPasted, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
+import { notPasted, PASTE_SENTENCE, withNotSeenWhy, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
 import { PASTE_PICTURE_MAX } from '../session-helper/protocol'
@@ -154,7 +154,8 @@ function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean):
   const r = fromDoor(result)
   if (r.outcome !== 'not-pasted') return r
   switch (r.reason) {
-    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : HELPER_NO_PLACEHOLDER_NOTE)
+    // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt.
+    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : withNotSeenWhy(HELPER_NO_PLACEHOLDER_NOTE, result.outcome === 'no-placeholder' ? result.why : undefined))
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
     default: return r

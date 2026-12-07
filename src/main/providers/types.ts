@@ -3,6 +3,7 @@ import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
+import type { ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import type { AccountLease } from './core'
 
 export interface SpawnOptions {
@@ -1250,7 +1251,11 @@ export interface RunScreenTyping {
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
   | { outcome: 'placeholder' | 'sent' }
-  | { outcome: 'session-gone' | 'busy' | 'no-placeholder' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
+  /** 2.1.3-beta.31 (planning #536, plan S28): `why`, when the last reading
+   *  found no prompt, says why (shared/claude-screen.ts ClaudeNotReadyWhy),
+   *  for the paste hint's words. */
+  | { outcome: 'no-placeholder'; why?: ClaudeNotReadyWhy }
+  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

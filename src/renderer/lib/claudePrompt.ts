@@ -22,7 +22,7 @@
  * session helper on its machine (the request's `enterApart`, 2.1.3-beta.19
  * section 6.1): there this types the line alone and main types its Enter.
  */
-import { claudeImagePlaceholders, readClaudeScreen } from '../../shared/claude-screen'
+import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeScreen, readClaudeScreenWhy } from '../../shared/claude-screen'
 import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-marker-line'
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
@@ -101,6 +101,19 @@ function claudePromptRefusal(sessionId: string, deps: ClaudePromptDeps): string 
   return null
 }
 
+/** 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): a marker's refusal
+ *  with why the screen did not read ready and empty after its words (the why
+ *  word and the row counts, never screen text: claudeWhyTag), so main's log
+ *  names the rule that held the marker back. A refusal that is not about the
+ *  screen (a line just typed) has no tag. */
+function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
+  const refusal = claudePromptRefusal(sessionId, deps)
+  if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
+  const read = readClaudeScreenWhy(deps.readScreen(sessionId))
+  const why = claudeReadyEmptyWhy(read)
+  return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`
+}
+
 /** No request id or session id is anywhere near this long. */
 const MAX_ID = 200
 /** The Enter a marker line is submitted with, as main's programmatic lines
@@ -151,10 +164,12 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   // ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3): a 'read' for the clipboard
   // paste types nothing and answers only how many image placeholders the
   // prompt shows; ok when the prompt box is found (ready, or busy with a
-  // turn). Its line is not read.
+  // turn). Its line is not read. 2.1.3-beta.31 (plan section 3.4): a prompt
+  // box not found answers why, after its words (claudeWhyTag), for main's
+  // log and the paste hint (S28).
   if (ask.mode === 'read' && idOk(ask.sessionId) && idOk(ask.markerId)) {
-    const read = readClaudeScreen(deps.readScreen(ask.sessionId))
-    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: CLAUDE_NOT_AT_PROMPT }
+    const read = readClaudeScreenWhy(deps.readScreen(ask.sessionId))
+    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: `${CLAUDE_NOT_AT_PROMPT} ${claudeWhyTag(read.why ?? 'no-rows', read)}` }
     return { requestId, ok: true, images: claudeImagePlaceholders(read.text) }
   }
   if (!idOk(ask.sessionId) || !idOk(ask.markerId) || (ask.mode !== 'probe' && ask.mode !== 'type') || !canvasMarkerLineOk(ask.line)
@@ -165,9 +180,11 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   const key = JSON.stringify([ask.sessionId, ask.markerId])
   if (typedMarkers.has(key)) return { requestId, ok: true }
   if (ask.mode === 'probe') {
-    const refusal = claudePromptRefusal(ask.sessionId, deps)
+    const refusal = markerRefusal(ask.sessionId, deps)
     return refusal ? { requestId, ok: false, reason: refusal } : { requestId, ok: true }
   }
+  const refusal = markerRefusal(ask.sessionId, deps)
+  if (refusal) return { requestId, ok: false, reason: refusal }
   const typing = typeAtClaudePrompt(ask.sessionId, ask.enterApart === true ? ask.line : ask.line + MARKER_ENTER, deps)
   if (!typing.typed) return { requestId, ok: false, reason: typing.reason }
   rememberTyped(typedMarkers, key)

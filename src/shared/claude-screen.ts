@@ -309,6 +309,47 @@ export function claudeScreenWhyLog(why: ClaudeNotReadyWhy, read: Pick<ClaudeScre
   return `${why} (${read.rows} rows read, ${read.footerRows} under the prompt box)`
 }
 
+/** A why word and its counts as the renderer's answer to main carries them,
+ *  after its words for the user (claudeWhyTag), read back by claudeWhyOfTag. */
+export interface ClaudeWhyTagged {
+  why: ClaudeNotReadyWhy
+  rows: number
+  footerRows: number
+}
+
+/** The tag the renderer puts after a not-ready answer's words, so main's log
+ *  names the rule that held a marker or a paste back (plan section 3.4). */
+export function claudeWhyTag(why: ClaudeNotReadyWhy, read: Pick<ClaudeScreenReading, 'rows' | 'footerRows'>): string {
+  return `(why: ${claudeScreenWhyLog(why, read)})`
+}
+
+const WHY_TAG_RE = /\(why: ([a-z-]{1,20}) \((\d{1,5}) rows read, (\d{1,5}) under the prompt box\)\)$/
+
+/** The why word and counts at the end of an answer's words, or null: only a
+ *  word CLAUDE_NOT_READY_WHYS lists is read back, never other text. */
+export function claudeWhyOfTag(text: unknown): ClaudeWhyTagged | null {
+  if (typeof text !== 'string' || text.length > 400) return null
+  const m = WHY_TAG_RE.exec(text)
+  if (!m || !(CLAUDE_NOT_READY_WHYS as readonly string[]).includes(m[1])) return null
+  return { why: m[1] as ClaudeNotReadyWhy, rows: Number(m[2]), footerRows: Number(m[3]) }
+}
+
+/** 2.1.3-beta.31 (plan S28): why a pasted picture was not seen, in plain
+ *  words for the paste hint, by the why word of the last reading of the
+ *  session's prompt. */
+export const CLAUDE_NOT_READY_WORDS: Readonly<Record<ClaudeNotReadyWhy, string>> = {
+  'no-rows': 'the app could not read the session\'s screen',
+  'scrolled-back': 'the session was showing its history, not its prompt',
+  'blocking-words': 'the session was asking a question',
+  'no-prompt-box': 'the session\'s prompt was not on its screen',
+  'blocking-row': 'the session was asking a question',
+  'footer-too-tall': 'too many lines were under the session\'s prompt for the app to read it',
+  'not-footer-row': 'other output was under the session\'s prompt',
+  'vim-mode': 'the session\'s prompt was in vim\'s normal mode',
+  busy: 'the session was busy with a turn',
+  'text-at-prompt': 'something was already typed at the session\'s prompt',
+}
+
 /** planning #498: Claude Code's notice that it installed an update of itself,
  *  which applies once it is started again ("Update installed", a separator,
  *  "/restart to apply" or "Restart to apply"), in any case and with the row

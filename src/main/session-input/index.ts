@@ -97,7 +97,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty } from 'node-pty'
 import { getProvider } from '../providers'
-import type { ExitKey, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../providers/types'
+import type { ExitKey, HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../providers/types'
 import type { ProviderId } from '../../shared/types'
 import { PROVIDER_IDS } from '../../shared/providers'
 import { IPC } from '../../shared/ipc-channels'
@@ -177,7 +177,12 @@ function notTaken(sessionId: string, what: string): void {
  *  the tabs it started), whether the run is still the session's, and
  *  textSettled; for such a tab whose connection reads its holder's screen,
  *  that read (heldScreen, 2.1.3-beta.21: Claude Code's clipboard paste reads
- *  its placeholder there, ADR-032).
+ *  its placeholder there, ADR-032). 2.1.3-beta.31 (planning #536, plan
+ *  section 3.4): a tab the session helper holds on this computer hands its
+ *  own terminal's holder read too (HelperPty.screenRead, while its
+ *  connection reads the holder's screen): the renderer's view may be hidden
+ *  behind the canvas pane, or drawn at a size its holder is not at after
+ *  restarts, and the holder's screen is the program's own.
  *  #85: the wheel opens tmux's scrollback view on an SSH Persistent session,
  *  and copy-mode swallows input, so a pane the user scrolled up in would take
  *  a retry or a prompt instead of the CLI. The leave key is given for every
@@ -186,7 +191,7 @@ function notTaken(sessionId: string, what: string): void {
 function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
-  const heldScreen = helperTab ? remoteTabScreen(sessionId) : undefined
+  const heldScreen = helperTab ? remoteTabScreen(sessionId) : localHolderScreen(run)
   // 2.1.3-beta.25 (aicc_planning#484): a write owed to such a tab's session
   // goes through the write port while `run` is still the session's, and into
   // the holder while a kept tab, closed, restarted or quit, waits for it.
@@ -209,6 +214,16 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
         }
       : {}),
   }
+}
+
+/** 2.1.3-beta.31 (planning #536): the holder's screen read of a run the
+ *  session helper holds on this computer (HelperPty.screenRead, read off the
+ *  run itself, as owedWritesOf reads its run), or undefined: a run node-pty
+ *  started, a held run on the usual way, or one whose connection reads no
+ *  screen now. */
+function localHolderScreen(run: IPty | undefined): (() => Promise<HeldScreenRows>) | undefined {
+  const read = (run as { readonly screenRead?: unknown } | undefined)?.screenRead
+  return typeof read === 'function' ? (read as () => Promise<HeldScreenRows>) : undefined
 }
 
 /** 2.1.3-beta.25 (aicc_planning#484): the run, when it takes writes owed to

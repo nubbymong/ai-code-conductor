@@ -11,6 +11,7 @@
  * 1). The path route 2.1.3-beta.21 kept behind a test switch for its proof
  * was deleted in 2.1.3-beta.22 (aicc_planning#459), with its answers.
  */
+import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
 
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
@@ -131,7 +132,15 @@ export function noteForPlatform(note: string, platform: string | undefined): str
   return note.replace(/\bAlt\+V\b/g, imagePasteKeyName(platform))
 }
 
-/** A result that pasted nothing, with its hint line. */
-export function notPasted(reason: PasteNotPastedReason): PasteKeyResult {
-  return { outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] }
+/** 2.1.3-beta.31 (planning #536, plan S28): a hint line for a picture the
+ *  session did not show, with why in plain words after it when the last
+ *  reading of the session's prompt said (shared/claude-screen.ts). */
+export function withNotSeenWhy(note: string, why: ClaudeNotReadyWhy | undefined): string {
+  return why ? `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why]}.` : note
+}
+
+/** A result that pasted nothing, with its hint line; for a picture not
+ *  shown, why, when the door said (withNotSeenWhy). */
+export function notPasted(reason: PasteNotPastedReason, why?: ClaudeNotReadyWhy): PasteKeyResult {
+  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? withNotSeenWhy(PASTE_NOTES[reason], why) : PASTE_NOTES[reason] }
 }

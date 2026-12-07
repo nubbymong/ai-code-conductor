@@ -169,7 +169,10 @@ function ensureManager(): SessionHelperManager {
     tools: helperToolDeps,
     // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
     // and title from its holder (providers/codex/session-screen.ts).
-    screens: { codex: true },
+    // 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code's too: a
+    // held tab's paste placeholder and canvas markers read its holder's
+    // screen (session-input typingFor), not the renderer's view.
+    screens: { claude: true, codex: true },
     // 2.1.3-beta.17 (S16 step 5): a Claude Code or Codex session an update
     // kept running is taken over by its restored tab, when that tab is in the
     // saved file the start restores from (launch-bindings.ts takeOverKeptLaunch).

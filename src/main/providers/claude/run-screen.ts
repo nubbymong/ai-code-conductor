@@ -16,7 +16,8 @@
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
-import { claudePromptImages, readClaudeScreen } from '../../../shared/claude-screen'
+import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, readClaudeScreen, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
+import { logInfo } from '../../debug-logger'
 import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
@@ -202,6 +203,21 @@ export interface ClaudeClipboardDeps {
   placeholders: () => Promise<number | null>
   sleep: (ms: number) => Promise<void>
   now: () => number
+  /** 2.1.3-beta.31 (planning #536, RC1; plan S28): why the last count found
+   *  no prompt (its why word and counts), or undefined when it found one or
+   *  the reader keeps no why. */
+  notSeen?: () => ClaudePasteNotSeen | undefined
+}
+
+/** 2.1.3-beta.31: why a paste's last reading found no Claude Code prompt:
+ *  the why word, the rows read and the rows under the box, and on a holder's
+ *  screen its size. Words and counts only, never screen text (A15). */
+export interface ClaudePasteNotSeen {
+  why: ClaudeNotReadyWhy
+  rows: number
+  footerRows: number
+  /** The holder's screen size, `<cols>x<rows>`; absent on the terminal view. */
+  size?: string
 }
 
 /**
@@ -240,7 +256,10 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
       if (before === null) before = shown
       else if (shown > before) break
     }
-    if (deps.now() >= until) return { outcome: 'no-placeholder' }
+    if (deps.now() >= until) {
+      const notSeen = deps.notSeen?.()
+      return notSeen ? { outcome: 'no-placeholder', why: notSeen.why } : { outcome: 'no-placeholder' }
+    }
   }
   if (sentence === null) return { outcome: 'placeholder' }
   const words = ` ${sentence}`
@@ -261,14 +280,70 @@ export function holderPlaceholders(read: () => Promise<HeldScreenRows>): () => P
   return async () => claudePromptImages((await read()).lines)
 }
 
-/** The placeholder count of a local session's Claude Code prompt, read from
- *  its terminal view through the renderer (askClaudePrompt's 'read'). */
-function rendererPlaceholders(sessionId: string): () => Promise<number | null> {
-  const id = `paste-${randomId()}`
-  return async () => {
-    const answer = await askClaudePrompt(sessionId, 'read', '', id)
-    return answer && answer.ok && typeof answer.images === 'number' ? answer.images : null
+/** A paste's placeholder count, and why its last reading found no prompt. */
+export interface ClaudePlaceholderReading {
+  placeholders: () => Promise<number | null>
+  notSeen: () => ClaudePasteNotSeen | undefined
+}
+
+/** 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): holderPlaceholders,
+ *  keeping why its last reading found no prompt, with the holder's size (the
+ *  restarts of 6 Dec could leave a holder at a size its tab is not at: the
+ *  holder's screen is drawn at its own size, the tab's view may not be). */
+export function holderPlaceholderReading(read: () => Promise<HeldScreenRows>): ClaudePlaceholderReading {
+  let last: ClaudePasteNotSeen | undefined
+  return {
+    placeholders: async () => {
+      let screen: HeldScreenRows
+      try { screen = await read() } catch (err) { last = { why: 'no-rows', rows: 0, footerRows: 0 }; throw err }
+      const r = readClaudeScreenWhy(screen.lines)
+      if (r.screen === 'ready' || r.screen === 'busy') { last = undefined; return claudeImagePlaceholders(r.text) }
+      last = { why: r.why ?? 'no-rows', rows: r.rows, footerRows: r.footerRows, size: `${screen.cols}x${screen.rows}` }
+      return null
+    },
+    notSeen: () => last,
   }
+}
+
+/** The placeholder count of a local session's Claude Code prompt, read from
+ *  its terminal view through the renderer (askClaudePrompt's 'read'), keeping
+ *  why its last reading found no prompt (the renderer's answer names it after
+ *  its words: shared/claude-screen.ts claudeWhyTag). */
+function rendererPlaceholders(sessionId: string): ClaudePlaceholderReading {
+  const id = `paste-${randomId()}`
+  let last: ClaudePasteNotSeen | undefined
+  return {
+    placeholders: async () => {
+      const answer = await askClaudePrompt(sessionId, 'read', '', id)
+      if (answer && answer.ok && typeof answer.images === 'number') { last = undefined; return answer.images }
+      const tagged = answer ? claudeWhyOfTag(answer.reason) : null
+      last = tagged ?? (answer ? undefined : { why: 'no-rows', rows: 0, footerRows: 0 })
+      return null
+    },
+    notSeen: () => last,
+  }
+}
+
+/** One log line for a paste whose placeholder was not seen: where it was
+ *  read, and why the last reading found no prompt (a word and counts, never
+ *  screen text). */
+function logNotSeen(sessionId: string, held: boolean, notSeen: ClaudePasteNotSeen | undefined): void {
+  const where = held ? 'its holder\'s screen' : 'its terminal view'
+  const why = notSeen
+    ? `${claudeScreenWhyLog(notSeen.why, notSeen)}${notSeen.size ? `, the holder's screen ${notSeen.size}` : ''}`
+    : 'the prompt showed no new picture'
+  logInfo(`[clipboard-paste] ${sessionId}: no placeholder seen on ${where}: ${why}`)
+}
+
+/** Claude Code's clipboard paste for `sessionId`, read on its holder's
+ *  screen when the door hands it (typing.heldScreen), else on its terminal
+ *  view; a placeholder not seen is logged with its why. */
+async function claudeClipboard(sessionId: string, key: string, sentence: string | null, opts: { placeholderWaitMs: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<RunScreenClipboardResult> {
+  const held = typing.heldScreen !== undefined
+  const reading = typing.heldScreen ? holderPlaceholderReading(typing.heldScreen) : rendererPlaceholders(sessionId)
+  const result = await pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: reading.placeholders, notSeen: reading.notSeen, sleep: realSleep, now: () => Date.now() })
+  if (result.outcome === 'no-placeholder') logNotSeen(sessionId, held, reading.notSeen())
+  return result
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -283,8 +358,9 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
   prompt: (_sessionId, text, opts, typing) => sendClaudePrompt(text, opts, typing),
   marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing),
-  // A held session's placeholder on its holder's screen (2.1.3-beta.21), else on its terminal view.
-  clipboard: (sessionId, key, sentence, opts, typing) => pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: typing.heldScreen ? holderPlaceholders(typing.heldScreen) : rendererPlaceholders(sessionId), sleep: realSleep, now: () => Date.now() }),
+  // A held session's placeholder on its holder's screen (2.1.3-beta.21; every
+  // held tab's from 2.1.3-beta.31), else on its terminal view.
+  clipboard: (sessionId, key, sentence, opts, typing) => claudeClipboard(sessionId, key, sentence, opts, typing),
   // A held terminal's lone Enter typed while it was detached goes this long
   // after the frame before it at the attach again (2.1.3-beta.18 fix round;
   // since 2.1.3-beta.19 section 6.2, aicc_planning#440, each provider's own

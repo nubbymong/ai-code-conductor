@@ -11,7 +11,8 @@ export function fromDoor(result: ClipboardPasteDoorResult): PasteKeyResult {
   switch (result.outcome) {
     case 'sent': return { outcome: 'sent' }
     case 'placeholder': return { outcome: 'pasted' }
-    case 'no-placeholder': return notPasted('no-placeholder')
+    // 2.1.3-beta.31 (plan S28): with why the session's prompt was not seen.
+    case 'no-placeholder': return notPasted('no-placeholder', result.why)
     case 'busy': return notPasted('busy')
     case 'sentence-not-sent': return notPasted('sentence-not-sent')
     case 'prompt-on-screen': return notPasted('prompt-on-screen')

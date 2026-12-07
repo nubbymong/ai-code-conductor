@@ -582,10 +582,12 @@ describe('the Conductor tools through the holder (2.1.3-beta.11, plan section B2
 })
 
 describe("a held Codex session's screen reads (2.1.3-beta.14, plan section B2)", () => {
-  it('the manager gets the screen reads, with the title, for Codex sessions only', () => {
+  // 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code's sessions
+  // too, so a held tab's paste and canvas markers read its holder's screen.
+  it("the manager gets the screen reads, with the title, for Claude Code's and Codex's sessions only", () => {
     h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})
-    expect(h.made[0].deps.screens).toEqual({ codex: true })
+    expect(h.made[0].deps.screens).toEqual({ claude: true, codex: true })
   })
 })
 
