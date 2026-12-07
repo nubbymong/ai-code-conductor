@@ -55,11 +55,6 @@ export function shortDate(ts: number, now: number): string {
   } catch { return '' }
 }
 
-/** "2 Dec 2026". */
-export function fullDate(ts: number): string {
-  try { return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) } catch { return '' }
-}
-
 /** Whole calendar days from `now` to `ts` (0: the same day). */
 export function calendarDays(now: number, ts: number): number {
   const a = new Date(now)

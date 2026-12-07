@@ -1,8 +1,7 @@
 // The Account usage page as a grid (nubbymong/aicc_planning#445, the approved
 // mockup v1; regrouped by #510, read as used by #507, projected by #509): each
-// card's state and the figures it is ordered by, which group it falls in, which
-// available account has the most room, the counts, and the rule that the
-// order only changes once the readings have settled. 2.1.3-beta.31 (#534):
+// card's state and the figures it is ordered by, which group it falls in, and
+// the rule that the order only changes once the readings have settled. 2.1.3-beta.31 (#534):
 // the Accounts dashboard has no Sort or Provider control (contexts and the
 // overview's tiles take their place), so the order within a group is always
 // the room order, and the group "Not in use" is "Available". Pure: no React, no IPC,
@@ -319,43 +318,6 @@ export function bandEntries(sorted: readonly UsageGridEntry[]): UsageBand[] {
   return out
 }
 
-/** The available account with the most room: the first, in the room order,
- *  that is ready, not in use, and has a figure. */
-export function mostRoom(entries: readonly UsageGridEntry[]): UsageGridEntry | null {
-  return sortEntries(entries).find((e) => e.state === 'ready' && bandOf(e) === 'free' && roomUsed(e) !== null) ?? null
-}
-
-export interface UsageCounts {
-  /** A session open on it (In use), used up or not. */
-  inUse: number
-  /** Free to start on (Available). */
-  free: number
-  /** Out until a reset, not in use. */
-  out: number
-  /** The soonest an `out` card comes back (ISO); null with none known. */
-  firstBack: string | null
-  signIn: number
-  parked: number
-}
-
-/** The counts by group. */
-export function countStates(entries: readonly UsageGridEntry[]): UsageCounts {
-  const c: UsageCounts = { inUse: 0, free: 0, out: 0, firstBack: null, signIn: 0, parked: 0 }
-  for (const e of entries) {
-    const band = bandOf(e)
-    if (band === 'in-use') c.inUse++
-    else if (band === 'free') c.free++
-    else if (e.state === 'sign-in') c.signIn++
-    else if (e.state === 'parked') c.parked++
-    else if (e.state === 'out') {
-      c.out++
-      const t = e.backAt ? Date.parse(e.backAt) : NaN
-      if (Number.isFinite(t) && (c.firstBack === null || t < Date.parse(c.firstBack))) c.firstBack = e.backAt
-    }
-  }
-  return c
-}
-
 // --- Settle, then order ---
 
 export interface UsageArrangement {
@@ -365,8 +327,6 @@ export interface UsageArrangement {
   /** Cards with no place yet, after the groups in the list's own order: every
    *  card before the first settle, and one that appeared during a load. */
   unplaced: UsageGridEntry[]
-  /** The available card with the most room; null before the first settle or with none. */
-  best: UsageGridEntry | null
 }
 
 /**
@@ -379,14 +339,13 @@ export interface UsageArrangement {
  * context to both lists the same way before it calls this.
  */
 export function arrangeCards(live: readonly UsageGridEntry[], basis: readonly UsageGridEntry[] | null): UsageArrangement {
-  if (!basis) return { bands: [], unplaced: [...live], best: null }
+  if (!basis) return { bands: [], unplaced: [...live] }
   const liveKeys = new Set(live.map((e) => e.key))
   const placed = basis.filter((e) => liveKeys.has(e.key))
   const placedKeys = new Set(placed.map((e) => e.key))
   return {
     bands: bandEntries(sortEntries(placed)),
     unplaced: live.filter((e) => !placedKeys.has(e.key)),
-    best: mostRoom(placed),
   }
 }
 

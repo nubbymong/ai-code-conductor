@@ -350,6 +350,24 @@ describe('titleWhenCut: a tooltip only while the text is cut', () => {
     act(() => { label.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
     expect(label.getAttribute('title')).toBe('Usage read')
   })
+
+  it('the line in place of meters, and the age of a last reading: hovered while cut, their words (no line toggle covers them now)', () => {
+    const cut = (el: HTMLElement) => {
+      Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 60 })
+      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 40 })
+      act(() => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
+    }
+    draw(props(itemOf(ownerSeed(), 'Teaching')))
+    const instead = one('accounts-parked')!
+    expect(instead.getAttribute('title')).toBeNull()
+    cut(instead)
+    expect(instead.getAttribute('title')).toBe(instead.textContent)
+    draw(props(itemOf(ownerSeed(), 'Client C'), { onSignInAgain: vi.fn() }))
+    const age = one('accounts-signin-action')!.querySelector('span')!
+    expect(age.textContent).toMatch(/^Last reading /)
+    cut(age)
+    expect(age.getAttribute('title')).toBe(age.textContent)
+  })
 })
 
 describe('in place of meters', () => {

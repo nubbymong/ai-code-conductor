@@ -13,7 +13,7 @@
 // high with 12 px text.
 import React from 'react'
 import { FORM_LABEL_TRACK, WINDOW_COLS } from './layout'
-import { isCut, titleWhenCut } from '../rows/RowParts'
+import { titleWhenCut } from '../rows/RowParts'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
 import { relAgo } from '../../../shared/usage-labels'
@@ -64,35 +64,6 @@ const DUPLICATE_ACTION = 'Sign in as its own account'
 /** nubbymong/aicc_planning#509: while a line counts down to a rate limit's
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
-
-/** The tooltip for text under an account line's toggle (#517 UX review).
- *  The toggle is stretched over the whole line, so it takes every pointer
- *  event there and the text under it never sees one. The line's text that
- *  can be cut is marked `data-cut`, holding its full words; set as the
- *  toggle's onMouseMove, this finds the marked element under the pointer,
- *  within `line`, and while its text is cut gives the toggle that text as
- *  its own title (and takes the title away anywhere else). A marked element
- *  with a title of its own says more than its words (the Resets cell's
- *  exact day and time, planning #518), so the toggle takes that title over
- *  it, cut or not. Spread both handlers onto the toggle: the pointer can
- *  leave straight off a cut element (mousemoves are coalesced per frame),
- *  and a title left behind is another cell's text, read out as the toggle's
- *  description when it is focused. */
-export function titleOfCutUnder(line: React.RefObject<HTMLElement | null>) {
-  return {
-    onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
-      const cover = e.currentTarget
-      const box = line.current
-      const under = box && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(e.clientX, e.clientY) : []
-      const tip = under.find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.cut && !!box?.contains(el) && (!!el.title || isCut(el)))
-      if (tip) cover.title = tip.title || tip.dataset.cut!
-      else cover.removeAttribute('title')
-    },
-    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
-      e.currentTarget.removeAttribute('title')
-    },
-  }
-}
 
 /** A quieter button that reads as a link ("Change"): the same 24 px height
  *  and 12 px text as a LineButton, no border. */

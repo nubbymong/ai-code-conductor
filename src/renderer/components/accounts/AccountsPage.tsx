@@ -22,7 +22,7 @@
 // withDashboard): the line's pill, the band, the tile, Availability and
 // "Hide in use" agree. A change made in the bar shows on the line at once
 // (edits), before main answers; a refusal undoes it.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
 import { RightBar } from '../RightBar'
 import { useRenderEvery } from '../../hooks/useRenderEvery'
@@ -323,7 +323,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     return top.length ? { ...b, entries: [...top, ...b.entries.filter((e) => !fresh.includes(e.key))] } : b
   })
 
-  const tiles = useMemo(() => tileProviders.map((p) => tileStats(items, p)), [items, tileProviders])
+  const tiles = tileProviders.map((p) => tileStats(items, p))
   const canAdd: ProviderId[] = [
     ...(data.profiles.on && data.platform !== 'darwin' ? [PROFILES_PROVIDER] : []),
     ...(data.registry.on ? managedListProviders(snapshot).filter((p) => p.enabled).map((p) => p.providerId) : []),

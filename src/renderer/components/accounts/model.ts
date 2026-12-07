@@ -125,10 +125,6 @@ export interface AccountsPageData {
    *  (settings.accountContext). Absent: none saved, Availability. */
   views?: readonly SavedView[]
   context?: AccountContext
-  /** @deprecated 2.1.3-beta.31 (#534): the Provider and Sort controls are
-   *  gone; nothing reads these. Kept optional for callers that still pass them. */
-  sort?: unknown
-  provider?: unknown
 }
 
 /** A tab that holds an account, as a refusal names it (with Go to). */

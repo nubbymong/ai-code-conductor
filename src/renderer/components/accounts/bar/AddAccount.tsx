@@ -5,7 +5,7 @@
 // pre-picked from those no account uses (the used ones step back and say who
 // has them), the Throwaway tick with its day, then the sign-in. The new
 // account joins the top of Available.
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defaultAccountName } from '../../../../shared/account-types'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
@@ -37,15 +37,9 @@ export interface AddAccountProps {
 export function AddAccount({ providers, initialProvider, items, now, theme, onAdd, onAccent }: AddAccountProps) {
   const [providerId, setProviderId] = useState<ProviderId | undefined>(initialProvider && providers.includes(initialProvider) ? initialProvider : providers[0])
   const providerName = providerId ? (PROVIDER_NAMES[providerId] ?? providerId) : ''
-  const suggested = useMemo(
-    () => (providerId ? defaultAccountName(providerName, items.filter((i) => i.providerId === providerId).map((i) => i.name)) : ''),
-    [items, providerId, providerName],
-  )
-  const usedBy = useMemo(() => {
-    const m = new Map<string, string[]>()
-    for (const i of items) m.set(i.colourKey, [...(m.get(i.colourKey) ?? []), i.name])
-    return m
-  }, [items])
+  const suggested = providerId ? defaultAccountName(providerName, items.filter((i) => i.providerId === providerId).map((i) => i.name)) : ''
+  const usedBy = new Map<string, string[]>()
+  for (const i of items) usedBy.set(i.colourKey, [...(usedBy.get(i.colourKey) ?? []), i.name])
   const [name, setName] = useState(suggested)
   const [colourKey, setColourKey] = useState<IdentityColorKey>(() => firstUnusedColour(new Set(usedBy.keys())))
   const [throwaway, setThrowaway] = useState(false)

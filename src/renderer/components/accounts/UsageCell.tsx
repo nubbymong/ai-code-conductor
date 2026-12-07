@@ -231,18 +231,18 @@ function SignInInstead({ action, onClick, lastAt, now }: { action: string; onCli
   return (
     <div className="flex items-center gap-3 h-5" data-testid="accounts-signin-action">
       <LineButton onClick={onClick}>{action}</LineButton>
-      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-cut={`Last reading ${relAgo(lastAt, now)}`}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
+      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(`Last reading ${relAgo(lastAt, now)}`)}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
     </div>
   )
 }
 
 /** The line in place of meters (two lines at most), with its button at the
  *  right. Its words are quiet; the button is never dimmed. Clamped, they are
- *  whole in the toggle's tooltip (`data-cut`). */
+ *  whole in a tooltip while cut (titleWhenCut). */
 function Instead({ children, action, testId }: { children: string; action?: React.ReactNode; testId?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 min-h-5">
-      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} data-cut={children} data-testid={testId}>{children}</p>
+      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} onMouseEnter={titleWhenCut(children)} data-testid={testId}>{children}</p>
       {action && <span className="shrink-0 h-5 flex items-center">{action}</span>}
     </div>
   )
