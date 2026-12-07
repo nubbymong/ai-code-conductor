@@ -87,6 +87,15 @@
  * account renamed after) runs E1, E2, E8 and E7 under cmd.exe, so the
  * helper's path, the session's files and its hook and status line commands
  * hold an apostrophe, run through Git Bash as Claude Code runs them.
+ *
+ * 2.1.3-beta.31 (plan section 5's L10 tests, planning #543): each round but
+ * the x64 Node one runs the spawn door's row after E1: a config made in the
+ * New Session dialog, which names no Remote OS, read with the remote OS main
+ * takes from the round's record, takes a drive path to a folder with a space
+ * and an apostrophe and still refuses &; with no machine added it is refused
+ * at its colon; the dialog reads the machine's card the same way. The plan
+ * names it for windows-arm64, where no app check runs; it costs nothing on
+ * windows-x64 too.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -99,7 +108,9 @@ import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, sshUserProblem, USER_SSH_REFUSED } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
-import { plainTerminalOf, remoteLaunchOf } from '../../src/main/remote-helper'
+import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
+import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
+import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import type { BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
@@ -438,6 +449,46 @@ async function removeOn(r: Round): Promise<void> {
   expect(r.machines.list()).toEqual([])
   await untilHost(`${r.name}'s device folder to go`, () => existsThere(r.a, dev), (v) => v === 'none')
   expect(processesWith(r.m.did)).toEqual([])
+}
+
+/**
+ * 2.1.3-beta.31 (plan step L10.2 and section 5's L10 tests, planning #543): the spawn door's row
+ * on this leg. A config made in the New Session dialog names no Remote OS. For the machine this
+ * round added (its record, from Add on this host), main lays Windows over the config's block
+ * (remote-helper machineSystems, shared/remote-os.ts withResolvedRemoteOs), and the door's two
+ * rules on that block (ipc/pty-handlers.ts sshSchema: the user name and the folder, from
+ * shared/remote-names.ts) take a drive path under the profile folder to a folder whose name holds
+ * a space and an apostrophe, and still refuse &. The control: with no machine added the same
+ * block keeps no Remote OS, and the POSIX rule refuses the drive path at its colon. The New
+ * Session dialog, reading this machine's card (machineSystemsOfCards: its ssh shell, one name
+ * per round's shell), takes the same folder.
+ */
+function doorRowOn(r: Round): void {
+  const folder = `${r.m.home}\\O'Brien's Work`
+  const dialogMade: { host: string; port: number; username: string; remotePath: string; remoteOs?: string } = { host: r.m.host, port: r.m.port, username: r.m.user, remotePath: folder }
+  const door = (s: { username: string; remotePath: string; remoteOs?: string }) => ({
+    user: usualPathUserNameProblem(s.username, s.remoteOs === 'windows'),
+    folder: remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows'),
+  })
+  setRemoteHelperDeps({ machines: r.machines } as unknown as RemoteHelperDeps)
+  try {
+    const systems = machineSystems()
+    const laid = withResolvedRemoteOs(dialogMade, systems)
+    const amp = withResolvedRemoteOs({ ...dialogMade, remotePath: `${r.m.home}\\a&b` }, systems)
+    const bare = withResolvedRemoteOs(dialogMade, [])
+    const cards = machineSystemsOfCards(r.machines.views(() => null))
+    note(`${r.name}-door`, { systems, cards, folder, taken: door(laid), amp: door(amp).folder, control: door(bare).folder })
+    expect(systems).toEqual([{ target: `${r.m.user}@${r.m.host}:${r.m.port}`, windows: true }])
+    expect(laid.remoteOs).toBe('windows')
+    expect(door(laid)).toEqual({ user: null, folder: null })
+    expect(door(amp).folder).toContain('& (U+0026)')
+    expect(bare.remoteOs).toBeUndefined()
+    expect(door(bare).folder).toContain(': (U+003A)')
+    expect(cards).toEqual(systems)
+    expect(configFolderRefusal(folder, dialogMade, cards)).toBeNull()
+  } finally {
+    setRemoteHelperDeps(null)
+  }
 }
 
 /** E2 (and E3 when `dropLink`): a Claude Code tab on the fake CLI, not kept. */
@@ -1281,6 +1332,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
             ran('E2', name)
           }, 300_000)
         } else {
+        it(`the spawn door's row under ${SHELLS[shell].name} (planning #543): a config made in the New Session dialog, which names no Remote OS, takes a drive path to a folder with a space and an apostrophe on the machine Add recorded as Windows, still refuses &, and the dialog reads the machine's card the same way`, () => {
+          doorRowOn(round())
+        })
         it(`E5 the post-connect wrapper of ${SHELLS[shell].name}, run in it: the command first, Ctrl-C leaves the shell, exit 3 ends the tab`, async () => {
           await wrappersOn(round(), shell)
         }, 420_000)
