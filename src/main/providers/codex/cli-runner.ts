@@ -1092,13 +1092,23 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
  *  ran made. A process is the run's only when:
  *  - the records list it with the start time it has now; or
  *  - its parent is the root and it started inside the root's lifetime
- *    (`window`: the root cannot have handed its pid on before it exited);
+ *    (`window`: the root cannot have handed its pid on before it exited)
+ *    and, when a process holds the root's pid now, before that process did;
  *  - or its parent is a recorded member that is running now with the start
  *    time recorded (and it started no earlier), or it started while a read
  *    saw that member running (whoever holds the member's pid now).
- *  Never a pid the records list with another start time; nothing at all
- *  when the root's pid is in use again. Everything running below a process
- *  it names is named too, by start time. Leaves first; never the root.
+ *  Never a pid the records list with another start time, and never the
+ *  root's pid, whoever holds it now. Everything running below a process it
+ *  names is named too, by start time. Leaves first; never the root.
+ *
+ *  L17 (beta.31): Windows gives a freed pid to a new process within seconds,
+ *  so by this read the root's pid may be another process's. That used to
+ *  void every proof here; only the root-parent rule rests on the root's pid,
+ *  and it keeps a creation-time check against the holder instead (a process
+ *  never starts before its parent, so a row naming the root's pid as its
+ *  parent and started before the holder was not the holder's child). The
+ *  records' proofs rest on each process's own pid and start time, or a
+ *  recorded parent's, never on the root's pid.
  *  Exported for the test. */
 export function codexLeftoverPids(
   rootPid: number,
@@ -1109,16 +1119,20 @@ export function codexLeftoverPids(
   if (!Number.isSafeInteger(rootPid) || rootPid <= 0) return []
   if (!Number.isFinite(window.since) || !Number.isFinite(window.until) || window.until < window.since) return []
   const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && Number.isSafeInteger(e.ppid) && e.pid > 0 && e.pid !== e.ppid && typeof e.created === 'number' && Number.isFinite(e.created))
-  if (rows.some((e) => e.pid === rootPid)) return []
   const byPid = new Map<number, CodexProcessEntry>()
   for (const e of rows) if (!byPid.has(e.pid)) byPid.set(e.pid, e)
+  // Whatever holds the root's pid now: another process, or the root's own
+  // row as it goes. Either way it is never named, and only a row started
+  // before it can be the root's child.
+  const rootPidHolder = byPid.get(rootPid)
   const unix = (created: number) => created - FILETIME_UNIX_OFFSET_MS
   const recordedPids = new Set([...members.values()].map((m) => m.pid))
   const own = (e: CodexProcessEntry): boolean => {
+    if (e.pid === rootPid) return false
     if (members.has(memberKey(e.pid, e.created!))) return true
     if (recordedPids.has(e.pid)) return false
     const t = unix(e.created!)
-    if (e.ppid === rootPid) return t >= window.since && t <= window.until
+    if (e.ppid === rootPid) return t >= window.since && t <= window.until && (!rootPidHolder || e.created! < rootPidHolder.created!)
     for (const m of members.values()) {
       if (m.pid !== e.ppid || e.created! < m.created) continue
       const holder = byPid.get(m.pid)
@@ -1136,7 +1150,7 @@ export function codexLeftoverPids(
   for (let i = 0; i < queue.length; i++) {
     const parent = queue[i]
     for (const c of rows) {
-      if (c.ppid !== parent.pid || seen.has(c.pid) || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
+      if (c.ppid !== parent.pid || seen.has(c.pid) || c.pid === rootPid || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
       seen.add(c.pid)
       queue.push(c)
     }

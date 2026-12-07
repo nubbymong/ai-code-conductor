@@ -1996,7 +1996,7 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 60_000 })).toEqual([901, 900])
   })
 
-  it("the root's own children: started inside its lifetime only, with no read at all; nothing when its pid is in use again", () => {
+  it("the root's own children: started inside its lifetime only, with no read at all; with its pid in use again, only those started before its holder (L17)", () => {
     const w = { since: T0, until: T0 + 5_000 }
     const now: CodexProcessEntry[] = [
       { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) },
@@ -2007,7 +2007,9 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       { pid: 906, ppid: 900, name: 'stale.exe', created: at(T0 + 100) },      // says it started before its parent
     ]
     expect(codexLeftoverPids(1000, now, new Map(), w)).toEqual([901, 900])
-    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([])
+    // L17: a process that took the root's pid after the root exited is never
+    // named, and the root's children started before it still are.
+    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([901, 900])
     expect(codexLeftoverPids(1000, now, new Map(), { since: 5, until: 1 })).toEqual([])
     expect(codexLeftoverPids(0, now, new Map(), w)).toEqual([])
   })
@@ -2788,7 +2790,7 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(taskkill).toEqual([['/F', '/PID', '900300'], ['/F', '/PID', '900302']])
   })
 
-  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left; nothing for a run with no records, a chain kill or a root pid another process now holds; an unreadable table only skips the step', async () => {
+  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left, a root pid another process now holds included (L17); nothing for a run with no records or a chain kill; an unreadable table only skips the step', async () => {
     flushPendingCodexKills(() => {})
     const t0 = Date.now()
     const root: Entry = { pid: 900300, ppid: 777, name: 'codex.exe', created: FT + t0 }
@@ -2811,9 +2813,10 @@ describe('a tree stop and the quit: what they reach', () => {
     await pendingKill(() => { reads++; return [root, server, stranger] })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     expect(reads).toBe(1)
-    // A root pid another process now holds: nothing named.
-    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, server, stranger])
-    expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17: a root pid another process now holds: the records still name
+    // server.exe by its own pid and start time; that process and its child never.
+    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, { pid: 900310, ppid: 900300, name: 'conhost.exe', created: root.created! + 50_010 }, server, stranger])
+    expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     // No records, a chain kill, or no reader: no read, the kill's own call alone.
     reads = 0
     const counted = () => { reads++; return [server] }
