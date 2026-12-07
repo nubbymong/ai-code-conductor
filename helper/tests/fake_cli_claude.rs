@@ -23,6 +23,13 @@
 //!     the record names each key.
 //!  6. An `http` hook is not run: the record says it was skipped.
 //!  7. Without the variable, or with another value, it is the line program.
+//!  8. (Fix round, review of lane L7r.) An escape sequence a read ends inside
+//!     (`ESC` then `v`, a bracketed paste's markers) is read whole, and a lone
+//!     Esc still ends a turn; a prompt a UserPromptSubmit hook blocks, taken
+//!     from the queue, does not strand the prompts after it; a Stop hook that
+//!     always blocks is heeded three times and the fourth block ends the turn;
+//!     a hook that times out ends with what it started, and the stand-in moves
+//!     on; its first row names the run.
 
 use aicc_helper::json::{self, Value};
 use aicc_helper::pty::PtySize;
@@ -93,6 +100,13 @@ impl Ran {
 /// pieces), its input then closed; what it printed, how it ended and its
 /// records. Killed after 60 s.
 fn run(dir: &Folder, args: &[&str], mode: Option<&str>, input: &[&[u8]]) -> Ran {
+    run_paced(dir, args, mode, input, 400)
+}
+
+/// As `run`, with `pause_ms` between the pieces of input: a short one, so a
+/// piece reaches the program in the read after the one before it, as the two
+/// halves of a key sequence a terminal cut in two do.
+fn run_paced(dir: &Folder, args: &[&str], mode: Option<&str>, input: &[&[u8]], pause_ms: u64) -> Ran {
     let log = dir.path("record.jsonl");
     let _ = std::fs::remove_file(&log);
     let mut cmd = Command::new(FAKE);
@@ -112,7 +126,7 @@ fn run(dir: &Folder, args: &[&str], mode: Option<&str>, input: &[&[u8]]) -> Ran 
         let mut stdin = child.stdin.take().expect("its standard input");
         for (k, piece) in input.iter().enumerate() {
             if k > 0 {
-                std::thread::sleep(Duration::from_millis(400));
+                std::thread::sleep(Duration::from_millis(pause_ms));
             }
             stdin.write_all(piece).expect("the input is written");
             stdin.flush().expect("the input goes");
@@ -141,16 +155,29 @@ fn run(dir: &Folder, args: &[&str], mode: Option<&str>, input: &[&[u8]]) -> Ran 
 
 /// Settings JSON whose hooks are `hooks`: (event, type, command).
 fn settings(hooks: &[(&str, &str, &str)]) -> String {
+    settings_timed(hooks, 10)
+}
+
+/// As `settings`, each hook given `timeout` seconds.
+fn settings_timed(hooks: &[(&str, &str, &str)], timeout: u64) -> String {
     let mut events: Vec<(&str, Value)> = Vec::new();
     for (event, kind, command) in hooks {
         let hook = if *kind == "command" {
-            Value::obj(vec![("type", Value::str(kind)), ("command", Value::str(command)), ("timeout", Value::uint(10))])
+            Value::obj(vec![("type", Value::str(kind)), ("command", Value::str(command)), ("timeout", Value::uint(timeout))])
         } else {
-            Value::obj(vec![("type", Value::str(kind)), ("url", Value::str(command)), ("timeout", Value::uint(10))])
+            Value::obj(vec![("type", Value::str(kind)), ("url", Value::str(command)), ("timeout", Value::uint(timeout))])
         };
         events.push((*event, Value::Arr(vec![Value::obj(vec![("matcher", Value::str("")), ("hooks", Value::Arr(vec![hook]))])])));
     }
     Value::obj(vec![("hooks", Value::obj(events))]).to_json()
+}
+
+/// `text` written to the folder's settings file; its path, as the argument
+/// after `--settings`.
+fn settings_file(dir: &Folder, text: &str) -> String {
+    let file = dir.path("settings.json");
+    std::fs::write(&file, text).expect("written");
+    file.display().to_string()
 }
 
 /// What the screen reads as Claude Code's prompt box (as claude-screen.ts
@@ -204,9 +231,12 @@ fn with_no_input_it_draws_the_ready_empty_prompt_and_ends_0() {
     assert_eq!(under.len(), 1, "rows under the box: {under:?}");
     assert!(under[0].starts_with("  ") && under[0].contains("? for shortcuts"), "the footer: {:?}", under[0]);
     assert!(!rows.iter().any(|r| r.contains("esc to interrupt")), "a busy row on a ready screen:\n{}", rows.join("\n"));
-    assert!(rows[0].starts_with("aicc-fake-cli: a stand-in for Claude Code"), "the first row: {:?}", rows[0]);
     let start = r.records("start");
     assert_eq!(start.len(), 1);
+    // The first row names the run, by the first eight characters of its session id: the row reads that to tell this run's screen from the last one's.
+    let session = start[0].get("session").and_then(Value::as_str).expect("a session id");
+    let named = format!("aicc-fake-cli {}: a stand-in for Claude Code", &session[..8]);
+    assert!(rows[0].starts_with(named.as_str()), "the first row: {:?}, wanted it to start {named:?}", rows[0]);
     assert_eq!(start[0].get("raw").and_then(Value::as_bool), Some(false), "pipes are no terminal");
     assert_eq!(start[0].get("cols").and_then(Value::as_u64), Some(80));
     assert_eq!(start[0].get("rows").and_then(Value::as_u64), Some(24));
@@ -334,4 +364,107 @@ fn without_the_variable_it_is_the_line_program() {
         assert_eq!(r.printed().replace("\r\n", "\n"), "FAKE-CLI READY\necho: hello\nFAKE-CLI BYE\n", "{mode:?}");
         assert!(r.records.is_empty(), "{mode:?}: the line program keeps no record");
     }
+}
+
+// --- the fix round of the lane's review (2.1.3-beta.31, lane L7r) ---
+
+/// The pause between two pieces that must reach the program in two reads, far
+/// less than the program waits for a byte to follow an Esc.
+const SHORT_PAUSE_MS: u64 = 60;
+
+#[test]
+fn an_alt_v_cut_across_two_reads_is_still_the_image_paste_key() {
+    let dir = Folder::new("alt-v-split");
+    // The terminal's `ESC v` as two reads: the Esc alone, then the `v`. Read as an Esc and a letter, the first would end a turn and the second would be typed.
+    let r = run_paced(&dir, &[], Some("claude"), &[&b"\x1b"[..], &b"v"[..]], SHORT_PAUSE_MS);
+    assert_eq!(r.code, Some(0));
+    let rows = r.rows();
+    let (_, prompt, _) = prompt_box(&rows).unwrap_or_else(|| panic!("no prompt box:\n{}", rows.join("\n")));
+    assert_eq!(typed(&rows[prompt]), "[Image #1]", "the prompt row: {:?}", rows[prompt]);
+    let keys: Vec<(String, u64)> = r
+        .records("paste-key")
+        .iter()
+        .map(|k| (k.get("key").and_then(Value::as_str).unwrap_or("").to_string(), k.get("image").and_then(Value::as_u64).unwrap_or(0)))
+        .collect();
+    assert_eq!(keys, vec![("alt+v".to_string(), 1)]);
+    assert!(r.records("interrupted").is_empty(), "the Esc ended something: {:?}", r.records("interrupted"));
+}
+
+#[test]
+fn a_bracketed_paste_cut_inside_its_markers_is_one_paste() {
+    let dir = Folder::new("paste-split");
+    // `ESC [ 2 0 0 ~` cut after its `20`, the text cut, then the end marker cut after its `ESC [ 2`.
+    let pieces: [&[u8]; 4] = [&b"\x1b[20"[..], &b"0~pas"[..], &b"ted\x1b[2"[..], &b"01~ done\n"[..]];
+    let r = run_paced(&dir, &[], Some("claude"), &pieces, SHORT_PAUSE_MS);
+    assert_eq!(r.code, Some(0));
+    let prompts = r.records("prompt");
+    assert_eq!(prompts.len(), 1, "{:?}", r.records);
+    assert_eq!(prompts[0].get("text").and_then(Value::as_str), Some("pasted done"));
+}
+
+#[test]
+fn a_lone_esc_still_ends_a_turn() {
+    let dir = Folder::new("lone-esc");
+    // The Esc comes alone, nothing after it: it ends the turn (no Stop hook, no turn-end), and the program ends once its input has.
+    let r = run(&dir, &[], Some("claude"), &[&b"busy 30\n"[..], &b"\x1b"[..]]);
+    assert_eq!(r.code, Some(0));
+    assert_eq!(r.records("interrupted").len(), 1, "{:?}", r.records);
+    assert!(r.records("turn-end").is_empty(), "the turn ran to its end: {:?}", r.records("turn-end"));
+    let rows = r.rows();
+    assert!(rows.iter().any(|l| l.contains("Interrupted by user")), "{}", rows.join("\n"));
+    assert!(!rows.iter().any(|l| l.contains("esc to interrupt")), "still busy:\n{}", rows.join("\n"));
+}
+
+#[test]
+fn a_queued_prompt_a_hook_blocks_does_not_strand_the_ones_after_it() {
+    let dir = Folder::new("blocked-queue");
+    std::fs::write(dir.path("block.json"), r#"{"decision":"block","reason":"NOPE"}"#).expect("written");
+    let ups = format!(
+        "cat > {input}; if grep -q BLOCKME {input}; then cat {block}; fi",
+        input = dir.sh("ups-in.json"),
+        block = dir.sh("block.json")
+    );
+    let file = settings_file(&dir, &settings(&[("UserPromptSubmit", "command", ups.as_str())]));
+    // The first prompt's turn runs 2 s; the second and third wait for it, the second to be blocked. The input then closes: the program must run the third and end, not wait for ever on it.
+    let r = run(&dir, &["--settings", file.as_str()], Some("claude"), &[&b"busy 2\n"[..], &b"BLOCKME\nafter it\n"[..]]);
+    assert_eq!(r.code, Some(0), "{:?}", r.records);
+    let texts: Vec<String> = r.records("prompt").iter().map(|p| p.get("text").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+    assert_eq!(texts, vec!["busy 2", "BLOCKME", "after it"]);
+    assert_eq!(r.records("queued").len(), 2);
+    assert_eq!(r.records("prompt-blocked").len(), 1);
+    assert_eq!(r.records("turn-end").len(), 2, "the first and the third prompt each ran a turn");
+}
+
+#[test]
+fn a_stop_hook_that_always_blocks_is_heeded_three_times_and_the_fourth_block_ends_the_turn() {
+    let dir = Folder::new("block-cap");
+    std::fs::write(dir.path("block.json"), r#"{"decision":"block","reason":"AGAIN"}"#).expect("written");
+    let stop = format!("cat > /dev/null; cat {}", dir.sh("block.json"));
+    let file = settings_file(&dir, &settings(&[("Stop", "command", stop.as_str())]));
+    let r = run(&dir, &["--settings", file.as_str()], Some("claude"), &[&b"hi\n"[..]]);
+    assert_eq!(r.code, Some(0), "{:?}", r.records);
+    // One turn for the prompt and three more the blocks started: four Stops, each blocking, the fourth ending it.
+    let blocks: Vec<u64> = r.records("stop-block").iter().map(|b| b.get("blocks").and_then(Value::as_u64).unwrap_or(0)).collect();
+    assert_eq!(blocks, vec![1, 2, 3, 4]);
+    let active: Vec<Option<bool>> = r.records("turn-end").iter().map(|t| t.get("stopActive").and_then(Value::as_bool)).collect();
+    assert_eq!(active, vec![Some(false), Some(true), Some(true), Some(true)]);
+    let stops = r.records("hook").iter().filter(|h| h.get("event").and_then(Value::as_str) == Some("Stop")).count();
+    assert_eq!(stops, 4);
+}
+
+#[test]
+fn a_hook_that_times_out_ends_with_what_it_started_and_the_stand_in_moves_on() {
+    let dir = Folder::new("hook-timeout");
+    // The hook starts a program in the background and waits on another: each holds the hook's output pipes after the hook's own shell is ended, as a hook's child can.
+    let file = settings_file(&dir, &settings_timed(&[("Stop", "command", "sleep 20 & sleep 20")], 1));
+    let started = Instant::now();
+    let r = run(&dir, &["--settings", file.as_str()], Some("claude"), &[&b"hi\n"[..]]);
+    assert_eq!(r.code, Some(0), "{:?}", r.records);
+    let hooks = r.records("hook");
+    assert_eq!(hooks.len(), 1, "{hooks:?}");
+    assert_eq!(hooks[0].get("timedOut").and_then(Value::as_bool), Some(true), "{:?}", hooks[0]);
+    // Its 1 s, then the end of what it started; not the 20 s of the programs it started.
+    let ms = hooks[0].get("ms").and_then(Value::as_u64).expect("its time");
+    assert!(ms < 8000, "the hook's run took {ms} ms");
+    assert!(started.elapsed() < Duration::from_secs(15), "the program took {:?}", started.elapsed());
 }
