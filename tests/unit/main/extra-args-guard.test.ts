@@ -137,7 +137,7 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
 })
 
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash'
+  const MESSAGE = 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
   for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,']) {
     it(`the message for ${JSON.stringify(v)} names the rule`, () => {
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
