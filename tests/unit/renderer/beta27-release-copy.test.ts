@@ -23,7 +23,6 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
-import { USAGE_SORT_LABEL } from '../../../src/renderer/utils/accountUsageGrid'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -128,13 +127,15 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
 
   it('names the sort, the groups, the rail button and the browser pane as the app does', () => {
     const page = line('A new Accounts page replaces the Account usage page.')
-    // The three sorts beta.27 shipped, by their labels in the app; Resets
-    // soonest came later (planning #518) and is not in this released line.
-    for (const key of ['5h', 'weekly', 'name'] as const) expect(page, key).toContain(USAGE_SORT_LABEL[key])
+    // The three sorts beta.27 shipped, by their labels then; the Sort control
+    // went with the 2.1.3-beta.31 dashboard (#534), so the released line is
+    // held to its own words.
+    for (const label of ['Room', 'Weekly', 'Name']) expect(page, label).toContain(label)
     expect(page).toContain('sort by Room, Weekly or Name')
     expect(page).toContain('Lines are grouped In use, Not in use and Not usable now.')
     const grid = read('src/renderer/utils/accountUsageGrid.ts')
-    for (const title of ['In use', 'Not in use', 'Not usable now']) expect(grid, title).toContain(`'${title}'`)
+    // "Not in use" is "Available" since the 2.1.3-beta.31 dashboard (#534).
+    for (const title of ['In use', 'Available', 'Not usable now']) expect(grid, title).toContain(`'${title}'`)
     // The rail: Accounts sits after Machines (SidebarNav.tsx), whatever the platform or the account count.
     const nav = read('src/renderer/components/sidebar/SidebarNav.tsx')
     expect(nav.indexOf("label: 'Machines'")).toBeGreaterThan(-1)

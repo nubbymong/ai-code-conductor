@@ -180,19 +180,16 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
   it('says the Accounts page\'s lines as the page draws them', () => {
     const open = line('On the Accounts page, lines open and close on their own')
     expect(open).toContain('any number can be open at once, and Escape closes the open line you are in')
-    const page = read('src/renderer/components/accounts/AccountsPage.tsx')
-    expect(page).toContain('const [chosen, setChosen] = useState<readonly string[] | undefined>')
-    expect(page).toContain("closest<HTMLElement>('[data-testid=\"accounts-row\"][data-open=\"true\"]')")
+    // The ledger's open lines, its 64 px shape, its Running row and its
+    // per-model caption went with the 2.1.3-beta.31 dashboard (#534: one 40 px
+    // line, the right bar): the released lines are held to their own words.
 
     const shape = line('Every closed line on the Accounts page has one shape')
     expect(shape).toContain('the name and plan, then the email and the account\'s roles, with the email shortened first when there is not room')
     expect(shape).toContain('How many tabs run on an account is on its open line, in a Running row.')
     expect(shape).toContain('A per-model limit at 90% or more is named in place of a reset time, for example Opus 92% used.')
-    expect(read('src/renderer/components/accounts/layout.ts')).toContain('export const LINE_HEIGHTS_PX: readonly number[] = [64]')
     // planning #518: the rule is the Machines page's too, so it moved to the shared row parts.
     expect(read('src/renderer/components/rows/layout.ts')).toContain("export const ROW_RULE = 'var(--border-strong)'")
-    expect(read('src/renderer/components/accounts/OpenPart.tsx')).toContain('<FormRow label="Running" testId="accounts-running-row">')
-    expect(read('src/renderer/components/accounts/UsageCell.tsx')).toContain('export const MODEL_SHOWN_FROM = 90')
 
     const estimate = line('A figure on the Accounts page that is an estimate is marked ~')
     expect(estimate).toContain('The open line\'s Readings row is now called Usage read.')

@@ -11,6 +11,11 @@
 //  - a registry account: providerAccounts setLifecycle, setDefault,
 //    setReviewerDefault, refreshStatus (Check sign-in), logout; the codexWeb
 //    store's signIn and signOut; Add account and Sign in again as dialogs.
+// 2.1.3-beta.31 (nubbymong/aicc_planning#534): a name or colour goes through
+// the account's identity when it has one (the identity editor's path, now the
+// details bar's in-place name and swatches), else the profile's own; the
+// page's context and saved views are settings; the rare actions are the
+// details bar's "...".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -50,6 +55,7 @@ const api = {
     logout: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true, state: 'signed-out' })),
     reconcileSignIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: 'signed-in' })),
     resolveConflict: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    updateIdentity: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
   },
   codexWeb: {
     signIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: { phase: 'done' } })),
@@ -126,7 +132,19 @@ describe('a profile\'s actions', () => {
     expect(await A().remove(profile('stud10'))).toEqual({ ok: false, message: 'In use.', sessions: [{ id: 's-1', title: 'landing-page' }] })
   })
 
+  it('with an identity, the name and colour are the identity\'s, and the colour is mirrored to the settings override by email', async () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    expect(await A().rename(profile('res3arch'), 'Lab two')).toBeNull()
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith(expect.objectContaining({ friendlyName: 'Lab two' }))
+    expect(api.accountProfiles.rename).not.toHaveBeenCalled()
+    expect(await A().recolour(profile('res3arch'), 'rose')).toBeNull()
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith(expect.objectContaining({ colourKey: 'rose' }))
+    expect(update).toHaveBeenCalledWith({ accountColourOverrides: { 'r***@example.org': 'rose' } })
+  })
+
   it('the name: accountProfiles.rename, main\'s reason back on a refusal; the colour: the settings override by email', async () => {
+    // While the account list is not available, the profile\'s own.
+    useProviderAccountsStore.setState({ snapshot: null, loaded: true })
     expect(await A().rename(profile('res3arch'), 'Lab two')).toBeNull()
     expect(api.accountProfiles.rename).toHaveBeenCalledWith(pid('res3arch'), 'Lab two')
     api.accountProfiles.rename.mockResolvedValueOnce({ ok: false, error: 'That name is taken.' })
@@ -433,12 +451,13 @@ describe('the page\'s own links', () => {
     expect(opened).toEqual([{ tab: 'accounts' }])
   })
 
-  it('the sort and the provider filter are saved settings', () => {
+  it('the context and the saved views are saved settings', async () => {
     const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
-    A().setSort('weekly')
-    A().setProvider(REGISTRY as never)
-    expect(update).toHaveBeenCalledWith({ accountUsageSort: 'weekly' })
-    expect(update).toHaveBeenCalledWith({ accountUsageProvider: REGISTRY })
+    A().setContext({ kind: 'all', providerId: REGISTRY })
+    expect(update).toHaveBeenCalledWith({ accountContext: { kind: 'all', providerId: REGISTRY } })
+    const view = { id: 'v-0123456789abcdef', name: 'Spare', rules: [{ kind: 'inUse' as const, is: false }] }
+    expect(await A().saveView(view)).toBeNull()
+    expect(update).toHaveBeenCalledWith({ accountViews: [view] })
   })
 
   it('a throw anywhere is a quiet refusal, never an unhandled rejection', async () => {
@@ -454,10 +473,12 @@ describe('the page\'s own links', () => {
 describe("a registry account's Make default", () => {
   async function menuOf(over: Partial<AccountView>): Promise<string[]> {
     const accounts = seed.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, isProviderDefault: false, ...over } : a))
-    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts } }} actions={A()} />) })
+    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts }, context: { kind: 'all' } }} actions={A()} />) })
     const row = [...container.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')].find((r) => r.dataset.accountKey === registryKey(1))!
-    await act(async () => { row.querySelector<HTMLElement>('[data-testid="accounts-menu"]')!.click() })
-    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-menu-'.length))
+    // Its details, then the "..." in their head.
+    await act(async () => { row.click() })
+    await act(async () => { document.body.querySelector<HTMLElement>('[data-testid="accounts-bar-menu"]')!.click() })
+    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-bar-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-bar-menu-'.length))
   }
 
   it('is offered on an active account that is not blocked and not the default', async () => {

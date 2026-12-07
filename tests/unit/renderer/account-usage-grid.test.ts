@@ -2,17 +2,18 @@
 // read as used by #507, projected by #509: the Account usage page's grid
 // rules, pure. Each card's state from the verdicts the app already has; every
 // figure the share USED, a window past its reset reading 0% used; the sort by
-// room (the 5h window, else the weekly one for an account with no 5h window),
-// the week, name or the soonest reset (#518; ties keep the list's order); the groups In use, Not in use
-// and Not usable now; the free account with the most room; the summary's
-// counts; the provider filter and the saved choices read back; settle-then-
-// sort; and the rate limit countdown's text.
+// room (the 5h window, else the weekly one for an account with no 5h window;
+// ties keep the list's order); the groups In use, Available (2.1.3-beta.31,
+// #534: "Not in use" before) and Not usable now; the available account with
+// the most room; the counts; settle-then-sort; and the rate limit
+// countdown's text. The Accounts dashboard has no Sort or Provider control
+// (#534: contexts and the overview take their place), so the room order is
+// the one order, and no saved sort or filter is read back.
 import { describe, it, expect } from 'vitest'
 import {
-  resolveUsageSort, resolveUsageProviderFilter, filterEntries, filterShows,
   windowUsed, usedNow, usedUpWindow, usageRowState, usageRowInUse, accountViewState, accountViewInUse, usageRowEntry, accountViewEntry,
-  sortEntries, bandEntries, bandOf, bandNote, mostRoom, mostRoomDetail, countStates, arrangeCards, roomUsed, countdownText, soonestResetWindow,
-  USAGE_SORT_KEYS, USAGE_SORT_LABEL, type UsageGridEntry, type UsageCardState,
+  sortEntries, bandEntries, bandOf, bandNote, mostRoom, countStates, arrangeCards, roomUsed, countdownText, soonestResetWindow,
+  type UsageGridEntry, type UsageCardState,
 } from '../../../src/renderer/utils/accountUsageGrid'
 import { USAGE_DETAIL_RENEWING, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
 import type { ProviderAccountUsageView, ProviderId } from '../../../src/shared/providers'
@@ -43,29 +44,6 @@ const e = (name: string, state: UsageCardState, h: number | null, w: number | nu
   ({ key: `${opts.providerId ?? 'claude'}:${name}`, providerId: opts.providerId ?? 'claude', name, state, inUse: opts.inUse ?? state === 'in-use', fiveHourUsed: h, weeklyUsed: w, backAt: opts.backAt ?? null, nextReset: opts.nextReset ?? null })
 const names = (list: readonly UsageGridEntry[]) => list.map((x) => x.name)
 
-describe('the saved sort and filter, read back', () => {
-  it('a sort is one of its four keys, anything else the room default; the labels say no "left"', () => {
-    for (const k of ['5h', 'weekly', 'name', 'reset'] as const) expect(resolveUsageSort(k)).toBe(k)
-    for (const bad of [undefined, null, '', 'Weekly', 'h', 5, {}, 'Resets soonest', 'resets']) expect(resolveUsageSort(bad), String(bad)).toBe('5h')
-    expect(Object.values(USAGE_SORT_LABEL)).toEqual(['Room', 'Weekly', 'Name', 'Resets soonest'])
-    expect(USAGE_SORT_KEYS).toEqual(['5h', 'weekly', 'name', 'reset'])
-  })
-
-  it('a filter names a provider the page shows, and only when it shows more than one', () => {
-    expect(resolveUsageProviderFilter('codex', ['claude', 'codex'])).toBe('codex')
-    expect(resolveUsageProviderFilter('all', ['claude', 'codex'])).toBe('all')
-    expect(resolveUsageProviderFilter('codex', ['claude'])).toBe('all')
-    for (const bad of [undefined, 'gemini', 7, '']) expect(resolveUsageProviderFilter(bad, ['claude', 'codex'])).toBe('all')
-  })
-
-  it('a filter keeps one provider\'s entries in their order; All keeps every one', () => {
-    const list = [e('a', 'ready', 50, 50), e('w', 'ready', 50, 50, { providerId: 'codex' }), e('b', 'ready', 50, 50)]
-    expect(names(filterEntries(list, 'codex'))).toEqual(['w'])
-    expect(names(filterEntries(list, 'all'))).toEqual(['a', 'w', 'b'])
-    expect(filterShows('claude', 'codex')).toBe(false)
-  })
-})
-
 describe('the figures: what is USED of each window, projected past a reset (#507, #509)', () => {
   it('5h and the week used, from the account-wide windows; a per-model bucket is not one', () => {
     const list = [five(9), fable(70), week(36)]
@@ -89,10 +67,9 @@ describe('the figures: what is USED of each window, projected past a reset (#507
     expect(usedUpWindow([five(100, at(-1))], NOW)).toBeNull()
   })
 
-  it('room is the 5h window when reported, else the weekly one; the weekly sort always the week', () => {
-    expect(roomUsed(e('a', 'ready', 20, 70), 'tightest')).toBe(20)
-    expect(roomUsed(e('a', 'ready', null, 70), 'tightest')).toBe(70)
-    expect(roomUsed(e('a', 'ready', 20, 70), 'weekly')).toBe(70)
+  it('room is the 5h window when reported, else the weekly one', () => {
+    expect(roomUsed(e('a', 'ready', 20, 70))).toBe(20)
+    expect(roomUsed(e('a', 'ready', null, 70))).toBe(70)
   })
 })
 
@@ -184,36 +161,25 @@ describe('the sort (least used first: most room)', () => {
       e('tieBusyWeek', 'ready', 33, 90),
       e('tieLightWeek', 'in-use', 33, 30),
     ]
-    expect(names(sortEntries(list, '5h'))).toEqual(['light', 'tieLightWeek', 'tieBusyWeek', 'busy', 'out', 'signin', 'parked'])
+    expect(names(sortEntries(list))).toEqual(['light', 'tieLightWeek', 'tieBusyWeek', 'busy', 'out', 'signin', 'parked'])
   })
 
   it('a weekly-only account is measured by its week, never pushed below the others for lacking a 5h window', () => {
     const list = [e('five50', 'ready', 50, 10), e('weeklyOnly20', 'ready', null, 20), e('five10', 'ready', 10, 90)]
-    expect(names(sortEntries(list, '5h'))).toEqual(['five10', 'weeklyOnly20', 'five50'])
-  })
-
-  it('by the week: least of the week used first, then least 5h', () => {
-    const list = [e('a', 'ready', 9, 36), e('b', 'ready', 52, 20), e('c', 'ready', 10, 36), e('weeklyOnly', 'ready', null, 25)]
-    expect(names(sortEntries(list, 'weekly'))).toEqual(['b', 'weeklyOnly', 'a', 'c'])
-  })
-
-  it('by name: A to Z, ignoring case, numbers in order', () => {
-    const list = [e('work 10', 'ready', 1, 1), e('Bravo', 'parked', null, null), e('alpha', 'out', 100, 0), e('Work 2', 'ready', 99, 99)]
-    expect(names(sortEntries(list, 'name'))).toEqual(['alpha', 'Bravo', 'Work 2', 'work 10'])
+    expect(names(sortEntries(list))).toEqual(['five10', 'weeklyOnly20', 'five50'])
   })
 
   it('a card with no figure goes after every card with one, in its rank; ties keep the list\'s order', () => {
-    expect(names(sortEntries([e('none', 'unread', null, null), e('some', 'ready', 95, 95)], '5h'))).toEqual(['some', 'none'])
+    expect(names(sortEntries([e('none', 'unread', null, null), e('some', 'ready', 95, 95)]))).toEqual(['some', 'none'])
     const tied = [e('x', 'ready', 50, 50), e('y', 'ready', 50, 50), e('z', 'ready', 50, 50)]
-    expect(names(sortEntries(tied, '5h'))).toEqual(['x', 'y', 'z'])
-    expect(names(sortEntries([...tied].reverse(), 'weekly'))).toEqual(['z', 'y', 'x'])
+    expect(names(sortEntries(tied))).toEqual(['x', 'y', 'z'])
+    expect(names(sortEntries([...tied].reverse()))).toEqual(['z', 'y', 'x'])
   })
 })
 
-// Planning #518, the owner on 4 Dec 2026, once the Resets column counted
-// down from now: "Yes then you have a good numeric people can ordeer by if
-// they wish". A fourth sort, Resets soonest.
-describe('the Resets soonest sort', () => {
+// Planning #518: each entry keeps the soonest reset still to come (nextReset).
+// The Resets soonest sort went with the Sort control (2.1.3-beta.31, #534).
+describe('the soonest reset', () => {
   const T = (hours: number) => NOW + hours * HOUR
 
   it('the soonest reset still to come of the account-wide windows: a used-up one by when it is back; per-model and past windows count for nothing', () => {
@@ -247,42 +213,10 @@ describe('the Resets soonest sort', () => {
     expect(accountViewEntry(acct, 'W', view({ status: 'not-signed-in', source: 'last-seen' }), { now: NOW, loading: false }).nextReset).toBeNull()
   })
 
-  it('earliest first; a used-up line by when it is back; lines with no reset last; ties by name', () => {
-    const list = [
-      e('later', 'ready', 10, 10, { nextReset: T(4) }),
-      e('none', 'unread', null, null),
-      e('Back', 'out', 100, 10, { backAt: at(1), nextReset: T(1) }),
-      e('soon', 'ready', 90, 90, { nextReset: T(2) }),
-      e('Zulu', 'ready', 50, 50, { nextReset: T(3) }),
-      e('alpha', 'ready', 50, 50, { nextReset: T(3) }),
-      e('parked', 'parked', null, null),
-      e('Charlie', 'sign-in', null, null),
-    ]
-    expect(names(sortEntries(list, 'reset'))).toEqual(['Back', 'soon', 'alpha', 'Zulu', 'later', 'Charlie', 'none', 'parked'])
-    // In the groups, the order holds inside each.
-    expect(bandEntries(sortEntries(list, 'reset'), 'reset').map((b) => [b.id, names(b.entries)])).toEqual([
-      ['free', ['soon', 'alpha', 'Zulu', 'later', 'none']],
-      ['not', ['Back', 'Charlie', 'parked']],
-    ])
-  })
-
-  it('the bold window and the most room keep Room\'s rule; the free group says its order', () => {
-    const list = [e('busy', 'ready', 80, 10, { nextReset: T(1) }), e('light', 'ready', 10, 80, { nextReset: T(9) })]
-    expect(mostRoom(list, 'reset')!.name).toBe('light')
-    expect(mostRoom(list, 'reset')).toBe(mostRoom(list, '5h'))
-    expect(mostRoomDetail(list[1], 'reset')).toBe(mostRoomDetail(list[1], '5h'))
-    expect(bandNote('free', 'reset')).toBe('free to start on, soonest reset first')
-  })
-
-  it('settle, then sort: the settled times place the lines, not a reading that arrived since', () => {
-    const settled = [e('a', 'ready', 10, 10, { nextReset: T(5) }), e('b', 'ready', 10, 10, { nextReset: T(1) })]
-    const live = [e('a', 'ready', 10, 10, { nextReset: T(0.5) }), e('b', 'ready', 10, 10, { nextReset: T(1) })]
-    expect(names(arrangeCards(live, settled, 'reset').bands[0].entries)).toEqual(['b', 'a'])
-  })
 })
 
-describe('the groups (#510): In use, Not in use, Not usable now', () => {
-  it('In use first (the same signal as its badge), Not in use most room first, Not usable now last', () => {
+describe('the groups (#510): In use, Available, Not usable now', () => {
+  it('In use first (the same signal as its badge), Available most room first, Not usable now last', () => {
     const list = sortEntries([
       e('freeBusy', 'ready', 80, 50),
       e('live', 'in-use', 40, 40),
@@ -291,24 +225,20 @@ describe('the groups (#510): In use, Not in use, Not usable now', () => {
       e('parked', 'parked', null, null),
       e('signin', 'sign-in', null, null),
       e('noReading', 'unread', null, null),
-    ], '5h')
-    const bands = bandEntries(list, '5h')
+    ])
+    const bands = bandEntries(list)
     expect(bands.map((b) => [b.id, b.title, names(b.entries)])).toEqual([
       ['in-use', 'In use', ['live']],
-      ['free', 'Not in use', ['freeLight', 'freeBusy', 'noReading']],
+      ['free', 'Available', ['freeLight', 'freeBusy', 'noReading']],
       ['not', 'Not usable now', ['out', 'signin', 'parked']],
     ])
   })
 
   it('each note is one short line in used words, never naming a window', () => {
-    expect(bandNote('in-use', '5h')).toBe('a session is open on it now')
-    expect(bandNote('free', '5h')).toBe('free to start on, most room first')
-    expect(bandNote('free', 'weekly')).toBe('free to start on, most room first')
-    expect(bandNote('free', 'name')).toBe('free to start on, A to Z')
-    expect(bandNote('not', '5h')).toBe('out until a reset, signed out or parked')
-    for (const id of ['in-use', 'free', 'not'] as const) {
-      for (const sort of ['5h', 'weekly', 'name', 'reset'] as const) expect(bandNote(id, sort)).not.toMatch(/5h|left|week/i)
-    }
+    expect(bandNote('in-use')).toBe('a session is running on it now')
+    expect(bandNote('free')).toBe('free to start on, most room first')
+    expect(bandNote('not')).toBe('out until a reset, signed out or inactive')
+    for (const id of ['in-use', 'free', 'not'] as const) expect(bandNote(id)).not.toMatch(/5h|left|week/i)
   })
 
   it('an account in use that is used up stays in In use; a parked or signed-out one never is', () => {
@@ -324,35 +254,22 @@ describe('the groups (#510): In use, Not in use, Not usable now', () => {
     expect(bandOf(e('w', 'out', null, 100))).toBe('not')
   })
 
-  it('the groups apply to every sort, keeping the sort\'s order inside each; an empty group is left out', () => {
+  it('the groups keep the order they are given inside each; an empty group is left out', () => {
     const list = [e('b', 'ready', 10, 10), e('a', 'in-use', 90, 90), e('c', 'ready', 5, 5)]
-    expect(bandEntries(sortEntries(list, 'name'), 'name').map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['a']], ['free', ['b', 'c']]])
-    expect(bandEntries([], '5h')).toEqual([])
+    expect(bandEntries(list).map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['a']], ['free', ['b', 'c']]])
+    expect(bandEntries([])).toEqual([])
   })
 })
 
-describe('the most room, and the summary', () => {
+describe('the most room, and the counts', () => {
   it('the first ready card NOT in use with a figure; an account in use is never offered', () => {
     const list = [e('live', 'in-use', 1, 1), e('unread', 'unread', null, null), e('ok', 'ready', 60, 10), e('light', 'ready', 20, 90)]
-    expect(mostRoom(list, '5h')?.name).toBe('light')
-    expect(mostRoom(list, 'weekly')?.name).toBe('ok')
-    expect(mostRoom([e('out', 'out', 100, 1), e('parked', 'parked', null, null)], '5h')).toBeNull()
+    expect(mostRoom(list)?.name).toBe('light')
+    expect(mostRoom([e('out', 'out', 100, 1), e('parked', 'parked', null, null)])).toBeNull()
   })
 
   it('a weekly-only account can have the most room', () => {
-    expect(mostRoom([e('five', 'ready', 60, 5), e('weeklyOnly', 'ready', null, 10)], '5h')?.name).toBe('weeklyOnly')
-  })
-
-  it('the summary says what is used, sorted window first, and names no window the account does not report', () => {
-    expect(mostRoomDetail(e('A', 'ready', 9, 36), '5h')).toBe(', 9% of 5h and 36% of the week used.')
-    expect(mostRoomDetail(e('A', 'ready', 9, 36), 'weekly')).toBe(', 36% of the week and 9% of 5h used.')
-    expect(mostRoomDetail(e('A', 'ready', null, 36), '5h')).toBe(', 36% of the week used.')
-  })
-
-  it('an estimate\'s figures are marked "~" in the summary too, as its line marks them (#517)', () => {
-    expect(mostRoomDetail(e('A', 'ready', 0, 18), '5h', true)).toBe(', ~0% of 5h and ~18% of the week used.')
-    expect(mostRoomDetail(e('A', 'ready', null, 18), 'weekly', true)).toBe(', ~18% of the week used.')
-    expect(mostRoomDetail(e('A', 'ready', 0, 18), '5h', false)).toBe(', 0% of 5h and 18% of the week used.')
+    expect(mostRoom([e('five', 'ready', 60, 5), e('weeklyOnly', 'ready', null, 10)])?.name).toBe('weeklyOnly')
   })
 
   it('the counts: in use (used up or not), free, out with the soonest back, to sign in, parked', () => {
@@ -369,27 +286,27 @@ describe('settle, then sort', () => {
   const basis = [e('a', 'ready', 80, 80), e('b', 'ready', 50, 50), e('c', 'in-use', 10, 10)]
 
   it('before the first settle, every card is drawn at once in the list\'s own order, in no group', () => {
-    const r = arrangeCards(basis, null, '5h')
+    const r = arrangeCards(basis, null)
     expect(r.bands).toEqual([])
     expect(names(r.unplaced)).toEqual(['a', 'b', 'c'])
     expect(r.best).toBeNull()
   })
 
   it('once settled, the cards are sorted and grouped by the settled figures', () => {
-    const r = arrangeCards(basis, basis, '5h')
+    const r = arrangeCards(basis, basis)
     expect(r.bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
     expect(r.best?.name).toBe('b')
   })
 
   it('while a load runs, a reading that would reorder the cards moves nothing', () => {
     const live = [e('a', 'ready', 0, 0), e('b', 'ready', 50, 50), e('c', 'ready', 90, 90)]
-    expect(arrangeCards(live, basis, '5h').bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
-    expect(arrangeCards(live, live, '5h').bands.map((b) => [b.id, names(b.entries)])).toEqual([['free', ['a', 'b', 'c']]])
+    expect(arrangeCards(live, basis).bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
+    expect(arrangeCards(live, live).bands.map((b) => [b.id, names(b.entries)])).toEqual([['free', ['a', 'b', 'c']]])
   })
 
   it('a card that appears during a load waits after the groups', () => {
     const live = [...basis, e('new', 'pending', null, null)]
-    expect(names(arrangeCards(live, basis, '5h').unplaced)).toEqual(['new'])
+    expect(names(arrangeCards(live, basis).unplaced)).toEqual(['new'])
   })
 })
 
