@@ -24,10 +24,12 @@
 // Its F6 cases (the CI run of the real CLI on three systems): Ctrl+U clears
 // the line the cursor is on, to its start (on Windows a two-line draft kept
 // its first line after one), so a take-back of several lines goes a line at
-// a time; Codex on Windows drops an emoji from a bracketed paste, and (plan
-// D24) the rest, shown whole, is sent without it and the answer counts it
-// (`leftOut`; red on 2da16e413, which left it unsent); and 0.157.1's trust
-// prompt ("Trust this folder?") reads as a prompt on screen.
+// a time (fix round 1: a line of nothing but white space, which the
+// reading cannot see cleared, is passed after one read; red on 2da16e413,
+// which stopped there); Codex on Windows drops an emoji from a bracketed
+// paste, and (plan D24) the rest, shown whole, is sent without it and the
+// answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
+// 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
@@ -80,6 +82,10 @@ interface SimOptions {
   /** Ctrl+U at the start of a line also takes the line break before it (as
    *  an Emacs-style kill may); by default it does nothing there. */
   ctrlUJoins?: boolean
+  /** A turn shows from the first text written on: the text is drawn, but
+   *  never confirmed while it runs (fix round 1, a take-back of a drawn
+   *  text). */
+  busyFromWrite?: boolean
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -103,7 +109,8 @@ function sim(opts: SimOptions = {}) {
     }
   }
   const promptNow = (): Prompt => (opts.prompt && t >= opts.prompt.from && t < opts.prompt.to ? opts.prompt.kind : null)
-  const busy = (): boolean => (opts.busyUntil ?? 0) > t
+  let firstWriteAt: number | null = null
+  const busy = (): boolean => (opts.busyUntil ?? 0) > t || (!!opts.busyFromWrite && firstWriteAt !== null && t >= firstWriteAt)
 
   const composerRows = (): ScreenLine[] => {
     const n = [...composer].length
@@ -165,6 +172,7 @@ function sim(opts: SimOptions = {}) {
       if (data === TAKE_BACK_JOIN_KEY) { composer = [...composer].slice(0, -1).join(''); return }
       if (data === CTRL_C) { if (composer === '') quit = true; return }
       let text = data
+      if (firstWriteAt === null) firstWriteAt = t
       if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
         text = opts.pasteNotTaken
           ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
@@ -750,6 +758,30 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     const text = `one${LF}two${LF}three`
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+  })
+
+  it.each([
+    ['Ctrl+U does nothing at the start of a line', false],
+    ['Ctrl+U at the start of a line takes the line break too', true],
+  ])('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole (clearing the empty line shows no change), %s', async (_name, ctrlUJoins) => {
+    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+    const text = `one${LF}${LF}three`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+    noCtrlC(s.writes)
+  })
+
+  it.each([
+    ['Ctrl+U does nothing at the start of a line', false],
+    ['Ctrl+U at the start of a line takes the line break too', true],
+  ])('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole, %s', async (_name, ctrlUJoins) => {
+    const s = sim({ busyFromWrite: true, ctrlUJoins })
+    const text = `one${LF}two${LF}`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(3)
     expect(s.composer).toBe('')
     expect(s.submitted).toEqual([])
   })

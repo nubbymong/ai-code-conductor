@@ -343,8 +343,9 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    gets the same answer at once, with no Ctrl+U and no further key.
  *    2.1.3-beta.31 (#538): a paste of several lines is taken back a line at
  *    a time (Ctrl+U, then Backspace and Ctrl+U for each line before it), each
- *    next key only once the last one's change is read and while the composer
- *    still holds nothing but a part of the text.
+ *    next key only once the last one's change is read (a line of nothing but
+ *    white space shows no change: its round is read once and passed) and
+ *    while the composer still holds nothing but a part of the text.
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
  */
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
@@ -518,12 +519,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // paste of several lines is taken back a line at a time: Ctrl+U, then, while
   // the composer still holds a part of the text and the last key's change was
   // read, Backspace (the line break before the cursor) and Ctrl+U again. A
-  // folded paste is one placeholder, cleared by one Ctrl+U.
-  const rounds = paste && !folded ? body.split('\n').length : 1
+  // folded paste is one placeholder, cleared by one Ctrl+U. Fix round 1 (the
+  // review): the reading drops every space, so clearing a line of nothing but
+  // white space (an empty line between two paragraphs, or after a last line
+  // break) shows no change; its round is read once, not waited on, and the
+  // next round goes on while the composer still holds only this text.
+  const lines = paste && !folded ? body.split('\n') : [body]
+  const rounds = lines.length
   let held = draft
   let cleared = false
   for (let round = 0; round < rounds && !cleared; round++) {
     const more = round + 1 < rounds
+    // Ctrl+U this round clears the line `rounds - 1 - round` (a Backspace
+    // first joins it to the cleared one after it).
+    const shows = lines[rounds - 1 - round].replace(/\s+/g, '') !== ''
     if (round > 0) {
       deps.write(TAKE_BACK_JOIN_KEY)
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
@@ -544,13 +553,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return notDelivered(reason)
       }
       next = screen.lines ? codexComposerDraft(screen.lines, models) : null
-      if (more && next !== null && next !== held) break
+      if (more && next !== null && (next !== held || !shows)) break
       if (deps.now() >= clearUntil) break
     }
     if (cleared || !more) break
-    // Another line only while the last key changed the composer and what it
-    // holds is still nothing but a part of this submission's own text.
-    if (next === null || next === held || next === '' || !holdsOnlyOwnText(next, own, folded)) break
+    // Another line only while the last key changed the composer (or cleared
+    // a line that shows nothing) and what it holds is still nothing but a
+    // part of this submission's own text.
+    if (next === null || next === '' || (shows && next === held) || !holdsOnlyOwnText(next, own, folded)) break
     held = next
   }
   if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
