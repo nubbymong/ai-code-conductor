@@ -29,6 +29,7 @@ vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManag
 const { spawnPty, getSshFlow, killPty, _getSshNonceForTest } = await import('../../../src/main/pty-manager')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+const { CLAUDE_ARG_TABLE, claudeExtraArgsProblem } = await import('../../../src/shared/extra-args')
 registerProvider(new ClaudeProvider())
 
 const fakeWin = { webContents: { send: () => {} }, isDestroyed: () => false } as never
@@ -129,6 +130,54 @@ describe('a channel on the SSH launch line', () => {
       const line = launchLine({ ...SSH, remoteOs: 'windows', detachable: false }, 'none', words)
       expect(line.endsWith(` ${words}`), line).toBe(true)
       expect(words).not.toMatch(/[&|<>^%!"()]/)
+    })
+  }
+})
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// extra CLI arguments table allows (src/shared/extra-args.ts), taken by the
+// rule, on the usual SSH path's remote line as the user typed it: last, on a
+// POSIX host bare and inside the tmux wrapper's single-quoted command, and on
+// a Windows host's cmd.exe line (a drive path there; no character cmd.exe
+// reads).
+describe('each allowed option on the SSH launch line', () => {
+  const ALLOWED: Array<[string, string]> = [
+    // [macOS and Linux host form, Windows host form]
+    ['--setting-sources=user,project', '--setting-sources=user,project'],
+    ['--mcp-config=/home/dev/mcp/extra.json', '--mcp-config=C:\\mcp\\extra.json'],
+    ['--strict-mcp-config', '--strict-mcp-config'],
+    ['--plugin-dir=/home/dev/plugins/mine', '--plugin-dir=C:\\plugins\\mine'],
+    ['--plugin-dir-no-mcp=/opt/plugins/mine', '--plugin-dir-no-mcp=D:/plugins/mine'],
+    ['--agent=reviewer', '--agent=reviewer'],
+    ['--teammate-mode=in-process', '--teammate-mode=in-process'],
+    ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
+    ['--restricted', '--restricted'],
+  ]
+  it('the list is every allowed row of the table', () => {
+    const names = ALLOWED.map(([w]) => w.replace(/=.*$/, '').slice(2)).sort()
+    expect(names).toEqual(CLAUDE_ARG_TABLE.filter((r) => r.decision === 'allow').flatMap((r) => r.names).sort())
+  })
+  for (const [posix, win] of ALLOWED) {
+    const posixWords = `--verbose ${posix}`
+    const winWords = `--verbose ${win}`
+    it(`${posix}: taken by the rule, in either form`, () => {
+      for (const v of [posixWords, winWords]) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    })
+    it(`POSIX host, bare: ${posix} last, as typed`, () => {
+      const line = launchLine({ ...SSH, detachable: false }, 'none', posixWords)
+      expect(line.endsWith(` --mcp-config ~/.claude/mcp-${SID}.json ${posixWords}`), line).toBe(true)
+      expect(posix).toMatch(/^[A-Za-z0-9._:@=,/-]+$/)
+    })
+    it(`POSIX host, in the tmux wrapper: ${posix} inside its single-quoted command, unchanged`, () => {
+      const line = launchLine({ ...SSH }, 'path', posixWords)
+      const creates = line.split('new-session').length - 1
+      expect(creates).toBeGreaterThan(0)
+      expect(line.split(` --mcp-config ~/.claude/mcp-${SID}.json ${posixWords}'`).length - 1, line).toBe(creates)
+    })
+    it(`Windows host: ${win} last on the cmd.exe line, as typed`, () => {
+      const line = launchLine({ ...SSH, remoteOs: 'windows', detachable: false }, 'none', winWords)
+      expect(line.endsWith(` ${winWords}`), line).toBe(true)
+      expect(win).not.toMatch(/[&|<>^%!"()]/)
     })
   }
 })

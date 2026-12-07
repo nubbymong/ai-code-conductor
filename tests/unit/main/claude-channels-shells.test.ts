@@ -31,6 +31,18 @@ const TAKEN = [
   '--channels=plugin:telegram@claude-plugins-official',
   '--dangerously-load-development-channels=server:Agent_2.v1 --verbose',
   '--verbose --channels server:webhook plugin:fakechat@claude-plugins-official -d',
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+  // table allows (src/shared/extra-args.ts), in the form a macOS or Linux
+  // machine takes it.
+  '--setting-sources=user,project',
+  '--verbose --mcp-config=/home/me/mcp/extra.json',
+  '--strict-mcp-config',
+  '--plugin-dir=/home/me/plugins/mine',
+  '--plugin-dir-no-mcp=/opt/plugins/mine -d',
+  '--agent=reviewer',
+  '--teammate-mode=in-process',
+  '--allow-dangerously-skip-permissions',
+  '--restricted --verbose',
 ]
 /** Values the rule refuses that its characters allow. */
 const REFUSED = [
