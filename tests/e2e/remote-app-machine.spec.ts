@@ -73,6 +73,27 @@
  *      first for a Linux machine or a Mac, which needs a Linux row's file
  *      (every package carries every row). That Add, asked again for Windows,
  *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
+ *   The RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; its own
+ *      describe, last, with an app of its own) The row E15's entry says was
+ *      not built: the fake CLI now has a Claude Code mode
+ *      (AICC_FAKE_CLI_AS=claude: Claude Code's prompt box and footer as
+ *      src/shared/claude-screen.ts reads them, and its UserPromptSubmit and
+ *      Stop hooks run through the hook command the app installs). A LOCAL
+ *      Claude Code tab on the runner, held by the session helper on this same
+ *      machine (no SSH), is restarted eight times inside two minutes (the
+ *      sequence of 6 Dec 2026), then a canvas decision is filed at its idle
+ *      prompt, a second one while a turn runs (handed over at the turn's
+ *      end), and a picture is pasted. Its readings
+ *      (app-machine-rc1-readings.json and the RC1-ROW line): every why-not-
+ *      ready word main logged for the tab (a word and row counts, never a
+ *      row's text), whether each decision reached the fake CLI and how (its
+ *      own record of what it was given), and whether the app saw the
+ *      picture's placeholder. It records; it does not judge: a decision that
+ *      never arrived is a reading (RC1 reproduced), not a failure. The fake
+ *      CLI reads no clipboard, so "seen" means the app read the placeholder
+ *      its key put there; on Linux the app sends that key only with an xclip
+ *      or wl-paste on its PATH, so the row puts stand-ins there that are
+ *      never asked for a picture.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -1447,3 +1468,340 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     })
   }
 })
+
+// --- the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; see the header) ---
+/** Its saved config: a Claude Code tab on this runner, which the session helper holds (agentSessionsThroughHelper). */
+const RC1 = { id: 'cfgE2eRc1Held', label: 'E2E RC1 held tab' }
+/** The sequence of 6 Dec 2026: eight restarts inside two minutes. */
+const RC1_RESTARTS = 8
+const RC1_WINDOW_MS = 120_000
+/** Where the job builds the fake CLI, from the repo's root: the Linux and macOS entries' release build, the Windows entry's debug build. */
+const RC1_FAKE_CLI = IS_WIN ? 'helper/target/debug/aicc-fake-cli.exe' : 'helper/target/remote-helper-e2e/aicc-fake-cli'
+/** What the fake CLI's Claude Code mode answers to `--version` (aicc-fake-cli.rs VERSION_LINE): a build without the mode prints its line program's banner instead. */
+const RC1_VERSION_LINE = '2.1.332 (Claude Code)'
+/**
+ * Linux: a stand-in xclip and wl-paste. The app sends Claude Code's image paste key there only when one of them is
+ * on the PATH (linux-clipboard-tools.ts), because Claude Code reads the clipboard with it; the fake CLI reads no
+ * clipboard, so neither is ever asked for a picture here.
+ */
+const RC1_CLIPBOARD_STAND_IN = '#!/bin/sh\n# The RC1 row (tests/e2e/remote-app-machine.spec.ts): the fake CLI reads no clipboard.\nexit 1\n'
+
+const rc1: Record<string, unknown> = {}
+/** What the row's app printed in its main process, in order. */
+const rc1Lines: string[] = []
+let rc1App: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The row's folder (the fake CLI as `claude`, the stand-ins, the tab's folder), and the fake CLI's record file. */
+let rc1Base = ''
+let rc1Log = ''
+
+type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown }
+
+/** The fake CLI's records (one JSON object a line, every run of it the row started), in order. */
+function rc1Records(): Rc1Record[] {
+  let text = ''
+  try { text = fs.readFileSync(rc1Log, 'utf8') } catch { return [] }
+  const out: Rc1Record[] = []
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue
+    try { out.push(JSON.parse(l) as Rc1Record) } catch { /* a line still being written */ }
+  }
+  return out
+}
+const rc1Of = (t: string, since = 0): Rc1Record[] => rc1Records().filter((r) => r.t === t && r.at >= since)
+
+/** How a decision's line reached the fake CLI since `since`: each way it came, in order (typed at its prompt, a Stop hook's block, a hook's added context). */
+function rc1Reached(line: string, since: number): string[] {
+  const ways: string[] = []
+  for (const r of rc1Records()) {
+    if (r.at < since) continue
+    if (r.t === 'prompt' && r.text === line) ways.push('typed at its prompt')
+    if (r.t === 'stop-block' && typeof r.reason === 'string' && r.reason.includes(line)) ways.push("a Stop hook's block")
+    if (r.t === 'context' && typeof r.text === 'string' && r.text.includes(line)) ways.push(`a ${String(r.event)} hook's added context`)
+  }
+  return ways
+}
+
+/** Every why-not-ready reading main logged for tab `id` from line `from` on: a marker held, a picture's placeholder not seen. Words and counts only. */
+function rc1Whys(id: string, from = 0): Array<{ where: 'marker' | 'paste'; why: string; rows: number; footerRows: number; size?: string }> {
+  const e = escape(id)
+  const marker = new RegExp(`\\[canvas-marker\\] ${e}: a marker for Claude Code is held: (.*)$`)
+  const paste = new RegExp(`\\[clipboard-paste\\] ${e}: no placeholder seen on [^:]+: ([a-z-]{1,20}) \\((\\d{1,5}) rows read, (\\d{1,5}) under the prompt box\\)(?:, the holder's screen (\\d{1,5}x\\d{1,5}))?$`)
+  const out: Array<{ where: 'marker' | 'paste'; why: string; rows: number; footerRows: number; size?: string }> = []
+  for (const l of rc1Lines.slice(from)) {
+    const m = marker.exec(l)
+    const tag = m ? claudeWhyOfTag(m[1]) : null
+    if (tag) out.push({ where: 'marker', ...tag })
+    const p = paste.exec(l)
+    if (p) out.push({ where: 'paste', why: p[1], rows: Number(p[2]), footerRows: Number(p[3]), ...(p[4] ? { size: p[4] } : {}) })
+  }
+  return out
+}
+
+/** Main's own line for how the tab's run started, from line `from` on: held with its hook events through its holder, held with its hooks on the hooks gateway (and why), or not held (and why); null for no line within `ms`. */
+async function rc1Route(id: string, from: number, ms: number): Promise<{ held: boolean; hooks: 'holder' | 'gateway' | 'none'; line: string } | null> {
+  const e = escape(id)
+  const holder = new RegExp(`\\[session-helper\\] ${e}: its hook events go through its holder`)
+  const gateway = new RegExp(`\\[session-helper\\] ${e}: its hooks stay on the hooks gateway, because`)
+  const usual = new RegExp(`\\[session-helper\\] ${e}: started the usual way, because`)
+  const until = Date.now() + ms
+  for (;;) {
+    for (const l of rc1Lines.slice(from)) {
+      if (holder.test(l)) return { held: true, hooks: 'holder', line: l }
+      if (gateway.test(l)) return { held: true, hooks: 'gateway', line: l }
+      if (usual.test(l)) return { held: false, hooks: 'none', line: l }
+    }
+    if (Date.now() >= until) return null
+    await sleep(250)
+  }
+}
+
+/** Wait until tab `id`'s terminal view shows the fake CLI's ready, empty prompt: its pointer row with nothing typed, its footer, no busy row. */
+async function rc1Ready(page: Page, id: string, what: string, ms: number): Promise<void> {
+  const pointerRow = new RegExp(`^ {0,2}${String.fromCodePoint(0x276f)}\\s*$`)
+  const until = Date.now() + ms
+  let screen = ''
+  while (Date.now() < until) {
+    screen = await screenOf(page, id)
+    if (screen.split('\n').some((r) => pointerRow.test(r)) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt')) return
+    await sleep(250)
+  }
+  rc1[`screen-${what}`] = screen.split('\n').filter((l) => l.trim()).slice(-30)
+  throw new Error(`${what}: the fake CLI's ready prompt did not show within ${ms} ms`)
+}
+
+/** The Restart on the tab's status strip, with the tab in front. */
+async function rc1Restart(page: Page): Promise<void> {
+  await openSession(page, RC1.label)
+  const restart = page.locator('button[title="Restart session"]').first()
+  await expect(restart, 'no Restart on the tab\'s status strip').toBeVisible({ timeout: 10_000 })
+  await restart.click()
+}
+
+/** A canvas decision for tab `id`, filed as the canvas files one (E15's way): the render, then the approval's marker line. */
+async function rc1Decide(page: Page, id: string, tag: string): Promise<{ line: string; delivery: { delivery: string; reason?: string } }> {
+  const rendered = await page.evaluate(async ([sid, html]) => {
+    const c = (window as unknown as { electronAPI: { canvas: { render: (a: unknown) => Promise<{ canvasId: string; versionId: string }> } } }).electronAPI.canvas
+    return c.render({ sessionId: sid, source: { mode: 'design', html } })
+  }, [id, `<!doctype html><p>RC1 row, ${tag}</p>`] as const)
+  const line = approvalMarkerLineFor(rendered.versionId, rendered.canvasId)
+  const delivery = await page.evaluate(async ([sid, cid, l, vid]) => {
+    const c = (window as unknown as { electronAPI: { canvas: { agentMarker: (a: unknown) => Promise<{ delivery: string; reason?: string }> } } }).electronAPI.canvas
+    return c.agentMarker({ sessionId: sid, canvasId: cid, line: l, ref: { versionId: vid, verdict: 'approved' } })
+  }, [id, rendered.canvasId, line, rendered.versionId] as const)
+  return { line, delivery }
+}
+
+/** Wait up to `ms` for a decision's line to reach the fake CLI; each way it came (none: it did not). */
+async function rc1Arrival(line: string, since: number, ms: number): Promise<string[]> {
+  const until = Date.now() + ms
+  let ways = rc1Reached(line, since)
+  while (ways.length === 0 && Date.now() < until) {
+    await sleep(500)
+    ways = rc1Reached(line, since)
+  }
+  return ways
+}
+
+/** The row's app's main-process lines a reader needs: the session helper's, the markers', the paste's. */
+const rc1MainLines = (): string[] => rc1Lines.filter((l) => /\[(session-helper|canvas-marker|clipboard-paste|paste|decision-inbox|canvas)\]/.test(l)).slice(-400)
+
+function seedRc1(dir: string, folder: string): void {
+  const config = path.join(dir, 'resources', 'CONFIG')
+  const settingsFile = path.join(config, 'settings.json')
+  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(settingsFile, JSON.stringify({
+    ...settings,
+    // The Settings switch for agent sessions through the session helper (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING).
+    agentSessionsThroughHelper: true,
+    // The DOM renderer, so the terminal's rows can be read.
+    terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
+    gpuDefaultOnMigrated: true,
+  }, null, 2))
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
+    { id: RC1.id, label: RC1.label, workingDirectory: folder, color: '#89b4fa', sessionType: 'local', provider: 'claude' },
+  ], null, 2))
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
+}
+
+// Declared where the remote preview's describe above runs (its test.skip says where), so this file keeps that one skip.
+if (HOSTS) {
+  test.describe('the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r): a Claude Code tab on this runner held by the session helper, restarted eight times inside two minutes, then a canvas decision and a picture paste', () => {
+    test.describe.configure({ mode: 'serial' })
+
+    test.beforeAll(async () => {
+      test.setTimeout(120_000)
+      need('REMOTE_HELPER_OUT')
+      const fake = path.resolve(__dirname, '../..', RC1_FAKE_CLI)
+      if (!fs.existsSync(fake)) throw new Error(`the fake CLI is not where the job builds it: ${RC1_FAKE_CLI}`)
+      // This commit's build, with the Claude Code mode: its --version answer (a build without the mode answers its banner).
+      const version = spawnSync(fake, ['--version'], { encoding: 'utf8', timeout: 30_000, input: '', env: { AICC_FAKE_CLI_AS: 'claude', PATH: process.env.PATH ?? '', SystemRoot: SYSTEM_ROOT } })
+      const said = String(version.stdout ?? '').trim()
+      rc1.fakeCli = { path: RC1_FAKE_CLI, version: said, status: version.status }
+      if (said !== RC1_VERSION_LINE) throw new Error(`the fake CLI the job built has no Claude Code mode: its --version said ${JSON.stringify(said.slice(0, 120))}`)
+      rc1Base = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-rc1-'))
+      const bin = path.join(rc1Base, 'bin')
+      const folder = path.join(rc1Base, 'work')
+      fs.mkdirSync(bin, { recursive: true })
+      fs.mkdirSync(folder, { recursive: true })
+      // The fake CLI as `claude`, first on the app's PATH: the app finds it there (Windows: its PATH walk; Linux and macOS: the login shell's PATH).
+      fs.copyFileSync(fake, path.join(bin, IS_WIN ? 'claude.exe' : 'claude'))
+      if (!IS_WIN) fs.chmodSync(path.join(bin, 'claude'), 0o755)
+      if (IS_LINUX) for (const tool of ['xclip', 'wl-paste']) fs.writeFileSync(path.join(bin, tool), RC1_CLIPBOARD_STAND_IN, { mode: 0o755 })
+      rc1Log = path.join(OUT, 'app-machine-rc1-fake-cli.jsonl')
+      fs.rmSync(rc1Log, { force: true })
+      const folderReal = fs.realpathSync(folder)
+      rc1.leg = { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null }
+      rc1App = await launchIsolatedApp({
+        seedExtra: (dir) => seedRc1(dir, folderReal),
+        env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: rc1Log }),
+      })
+      rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
+    })
+
+    test.afterAll(async () => {
+      test.setTimeout(120_000)
+      const dataDir = rc1App?.dataDir ?? ''
+      if (OUT) {
+        fs.mkdirSync(OUT, { recursive: true })
+        fs.writeFileSync(path.join(OUT, 'app-machine-rc1-readings.json'), JSON.stringify({ readings: rc1, mainLines: rc1MainLines(), fakeCli: rc1Records() }, null, 2))
+      }
+      await closeIsolatedApp(rc1App ?? undefined)
+      rc1App = null
+      // Whatever the row started and the app's quit did not end: the fake CLI's runs (from the row's folder) and the holders (their store in the app's data folder).
+      const left = [rc1Base, dataDir].filter((d) => d !== '')
+      const mine = left.length === 0 ? [] : processes().filter((p) => p.pid !== process.pid && left.some((d) => p.args.includes(d)))
+      for (const p of mine) {
+        if (IS_WIN) spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
+        else { try { process.kill(p.pid, 'SIGKILL') } catch { /* gone */ } }
+      }
+      if (mine.length > 0) console.log(`RC1-ROW left processes ended: ${mine.length}`)
+      for (const d of left) {
+        try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* best effort */ }
+      }
+    })
+
+    test('RC1 row: the tab restarted eight times inside two minutes, then a decision at its idle prompt, a decision during a turn, and a picture pasted; the readings say why the prompt did not read ready, whether each decision reached the fake CLI and how, and whether the picture was seen', async () => {
+      test.setTimeout(480_000)
+      const page = rc1App!.page
+      const steps: Record<string, unknown> = {}
+      rc1.steps = steps
+
+      // 1. The tab, launched from its saved config: held by the session helper, the fake CLI's prompt on its terminal view.
+      const launchFrom = rc1Lines.length
+      const id = await launchConfig(page, RC1.label)
+      rc1.tab = id
+      const route = await rc1Route(id, launchFrom, 60_000)
+      steps.launch = { route }
+      expect(route, 'no line from main says how the tab started').not.toBeNull()
+      expect(route!.held, `the tab is not held by the session helper: ${route!.line}`).toBe(true)
+      await rc1Ready(page, id, 'launch', 60_000)
+      steps.launch = { route, runs: rc1Of('start').length }
+      expect(rc1Of('start').length, 'no run of the fake CLI started').toBeGreaterThanOrEqual(1)
+
+      // 2. Eight restarts inside two minutes (the sequence of 6 Dec 2026): each one a new run of the fake CLI whose prompt shows again.
+      const restarts: Array<Record<string, unknown>> = []
+      steps.restarts = restarts
+      const first = Date.now()
+      for (let i = 1; i <= RC1_RESTARTS; i++) {
+        const left = RC1_WINDOW_MS - (Date.now() - first)
+        if (left <= 0) throw new Error(`the two minutes ran out after ${i - 1} restarts`)
+        const runsBefore = rc1Of('start').length
+        const lineFrom = rc1Lines.length
+        const clicked = Date.now()
+        await rc1Restart(page)
+        const until = clicked + Math.min(left, 30_000)
+        while (Date.now() < until && rc1Of('start').length <= runsBefore) await sleep(200)
+        const newRun = rc1Of('start').length > runsBefore
+        let ready = false
+        if (newRun) ready = await rc1Ready(page, id, `restart-${i}`, Math.max(1000, until - Date.now())).then(() => true, () => false)
+        // Read, not waited for: the line comes before the run it names starts.
+        const r = await rc1Route(id, lineFrom, 0)
+        restarts.push({ i, ms: Date.now() - clicked, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line' })
+        if (!newRun || !ready) throw new Error(`restart ${i}: ${newRun ? 'the fake CLI\'s prompt did not show again' : 'no new run of the fake CLI'} within its time`)
+      }
+      const took = Date.now() - first
+      steps.restartWindow = { restarts: RC1_RESTARTS, ms: took }
+      expect(took, 'the eight restarts took more than two minutes').toBeLessThanOrEqual(RC1_WINDOW_MS)
+
+      // 3. A canvas decision at the fake CLI's idle prompt: did it reach it within 30 s, and how; why any marker was held.
+      const idleFrom = rc1Lines.length
+      const idleAt = Date.now()
+      const idle = await rc1Decide(page, id, 'idle')
+      expect(idle.delivery.delivery, `the decision was not filed: ${JSON.stringify(idle.delivery)}`).toMatch(/^(sent|queued)$/)
+      const idleWays = await rc1Arrival(idle.line, idleAt, 30_000)
+      steps.decisionAtIdle = { delivery: idle.delivery, reached: idleWays, whys: rc1Whys(id, idleFrom) }
+
+      // 4. A second decision filed while a turn runs (`busy 8`): handed over at the turn's end (its Stop hook through the holder, or typed once it ended).
+      await rc1Ready(page, id, 'before-turn', 30_000)
+      const turnFrom = rc1Lines.length
+      const turnAt = Date.now()
+      await type(page, id, 'busy 8\r')
+      await shows(page, id, 'esc to interrupt', 'RC1-turn', 15_000)
+      const inTurn = await rc1Decide(page, id, 'turn')
+      expect(inTurn.delivery.delivery, `the decision was not filed: ${JSON.stringify(inTurn.delivery)}`).toMatch(/^(sent|queued)$/)
+      const turnWays = await rc1Arrival(inTurn.line, turnAt, 45_000)
+      steps.decisionInTurn = {
+        delivery: inTurn.delivery,
+        reached: turnWays,
+        whys: rc1Whys(id, turnFrom),
+        stops: rc1Of('turn-end', turnAt).map((r) => ({ at: r.at - turnAt })),
+        stopBlocks: rc1Of('stop-block', turnAt).length,
+      }
+
+      // 5. A picture: written to the clipboard in main, then the image paste key as the terminal sends it (focused).
+      await rc1Ready(page, id, 'before-paste', 45_000)
+      const pasteFrom = rc1Lines.length
+      const pasteAt = Date.now()
+      // One clipboard.write of one image/png item, as src/main/paste/clipboard-writer.ts writes; read back as the paste module reads it (clipboard-image.ts).
+      const held = await rc1App!.app.evaluate(async ({ clipboard, nativeImage, ClipboardItem }) => {
+        const width = 64
+        const height = 48
+        const bgra = Buffer.alloc(width * height * 4)
+        for (let i = 0; i < bgra.length; i += 4) { bgra[i] = 0x40; bgra[i + 1] = 0x80; bgra[i + 2] = 0xc0; bgra[i + 3] = 0xff }
+        const png = nativeImage.createFromBitmap(bgra, { width, height }).toPNG()
+        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+        return (await clipboard.read()).some((it) => Array.isArray(it?.types) && it.types.includes('image/png'))
+      })
+      const pasted = await page.evaluate(async (sid) => {
+        const p = (window as unknown as { electronAPI: { paste: { imageKey: (a: unknown) => Promise<{ outcome: string; reason?: string; note?: string }> } } }).electronAPI.paste
+        return p.imageKey({ sessionId: sid, chord: 'image', focused: true })
+      }, id)
+      await sleep(1500)
+      const keys = rc1Of('paste-key', pasteAt)
+      steps.paste = {
+        clipboardHoldsPicture: held,
+        outcome: pasted.outcome,
+        ...(pasted.reason ? { reason: pasted.reason } : {}),
+        ...(pasted.note ? { note: pasted.note } : {}),
+        keyReachedFakeCli: keys.map((k) => String(k.key)),
+        pictureSeen: pasted.outcome === 'pasted' || pasted.outcome === 'sent',
+        whys: rc1Whys(id, pasteFrom),
+      }
+      expect(held, 'the clipboard does not hold the picture written to it').toBe(true)
+      expect(['pasted', 'sent', 'not-pasted', 'fetch']).toContain(pasted.outcome)
+
+      // The readings: every why-not-ready word main logged for the tab, and whether each decision reached the fake CLI by the row's end.
+      const whys = rc1Whys(id, launchFrom)
+      for (const w of whys) expect(CLAUDE_NOT_READY_WHYS as readonly string[], `a why word the app does not have: ${w.why}`).toContain(w.why)
+      const runs = rc1Of('start')
+      const summary = {
+        leg: rc1.leg,
+        held: route!.hooks,
+        // Each run of the fake CLI: whether its terminal was raw, and how many command Stop hooks it was given (the only kind it runs).
+        runs: runs.map((r) => `${r.raw === true ? 'raw' : 'not-raw'}:stop=${String((r.commandHooks as Record<string, unknown> | undefined)?.Stop ?? '?')}`).join(' '),
+        markerStillHeld: rc1Lines.slice(launchFrom).filter((l) => l.includes(`[canvas-marker] ${id}: a marker for Claude Code is still held`)).length,
+        restarts: restarts.map((r) => `${String(r.i)}:${String(r.ms)}ms:${String(r.hooks)}`).join(' '),
+        restartWindowMs: took,
+        whyWords: whys.map((w) => `${w.where}:${w.why}(${w.rows}/${w.footerRows}${w.size ? `,${w.size}` : ''})`),
+        decisionAtIdle: { delivery: idle.delivery.delivery, reachedWithin30s: idleWays, reachedByEnd: rc1Reached(idle.line, idleAt) },
+        decisionInTurn: { delivery: inTurn.delivery.delivery, reachedWithin45s: turnWays, reachedByEnd: rc1Reached(inTurn.line, turnAt) },
+        paste: { outcome: pasted.outcome, reason: pasted.reason ?? null, keyReachedFakeCli: keys.length > 0, pictureSeen: pasted.outcome === 'pasted' || pasted.outcome === 'sent' },
+      }
+      rc1.summary = summary
+      console.log(`RC1-ROW ${JSON.stringify(summary)}`)
+      await closeTab(page, RC1.label, false)
+    })
+  })
+}
