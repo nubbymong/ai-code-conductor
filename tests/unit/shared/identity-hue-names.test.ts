@@ -10,7 +10,6 @@ import {
 } from '../../../src/shared/identity-colors'
 import {
   IDENTITY_HUE_NAMES,
-  IDENTITY_HUE_SWATCHES,
   identityHueName,
   swatchWords,
 } from '../../../src/shared/identity-hue-names'
@@ -31,7 +30,7 @@ describe('identity hue names', () => {
   })
 
   it('draws the mockup row: each name on the hex the mockup gave it, in the pickers\' order', () => {
-    expect(IDENTITY_HUE_SWATCHES.map((s) => [s.name, IDENTITY_PALETTE[s.key].dark])).toEqual(MOCKUP)
+    expect(IDENTITY_COLOR_KEYS.map((k) => [IDENTITY_HUE_NAMES[k], IDENTITY_PALETTE[k].dark])).toEqual(MOCKUP)
   })
 
   it('reads the keys whose words were wrong as what they draw', () => {
@@ -50,6 +49,14 @@ describe('identity hue names', () => {
 
   it('never reads a key it does not know aloud', () => {
     expect(identityHueName('tangerine' as IdentityColorKey)).toBe('Colour')
+  })
+
+  it('does not read a name the map inherits as a hue', () => {
+    // The map is an ordinary object: its prototype's names are not keys.
+    for (const k of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+      expect(identityHueName(k), k).toBe('Colour')
+    }
+    expect(swatchWords('constructor' as IdentityColorKey).label).toBe('Set colour to Colour')
   })
 })
 

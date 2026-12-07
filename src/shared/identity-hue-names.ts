@@ -11,7 +11,7 @@
 // give each one's angle on the wheel). If a hex there is re-tuned far enough
 // to change its hue, its name here changes with it.
 
-import { IDENTITY_COLOR_KEYS, type IdentityColorKey } from './identity-colors'
+import type { IdentityColorKey } from './identity-colors'
 
 export const IDENTITY_HUE_NAMES: Readonly<Record<IdentityColorKey, string>> = {
   'slate-blue': 'Sky', // cyan-blue ~195
@@ -28,15 +28,11 @@ export const IDENTITY_HUE_NAMES: Readonly<Record<IdentityColorKey, string>> = {
 
 /** The name a person reads for a colour key. A key this build does not know
  *  (a newer config read by an older app) reads as the plain word "Colour",
- *  never as the stored key. */
+ *  never as the stored key. Only the map's own keys count: "constructor" and
+ *  the other names an object inherits are not hues. */
 export function identityHueName(key: IdentityColorKey | string): string {
-  return (IDENTITY_HUE_NAMES as Readonly<Record<string, string>>)[key] ?? 'Colour'
+  return Object.hasOwn(IDENTITY_HUE_NAMES, key) ? IDENTITY_HUE_NAMES[key as IdentityColorKey] : 'Colour'
 }
-
-/** The swatches in the order every picker draws them (IDENTITY_COLOR_KEYS),
- *  each with its name. */
-export const IDENTITY_HUE_SWATCHES: ReadonlyArray<{ key: IdentityColorKey; name: string }> =
-  IDENTITY_COLOR_KEYS.map((key) => ({ key, name: IDENTITY_HUE_NAMES[key] }))
 
 const MIDDOT = String.fromCharCode(0xb7)
 
