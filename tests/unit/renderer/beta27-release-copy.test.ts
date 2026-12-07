@@ -195,7 +195,9 @@ describe('the surfaces beside the entry name the Accounts page', () => {
 
   it('the README says a Codex account\'s sign-in has no date, and the user guide says where the name and colour conflict shows', () => {
     const readme = read('README.md')
-    expect(readme).toContain('with its usage, its sign-in (for Claude Code, the date it must be signed in again by) and its claude.ai or chatgpt.com sign-in')
+    // 2.1.3-beta.31 (planning #534): the dashboard's line has no web sign-in
+    // column; the claude.ai or chatgpt.com sign-in is in the details.
+    expect(readme).toContain('its usage and its sign-in (for Claude Code, the date it must be signed in again by), grouped In use, Available and Not usable now.')
     expect(readme).not.toContain('with its usage, when it must sign in again and its claude.ai')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('the top of the Accounts page shows both and lets you pick one')
