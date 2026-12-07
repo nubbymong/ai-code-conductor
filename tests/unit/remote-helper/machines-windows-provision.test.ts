@@ -46,7 +46,7 @@ import { SSH_OWN_CONFIG, type SshRunner } from '../../../src/main/remote-helper/
 import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
-import { FakeChild } from './fake-ssh'
+import { FakeChild, parseStdinCommand, stdinScript } from './fake-ssh'
 
 const sha = (c: string) => c.repeat(64)
 const POSIX_HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: 'L/aicc-helper', version: '0.1.0', sha256: sha('a'), size: 4096, folder: `0.1.0-${sha('a').slice(0, 12)}` }
@@ -75,21 +75,29 @@ const PARTS = WINDOWS_HELPER_FILES.map((f) => f.slice(f.lastIndexOf('\\') + 1))
 /** The two CLI names the Windows probe asks for (C4), Claude Code's first; the record keeps the second's path under its name. */
 const [CLAUDE, SECOND, GIT] = WINDOWS_PROBE_CLIS.split(',') as [string, string, string]
 
-/** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
-interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
+/** One exec as the fake read it back: its script, its values, its table, its form, and its standard
+ *  input; lane L19: `textOnStdin`, its script's text came there (the sh probe's), and `stdin` is what
+ *  came after it. */
+interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer; textOnStdin?: true }
 /** What one exec prints and how it ends. `noStatus`: a Windows exec whose
  *  PowerShell never ran, so no closing step printed its status line. */
 interface Answer { stdout?: string; stderr?: string; code?: number; noStatus?: boolean }
 
 /** The script and values a command runs: an sh one by its text; a Windows
  *  one by decoding its base64 and finding the table's script whose text, with
- *  the values its values line holds, is the same text. */
-function readCommand(command: string): Omit<Call, 'stdin'> {
+ *  the values its values line holds, is the same text. Lane L19: the sh probe's
+ *  line, `/bin/sh -s <values>`, names its values only (`onStdin`): its script is
+ *  read from its standard input once that has ended (fake-ssh.ts stdinScript),
+ *  and its text on its command line is refused. */
+function readCommand(command: string): Omit<Call, 'stdin'> | { onStdin: string[] } {
+  const onStdin = parseStdinCommand(command)
+  if (onStdin) return { onStdin }
   const sh = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
   if (sh) {
     const names: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'sweep', 'cliread']
     const script = names.find((n) => scriptText(n) === sh[1])
     if (!script) throw new Error('an unknown sh script')
+    if (script === 'probe') throw new Error('the sh probe\'s text goes on standard input (lane L19), never on its command line')
     return { script, values: sh[2].split(' '), windows: false }
   }
   const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(command)
@@ -124,7 +132,8 @@ class Ssh implements SshRunner {
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
     child.stdin.on('finish', () => {
-      const call: Call = { ...read, stdin: Buffer.concat(chunks) }
+      const stdin = Buffer.concat(chunks)
+      const call: Call = 'onStdin' in read ? { script: stdinScript(stdin), values: read.onStdin, windows: false, stdin: Buffer.alloc(0), textOnStdin: true } : { ...read, stdin }
       this.calls.push(call)
       setImmediate(() => {
         const a = this.answer(call)

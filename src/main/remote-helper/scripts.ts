@@ -9,6 +9,14 @@
  * ssh starts. No value a host reported is put on a command line: every path
  * is built from `$HOME` in the script.
  *
+ * But the probe (2.1.3-beta.31, lane L19, planning #546): it is the first
+ * command sent to a machine not met yet, whose ssh shell may be Windows'
+ * cmd.exe, which parses a command line itself and ran pieces of the probe's
+ * text as programs. Its command line is `/bin/sh -s <values>` (no character
+ * cmd.exe or PowerShell acts on can be on it: stdinCommandLine), and its text
+ * goes on the exec's standard input (scriptInput), where /bin/sh reads it and
+ * no Windows shell does.
+ *
  * Every script first checks, before it writes, runs or deletes anything:
  * the device id's shape; that `$HOME` is an absolute real folder (not a link,
  * not `/`) owned by the user, and that neither it nor any folder above its
@@ -712,6 +720,11 @@ interface ScriptSpec {
   /** The values after N, D and I, each with its pattern. */
   values: ReadonlyArray<{ name: string; re: RegExp }>
   text: string
+  /** 2.1.3-beta.31 (lane L19, planning #546): its text goes on the exec's
+   *  standard input (scriptInput) and its command line is `/bin/sh -s
+   *  <values>` (stdinCommandLine). Only for a script that takes no input of
+   *  its own: the probe. */
+  onStdin?: true
 }
 
 const FOLDER = { name: 'helper folder', re: HELPER_FOLDER_RE }
@@ -726,8 +739,11 @@ const SPECS = {
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
    *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
    *  Windows ssh server (WSL_READS). Writes nothing. A Windows machine has
-   *  its own probe (scripts-windows.ts). */
+   *  its own probe (scripts-windows.ts). From 2.1.3-beta.31 (lane L19) its
+   *  text goes on standard input, as the first command a machine not met yet
+   *  gets (onStdin). */
   probe: {
+    onStdin: true,
     values: [],
     text: join([
       'N=$1; D=$2; I=$3',
@@ -1346,9 +1362,41 @@ export function scriptText(name: ScriptName): string {
 }
 
 /**
- * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`.
- * `values` are the nonce, the device id and the install id, then the
- * script's own. Throws, naming the value, when one breaks its pattern.
+ * 2.1.3-beta.31 (lane L19, planning #546): the command line of a script whose
+ * text goes on standard input (the probe): `/bin/sh -s` and its values, each a
+ * run of letters, digits, `.`, `_` and `-` that starts with a letter or a
+ * digit, one space between each. The probe is the first command the app sends
+ * to a machine it has not met, and on Windows that machine's ssh shell parses
+ * the line itself: Windows' cmd.exe (its own when no DefaultShell is set) or
+ * PowerShell. So the line holds no character either acts on (an operator, a
+ * quote, an escape, a variable, a separator, a line end), and no value sh
+ * could take for an option. Each ends at once there, finding no /bin/sh, and
+ * runs nothing; a POSIX login shell runs /bin/sh, which reads the script from
+ * standard input with the values as $1, $2 and on.
+ */
+export const STDIN_COMMAND_RE = /^\/bin\/sh -s(?: [0-9A-Za-z][0-9A-Za-z._-]*)+$/
+
+/** One value of such a line: a space would make it two. */
+const STDIN_VALUE_RE = /^[0-9A-Za-z][0-9A-Za-z._-]*$/
+
+/** `/bin/sh -s <values>` (STDIN_COMMAND_RE), each value one word of it.
+ *  Throws when a value would put anything else on the line. */
+export function stdinCommandLine(values: readonly string[]): string {
+  if (values.length === 0 || values.some((v) => typeof v !== 'string' || !STDIN_VALUE_RE.test(v))) {
+    throw new Error('remote-helper: a value holds a character the probe\'s command line cannot carry')
+  }
+  const line = `/bin/sh -s ${values.join(' ')}`
+  if (!STDIN_COMMAND_RE.test(line)) throw new Error('remote-helper: a value holds a character the probe\'s command line cannot carry')
+  return line
+}
+
+/**
+ * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`, or,
+ * for a script whose text goes on standard input (the probe, from
+ * 2.1.3-beta.31), `/bin/sh -s <values>` (stdinCommandLine), its text given
+ * by scriptInput. `values` are the nonce, the device id and the install id,
+ * then the script's own. Throws, naming the value, when one breaks its
+ * pattern.
  */
 export function scriptCommand(name: ScriptName, values: readonly string[]): string {
   const spec: ScriptSpec = SPECS[name]
@@ -1357,7 +1405,24 @@ export function scriptCommand(name: ScriptName, values: readonly string[]): stri
   values.forEach((v, i) => {
     if (typeof v !== 'string' || !all[i].re.test(v)) throw new Error(`remote-helper script ${name}: the ${all[i].name} is not one the session helper takes`)
   })
+  if (spec.onStdin === true) return stdinCommandLine(values)
   return `/bin/sh -c '${spec.text}' aicc ${values.join(' ')}`
+}
+
+/**
+ * 2.1.3-beta.31 (lane L19, planning #546): what goes on the exec's standard
+ * input for a script whose text goes there (the probe): its text in one brace
+ * group, then a line end. Null for any other script: its text is on its
+ * command line, and its standard input is its own.
+ *
+ * The text is one line, and /bin/sh reads a whole line before it runs any of
+ * it. The group's two braces make any part of it a syntax error, so an input
+ * cut short, or one whose start something else read first (a login shell's
+ * rc file that reads its standard input), runs none of the script.
+ */
+export function scriptInput(name: ScriptName): Buffer | null {
+  const spec: ScriptSpec = SPECS[name]
+  return spec.onStdin === true ? Buffer.from(`{ ${spec.text}; }\n`, 'utf8') : null
 }
 
 /** A holder's label from an app session id: the id itself when it can be one,

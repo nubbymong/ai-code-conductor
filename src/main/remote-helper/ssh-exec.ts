@@ -10,11 +10,15 @@
  * never the app's own. A fixed option the local ssh's `ssh -V` does not know
  * is left out (each one names the version that brought it).
  *
- * On a POSIX machine the command is always `/bin/sh -c '<script>' aicc
+ * On a POSIX machine the command is `/bin/sh -c '<script>' aicc
  * <values...>`: ssh joins its words into one string the host's login shell
  * parses, so the script text holds no single quote, backslash or line end
  * (scripts.ts checks it), and every value is checked against its own small
- * alphabet before ssh starts. On a Windows machine (2.1.3-beta.30, plan C1,
+ * alphabet before ssh starts. The probe's is `/bin/sh -s <values>`, its text
+ * written on standard input (2.1.3-beta.31, lane L19, planning #546): it is
+ * the first command a machine not met yet gets, and a Windows ssh shell
+ * (cmd.exe) parses a command line itself, so nothing of the script is on it
+ * (host-scripts.ts stdinText). On a Windows machine (2.1.3-beta.30, plan C1,
  * step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
  * text under every ssh shell there, with the values checked the same way
  * and written into the script (scripts-windows.ts); the machine's flavour
@@ -644,6 +648,10 @@ function endNote(lease: SignInLease | null, keyNote: string | null, code: number
  * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
  * sh one, as before; host-scripts.ts), and a Windows exec's `code` is its
  * status line's (readExecStatus).
+ *
+ * 2.1.3-beta.31 (lane L19, planning #546): a script whose text goes on
+ * standard input (the probe) gets that text there, whole, and then its end;
+ * it takes no `stdin` and no `openWhen` (refused before ssh starts).
  */
 export async function runScript(
   runner: SshRunner,
@@ -654,7 +662,8 @@ export async function runScript(
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
-  const { command, status } = hostScriptCommand(script, values, opts.host)
+  const { command, status, stdinText } = hostScriptCommand(script, values, opts.host)
+  if (stdinText && (opts.stdin !== undefined || opts.openWhen !== undefined)) throw new Error(`remote-helper script ${script} takes its own text on standard input, and nothing else`)
   const version = await runner.version()
   // The target is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version }, command)
@@ -744,7 +753,9 @@ export async function runScript(
     child.on('error', (e) => { err.note(e.message); done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
-    if (opts.stdin) child.stdin?.end(opts.stdin)
+    // Lane L19: the probe's text, where /bin/sh reads it (a Windows ssh shell never does).
+    if (stdinText) child.stdin?.end(stdinText)
+    else if (opts.stdin) child.stdin?.end(opts.stdin)
     else if (!opts.openWhen) child.stdin?.end()
   })
 }
@@ -964,7 +975,9 @@ export async function openScriptStream(
   timeoutMs: number,
   host?: ScriptHost,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
-  const { command, status } = hostScriptCommand(script, values, host)
+  const { command, status, stdinText } = hostScriptCommand(script, values, host)
+  // Lane L19: a stream's standard input is its caller's, so a script whose own text goes there (the probe) is runScript's.
+  if (stdinText) throw new Error(`remote-helper script ${script} takes its own text on standard input, so it is run by runScript, not as a stream`)
   const version = await runner.version()
   execArgv(target, { version }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, {})

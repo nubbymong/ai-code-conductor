@@ -13,7 +13,7 @@ import { createHash } from 'crypto'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { NONCE_RE } from '../../../src/main/session-helper/protocol'
-import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
+import { ANCHOR_HELD, DID_RE, INSTALL_ID_RE, REMOTE_AWAY_SECS, SCRIPT_NAMES, scriptCommand, scriptInput, scriptText } from '../../../src/main/remote-helper/scripts'
 import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_FIRST_STATEMENT, WINDOWS_SCRIPT_MAX, WINDOWS_COMMAND_LIMIT, WINDOWS_VALUE_RE,
   WINDOWS_FORMS, WINDOWS_FORM_UNREAD, WINDOWS_LATER, WINDOWS_SCRIPT_NAMES, WINDOWS_OUT_HELPERS, WINDOWS_FIRST_VALUES,
@@ -366,9 +366,10 @@ describe('the table and the sh table', () => {
 })
 
 describe('the dispatcher: the table by the machine\'s flavour', () => {
-  it('a machine with no flavour, or a POSIX one, gets the sh command and ssh\'s own status, as before', () => {
+  it('a machine with no flavour, or a POSIX one, gets the sh command and ssh\'s own status, as before; the probe\'s text for its standard input (lane L19)', () => {
     for (const host of [undefined, {}, { flavour: 'posix' as const }, { flavour: 'posix' as const, outerShell: 'pwsh' as const }]) {
-      expect(hostScriptCommand('probe', [N, D, I], host)).toEqual({ command: scriptCommand('probe', [N, D, I]), status: { kind: 'posix' } })
+      expect(hostScriptCommand('probe', [N, D, I], host)).toEqual({ command: scriptCommand('probe', [N, D, I]), status: { kind: 'posix' }, stdinText: scriptInput('probe') })
+      expect(hostScriptCommand('remove', [N, D, I], host)).toEqual({ command: scriptCommand('remove', [N, D, I]), status: { kind: 'posix' } })
     }
   })
 

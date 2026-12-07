@@ -86,8 +86,10 @@ export class FakeWindowsSsh extends FakeSsh {
       this.windows.push(read !== null)
       this.forms.push(read?.form ?? null)
       if (!read) return shSpawn(file, args, opts)
-      // The same exec as the sh table's, for the host's answers.
-      const child = shSpawn(file, [...args.slice(0, -1), `/bin/sh -c '${scriptText(read.script)}' aicc ${read.values.join(' ')}`], opts) as unknown as FakeChild
+      // The same exec as the sh table's, for the host's answers. Lane L19: given
+      // as read back (the sh table's probe goes on standard input, and its
+      // command line is refused; a Windows probe takes none).
+      const child = this.spawnExec([...args.slice(0, -1), `/bin/sh -c '${scriptText(read.script)}' aicc ${read.values.join(' ')}`], opts, { script: read.script, values: read.values }) as unknown as FakeChild
       // A loaded script (C3): once its text has come on standard input, the
       // call is the sh table's script with its input, as the host answers one
       // (this runs after FakeSsh's own finish, before its answer).

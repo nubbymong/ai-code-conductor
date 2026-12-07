@@ -16,11 +16,21 @@
  * until its standard input ends (the app's close), and any other ends it
  * with its code. A test ends it from the host's side by its child
  * (`children[i]` for `calls[i]`).
+ *
+ * 2.1.3-beta.31 (lane L19, planning #546): the probe's command line is
+ * `/bin/sh -s <values>` and its text comes on standard input (scripts.ts
+ * scriptInput). Such an exec is read once its standard input has ended: the
+ * bytes must be exactly a script's text as scriptInput gives it (else the
+ * fake throws), that script is the call's, `textOnStdin` says how it came,
+ * and `stdin` is what came after the text (nothing). A probe whose text is on
+ * its command line is refused (parseCommand throws), as the app never sends
+ * one so, so every test through this fake sees the probe's text come on
+ * standard input.
  */
 import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
 import type { ChildProcess } from 'child_process'
-import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { STDIN_COMMAND_RE, scriptInput, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -32,6 +42,9 @@ export interface ExecCall {
   stdin: Buffer
   /** The environment ssh was started with (2.1.3-beta.26, planning #487: the askpass variables). */
   env?: Record<string, string>
+  /** Lane L19: its script's text came on standard input, exactly as scripts.ts scriptInput gives it,
+   *  under the command line `/bin/sh -s <values>`; `stdin` is then what came after the text. */
+  textOnStdin?: true
 }
 
 /** What one exec prints and how it exits. */
@@ -42,14 +55,43 @@ export interface FakeAnswer {
 }
 
 const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread']
+/** Lane L19: the scripts whose text goes on standard input (the probe). */
+const STDIN_NAMES: ScriptName[] = NAMES.filter((n) => scriptInput(n) !== null)
 
-/** Which script and values a command line runs. */
+/** Which script and values a command line runs. Lane L19: a script whose text
+ *  goes on standard input (the probe) is refused here, on its command line. */
 export function parseCommand(command: string): { script: ScriptName; values: string[] } {
   const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
   if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
   const script = NAMES.find((n) => scriptText(n) === m[1])
   if (!script) throw new Error('an unknown script text')
+  if (scriptInput(script) !== null) throw new Error(`fake ssh: the ${script}'s text goes on standard input (lane L19), never on its command line`)
   return { script, values: m[2].split(' ') }
+}
+
+/** Lane L19: the values of a command line whose script's text comes on
+ *  standard input (scripts.ts stdinCommandLine), or null for any other line. */
+export function parseStdinCommand(command: string): string[] | null {
+  if (!STDIN_COMMAND_RE.test(command)) return null
+  return command.slice('/bin/sh -s '.length).split(' ')
+}
+
+/** Lane L19: the script whose text `stdin` is, exactly as scripts.ts
+ *  scriptInput gives it. Throws for any other bytes. */
+export function stdinScript(stdin: Buffer): ScriptName {
+  const script = NAMES.find((n) => scriptInput(n)?.equals(stdin) === true)
+  if (!script) throw new Error('fake ssh: a /bin/sh -s exec whose standard input is not a fixed script\'s text')
+  return script
+}
+
+/** What a command line says of its exec: its script and values, or, for a
+ *  line whose script's text comes on standard input, its values only (the
+ *  script is read from that input). */
+export type ExecLine = { script: ScriptName; values: string[] } | { script: null; values: string[] }
+
+function readExecLine(command: string): ExecLine {
+  const onStdin = parseStdinCommand(command)
+  return onStdin ? { script: null, values: onStdin } : parseCommand(command)
 }
 
 export class FakeChild extends EventEmitter {
@@ -129,13 +171,22 @@ export class FakeSsh implements SshRunner {
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }
   scripts(): ScriptName[] { return this.calls.map((c) => c.script) }
 
-  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
+  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess =>
+    this.spawnExec(args, opts, readExecLine(args[args.length - 1]))) as SshRunner['spawn']
+
+  /** One exec, its command line already read (FakeWindowsSsh reads a Windows one back to its script). */
+  protected spawnExec(args: readonly string[], opts: { env?: Record<string, string> } | undefined, line: ExecLine): ChildProcess {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
-    const { script, values } = parseCommand(args[args.length - 1])
+    const { values } = line
+    // Lane L19: a line that names no script has its script's text on standard
+    // input; until that has come, the call holds the one script sent so.
+    const pending = line.script === null
+    const script: ScriptName = line.script ?? STDIN_NAMES[0]
+    if (!script) throw new Error('fake ssh: a /bin/sh -s exec, and no script\'s text goes on standard input')
     const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), ...(opts?.env ? { env: { ...opts.env } } : {}) }
     this.calls.push(call)
-    if (script === 'bridge') {
+    if (!pending && script === 'bridge') {
       const nonce = values[0]
       setImmediate(() => {
         const cut = this.host.bridgeCut?.(call)
@@ -164,7 +215,7 @@ export class FakeSsh implements SshRunner {
     }
     const chunks: Buffer[] = []
     child.stdin.on('data', (b: Buffer) => chunks.push(b))
-    if (script === 'anchor') {
+    if (!pending && script === 'anchor') {
       setImmediate(() => {
         if (this.host.hang?.(call)) return
         const a = this.host.answer(call)
@@ -181,6 +232,12 @@ export class FakeSsh implements SshRunner {
     }
     child.stdin.on('finish', () => {
       call.stdin = Buffer.concat(chunks)
+      if (pending) {
+        // Lane L19: the script whose text came, whole; nothing comes after it.
+        call.script = stdinScript(call.stdin)
+        call.stdin = Buffer.alloc(0)
+        call.textOnStdin = true
+      }
       setImmediate(() => {
         if (this.host.hang?.(call)) return
         const finish = (a: FakeAnswer) => {
@@ -194,7 +251,7 @@ export class FakeSsh implements SshRunner {
       })
     })
     return child as unknown as ChildProcess
-  }) as SshRunner['spawn']
+  }
 }
 
 /** A result line block for a script answer. */

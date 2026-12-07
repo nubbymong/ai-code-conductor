@@ -7,11 +7,13 @@
  * read: ssh's own exit status for a POSIX script, as before; for a Windows
  * one, what the form table's row for the machine's outer shell names
  * (scripts-windows.ts WINDOWS_FORMS), with the exec's nonce. ssh-exec.ts reads
- * it (runScript, openScriptStream).
+ * it (runScript, openScriptStream). From 2.1.3-beta.31 (lane L19, planning
+ * #546) it says too what a POSIX script whose text goes on standard input
+ * (the probe) is given there (scripts.ts scriptInput).
  *
  * Pure: no files, no Electron.
  */
-import { scriptCommand, type ScriptName } from './scripts'
+import { scriptCommand, scriptInput, type ScriptName } from './scripts'
 import { hasWindowsScript, windowsForm, windowsScriptCommand, WINDOWS_LATER, type StatusCarrier } from './scripts-windows'
 import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-flavour'
 
@@ -35,9 +37,18 @@ export type ScriptStatusReading =
  * script's own, for either table. Throws, before ssh starts, when a value
  * breaks its pattern, and when a Windows machine is asked for a script its
  * table does not have yet (WINDOWS_LATER names the step that adds it).
+ *
+ * 2.1.3-beta.31 (lane L19, planning #546): `stdinText`, for a POSIX script
+ * whose text goes on standard input (the probe, the first command a machine
+ * not met yet gets, whose ssh shell may be cmd.exe): what its exec is given
+ * there, and nothing else. Absent for every other script, and on Windows.
  */
-export function hostScriptCommand(name: ScriptName, values: readonly string[], host?: ScriptHost): { command: string; status: ScriptStatusReading } {
-  if (hostFlavour(host ?? {}) === 'posix') return { command: scriptCommand(name, values), status: { kind: 'posix' } }
+export function hostScriptCommand(name: ScriptName, values: readonly string[], host?: ScriptHost): { command: string; status: ScriptStatusReading; stdinText?: Buffer } {
+  if (hostFlavour(host ?? {}) === 'posix') {
+    const command = scriptCommand(name, values)
+    const stdinText = scriptInput(name)
+    return { command, status: { kind: 'posix' }, ...(stdinText ? { stdinText } : {}) }
+  }
   if (!hasWindowsScript(name)) throw new Error(`remote-helper script ${name} has no Windows script in this build (${(WINDOWS_LATER as Record<string, string>)[name] ?? 'unknown'})`)
   // The row for the machine's outer shell names the status's carrier and the helper start's form (C1).
   const row = windowsForm(host?.outerShell)
