@@ -61,7 +61,8 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
     if (!providerId || busy) return
     setBusy(true)
     setError(null)
-    const choice: AddChoice = { name: name.trim() || suggested, colourKey, throwaway, ...(throwaway && until ? { until } : {}) }
+    const typed = name.trim()
+    const choice: AddChoice = { name: typed || suggested, ...(!typed || typed === suggested ? { nameIsDefault: true } : {}), colourKey, throwaway, ...(throwaway && until ? { until } : {}) }
     void onAdd(providerId, choice)
       .then((why) => { if (why) setError(why) }, () => setError('The account was not added. Try again.'))
       .finally(() => setBusy(false))

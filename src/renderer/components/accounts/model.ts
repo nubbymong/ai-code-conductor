@@ -154,6 +154,10 @@ export type ActionResult =
 /** What the bar's add mode chose before the sign-in. */
 export interface AddChoice {
   name: string
+  /** `name` is the default the bar filled in (the provider's name and the
+   *  next number), left as it was: main gives the account its own default
+   *  and marks it as one, and no rename is written for it. */
+  nameIsDefault?: boolean
   colourKey: IdentityColorKey
   throwaway: boolean
   /** With `throwaway`: its day, YYYY-MM-DD, when one was entered. */

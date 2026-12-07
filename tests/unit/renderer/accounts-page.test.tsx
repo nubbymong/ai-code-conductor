@@ -224,7 +224,17 @@ describe('the right bar: three modes in one bar', () => {
     expect(one('accounts-add-throwaway-date')).not.toBeNull()
     await click(one('accounts-add-sign-in'))
     expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }))
+    expect((actions.addWith as ReturnType<typeof vi.fn>).mock.calls[0][1].nameIsDefault).toBeUndefined()
     expect(one('accounts-bar-host')).toBeNull()
+  })
+
+  it('the name the add mode filled in, left as it was, is sent as the default (main names the account and marks the name as one)', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-add'))
+    const suggested = (one('accounts-add-name') as HTMLInputElement).value
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }))
   })
 })
 

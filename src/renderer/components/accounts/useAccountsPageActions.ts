@@ -10,7 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ACCOUNT_VIEWS_MAX, type AccountView as SavedView } from '../../../shared/account-views'
 import { canonicaliseEmail } from '../../../shared/account-chip-color'
 import { isAuthBrowser, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
-import type { AccountView, AccountsResult, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
+import { defaultAccountName, type AccountDashboardFields } from '../../../shared/account-types'
+import type { AccountView, AccountsResult, AccountsSnapshot, IdentityView, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import { useAddAccount } from '../../hooks/useAddAccount'
@@ -27,6 +28,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { formatSpawnError } from '../../utils/sessionLaunch'
 import { accountsBridge } from './accountsApi'
+import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
@@ -81,9 +83,56 @@ function fromRegistry(r: AccountsResult, account?: AccountView, verb?: boolean):
  *  names a colour the account then shows only once it is signed in. */
 const pendingColours = new Map<string, IdentityColorKey>()
 
-/** The bar's choices for an account a provider's own sign-in is adding:
- *  applied to the account it adds (the one of that provider not there before). */
-interface PendingAdd { providerId: ProviderId; choice: AddChoice; before: ReadonlySet<string> }
+/** The bar's choices for an account a provider's own sign-in is adding
+ *  (AddProviderAccountDialog, which asks for a name and a colour again, or
+ *  links the account into an identity that is there): applied to the
+ *  account it adds (the one of that provider not there before), and only
+ *  where the dialog left its own defaults. `identities`: the identities there
+ *  before, so an account linked into one of them is left as the dialog made
+ *  it. `dialogColour`: the colour the dialog picks first (the same rule as
+ *  the bar's: the first no identity uses). */
+interface PendingAdd {
+  providerId: ProviderId
+  choice: AddChoice
+  before: ReadonlySet<string>
+  identities: ReadonlySet<string>
+  dialogColour: IdentityColorKey
+}
+
+/** Whether the dialog left the added account's name at its default: none,
+ *  main's default for it (the provider's name and the next number, given
+ *  when the name step was left empty), or marked as the default by main. */
+function nameLeftDefault(snap: AccountsSnapshot, added: AccountView, identity: IdentityView): boolean {
+  if ((added as AccountView & AccountDashboardFields).nameIsDefault === true) return true
+  const name = identity.friendlyName?.trim() ?? ''
+  if (!name) return true
+  const provider = snap.providers.find((p) => p.providerId === added.providerId)
+  if (!provider) return false
+  const others = snap.accounts
+    .filter((a) => a.providerId === added.providerId && a.id !== added.id)
+    .map((a) => snap.identities.find((i) => i.id === a.identityId)?.friendlyName ?? '')
+  return name === defaultAccountName(provider.displayName, others)
+}
+
+/** What the bar's choices change on the identity a provider's own sign-in
+ *  made for the added account: the name, unless the bar's is its own default
+ *  or the dialog was given one; the colour, unless the dialog was given one.
+ *  Null when there is nothing to change, or when the account was linked into
+ *  an identity that was there before (that identity is never renamed or
+ *  recoloured by an add). */
+export function addedIdentityPatch(
+  snap: AccountsSnapshot,
+  added: AccountView,
+  pending: Pick<PendingAdd, 'choice' | 'identities' | 'dialogColour'>,
+): { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } | null {
+  const identity = identityOf(snap, added)
+  if (!identity || pending.identities.has(identity.id)) return null
+  const patch: { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } = { identityId: identity.id }
+  const name = pending.choice.name.trim()
+  if (name && !pending.choice.nameIsDefault && name !== identity.friendlyName && nameLeftDefault(snap, added, identity)) patch.friendlyName = name
+  if (identity.colourKey === pending.dialogColour && pending.choice.colourKey !== identity.colourKey) patch.colourKey = pending.choice.colourKey
+  return patch.friendlyName !== undefined || patch.colourKey !== undefined ? patch : null
+}
 
 /** How long the bar's choices wait for the added account once its sign-in closes. */
 const PENDING_ADD_GRACE_MS = 10_000
@@ -175,16 +224,27 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       addWith: async (providerId, choice) => {
         if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) {
           // The provider's own sign-in, with its key-safe path
-          // (AddProviderAccountDialog): the bar's name, colour and
-          // throwaway mark go to the account it adds.
-          pendingAdd.current = { providerId, choice, before: new Set(selectProviderAccounts(snapshot(), providerId).map((a) => a.id)) }
+          // (AddProviderAccountDialog): the bar's throwaway mark goes to the
+          // account it adds, and its name and colour where the dialog left
+          // its own defaults (addedIdentityPatch).
+          const snap = snapshot()
+          pendingAdd.current = {
+            providerId,
+            choice,
+            before: new Set(selectProviderAccounts(snap, providerId).map((a) => a.id)),
+            identities: new Set((snap?.identities ?? []).map((i) => i.id)),
+            dialogColour: firstUnusedColour(new Set((snap?.identities ?? []).map((i) => i.colourKey))),
+          }
           setDialog({ kind: 'add', providerId })
           return null
         }
         // A Claude Code profile: made with its name, then its sign-in tab.
+        // The bar's own default is left to main, which gives the account
+        // the default name and marks it as one (account-profiles.ts
+        // withDefaultName), so the details bar can ask for a better name.
         let id: string
         try {
-          id = (await addProfile(choice.name)).profile.id
+          id = (await addProfile(choice.nameIsDefault ? undefined : choice.name)).profile.id
         } catch (err) {
           return `The account was not added. ${formatSpawnError(err)}`
         }
@@ -411,8 +471,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
     if (!added) return
     pendingAdd.current = null
     void (async () => {
-      const identity = identityOf(snap, added)
-      if (identity) await providerAccountActions.updateIdentity({ identityId: identity.id, friendlyName: p.choice.name || null, colourKey: p.choice.colourKey }).catch(() => null)
+      const patch = addedIdentityPatch(snap, added, p)
+      if (patch) await providerAccountActions.updateIdentity(patch).catch(() => null)
       if (p.choice.throwaway) await writeThrowaway({ source: 'registry', id: added.id }, true, p.choice.until).catch(() => null)
       await useProviderAccountsStore.getState().hydrate().catch(() => {})
     })()
