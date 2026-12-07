@@ -2958,7 +2958,10 @@ before) sees no change: each inbox frame is a type it does not allow
   item whose offer is open is offered to no other event, and an item
   offered three times waits for the app (the idle prompt, or a pull). The
   attached connection itself is offered nothing. One reply, as before: the
-  offer waits on nothing.
+  offer waits on nothing. The items are offered before the event is queued
+  for the app, so a take the app sends in answer to that same event finds
+  them `offered`; while the session is ending the event is answered
+  `not-found` and what was offered goes back to held.
 - **What the hook mode prints.** On a reply with an offer, and only with at
   least 250 ms of its 2 s left (time to print and then say so before it
   ends at its deadline), the hook mode prints one JSON object and a line

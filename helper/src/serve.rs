@@ -2605,15 +2605,24 @@ impl Serve {
             Request::HookEvent { id, kind, payload, bytes, spent } => {
                 // The main agent's Stop or prompt, from a hook mode that
                 // acked `inbox` (2.1.3-beta.31): its reply carries the held
-                // items. A connection that ends without saying it printed
-                // them puts them back (`disconnected`).
+                // items. They are offered before the event is queued, so
+                // the app, which may answer that event with a take, finds
+                // them offered and waits for the holder's word; it never
+                // takes one this reply carries to type it at the prompt. A
+                // connection that ends without saying it printed them puts
+                // them back (`disconnected`), and so does a session that is
+                // ending, which queues nothing.
                 let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
+                let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
                 match self.post_hook(kind, payload, bytes, spent) {
                     Some(seq) => {
-                        let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
                         let _ = conn.send_json(hook_taken_offering(id, seq, &offer));
                     }
                     None => {
+                        let back = !offer.is_empty() && lock(&self.inbox).returned(conn.id);
+                        if back {
+                            self.mark_inbox();
+                        }
                         let _ = conn.send_error(Some(id), request::CODE_NOT_FOUND, "the session is ending");
                     }
                 }
