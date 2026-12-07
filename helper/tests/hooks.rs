@@ -28,6 +28,11 @@ const NONCE: &str = "0123456789abcdef0123456789abcdef";
 const WAIT: Duration = Duration::from_secs(20);
 /// The hook mode's 2 s, and time to start and end its process.
 const HOOK_BOUND: Duration = Duration::from_millis(2500);
+/// How soon a holder answers a hook event, however slowly the app reads
+/// (2.1.3-beta.31, the hook pump): at once, and well inside the hook mode's
+/// 2 s. Before the pump an event posted while the app was slow waited for
+/// the app, up to 5 s.
+const ANSWERED: Duration = Duration::from_secs(1);
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -392,6 +397,90 @@ fn post(app: &mut App, n: u64) -> u64 {
     num(&taken, "seq").expect("a seq")
 }
 
+/// Attach `app` from offset 0 and read the replay its reply announces:
+/// nothing comes before the reply, and no message comes inside the replay.
+fn attach_whole(app: &mut App) {
+    let id = app.id();
+    let attached = app.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
+    assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
+    assert!(app.got.is_empty(), "before term.attached came {:?}", texts(&app.got));
+    let want = num(&attached, "ring_end").expect("ring_end") - num(&attached, "from").expect("from");
+    let until = Instant::now() + WAIT;
+    let mut replay = 0u64;
+    while replay < want {
+        match app.client.recv(until.saturating_duration_since(Instant::now())) {
+            Ok(Some(Frame { channel: 1, body: Body::Raw(bytes) })) => {
+                replay += bytes.len() as u64;
+                app.screen.extend_from_slice(&bytes);
+            }
+            Ok(Some(Frame { body: Body::Json(v), .. })) => panic!("{} came inside the replay, after {replay} of {want} bytes", v.to_json()),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("the replay stopped after {replay} of {want} bytes"),
+        }
+    }
+}
+
+/// A connection the holder let in: it read the hello and, unlike one turned
+/// away at the door (`busy`), is sent nothing before its ack. Made again
+/// while the holder still counts connections that have just gone, up to
+/// `WAIT`.
+fn admitted(rec: &Record) -> Client {
+    let until = Instant::now() + WAIT;
+    loop {
+        let mut client = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+        match client.recv(Duration::from_millis(300)) {
+            Err(e) if transport::is_timeout(&e) => return client,
+            other => {
+                assert!(Instant::now() < until, "the holder kept turning connections away: {other:?}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+/// A `PreToolUse` event of about `kib` KiB as JSON, request `id`, its
+/// payload numbered `n`: large enough that a few fill what any system
+/// buffers for a connection that does not read. Under the hook mode's cut
+/// (48 KiB) at 40, and under the holder's bound (`MAX_HOOK_PAYLOAD`) at 60.
+fn big_event(id: u64, n: u64, kib: usize) -> Value {
+    let payload = Value::obj(vec![
+        ("hook_event_name", Value::str("PreToolUse")),
+        ("tool_name", Value::str("Bash")),
+        ("tool_input", Value::obj(vec![("command", Value::Str("x".repeat(kib * 1024)))])),
+        ("n", Value::uint(n)),
+    ]);
+    msg("hook.event", id, vec![("kind", Value::str("PreToolUse")), ("payload", payload)])
+}
+
+/// Post `event` on a connection of its own, as a hook mode posts one: the
+/// answer, and how long it took to come. The connection is closed after.
+fn post_alone(rec: &Record, event: Value) -> (Value, Duration) {
+    let mut client = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+    client.send(hello::ack_message(1, &ACK_CAPS)).expect("ack the hello");
+    let started = Instant::now();
+    client.send(event).expect("send the event");
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => return (v, started.elapsed()),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("no answer to the event after {:?}", started.elapsed()),
+        }
+    }
+}
+
+/// The `seq` of each hook event among `messages`, in order; none may carry
+/// `lost`.
+fn event_seqs(messages: &[Value]) -> Vec<u64> {
+    messages
+        .iter()
+        .filter(|m| t_of(m) == "event")
+        .map(|m| {
+            assert!(m.get("lost").is_none(), "{}", m.to_json());
+            num(m, "seq").expect("a seq")
+        })
+        .collect()
+}
+
 /// A stand-in holder on a real endpoint, with a record in `store_dir`: it
 /// writes a hello offering `caps` (no hello at all for None), then reads
 /// until the client goes, and never answers. It hands on the bytes it read.
@@ -535,7 +624,8 @@ fn a_hook_run_that_cannot_pass_its_event_on_exits_0_and_says_nothing() {
     }
 
     // A holder that serves 16 connections already (the app and 15 more)
-    // answers busy, and nothing reaches the app.
+    // answers busy. From 2.1.3-beta.31 the hook mode tries again until its
+    // 2 s are used, then ends as quietly; nothing reaches the app.
     let idle: Vec<Client> = (0..15).map(|_| Client::to_record(&held.0, WAIT).expect("an idle connection")).collect();
     let ran = hook_to(&store_dir, sid, good.as_bytes());
     assert!(ran.quiet(), "busy: {}", ran.say());
@@ -912,5 +1002,205 @@ fn a_hook_run_reads_a_store_and_a_session_left_out_from_the_environment() {
     if let Some(m) = app.next(Duration::from_secs(1)) {
         panic!("a run with no session reached the app: {}", m.to_json());
     }
+    end(&held.0);
+}
+
+/// The hook pump (2.1.3-beta.31, plan D17), the review's case: an attached
+/// app that stops reading while tool events keep coming. Each is answered at
+/// once, no slot is kept waiting on the app, a main agent's Stop gets in, the
+/// app is cut once it has taken no event in 5 s, and the events it did not
+/// take wait for the next attach, in order, none lost.
+#[test]
+fn a_slow_app_holds_back_no_hook_event_and_keeps_no_slot() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-slow");
+    let work = Folder::new("work-slow");
+    let sid = "hooks-slow-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    // From here the app reads nothing, and the program writes nothing more.
+    app.wait_text("FAKE-CLI READY");
+
+    // 20 tool events of about 40 KiB, each on a connection of its own as a
+    // hook mode posts it: more than any system buffers for a connection that
+    // does not read, so the pump is soon held writing to the app.
+    for n in 1..=20 {
+        let (taken, took) = post_alone(&held.0, big_event(2, n, 40));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(took < ANSWERED, "event {n} was answered after {took:?}, behind an app that does not read");
+    }
+    let stalled = Instant::now();
+
+    // A main agent's Stop, run as Claude Code runs it: answered inside its 2 s.
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+
+    // None of those 21 connections is still counted: beside the app, 15
+    // more are let in, as many as a holder serves.
+    let idle: Vec<Client> = (0..15).map(|_| admitted(&held.0)).collect();
+    drop(idle);
+
+    // The app took no event in 5 s: the holder cut it. What it had read
+    // came in order from 1.
+    let cut_by = stalled + transport::WRITE_TIMEOUT + Duration::from_secs(1);
+    std::thread::sleep(cut_by.saturating_duration_since(Instant::now()));
+    assert!(app.closed(), "the holder kept an app that took no hook event in 5 s");
+    let first = event_seqs(&app.got);
+    assert_eq!(first, (1..=first.len() as u64).collect::<Vec<u64>>(), "{first:?}");
+    assert!(first.len() < 21, "an app that read nothing was sent every event: {first:?}");
+
+    // The rest waited for the next attach: from the one the cut stopped (or
+    // the next), in order, the Stop last.
+    let mut again = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut again);
+    let mut rest: Vec<Value> = Vec::new();
+    while rest.last().and_then(|m| num(m, "seq")) != Some(21) {
+        rest.extend(again.events(1));
+    }
+    let rest_seqs = event_seqs(&rest);
+    let from = rest_seqs[0];
+    assert!(from >= 1 && from <= first.len() as u64 + 1, "a hole between {first:?} and {rest_seqs:?}");
+    assert_eq!(rest_seqs, (from..=21).collect::<Vec<u64>>());
+    assert_eq!(rest.last().and_then(|m| m.get("kind")).and_then(Value::as_str), Some("Stop"));
+    end(&held.0);
+}
+
+/// While the app is slow the hook queue keeps its bounds (2 MiB here), the
+/// oldest dropped, the one the pump is writing among them: an event that
+/// was written whole is not counted lost, and each event after a gap says
+/// how wide it is.
+#[test]
+fn while_the_app_is_slow_the_queue_keeps_its_bound_and_the_next_event_says_how_many_were_lost() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-bound");
+    let work = Folder::new("work-bound");
+    let sid = "hooks-bound-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+
+    // 48 events of about 60 KiB, near 3 MiB, while the app reads nothing:
+    // the queue keeps about 34. Each is answered at once.
+    let mut poster = App::connect(&held.0, &ACK_CAPS);
+    for n in 1..=48 {
+        let id = poster.id();
+        let started = Instant::now();
+        let taken = poster.call(big_event(id, n, 60));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(started.elapsed() < ANSWERED, "event {n} was answered after {:?}", started.elapsed());
+    }
+
+    // The app reads again, inside the 5 s: every event comes whole and in
+    // order, to the newest, and each one after a gap carries it as `lost`.
+    let mut seen: Vec<(u64, u64)> = Vec::new();
+    while seen.last().map(|(seq, _)| *seq) != Some(48) {
+        let event = app.events(1).remove(0);
+        let seq = num(&event, "seq").expect("a seq");
+        assert_eq!(event.get("payload").and_then(|p| num(p, "n")), Some(seq), "event {seq} is not whole");
+        seen.push((seq, num(&event, "lost").unwrap_or(0)));
+    }
+    let mut last = 0;
+    let mut lost = 0;
+    for (seq, said) in &seen {
+        assert!(*seq > last, "{seq} after {last}: {seen:?}");
+        assert_eq!(*said, *seq - last - 1, "event {seq} after {last}: {seen:?}");
+        lost += *said;
+        last = *seq;
+    }
+    // The bound held: about 2 MiB of these waited at most, so some were lost.
+    assert!(lost > 0, "nothing was lost: {seen:?}");
+    assert_eq!(seen.len() as u64 + lost, 48, "{seen:?}");
+    end(&held.0);
+}
+
+/// Events go out in `seq` order, one writer, across a replacement and a
+/// detach: none comes inside an attach's reply and replay, none after a
+/// connection's last word (`replaced`, `term.detached`), and none twice.
+#[test]
+fn hook_events_keep_their_order_across_a_replacement_and_a_detach_and_never_follow_a_last_word() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-turns");
+    let work = Folder::new("work-turns");
+    let sid = "hooks-turns-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut first = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut first, &work);
+    attach(&mut first);
+    first.wait_text("FAKE-CLI READY");
+    // The first app reads on a thread of its own until its connection ends.
+    let first_reads = std::thread::spawn(move || {
+        let closed = first.closed();
+        (closed, first.got)
+    });
+    let mut poster = App::connect(&held.0, &ACK_CAPS);
+    for n in 1..=100 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+
+    // A second connection takes the terminal while the pump may still be
+    // writing to the first.
+    let mut second = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut second);
+    let (closed, got) = first_reads.join().expect("the first app's reader");
+    assert!(closed, "the holder kept a replaced connection open");
+    let last_word = got.last().expect("the first app was told it was replaced");
+    assert_eq!((t_of(last_word), last_word.get("code").and_then(Value::as_str)), ("error", Some("replaced")), "{}", texts(&got).join(" "));
+    let to_first = event_seqs(&got);
+
+    // Then it detaches while events come.
+    for n in 101..=160 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+    let id = second.id();
+    let detached = second.call(msg("term.detach", id, vec![]));
+    assert_eq!(t_of(&detached), "term.detached", "{}", detached.to_json());
+    let to_second = event_seqs(&std::mem::take(&mut second.got));
+    assert!(second.closed(), "the holder kept a detached connection open");
+    assert!(second.got.iter().all(|m| t_of(m) != "event"), "a hook event after term.detached: {:?}", texts(&second.got));
+
+    // What came meanwhile waits for the third.
+    for n in 161..=200 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+    let mut third = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut third);
+    let mut rest: Vec<Value> = Vec::new();
+    while rest.last().and_then(|m| num(m, "seq")) != Some(200) {
+        rest.extend(third.events(1));
+    }
+    let all: Vec<u64> = to_first.iter().chain(&to_second).chain(&event_seqs(&rest)).copied().collect();
+    assert_eq!(all, (1..=200).collect::<Vec<u64>>(), "first {to_first:?}, second {to_second:?}");
+    end(&held.0);
+}
+
+/// A hook mode turned away at the door (`busy`) tries again inside its 2 s:
+/// once a slot frees, its event is taken (2.1.3-beta.31).
+#[test]
+fn a_hook_run_turned_away_at_the_door_tries_again_and_its_event_is_taken() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-door");
+    let work = Folder::new("work-door");
+    let sid = "hooks-door-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    // The app and 15 more: the holder lets no other in.
+    let mut idle: Vec<Client> = (0..15).map(|_| admitted(&held.0)).collect();
+    let store_arg = store_dir.arg();
+    let stop = event_input("Stop", "");
+    let run = std::thread::spawn(move || hook_run(&["--store", &store_arg, "--session", sid], stop.as_bytes()));
+    // A slot frees while the hook mode is being turned away.
+    std::thread::sleep(Duration::from_millis(600));
+    drop(idle.pop());
+    let ran = run.join().expect("the hook run");
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let event = app.events(1).remove(0);
+    assert_eq!((num(&event, "seq"), event.get("kind").and_then(Value::as_str)), (Some(1), Some("Stop")), "{}", event.to_json());
+    drop(idle);
     end(&held.0);
 }

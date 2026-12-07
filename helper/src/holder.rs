@@ -78,10 +78,13 @@ pub struct HookEvent {
 }
 
 /// A session's hook events: each takes the next `seq` (from 1), then waits
-/// here until it is sent. While no connection takes them the queue keeps at
-/// most `HOOK_QUEUE_EVENTS` events and `HOOK_QUEUE_BYTES` of payload, the
-/// oldest dropped first; the event sent next carries how many were dropped
-/// (`lost`). One event is at most 64 KiB, so the newest is always kept.
+/// here until it is sent. The queue keeps at most `HOOK_QUEUE_EVENTS` events
+/// and `HOOK_QUEUE_BYTES` of payload, the oldest dropped first; the event
+/// sent next carries how many were dropped (`lost`). From 2.1.3-beta.31 the
+/// bounds hold while the app is slow as well as while no connection takes
+/// the events: the hook pump writes them one at a time, and a slow app holds
+/// them here, not the hook modes. One event is at most 64 KiB, so the newest
+/// is always kept.
 #[derive(Debug, Default)]
 pub struct HookQueue {
     last_seq: u64,
@@ -123,6 +126,20 @@ impl HookQueue {
         if let Some(ev) = self.waiting.pop_front() {
             self.bytes -= ev.bytes;
             self.lost = 0;
+        }
+    }
+
+    /// The event numbered `seq` was sent, carrying `reported` as its `lost`
+    /// (2.1.3-beta.31): the hook pump writes it with the hook lock let go, so
+    /// the queue may have moved on meanwhile. Still the oldest, it goes as
+    /// `sent` says. Dropped while it was written (the queue was full), it
+    /// reached the app all the same: neither it nor the drops it reported are
+    /// lost, only those dropped after it, which the next event sent carries.
+    pub fn sent_seq(&mut self, seq: u64, reported: u64) {
+        if self.waiting.front().map(|ev| ev.seq) == Some(seq) {
+            self.sent();
+        } else {
+            self.lost = self.lost.saturating_sub(reported + 1);
         }
     }
 }
@@ -592,6 +609,42 @@ mod tests {
         assert_eq!(q.waiting.len(), kept - 1);
         assert_eq!(q.lost, 40 - kept as u64 + 2);
         assert_eq!(seqs(&q).last(), Some(&41));
+    }
+
+    #[test]
+    fn an_event_dropped_while_the_pump_wrote_it_counts_only_the_drops_after_it() {
+        let mut q = HookQueue::new();
+        for n in 1..=HOOK_QUEUE_EVENTS as u64 {
+            q.push("PreToolUse".to_string(), numbered(n), 10);
+        }
+        // The pump writes the oldest, the hook lock let go.
+        let (seq, reported) = q.front().map(|(e, lost)| (e.seq, lost)).expect("an event");
+        assert_eq!((seq, reported), (1, 0));
+        // Meanwhile three more come to a full queue: 1, 2 and 3 go.
+        for n in 257..=259 {
+            q.push("PreToolUse".to_string(), numbered(n), 10);
+        }
+        assert_eq!((seqs(&q).first(), q.lost), (Some(&4), 3));
+        // 1 was written whole: only 2 and 3 are lost, and the next one says so.
+        q.sent_seq(seq, reported);
+        assert_eq!(q.front().map(|(e, lost)| (e.seq, lost)), Some((4, 2)));
+        assert_eq!(q.waiting.len(), HOOK_QUEUE_EVENTS);
+        // Written while still the oldest, it goes and the count starts again.
+        q.sent_seq(4, 2);
+        assert_eq!(q.front().map(|(e, lost)| (e.seq, lost)), Some((5, 0)));
+        assert_eq!((q.waiting.len(), q.bytes), (HOOK_QUEUE_EVENTS - 1, (HOOK_QUEUE_EVENTS - 1) * 10));
+        // Dropped while written, after it had reported drops of its own: its
+        // report is not counted twice.
+        for n in 260..=262 {
+            q.push("PreToolUse".to_string(), numbered(n), 10);
+        }
+        let (seq, reported) = q.front().map(|(e, lost)| (e.seq, lost)).expect("an event");
+        assert_eq!((seq, reported), (7, 2));
+        for n in 263..=264 {
+            q.push("PreToolUse".to_string(), numbered(n), 10);
+        }
+        q.sent_seq(seq, reported);
+        assert_eq!(q.front().map(|(e, lost)| (e.seq, lost)), Some((9, 1)));
     }
 
     #[test]

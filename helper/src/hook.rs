@@ -16,7 +16,11 @@
 //! endpoint's checks, then the hello's nonce and session), acks `core`,
 //! `local` and `hooks`, sends one `hook.event` and waits for its reply (a
 //! kind the holder does not take is answered `bad-field`). All of it within
-//! 2 s.
+//! 2 s. From 2.1.3-beta.31 a holder that turns it away at its door (`busy`:
+//! it serves all the connections it can) is tried again about every 50 ms
+//! (`RETRY_EVERY`) inside those 2 s, so a burst of hook modes costs it time,
+//! not its event; and the holder answers at once, however slowly the app
+//! reads (its hook pump writes to the app).
 //!
 //! It always exits 0 and never writes to standard output or standard error:
 //! Claude Code adds what a SessionStart or UserPromptSubmit hook prints to the
@@ -34,7 +38,7 @@ use crate::client::Client;
 use crate::frame::Body;
 use crate::hello::{self, valid_sid};
 use crate::json::{self, Value};
-use crate::request::{plain_word, repeats_a_name};
+use crate::request::{plain_word, repeats_a_name, CODE_BUSY};
 use crate::serve::HOOKS_CAP;
 use crate::store;
 use std::io::Read;
@@ -63,6 +67,9 @@ pub const STORE_ENV: &str = "AICC_HELPER_STORE";
 pub const SESSION_ENV: &str = "AICC_HELPER_SESSION";
 /// The id of the one `hook.event` (app ids are even).
 const EVENT_ID: u64 = 2;
+/// How long the hook mode waits before it tries a holder that turned it
+/// away at its door (`busy`) again (2.1.3-beta.31, plan D17).
+pub const RETRY_EVERY: Duration = Duration::from_millis(50);
 /// What the hook mode acks: the frozen core, `local` and `hooks`, and never
 /// more, whatever else a holder offers (`serve::HOLDER_CAPS`), so every
 /// holder from 2.1.3-beta.8 on takes it.
@@ -126,27 +133,67 @@ fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     sent
 }
 
-/// One `hook.event` to the session's holder, and its reply.
+/// One `hook.event` to the session's holder, and its reply. A holder that
+/// turns the connection away at its door (`busy`) read nothing of it, so the
+/// event is sent again on a new connection, every `RETRY_EVERY`, until the
+/// deadline (2.1.3-beta.31, plan D17).
 fn send_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant) -> Option<()> {
-    let mut client = Client::to_record(rec, left(deadline)?).ok()?;
-    if !client.hello.caps.iter().any(|c| c.as_str() == HOOKS_CAP) {
-        return None;
-    }
-    client.send(hello::ack_message(1, &ACK_CAPS)).ok()?;
-    client.send(hook_event(kind, payload)).ok()?;
     loop {
-        match client.recv(left(deadline)?) {
+        match try_event(rec, kind, payload.clone(), deadline) {
+            Tried::Answered => return Some(()),
+            Tried::Lost => return None,
+            Tried::TurnedAway => thread::sleep(left(deadline)?.min(RETRY_EVERY)),
+        }
+    }
+}
+
+/// What one try at the holder came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tried {
+    /// The holder answered the event: `hook.taken`, or an `error` about it.
+    Answered,
+    /// The holder turned the connection away at its door (`busy`).
+    TurnedAway,
+    /// Anything else: the event is lost.
+    Lost,
+}
+
+/// One connection to the holder, its hello, the ack, the event and the
+/// answer, by `deadline`.
+fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant) -> Tried {
+    let Some(limit) = left(deadline) else { return Tried::Lost };
+    let Ok(mut client) = Client::to_record(rec, limit) else { return Tried::Lost };
+    if !client.hello.caps.iter().any(|c| c.as_str() == HOOKS_CAP) {
+        return Tried::Lost;
+    }
+    // A send that fails still leaves what the holder wrote to read: a door
+    // that turned the connection away wrote `busy` after its hello, and may
+    // have closed the connection before the ack reached it.
+    let _ = client.send(hello::ack_message(1, &ACK_CAPS)).and_then(|()| client.send(hook_event(kind, payload)));
+    loop {
+        let Some(limit) = left(deadline) else { return Tried::Lost };
+        match client.recv(limit) {
             Ok(Some(f)) => {
-                // `hook.taken`, or an `error` about this event: done either way.
-                if let Body::Json(v) = &f.body {
-                    if f.channel == 0 && v.get("re").and_then(Value::as_u64) == Some(EVENT_ID) {
-                        return Some(());
+                if let (0, Body::Json(v)) = (f.channel, &f.body) {
+                    // `hook.taken`, or an `error` about this event: done either way.
+                    if v.get("re").and_then(Value::as_u64) == Some(EVENT_ID) {
+                        return Tried::Answered;
+                    }
+                    if turned_away(v) {
+                        return Tried::TurnedAway;
                     }
                 }
             }
-            Ok(None) | Err(_) => return None,
+            Ok(None) | Err(_) => return Tried::Lost,
         }
     }
+}
+
+/// The door's word to a connection the holder does not serve: `error`,
+/// code `busy`, with no `re` (it answers no request). A connection that was
+/// let in and acked `hooks` is never sent that.
+fn turned_away(v: &Value) -> bool {
+    v.get("t").and_then(Value::as_str) == Some("error") && v.get("re").is_none() && v.get("code").and_then(Value::as_str) == Some(CODE_BUSY)
 }
 
 /// The time left until `deadline`; None once it has passed.
@@ -500,6 +547,19 @@ mod tests {
 
     fn strings(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn only_the_doors_busy_is_tried_again() {
+        // What the holder's door writes after its hello (serve.rs `serve_conn`).
+        let door = hello::error_message(None, request::CODE_BUSY, "this holder serves 16 connections at most");
+        assert!(turned_away(&door));
+        // A busy that answers a request, another code, another type: not the door.
+        assert!(!turned_away(&hello::error_message(Some(EVENT_ID), request::CODE_BUSY, "busy")));
+        assert!(!turned_away(&hello::error_message(None, request::CODE_BAD_FIELD, "bad")));
+        assert!(!turned_away(&Value::obj(vec![("t", Value::str("hook.taken")), ("re", Value::uint(EVENT_ID)), ("seq", Value::uint(1))])));
+        // Tried again inside the 2 s, often enough for a slot that frees.
+        assert!(RETRY_EVERY >= Duration::from_millis(10) && RETRY_EVERY * 10 <= DEADLINE);
     }
 
     #[test]

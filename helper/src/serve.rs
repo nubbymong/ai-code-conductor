@@ -55,12 +55,12 @@
 //! thread, with the rest.
 //!
 //! Hook events (capability `hooks`): any connection that acked `hooks` may
-//! post one (`hook.event`). Each takes the session's next `seq` and goes at
-//! once, as `event`, to the attached connection if that connection acked
-//! `hooks` too; otherwise it waits in the hook queue (`HookQueue`), which the
-//! next such attach gets right after its `term.attached` reply and replay. A
-//! hook event is only numbered and passed on: nothing is run, opened or
-//! written for it.
+//! post one (`hook.event`). Each takes the session's next `seq`, waits in the
+//! hook queue (`HookQueue`) and is answered `hook.taken` at once; the hook
+//! pump (from 2.1.3-beta.31) writes it, as `event`, to the attached
+//! connection if that connection acked `hooks` too, or to the next such
+//! attach after its `term.attached` reply and replay. A hook event is only
+//! numbered and passed on: nothing is run, opened or written for it.
 //!
 //! Tool streams (capability `mcp`, from 2.1.3-beta.10): a relay
 //! (`aicc-helper mcp`, `relay.rs`) opens a stream with `mcp.open` and carries
@@ -167,9 +167,11 @@
 //! then the serve state, then the holder's own, its screen's last (never the
 //! other way), and nothing is written to a connection while the status slot,
 //! the record, the serve state or the screen is held. Hook events are written to a
-//! connection under its gate and the hook lock, so they go out in `seq` order
-//! and never inside an attach's reply and replay or after its last word; the
-//! hook lock is held for at most `WRITE_TIMEOUT` of writing at a time. A tool
+//! connection by the hook pump alone (`hook_pump`, from 2.1.3-beta.31), under
+//! the connection's gate, so they go out in `seq` order and never inside an
+//! attach's reply and replay or after its last word; the pump holds the hook
+//! lock only to read the oldest event and to mark it sent, never across a
+//! write, and a hook mode's connection writes to no connection but its own. A tool
 //! message is written under the gate of the connection it goes to, and only
 //! while its stream is with that connection, which a stream joins and leaves
 //! under; so no tool message follows the last word either. A status is
@@ -692,8 +694,9 @@ fn mark_running(rec: &mut Record) {
 /// The session's hook events, and where new ones go.
 struct Hooks {
     queue: HookQueue,
-    /// The attached connection that takes hook events, and its attach, once
-    /// every waiting event has been sent to it. None: events wait.
+    /// The attached connection that takes hook events, and its attach: the
+    /// hook pump writes the waiting ones to it, oldest first. None: events
+    /// wait.
     to: Option<(Arc<Conn>, u64)>,
 }
 
@@ -781,6 +784,9 @@ struct Serve {
     rebound: Mutex<Option<Arc<Listener>>>,
     state: Mutex<State>,
     hooks: Mutex<Hooks>,
+    /// Wakes the hook pump (`hook_pump`): a new event, a connection that
+    /// takes them, or the end.
+    hook_wake: Condvar,
     tools: Mutex<Tools>,
     status: Mutex<Status>,
     /// Wakes the status pump (`status_pump`): a new status, or the end.
@@ -987,25 +993,6 @@ pub fn screen_lines_message(re: u64, lines: &[screen::TailLine]) -> Value {
     message(lines, cut)
 }
 
-/// Send `conn` every hook event waiting, oldest first; each leaves the queue
-/// once it is sent. The whole queue goes within `WRITE_TIMEOUT`, however
-/// many events it holds, so the hook lock is never held longer: a connection
-/// that does not take them in time is closed. False when a send failed or
-/// the time ran out: that event and those after it wait on (the app drops a
-/// `seq` it has already seen). An event always encodes: its payload came in
-/// a frame of at most 32 levels and is at most `MAX_HOOK_PAYLOAD`, so the
-/// event is at most 64 KiB of JSON.
-fn send_waiting(queue: &mut HookQueue, conn: &Conn) -> bool {
-    let deadline = Instant::now() + transport::WRITE_TIMEOUT;
-    while let Some(message) = queue.front().map(|(ev, lost)| event_message(ev, lost)) {
-        if conn.send_json_by(message, deadline).is_err() {
-            return false;
-        }
-        queue.sent();
-    }
-    true
-}
-
 /// `term.ended` for request `re`, the last thing on `conn`.
 fn say_ended(conn: &Conn, re: u64, code: Option<i32>) {
     let more = match code {
@@ -1086,52 +1073,105 @@ impl Serve {
         st.attach_gen == gen && st.attached.as_ref().map(|a| a.id) == Some(conn.id)
     }
 
-    /// Number one hook event (its payload `bytes` long as JSON) and send it,
-    /// with any still waiting, to the attached connection that takes them;
-    /// with none, it waits in the queue. Its `seq`; None while the session
+    /// Number one hook event (its payload `bytes` long as JSON) and queue it
+    /// for the hook pump, which writes it to the attached connection that
+    /// takes them; with none, it waits in the queue. Nothing is written here
+    /// (2.1.3-beta.31, plan D17): the caller answers its own connection at
+    /// once, however slowly the app reads. Its `seq`; None while the session
     /// is ending.
     fn post_hook(&self, kind: String, payload: Value, bytes: usize) -> Option<u64> {
-        let (seq, to) = {
+        let seq = {
             let mut hooks = lock(&self.hooks);
             if self.ending.load(Ordering::SeqCst) {
                 return None;
             }
-            let seq = hooks.queue.push(kind, payload, bytes);
-            (seq, hooks.to.clone())
+            hooks.queue.push(kind, payload, bytes)
         };
-        if let Some((conn, gen)) = to {
-            // That connection's gate first, as an attach takes it, so no
-            // event comes between an attach's reply and its replay, or after
-            // `term.exit` or `term.detached`. Then the hook lock again: the
-            // queue goes out in `seq` order, whichever poster sends it, and
-            // only while that attach still holds the terminal. Otherwise the
-            // event waits for the next attach, which takes the queue itself.
-            let _live = lock(&conn.live);
-            let mut hooks = lock(&self.hooks);
-            let still = hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen);
-            if still && (!self.is_current(&conn, gen) || !send_waiting(&mut hooks.queue, &conn)) {
-                hooks.to = None;
-            }
-        }
+        self.hook_wake.notify_all();
         Some(seq)
     }
 
-    /// `conn`, attached by attach `gen`, takes hook events: every one
-    /// waiting goes to it now, and each new one at once. The caller holds
-    /// `conn.live` and has sent the `term.attached` reply and its replay.
-    /// False when a send failed (the events not sent wait on).
-    fn take_hooks(&self, conn: &Arc<Conn>, gen: u64) -> bool {
+    /// `conn`, attached by attach `gen`, takes hook events: the hook pump
+    /// writes every one waiting to it, and each new one, oldest first. The
+    /// caller holds `conn.live` and has sent the `term.attached` reply and its
+    /// replay, so the pump, which writes under that gate, writes nothing
+    /// before them.
+    fn take_hooks(&self, conn: &Arc<Conn>, gen: u64) {
+        {
+            let mut hooks = lock(&self.hooks);
+            if !self.is_current(conn, gen) {
+                // A newer attach holds the terminal and takes them.
+                return;
+            }
+            hooks.to = Some((Arc::clone(conn), gen));
+        }
+        self.hook_wake.notify_all();
+    }
+
+    /// The hook pump (2.1.3-beta.31, plan D17), a thread of its own for the
+    /// holder's life and the one writer of hook events. While an attached
+    /// connection takes them and one waits, it writes the oldest to that
+    /// connection (`pump_one`). So a hook mode's connection is answered at
+    /// once and keeps no slot waiting on a slow app; while the app is slow
+    /// the events wait in the queue, under its bounds (`holder::HookQueue`).
+    fn hook_pump(self: Arc<Self>) {
+        loop {
+            let (conn, gen) = {
+                let mut hooks = lock(&self.hooks);
+                loop {
+                    if self.ending.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let ready = match &hooks.to {
+                        Some((c, g)) if hooks.queue.front().is_some() => Some((Arc::clone(c), *g)),
+                        _ => None,
+                    };
+                    if let Some(next) = ready {
+                        break next;
+                    }
+                    hooks = wait_on(&self.hook_wake, hooks, None);
+                }
+            };
+            self.pump_one(&conn, gen);
+        }
+    }
+
+    /// Write the oldest waiting hook event to `conn`, attached by attach
+    /// `gen`. That connection's gate first, as an attach takes it, so no
+    /// event comes between an attach's reply and its replay, or after
+    /// `term.exit`, `term.detached` or `replaced`; then the hook lock, only
+    /// to look that this attach still takes the events and holds the
+    /// terminal and to read the event, and again once it is written, to mark
+    /// it sent. The write is bounded by `WRITE_TIMEOUT`: a connection that
+    /// does not take the event in time is cut (`send_json_by`), and the
+    /// event, and those after it, wait for the next attach (the app drops a
+    /// `seq` it has already seen). An event always encodes: its payload came
+    /// in a frame of at most 32 levels and is at most `MAX_HOOK_PAYLOAD`, so
+    /// the event is at most 64 KiB of JSON.
+    fn pump_one(&self, conn: &Arc<Conn>, gen: u64) {
+        let _live = lock(&conn.live);
+        let (seq, lost, message) = {
+            let mut hooks = lock(&self.hooks);
+            if !hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
+                return;
+            }
+            if !self.is_current(conn, gen) {
+                hooks.to = None;
+                return;
+            }
+            let oldest = hooks.queue.front().map(|(ev, lost)| (ev.seq, lost, event_message(ev, lost)));
+            match oldest {
+                Some(oldest) => oldest,
+                None => return,
+            }
+        };
+        let written = conn.send_json_by(message, Instant::now() + transport::WRITE_TIMEOUT).is_ok();
         let mut hooks = lock(&self.hooks);
-        if !self.is_current(conn, gen) {
-            // A newer attach holds the terminal and takes them.
-            return true;
-        }
-        if !send_waiting(&mut hooks.queue, conn) {
+        if written {
+            hooks.queue.sent_seq(seq, lost);
+        } else if hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
             hooks.to = None;
-            return false;
         }
-        hooks.to = Some((Arc::clone(conn), gen));
-        true
     }
 
     /// `conn` takes no more hook events; they wait for the next attach.
@@ -1670,9 +1710,11 @@ impl Serve {
             (std::mem::take(&mut st.enders), st.attached.clone())
         };
         // No hook event goes out after what the connections are told below:
-        // one being sent finishes first, and later ones are refused
-        // (`ending`) or wait in a queue that ends with the process.
+        // one the pump is writing finishes first (it holds the connection's
+        // gate), and later ones are refused (`ending`) or wait in a queue
+        // that ends with the process; the pump stops.
         lock(&self.hooks).to = None;
+        self.hook_wake.notify_all();
         {
             // No tool message either: each relay reads the end of its
             // connection when the process exits.
@@ -2606,10 +2648,11 @@ impl Serve {
             if conn.send_json(reply("term.attached", id, more)).is_err() || conn.send_terminal(&attachment.replay.bytes).is_err() {
                 return Flow::Close;
             }
-            // The hook events waiting go right after the reply and its
-            // replay, before any live output.
-            if allowed.hooks && !self.take_hooks(conn, gen) {
-                return Flow::Close;
+            // The hook events go to this attach from here: the hook pump
+            // writes the waiting ones, and each new one, after the reply and
+            // its replay, under this gate.
+            if allowed.hooks {
+                self.take_hooks(conn, gen);
             }
             // Tool streams go to an attach that carries live output only: one
             // that replays a program that has exited takes none, and ends any
@@ -2866,6 +2909,7 @@ pub fn run(opts: Options) -> io::Result<()> {
             hook_kinds: None,
         }),
         hooks: Mutex::new(Hooks { queue: HookQueue::new(), to: None }),
+        hook_wake: Condvar::new(),
         tools: Mutex::new(Tools { to: None, open: Vec::new(), last: 0 }),
         status: Mutex::new(Status { newest: None, last_seq: 0, last_round: None, to: Vec::new() }),
         status_wake: Condvar::new(),
@@ -2893,6 +2937,12 @@ pub fn run(opts: Options) -> io::Result<()> {
     let pump = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || pump.status_pump()) {
         // No status pump, no holder, the same way.
+        store::remove(&serve.opts.store, &serve.opts.sid, std::process::id());
+        return Err(e);
+    }
+    let hook_pump = Arc::clone(&serve);
+    if let Err(e) = thread::Builder::new().spawn(move || hook_pump.hook_pump()) {
+        // No hook pump, no holder, the same way.
         store::remove(&serve.opts.store, &serve.opts.sid, std::process::id());
         return Err(e);
     }

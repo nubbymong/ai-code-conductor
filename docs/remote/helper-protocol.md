@@ -2021,12 +2021,17 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   does not offer `hooks` (one from before 2.1.3-beta.8) is sent nothing, not
   even the ack. Otherwise the hook mode sends `hello.ack` with `caps`
   `["core","local","hooks"]` and one `hook.event`, and waits for the reply.
+  A holder that serves 16 connections already turns the next away at its
+  door: its hello, then `error` `busy` with no `re`, then the end of the
+  connection. From 2.1.3-beta.31 the hook mode then connects again, about
+  every 50 ms, and sends the event again on the new connection, so a burst
+  of hook modes costs it time, not its event.
   All of it is done within 2 s of its start. It always exits 0 and never
   writes to standard output or standard error: Claude Code adds what a
   SessionStart or UserPromptSubmit hook prints to the conversation, and an
   exit other than 0 (2 above all) changes what the CLI does. Whatever fails
   (no store, a session id that breaks its pattern, an argument that is not
-  Unicode, a record whose holder is gone, `busy`, input whose
+  Unicode, a record whose holder is gone, `busy` all through its 2 s, input whose
   `hook_event_name` is not a plain word, a kind the holder does not take or
   names a member twice, input over 32 levels deep, no reply
   in time) loses that one event, silently. The hook mode writes no file (a
@@ -2060,19 +2065,30 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   and a close, as above, whatever it carries. On a connection that did not
   ack `hooks` it is `unknown-type` and a close. The reply is `hook.taken`
   `{re, seq}`. The holder only numbers the event and passes it on: it runs,
-  opens and writes nothing for it.
+  opens and writes nothing for it. From 2.1.3-beta.31 the reply comes at
+  once, however slowly the app reads: the holder numbers the event and
+  queues it, answers, and leaves the writing to the app to its hook pump
+  (below), so a hook mode's connection is never held, and never keeps its
+  slot, while the app is slow.
 - **`event`** `{seq, kind, payload, lost?}`, from the holder, on channel 0, at
   most 64 KiB of JSON: its payload is at most 65,280 bytes and the rest at
-  most 105. Each `hook.event` takes the session's next `seq`, from 1. It goes
-  at once to the attached connection if that connection acked `hooks`; a
-  connection that did not is never sent one. With no such connection attached,
-  events wait in a queue of at most 256 events and 2 MiB of payload, the
-  oldest dropped first; the next event sent carries `lost`, the number dropped
-  before it, and an event with nothing dropped before it has no `lost`. A
-  connection that acked `hooks` gets every waiting event right after its
-  `term.attached` reply and replay, before any live output, then each new one
-  at once; the waiting events go within 5 s in all, and a connection that does
-  not take them in that time is closed while they wait on. No event follows
+  most 105. Each `hook.event` takes the session's next `seq`, from 1, and
+  waits in the session's queue of at most 256 events and 2 MiB of payload,
+  the oldest dropped first; the next event sent carries `lost`, the number
+  dropped before it, and an event with nothing dropped before it has no
+  `lost`. One thread of the holder, its hook pump (from 2.1.3-beta.31),
+  writes the queue to the attached connection if that connection acked
+  `hooks`, oldest first and at once; a connection that did not is never sent
+  one. So events go in `seq` order whoever posted them. A connection that
+  acked `hooks` gets every waiting event after its `term.attached` reply and
+  replay, then each new one; live output may come between them. Each event
+  is written within 5 s, and a connection that does not take one in that
+  time is closed while it and those after it wait on. While the app reads
+  slowly, events wait in the queue, and its bounds hold then as they do
+  while no such connection is attached: before 2.1.3-beta.31 the hook
+  mode's own connection wrote them, so a slow app held every hook mode back
+  instead (the waiting events went within 5 s in all). An event the pump was
+  writing when the queue dropped it still counts as sent. No event follows
   `term.detached`, `replaced`, `term.exit`, `term.ended`, or either `busy` an
   attach can end with (the connection fell too far behind, or no thread could
   carry its output): one that comes later waits for the next attach. At an
