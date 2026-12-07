@@ -28,7 +28,8 @@ const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const machines = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body)
 const EM_DASH = String.fromCharCode(0x2014)
 // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
-const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and Windows machines ('
+// 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too.
+const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one ('
 
 describe('the Settings switch text (planning #488 review)', () => {
   const parts = REMOTE_SWITCH_TEXT.split('\n\n')
@@ -53,8 +54,9 @@ describe('the Settings switch text (planning #488 review)', () => {
 
   // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac, so the switch text names the machines by system
   // only (the 32-bit ARM Linux row is on HOLD: plan step L5.11).
-  it('a tab goes through the helper on a Linux or Mac machine', () => {
-    expect(parts[0]).toContain('with no container, to a Linux or Mac machine you added and checked on the Machines page,')
+  // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
+  it('a tab goes through the helper on a Linux, Mac or Windows machine', () => {
+    expect(parts[0]).toContain('with no container, to a Linux, Mac or Windows machine you added and checked on the Machines page,')
     expect(REMOTE_SWITCH_TEXT).not.toContain('x86-64 or arm64')
   })
 

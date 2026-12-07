@@ -138,7 +138,8 @@ describe('the page (screen 1 of the approved mockup)', () => {
     const no = byTest('codex-reconfirm-no')!
     expect(no.querySelector('.as-t')!.textContent).toBe("No, I don't use Codex")
     expect(no.querySelector('.as-sub')!.textContent).toBe('Codex stays off. You can set it up later in Settings, Accounts.')
-    expect(byTest('codex-reconfirm-local-note')!.textContent).toBe('Codex sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default).')
+    // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system.
+    expect(byTest('codex-reconfirm-local-note')!.textContent).toBe('Codex sessions run on this computer, or on another machine through the session helper (a preview, off by default).')
     const buttons = Array.from(page.querySelectorAll('button')).map((b) => b.textContent)
     expect(buttons.filter((t) => t === 'Continue')).toHaveLength(1)
     expect(page.querySelector('[aria-label="Close"], [data-testid$="-close"]')).toBeNull()

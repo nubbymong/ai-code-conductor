@@ -46,10 +46,11 @@ const issue = (start: string): string => paragraphs.find((p) => p.startsWith(sta
 const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!
 
 describe('the 2.1.3-beta.29 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.28', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is in the changelog once, dated, with highlights and warnings, just above beta.28', () => {
+    // It was the top entry when it shipped; beta30-release-copy.test.ts holds the top entry now.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.29')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog.indexOf(previous)).toBe(changelog.indexOf(entry) + 1)
     expect(entry.date).toBe('2026-12-04')
     expect(entry.highlights).toContain('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')
     expect(warnings.at(-1)).toBe('To go back to 2.1.3-beta.28, download its installer from the GitHub releases page and run it over this version.')
@@ -118,9 +119,10 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  it('the Feature Guide adds a Mac beside Linux, and Windows is the only host still not taken', () => {
+  it('the Feature Guide adds a Mac beside Linux (and, from beta.30, a Windows machine)', () => {
     const machines = section('machines')
-    expect(machines).toContain('Add a machine there (a Linux machine or a Mac, x86-64 or arm64)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added there too.
+    expect(machines).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     expect(machines).toContain('A Mac shows a plain laptop outline')
     expect(machines).toContain('so an SSH Persistent tab is kept there until you end it')
     expect(machines).not.toMatch(/apple/i)
@@ -147,22 +149,25 @@ describe('the surfaces beside it', () => {
     expect(review).toContain('On a Mac you added, Apple silicon or Intel, a review is refused too')
   })
 
-  it('a tip says how to add a Mac, on Windows, and points at the Machines page', () => {
+  it('a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
     const t = tip('tip.remote-add-mac')
-    expect(t.platforms).toEqual(['win32'])
+    // 2.1.3-beta.30 (plan section 7, L9), planning #491: the preview's switch shows on every system, so its tips do too.
+    expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
     expect(t.variants.primary.body).toContain('`export PATH="$HOME/.local/bin:$PATH"` to `.zprofile`')
     expect(t.variants.primary.body).toContain('Image paste and code reviews are not available on a Mac yet')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('and the Macs you added')
+    // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
+    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
   })
 
   it('README and the helper README name the Mac rows, and README the Resets soonest sort', () => {
     const readme = read('README.md')
-    expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64) or a Mac (Apple silicon or Intel) you reach over SSH')
-    expect(readme).toContain('or a plain laptop outline for a Mac')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
+    expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64;')
+    expect(readme).toContain('a plain laptop outline for a Mac, or the Windows mark')
     expect(readme).toContain('you sort by Room, Weekly, Name or Resets soonest')
     expect(readme).not.toContain('you sort by Room, Weekly or Name,')
     const helper = read('helper/README.md')
@@ -173,7 +178,8 @@ describe('the surfaces beside it', () => {
 
   it('the user guide says a Mac is taken, and no longer that macOS machines are not', () => {
     const g = read('docs/USER_GUIDE.md')
-    expect(g).toContain('to a Linux machine or a Mac you added and checked on the Machines page')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is taken too.
+    expect(g).toContain('to a Linux machine, a Mac or a Windows machine you added and checked on the Machines page')
     expect(g).toContain('a Mac has no logind, and the app reads it as such a machine')
     expect(g).not.toContain('macOS machines are not taken')
   })
@@ -198,27 +204,32 @@ describe('the review round on lane L6', () => {
     expect(section('accounts')).toContain('on a Linux machine or a Mac you added, where each account signs in once on that machine')
     expect(section('accounts')).toContain('for what has not been tried on a Mac, see Known issues, Remote sessions through the session helper')
     const readme = read('README.md')
-    expect(readme).toContain('can sign in once on a Linux machine or a Mac you added (on a Mac, signing in has not been tried with a real account yet, as said above)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
+    expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
   })
 
-  it('does not let a Mac reader assume a saved password was tried there', () => {
+  it('did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
     expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
-    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
-    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('signs in with a key or with a saved password')
-    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key; a saved password, and a saved sudo password, have not been tried there yet.')
+    // 2.1.3-beta.30 (plan section 7, L9; lane L7 parts 2a and 2c): the macos-arm64 leg signs in
+    // to a Mac by its saved password, read back from a keychain, so the surfaces no longer say it
+    // was not tried; beta30-release-copy.test.ts pins what they say now. The sudo caveat stays.
+    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
+    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
   })
 
   // Round 2: every other place that offers the saved-password route, or the
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
-  // in by key, and none of them ran a sudo check).
-  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved password or a saved sudo password', () => {
-    expect(read('README.md')).toContain('a saved password and a saved sudo password have not been tried there yet')
-    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('a saved password has not been tried on a Mac yet')
+  // in by key, and none of them ran a sudo check). From 2.1.3-beta.30 a macOS
+  // leg signs in by a saved password, so only the sudo caveat stays.
+  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved sudo password', () => {
+    expect(read('README.md')).toContain('and a saved sudo password has not been tried there yet')
+    expect(read('README.md')).not.toContain('a saved password and a saved sudo password have not been tried there yet')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
-    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).toContain('A config that keeps a password signs in with it (a saved password has not been tried on a Mac yet)')
+    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).not.toContain('a saved password has not been tried on a Mac yet')
     const guide = read('docs/USER_GUIDE.md')
-    expect(guide).toContain('Mac, the app\'s tests signed in with a key; a saved password has not been tried there yet.')
+    expect(guide).toContain('Mac, the app\'s tests signed in with a key and with a saved password.')
     expect(guide).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(section('sessions')).toContain('on a Mac, a saved sudo password has not been tried yet')
   })
@@ -266,12 +277,13 @@ describe('the review round on lane L6', () => {
 
 // The release cut for 2.1.3-beta.29, after lane L6 and step L7.2.
 describe('the 2.1.3-beta.29 release cut', () => {
-  it('is the version package.json and its lockfile carry', () => {
+  it('was the version package.json and its lockfile carried, and the two still agree with the top entry', () => {
+    // 2.1.3-beta.29 when it shipped; from the 2.1.3-beta.30 cut, beta30-release-copy.test.ts pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(pkg.version).toBe(entry.version)
-    expect(lock.version).toBe(entry.version)
-    expect(lock.packages[''].version).toBe(entry.version)
+    expect(pkg.version).toBe(changelog[0].version)
+    expect(lock.version).toBe(pkg.version)
+    expect(lock.packages[''].version).toBe(pkg.version)
   })
 
   // Planning #527, after step L4.10: the launcher's refusal is named at a tab's start, the kept list, a

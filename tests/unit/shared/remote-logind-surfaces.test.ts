@@ -58,7 +58,9 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
 
   it('the tip and the user guide say the same', () => {
     const tip = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!.variants.primary.body)
-    expect(tip).toContain('Where the machine\'s card says SSH Persistent tabs are **not kept** (its logind ends your processes when you log out), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.')
+    // 2.1.3-beta.30 (lane L9 fix round, 7 Dec 2026): the tip names a Windows
+    // machine's reason beside a Linux machine's (beta30-release-copy.test.ts).
+    expect(tip).toContain('Where the machine\'s card says SSH Persistent tabs are **not kept** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.')
     expect(tip).not.toContain(EM_DASH)
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
     expect(guide).toContain('**SSH Persistent where logind ends your processes at logout.**')

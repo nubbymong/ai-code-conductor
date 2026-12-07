@@ -22,16 +22,17 @@ function assistantsInUse(only: OnlyAssistant): string {
 }
 
 /** Where a saved config's sessions run. The usual SSH path (either kind) is
- *  Claude's; a Codex config runs on a Linux machine through the session helper
- *  only, a preview that is off by default (2.1.3-beta.25 phase 2) and in the
- *  app on Windows only (its switch is drawn there alone). It names
+ *  Claude's; a Codex config runs on another machine through the session
+ *  helper only, a preview that is off by default (2.1.3-beta.25 phase 2) and,
+ *  from 2.1.3-beta.30, in the app on every system (its switch is drawn on
+ *  each). It names
  *  the two kinds by what a dropped link does, as the session dialog's cards
  *  do: "plain" read as "no AI", the word Terminal only uses (aicc_planning#88). */
 const SSH_KINDS = 'over SSH, where a session ends if the link drops unless you choose SSH Persistent'
 function whereSessionsRun(only: OnlyAssistant): string {
-  if (only === 'codex') return 'Codex, here or, as a preview in the app on Windows, on a Linux machine through the session helper'
+  if (only === 'codex') return 'Codex, here or, as a preview, on another machine through the session helper'
   if (only === 'claude') return `Claude, here or on another machine ${SSH_KINDS}`
-  return `Claude or Codex here; Claude on another machine ${SSH_KINDS}; Codex on a Linux machine through the session helper, a preview in the app on Windows`
+  return `Claude or Codex here; Claude on another machine ${SSH_KINDS}; Codex on another machine through the session helper, a preview`
 }
 
 /** What the canvas does: the same card whichever assistants are in use (WP2

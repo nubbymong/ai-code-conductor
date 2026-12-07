@@ -54,7 +54,8 @@ describe('app-knowledge says the same', () => {
   })
 
   it('Snap reaches a Codex session on a machine too', () => {
-    expect(ALL_KNOWLEDGE).toContain('and a Claude Code tab or a Codex session through the session helper on a Linux machine')
+    // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
+    expect(ALL_KNOWLEDGE).toContain('and a Claude Code tab or a Codex session through the session helper on a Linux or Windows machine')
   })
 
   it('names what still does not work for Codex on a machine, with a workaround', () => {
@@ -70,11 +71,12 @@ describe('app-knowledge says the same', () => {
 })
 
 describe('the tips library', () => {
-  it('has a Codex-on-a-Linux-machine tip that names the hooks review and the Windows-only preview', () => {
+  it('has a Codex-on-a-Linux-machine tip that names the hooks review and the preview', () => {
     const t = tip('tip.codex-on-machine')!
     expect(t, 'tip.codex-on-machine').toBeDefined()
     expect(t.provider).toBe('codex')
-    expect(t.platforms).toEqual(['win32'])
+    // 2.1.3-beta.30 (plan section 7, L9), planning #491: the preview's switch shows on every system, so its tips do too.
+    expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Hooks need review')
     expect(t.variants.primary.body).toContain('Trust all and continue')
@@ -122,26 +124,34 @@ describe('the Feature Guide cards', () => {
     expect(c).toContain('On a Linux machine, a Codex session has its terminal')
     expect(c).toContain('**Trust all and continue**')
     expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names')
+    // 2.1.3-beta.30 (plan section 7, L9; lane L7 part 1): Codex starts on a Windows machine too,
+    // and a whole session there is not tried; pinned here beside the card's other lines.
+    expect(c).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
   })
 })
 
-describe('the remote Codex preview is named as one in the app on Windows', () => {
-  // Each sentence that tells every user, on any system, that Codex runs on a
-  // Linux machine, with the Windows limit beside it.
+// 2.1.3-beta.30 (plan section 7, L9), planning #491: the remote preview runs in the app on every
+// system, and a Windows machine is taken, so each sentence below names it as a
+// preview, off by default, on another machine; the Windows limit these pins held
+// until beta.29 is gone.
+describe('the remote Codex preview is named as one, in the app on every system', () => {
+  // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
-    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview in the app on Windows that is off by default, on a Linux machine through the session helper.'],
-    ['src/renderer/onboarding/hello-codex.ts', 'In the app on Windows, SSH and SSH Persistent run Codex through the session helper only'],
-    ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (Windows preview)'"],
-    ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (Windows preview)'],
-    ['src/renderer/onboarding/AssistantsStep.tsx', 'through the session helper (a preview in the app on Windows, off by default).'],
-    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'through the session helper (a preview in the app on Windows, off by default).'],
-    ['src/renderer/onboarding/showcase-pages.ts', 'through the session helper as a preview in the app on Windows (off by default).'],
-    ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview in the app on Windows, on a Linux machine through the session helper'"],
-    ['src/renderer/components/GuidedTour.tsx', 'Codex on a Linux machine through the session helper, a preview in the app on Windows'],
-    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview in the app on Windows).'],
-    ['src/renderer/training-steps.ts', 'as a preview in the app on Windows that is off by default, on a Linux machine through the session helper, on its Codex account'],
-    ['README.md', 'a Codex config runs on a Linux machine through the session helper only (a preview in the app on Windows, off by default)'],
-    ['README.md', 'Sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default'],
+    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview that is off by default, on another machine through the session helper.'],
+    ['src/renderer/onboarding/hello-codex.ts', '"SSH and SSH Persistent run Codex through the session helper only'],
+    ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (preview)'"],
+    ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (preview)'],
+    ['src/renderer/onboarding/AssistantsStep.tsx', 'or on another machine through the session helper (a preview, off by default).'],
+    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview, off by default).'],
+    ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview (off by default).'],
+    ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview, on another machine through the session helper'"],
+    ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
+    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview, off by default).'],
+    ['src/renderer/training-steps.ts', 'as a preview that is off by default, on another machine through the session helper, on its Codex account'],
+    // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
+    // config runs on a Mac or a Windows machine you added too, so README says so.
+    ['README.md', 'a Codex config runs on a Linux machine, a Mac or a Windows machine you added, through the session helper only (a preview, off by default)'],
+    ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, off by default'],
   ]
   for (const [file, pin] of PINS) {
     it(`${file}: ${pin.slice(0, 50)}`, () => {
@@ -149,18 +159,16 @@ describe('the remote Codex preview is named as one in the app on Windows', () =>
     })
   }
 
-  it('no surface keeps the wording that left the Windows limit out', () => {
-    expect(read('src/renderer/onboarding/hello-codex.ts')).not.toContain('as a preview that is off by default, on a Linux machine')
-    expect(read('src/renderer/training-steps.ts')).not.toContain('as a preview that is off by default, on a Linux machine')
-    expect(read('src/renderer/training-steps.ts')).not.toContain('through the session helper (a preview, off by default)')
-    expect(read('src/renderer/onboarding/AssistantsStep.tsx')).not.toContain('through the session helper (a preview, off by default)')
-    expect(read('src/renderer/onboarding/CodexReconfirmPage.tsx')).not.toContain('through the session helper (a preview, off by default)')
-    expect(read('README.md')).not.toContain('through the session helper only (a preview, off by default)')
-    expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only (a preview, off by default)')
+  it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
+    for (const file of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/codex-art.tsx', 'src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
+      expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
+    }
+    expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
   })
 
-  it('the Feature Guide reference says the preview is in the Windows app only', () => {
-    expect(ALL_KNOWLEDGE).toContain('The preview is in the app on Windows only: on a Mac or a Linux computer, a Codex config for another machine starts nothing, and its tab says so.')
+  it('the Feature Guide reference says the preview runs in the app on every system', () => {
+    expect(ALL_KNOWLEDGE).not.toContain('The preview is in the app on Windows only')
+    expect(ALL_KNOWLEDGE).toContain('The preview runs in the app on Windows, macOS and Linux alike.')
   })
 })
 
@@ -170,8 +178,10 @@ describe('the user guide', () => {
     expect(g).not.toContain('No Codex over SSH in this release')
     // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is taken now, and not tried, so the
     // released sentences that said Linux only and macOS not taken were changed to say so.
-    expect(g).toContain('**Codex on another machine is a preview in the app on Windows, for Linux machines and Macs.**')
-    expect(g).toContain('A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has not been tried yet, nor has one on a Mac, and Windows machines are not taken.')
+    // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Windows machine is taken.
+    expect(g).toContain('**Codex on another machine is a preview.**')
+    expect(g).toContain('A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has not been tried yet, nor has one on a Mac. On a Windows machine Codex starts, but a whole session there has not been tried yet.')
+    expect(g).not.toMatch(/a preview in the app on Windows|Windows machines are not taken/)
     expect(g).not.toMatch(/for Linux machines only|macOS machines are not taken/)
   })
 
@@ -209,7 +219,8 @@ describe('README and the Hello Codex page', () => {
   })
 
   it('README says Codex on an arm64 machine has not been tried yet, beside the Codex config line', () => {
-    expect(read('README.md')).toContain('and so does a Codex config (through the helper only), on Linux x86-64 so far; Codex on an arm64 machine has not been tried yet.')
+    // 2.1.3-beta.30 (plan section 7, L9): Codex starts on a Windows machine too, so the line names it.
+    expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
 
   it('the Hello Codex hooks line says Codex asks again after an update brings a new session helper to a machine', () => {

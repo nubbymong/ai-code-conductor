@@ -92,7 +92,8 @@ describe('the cards', () => {
     expect(card('both').querySelector('[data-testid="provider-mark-codex"]')).not.toBeNull()
     expect([checked('claude'), checked('codex'), checked('both')]).toEqual([false, false, true])
     for (const c of ['claude', 'codex', 'both']) expect(card(c).disabled).toBe(false)
-    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer, or on a Linux machine through the session helper (a preview in the app on Windows, off by default).')
+    // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system.
+    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer, or on another machine through the session helper (a preview, off by default).')
   })
 
   it('selecting a card selects only it', async () => {

@@ -462,7 +462,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Paste clipboard images with Alt+V',
         title: 'Paste Image from Clipboard',
-        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab or a Codex session through the session helper on a Linux machine (a preview in the app on Windows) works the same way: the image goes to the machine first. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. On an SSH tab that does not run through the session helper, press **Alt+V** with focus outside the terminal and the app asks Claude to fetch the image over the connection. No more "let me save this to disk first and drag it in".',
+        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added (a preview, off by default) works the same way: the image goes to the machine first. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. On an SSH tab that does not run through the session helper, press **Alt+V** with focus outside the terminal and the app asks Claude to fetch the image over the connection. No more "let me save this to disk first and drag it in".',
       },
     },
   },
@@ -1131,7 +1131,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run OpenAI Codex sessions beside Claude',
         title: 'Codex Sessions',
-        body: 'A saved config does not have to run Claude Code. Turn Codex on in **Settings, Accounts** and add a Codex account on the **Accounts** page, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs on Linux through the session helper only (a preview in the app on Windows, off by default), on its Codex account signed in on that machine (Sign in on the machine\'s card, Machines page), or on that machine\'s own Codex sign-in for a config with no account.',
+        body: 'A saved config does not have to run Claude Code. Turn Codex on in **Settings, Accounts** and add a Codex account on the **Accounts** page, and the session dialog lets a config pick **Codex** instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Logs page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs through the session helper only (a preview, off by default), on a Linux or Windows machine you added (on a Mac it is taken but has not been tried), on its Codex account signed in on that machine (Sign in on the machine\'s card, Machines page), or on that machine\'s own Codex sign-in for a config with no account.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1162,12 +1162,11 @@ export const TIPS_LIBRARY: Tip[] = [
     complexity: 'advanced',
     priority: 23,
     provider: 'codex',
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Run Codex on a Linux machine',
         title: 'Codex on a Linux Machine',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, add the Linux machine on the **Machines** page, install Codex there, and press **Check**. Under **Accounts** on its card, press **Sign in** on a Codex account and approve the code in your browser. The sign-in stays on that machine.\n\nThen, in a saved config, pick **Codex**, then **SSH** or **SSH Persistent** and the account (or none, to use the machine\'s own Codex sign-in). Codex runs through the session helper, with its terminal, the Conductor\'s tools, its status line and account name, the Watchdog, and **Alt+V** and **Snap** for pictures.\n\nThe first session on each account there opens on Codex\'s own **Hooks need review** screen: choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names.',
+        body: 'A preview, **off by default**: turn on **Settings, General, Terminal, Remote sessions through the session helper**, add the Linux machine on the **Machines** page, install Codex there, and press **Check**. Under **Accounts** on its card, press **Sign in** on a Codex account and approve the code in your browser. The sign-in stays on that machine.\n\nThen, in a saved config, pick **Codex**, then **SSH** or **SSH Persistent** and the account (or none, to use the machine\'s own Codex sign-in). Codex runs through the session helper, with its terminal, the Conductor\'s tools, its status line and account name, the Watchdog, and **Alt+V** and **Snap** for pictures.\n\nThe first session on each account there opens on Codex\'s own **Hooks need review** screen: choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s card, Check and Accounts',
@@ -1278,7 +1277,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nOn another machine (a preview in the app on Windows), Restart and pick a conversation opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nOn another machine (a preview, off by default), Restart and pick a conversation opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
         focusHint: 'Codex session header -- Restart',
       },
     },
@@ -1475,7 +1474,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Remote sessions flash too',
         title: 'Remote Attention',
-        body: 'An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one. Windows hosts are not covered yet.\n\nThe signal comes back over the session\'s own terminal, so there is nothing to set up on the host. It follows the **HTTP Hooks Gateway** switch in **Settings, Hooks**.',
+        body: 'An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one. On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview, off by default) does, through its hooks.\n\nThe signal comes back over the session\'s own terminal, so there is nothing to set up on the host. It follows the **HTTP Hooks Gateway** switch in **Settings, Hooks**.',
       },
     },
   },
@@ -1668,7 +1667,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Terminal only SSH tab types its command for you',
         title: 'Terminal Only Over SSH',
-        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nWith **Remote sessions through the session helper** on (Windows, a preview), a Terminal only tab to a Linux machine or a Mac you added on the **Machines** page goes through the helper instead: the command runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that opens a shell of its own (**su**, **sudo -i**, **ssh**, a tmux attach) keeps the usual SSH path for Claude Code, which starts it inside that shell. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
+        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nWith **Remote sessions through the session helper** on (a preview, off by default), a Terminal only tab to a Linux machine or a Mac you added on the **Machines** page goes through the helper instead: the command runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that opens a shell of its own (**su**, **sudo -i**, **ssh**, a tmux attach) keeps the usual SSH path for Claude Code, which starts it inside that shell. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
         focusHint: 'Sidebar -- the pencil on a saved Terminal only SSH config, Advanced, After connecting, run',
       },
     },
@@ -1680,12 +1679,11 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 30,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Saved sudo passwords work through the session helper',
         title: 'Sudo and Containers Through the Session Helper',
-        body: 'With **Remote sessions through the session helper** on (Windows, a preview), a sudo a config\'s **After connecting, run** command calls by that name is answered with the config\'s saved **Sudo password** through the helper: the app gives it once each time the tab starts, over the session\'s own connection, and it is never typed into the terminal or shown. A sudo that asks again (after a wrong saved password, say) asks in the terminal. With no saved sudo password, sudo asks in the terminal as before. On a Mac, a saved sudo password has not been tried yet.\n\nA **Terminal only** config whose **Runtime** is **In a Docker container** goes through the helper too: its command runs first, then the app enters the container for you (**The container engine needs sudo** is answered the same way), and when you leave the container a line says you are back on the machine, at your shell there. A Claude Code config in a container keeps the usual SSH path for now, and a Codex config in a container does not start.\n\nA config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) keeps the usual SSH path, which types the saved password at sudo\'s prompt. **su**, **doas** and a sudo you type later ask in the terminal.',
+        body: 'With **Remote sessions through the session helper** on (a preview, off by default), a sudo a config\'s **After connecting, run** command calls by that name is answered with the config\'s saved **Sudo password** through the helper: the app gives it once each time the tab starts, over the session\'s own connection, and it is never typed into the terminal or shown. A sudo that asks again (after a wrong saved password, say) asks in the terminal. With no saved sudo password, sudo asks in the terminal as before. On a Mac, a saved sudo password has not been tried yet.\n\nA **Terminal only** config whose **Runtime** is **In a Docker container** goes through the helper too: its command runs first, then the app enters the container for you (**The container engine needs sudo** is answered the same way), and when you leave the container a line says you are back on the machine, at your shell there. A Claude Code config in a container keeps the usual SSH path for now, and a Codex config in a container does not start.\n\nA config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) keeps the usual SSH path, which types the saved password at sudo\'s prompt. **su**, **doas** and a sudo you type later ask in the terminal.',
         focusHint: 'Sidebar -- the pencil on a saved SSH config, Runtime, and Advanced, After connecting, run',
       },
     },
@@ -1747,12 +1745,11 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Run a Claude Code or Codex SSH tab through the helper',
         title: 'Remote Sessions Through the Session Helper',
-        body: 'A preview, **off by default** (Windows): turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (a Linux machine or a Mac, x86-64 or arm64) from a saved SSH config that signs in with a key, or with the password saved in it (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, so open an SSH tab to it once with the setting off; a saved password has not been tried on a Mac yet). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s card says SSH Persistent tabs are **not kept** (its logind ends your processes when you log out), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Usage** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi or the Linux penguin) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
+        body: 'A preview, **off by default**: turn on **Settings, General, Terminal, Remote sessions through the session helper**, then on the **Machines** page **Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64) from a saved SSH config that signs in with a key, or with the password saved in it (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, so open an SSH tab to it once with the setting off). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on such a config to that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s card says SSH Persistent tabs are **not kept** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Usage** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. Every other SSH tab runs the usual way.\n\nEach machine\'s card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark) and says when it was last seen, or that it is **Not reachable**. The list filters by name or address, by kind and by status, and sorts by **Last seen**, **Name** or **Kind**.\n\nAfter an app update, press **Check** once for each machine: it installs the new helper there, removes the earlier copies of the helper that no session there still uses and the files of ended sessions, and its message says how many copies it removed and kept, and how many ended sessions\' files it removed.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1766,15 +1763,32 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Add a Mac on the Machines page',
         title: 'Add a Mac as a Machine',
-        body: 'With **Remote sessions through the session helper** on (Windows, a preview, **off by default**), the **Machines** page adds a Mac, Apple silicon or Intel, the way it adds a Linux machine. Turn on **Remote Login** on the Mac (System Settings, General, Sharing), save an SSH config for it that signs in with a key (a saved password has not been tried on a Mac yet), then press **Add a machine**. Its card shows a plain laptop outline and the macOS version, and its Claude Code tabs, Terminal only tabs and partner terminals then run through the session helper there.\n\nThe app finds Claude Code and Codex on the PATH of your login shell on the Mac. Their own installers can put them in `.local/bin` in your home folder without adding that folder to PATH, so add `export PATH="$HOME/.local/bin:$PATH"` to `.zprofile` there (with the folder the CLI is in, if it is another one), then press **Check**. Keep projects outside **Documents**, **Desktop**, **Downloads** and iCloud Drive: macOS keeps programs started over SSH out of those folders. Image paste and code reviews are not available on a Mac yet, and signing a Claude Code account in there has not been tried with a real account (see Known issues in the Feature Guide).',
+        body: 'With **Remote sessions through the session helper** on (a preview, **off by default**), the **Machines** page adds a Mac, Apple silicon or Intel, the way it adds a Linux machine. Turn on **Remote Login** on the Mac (System Settings, General, Sharing), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**. Its card shows a plain laptop outline and the macOS version, and its Claude Code tabs, Terminal only tabs and partner terminals then run through the session helper there.\n\nThe app finds Claude Code and Codex on the PATH of your login shell on the Mac. Their own installers can put them in `.local/bin` in your home folder without adding that folder to PATH, so add `export PATH="$HOME/.local/bin:$PATH"` to `.zprofile` there (with the folder the CLI is in, if it is another one), then press **Check**. Keep projects outside **Documents**, **Desktop**, **Downloads** and iCloud Drive: macOS keeps programs started over SSH out of those folders. Image paste and code reviews are not available on a Mac yet, and signing a Claude Code account in there has not been tried with a real account (see Known issues in the Feature Guide).',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- Other machines, a Mac\'s card',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.30 (plan section 7, L9; planning #492, #530): adding a Windows machine.
+    id: 'tip.remote-add-windows',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 22,
+    variants: {
+      primary: {
+        shortText: 'Add a Windows machine on the Machines page',
+        title: 'Add a Windows Machine',
+        body: 'With **Remote sessions through the session helper** on (a preview, **off by default**), the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later. Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent. Three files go into a private folder in your local application data there, put there with PowerShell commands, so nothing is typed into its shell, and Git for Windows is not needed.\n\nIts card shows the Windows mark, its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and whether SSH Persistent tabs are kept there. Give a session\'s folder there under your home folder, as in `~/My Work`: a drive path is not taken yet. To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in. Code reviews are not available on a Windows machine yet (see Known issues in the Feature Guide).',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'Machines -- Other machines, a Windows machine\'s card',
       },
     },
   },
@@ -1785,7 +1799,6 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 23,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Apply a CLI update on another machine',
@@ -1801,7 +1814,6 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'advanced',
     complexity: 'intermediate',
     priority: 22,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Sign an account in on a Linux machine',
@@ -1819,7 +1831,6 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 22,
-    platforms: ['win32'],
     variants: {
       primary: {
         shortText: 'Switch Account works on a helper tab too',

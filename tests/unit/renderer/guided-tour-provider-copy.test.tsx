@@ -118,7 +118,8 @@ describe('GuidedTour: every card, per assistants in use', () => {
     const { bodies: cards, wholes } = walk(CODEX_ONLY)
     expect(wholes.size).toBe(7)
     for (const [title, text] of wholes) expect(text, title).not.toContain('Claude')
-    expect(cards.get('Saved configs live here')).toContain('whenever you want (Codex, here or, as a preview in the app on Windows, on a Linux machine through the session helper).')
+    // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system, and on a Windows machine too.
+    expect(cards.get('Saved configs live here')).toContain('whenever you want (Codex, here or, as a preview, on another machine through the session helper).')
     expect(cards.get('Saved configs live here')).not.toContain('SSH')
     // WP2 PR 4, P4.1 (row 51): a Codex agent puts its work on the canvas too.
     expect(cards.get('Review what your agent builds')).toContain('Your agent renders')
@@ -150,7 +151,8 @@ describe('GuidedTour: every card, per assistants in use', () => {
 
   it('both on: every card word for word as before, the canvas and help cards apart (P4.1, P4.3), and the SSH kinds named by what a dropped link does (aicc_planning#88)', () => {
     const cards = walk(BOTH).bodies
-    expect(cards.get('Saved configs live here')).toBe(`The left panel has two modes ${DASH} Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (Claude or Codex here; Claude on another machine over SSH, where a session ends if the link drops unless you choose SSH Persistent; Codex on a Linux machine through the session helper, a preview in the app on Windows).`)
+    expect(cards.get('Saved configs live here')).toBe(`The left panel has two modes ${DASH} Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (Claude or Codex here; Claude on another machine over SSH, where a session ends if the link drops unless you choose SSH Persistent; Codex on another machine through the session helper, a preview).`)
+    // 2.1.3-beta.30 (plan section 7, L9): was "Codex on a Linux machine through the session helper, a preview in the app on Windows".
     // WP2 PR 4, P4.1: the Codex note is gone; the card is the same for both.
     expect(cards.get('Review what your agent builds')).toBe(CANVAS_BEFORE_NOTE)
     // P4.3: with both on, Ask runs on the one chosen in Settings, so the card names neither.
