@@ -118,4 +118,17 @@ describe.skipIf(SHELLS.length === 0)('a channel option and its channels in a rea
       expect(run(shell, ssh(v))).toBe(brackets([...sshArgs(), '--channels', 'server:ab']))
     })
   }
+
+  // aicc_planning #544 part 2, review fix round (MINOR): zsh, a Mac's login
+  // shell and many hosts', reads a word that starts with = as the full path
+  // of the program it names (its EQUALS option, on by default), and stops
+  // the whole line when there is no such program, so the session would not
+  // start. The rule refuses such a word, saying so.
+  it.skipIf(!SHELLS.includes('/bin/zsh'))('/bin/zsh: a word that starts with = becomes a program\'s path, or stops the line; the rule refuses it', () => {
+    for (const v of ['--verbose =claude', '--verbose =nosuchprogram']) expect(claudeExtraArgsProblem(v), v).toMatch(/a word may not start with an = sign, as zsh/)
+    expect(run('/bin/zsh', ssh('--verbose =claude'))).toBe(brackets([...sshArgs(), '--verbose', path.join(tmp, 'bin', 'claude')]))
+    expect(run('/bin/zsh', ssh('--verbose =nosuchprogram'))).toBe('')
+    // Inside the tmux wrapper's sh -c it is a POSIX shell's word again.
+    expect(run('/bin/zsh', `/bin/sh -c ${singleQuote(ssh('--verbose =claude'))}`)).toBe(brackets([...sshArgs(), '--verbose', '=claude']))
+  })
 })

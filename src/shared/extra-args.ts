@@ -60,6 +60,9 @@ export interface ClaudeArgRow {
 
 const RESUME_LIST = 'the app does that with the resume list a session opens with, and with Restart'
 const IN_A_TERMINAL_TAB = 'in a Terminal only tab'
+/** Where a row's option does run, as its reason's pointer (plan section 3.8:
+ *  a "Not a session" reason says so "and names a Terminal only tab"). */
+const runIt = (command: string): string => `run ${command} ${IN_A_TERMINAL_TAB}`
 
 /** Every option the table decides, but the channel options (claudeChannelOption). */
 export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
@@ -72,18 +75,18 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['resume', 'resume-session-at', 'resume-drops-turn'], short: 'r', decision: 'app-control', why: `picks the conversation the session resumes; ${RESUME_LIST}` },
   { names: ['continue'], short: 'c', decision: 'app-control', why: `continues the folder's last conversation; ${RESUME_LIST}` },
   // -- the session would not be a conversation in this tab -------------------
-  { names: ['print'], short: 'p', decision: 'not-a-session', why: `answers one prompt and exits, so no conversation stays open in the tab; run claude -p ${IN_A_TERMINAL_TAB}` },
-  { names: ['input-format', 'output-format'], decision: 'not-a-session', why: 'works only with --print, which answers one prompt and exits' },
-  { names: ['sdk-url'], decision: 'not-a-session', why: 'connects the session to a program over the network in place of this tab, and works only with --print' },
-  { names: ['permission-prompt-tool', 'permission-prompts'], decision: 'not-a-session', why: 'says who answers permission questions in a session run with --print; in the app you answer them in the tab' },
-  { names: ['rewind-files'], decision: 'not-a-session', why: 'puts files back as they were at an earlier message, then exits' },
-  { names: ['cloud', 'remote'], decision: 'not-a-session', why: 'starts the session on Claude Code on the web, not in this tab' },
-  { names: ['environment', 'pool'], decision: 'not-a-session', why: 'starts a new cloud session on a self-hosted environment, not in this tab' },
-  { names: ['background', 'bg'], decision: 'not-a-session', why: 'runs the session in the background, without this tab' },
-  { names: ['desktop'], decision: 'not-a-session', why: 'opens the session in the Claude desktop app in place of this tab' },
-  { names: ['routine'], decision: 'not-a-session', why: 'runs a routine in the background, not a conversation in this tab' },
-  { names: ['init-only'], decision: 'not-a-session', why: `runs the project's Setup hooks and exits, so no conversation starts; run claude --init-only ${IN_A_TERMINAL_TAB}` },
-  { names: ['update', 'upgrade'], decision: 'not-a-session', why: `updates Claude Code in place of starting a session; run claude update ${IN_A_TERMINAL_TAB}` },
+  { names: ['print'], short: 'p', decision: 'not-a-session', why: `answers one prompt and exits, so no conversation stays open in the tab; ${runIt('claude -p')}` },
+  { names: ['input-format', 'output-format'], decision: 'not-a-session', why: `works only with --print, which answers one prompt and exits; ${runIt('claude -p with it')}` },
+  { names: ['sdk-url'], decision: 'not-a-session', why: `connects the session to a program over the network in place of this tab, and works only with --print; ${runIt('claude -p with it')}` },
+  { names: ['permission-prompt-tool', 'permission-prompts'], decision: 'not-a-session', why: `says who answers permission questions in a session run with --print; in the app you answer them in the tab, and ${runIt('claude -p with it')}` },
+  { names: ['rewind-files'], decision: 'not-a-session', why: `puts files back as they were at an earlier message, then exits; ${runIt('claude --rewind-files')}` },
+  { names: ['cloud', 'remote'], decision: 'not-a-session', why: `starts the session on Claude Code on the web, not in this tab; ${runIt('claude --remote')}` },
+  { names: ['environment', 'pool'], decision: 'not-a-session', why: `starts a new cloud session on a self-hosted environment, not in this tab; ${runIt('claude --environment')}` },
+  { names: ['background', 'bg'], decision: 'not-a-session', why: `runs the session in the background, without this tab; ${runIt('claude --bg')}` },
+  { names: ['desktop'], decision: 'not-a-session', why: `opens the session in the Claude desktop app in place of this tab; ${runIt('claude --desktop')}` },
+  { names: ['routine'], decision: 'not-a-session', why: `runs a routine in the background, not a conversation in this tab; ${runIt('claude --routine')}` },
+  { names: ['init-only'], decision: 'not-a-session', why: `runs the project's Setup hooks and exits, so no conversation starts; ${runIt('claude --init-only')}` },
+  { names: ['update', 'upgrade'], decision: 'not-a-session', why: `updates Claude Code in place of starting a session; ${runIt('claude update')}` },
   // -- a thing to do once, which a saved config would do at every start ------
   { names: ['fork-session'], decision: 'one-start', why: 'starts a new conversation from the one it resumes, so every start, Restart included, would fork it again' },
   { names: ['from-pr'], decision: 'one-start', why: `resumes the conversation linked to a pull request, so every start, Restart included, would go back to it; run claude --from-pr once ${IN_A_TERMINAL_TAB}` },
@@ -95,7 +98,7 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['plugin-url'], decision: 'kept', why: 'downloads a plugin from a web address at every start; download it once, and give its folder with --plugin-dir=<folder>' },
   { names: ['session-id'], decision: 'kept', why: 'sets the conversation\'s id; the app gives each session its own, which its resume and its status line follow' },
   { names: ['prefill', 'prefill-b64'], decision: 'kept', why: 'puts text in the prompt when the session starts, where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it, whenever you press it' },
-  { names: ['worktree'], short: 'w', decision: 'kept', why: 'starts the session in a new git worktree, a folder other than the config\'s; the app runs it in the config\'s Working directory (Remote directory over SSH)' },
+  { names: ['worktree'], short: 'w', decision: 'kept', why: 'starts the session in a new git worktree, a folder other than the config\'s, and the app has no control that makes one: it runs the session, its partner terminal, its resume and its folder checks in the config\'s Working directory (Remote directory over SSH). Make the worktree first, and set its folder as the Working directory' },
   { names: ['tmux'], decision: 'kept', why: 'opens a tmux session for a new worktree, and works only with --worktree, which is refused; to keep a session running on a host, connect as SSH Persistent' },
   { names: ['bare'], decision: 'kept', why: 'starts Claude Code without hooks and without the sign-in it keeps, so the app\'s hooks and status line do not run and the session may not be signed in' },
   { names: ['safe-mode'], decision: 'kept', why: `turns off every customization, hooks and MCP servers included, and the app's hooks, status line and tools with them; run claude --safe-mode ${IN_A_TERMINAL_TAB}` },
@@ -128,12 +131,35 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
  *  folder the session starts in, which a cloned project can fill. */
 const CLAUDE_FULL_PATH_RE = /^(?:[A-Za-z]:[\\/]|\/(?!.*\\))/
 const CLAUDE_FULL_PATH = 'give its full path, starting with / or a drive letter, such as /home/me/mcp.json or C:\\Users\\me\\mcp.json: a relative path is read from the session\'s folder, which a cloned project can fill. A path with a space, an accent, an apostrophe or ~ cannot be given here'
-const fullPath = (what: string) => (value: string): string | null => (CLAUDE_FULL_PATH_RE.test(value) ? null : `is not the full path of ${what}; ${CLAUDE_FULL_PATH}`)
+/** A drive path, either slash. */
+const CLAUDE_DRIVE_PATH_RE = /^[A-Za-z]:[\\/]/
+/** A network path, either slash, either form (\\server\share, //server/share). */
+const CLAUDE_NETWORK_PATH_RE = /^[\\/]{2}/
+/**
+ * A path value's check (--mcp-config, --plugin-dir, --plugin-dir-no-mcp).
+ * aicc_planning #544 part 2, review fix round (MINOR): no comma (no folder or
+ * file this field names needs one, and some of Claude Code's options read a
+ * comma as the end of one value: --setting-sources, --debug); no network
+ * path, in either form, so the two are refused alike (the file is fetched
+ * from another machine at every start); and, where the rule knows the launch
+ * runs on a Mac or Linux machine (`host`, ClaudeExtraArgsContext), no drive
+ * path: a POSIX shell drops its backslashes and reads `C:\x` as `C:x`, and
+ * `C:/x` as a folder named `C:`, both from the session's folder, which a
+ * cloned project can fill. Then the full-path check.
+ */
+const fullPath = (what: string) => (value: string, ctx: ClaudeExtraArgsContext): string | null => {
+  if (value.includes(',')) return `holds a comma, which a path given here may not hold; give the full path of ${what} with no comma in it`
+  if (CLAUDE_NETWORK_PATH_RE.test(value)) return `is a network path; give the full path of ${what} on the machine the session runs on (copy it there first)`
+  if (ctx.host === 'posix' && CLAUDE_DRIVE_PATH_RE.test(value)) {
+    return `is a Windows drive path, and this session runs on a Mac or Linux machine, which would read it from the session's folder; give the full path of ${what} there, starting with /`
+  }
+  return CLAUDE_FULL_PATH_RE.test(value) ? null : `is not the full path of ${what}; ${CLAUDE_FULL_PATH}`
+}
 
 /** How an allowed option is taken: `value` checks the value after its = sign
- *  (null: taken; else why not), `example` shows the shape. An option without
- *  `value` takes none. */
-interface ClaudeAllowed { readonly value?: (value: string) => string | null; readonly example?: string }
+ *  with what the rule knows of the launch (null: taken; else why not),
+ *  `example` shows the shape. An option without `value` takes none. */
+interface ClaudeAllowed { readonly value?: (value: string, ctx: ClaudeExtraArgsContext) => string | null; readonly example?: string }
 const CLAUDE_SETTING_SOURCES = ['user', 'project', 'local'] as const
 export const CLAUDE_ALLOWED: ReadonlyMap<string, ClaudeAllowed> = new Map<string, ClaudeAllowed>([
   ['setting-sources', {
@@ -285,20 +311,29 @@ function claudeChannelOption(words: readonly string[], i: number, name: string):
  *  after an = sign for an option that takes one (so the value is the option's
  *  and no other word is), none for one that does not, and the value's own
  *  check. */
-function claudeAllowedProblem(word: string, name: string, allowed: ClaudeAllowed): string | null {
+function claudeAllowedProblem(word: string, name: string, allowed: ClaudeAllowed, ctx: ClaudeExtraArgsContext): string | null {
   const eq = word.indexOf('=')
   const option = eq < 0 ? word : word.slice(0, eq)
   if (option !== `--${name}`) return `"${word}": give --${name} exactly so, in lower case and with no backslash`
   if (!allowed.value) return eq < 0 ? null : `"${word}": --${name} takes no value`
   if (eq < 0) return `"${word}" needs its value after an = sign, such as ${allowed.example}`
   const value = word.slice(eq + 1)
-  const why = allowed.value(value)
+  const why = allowed.value(value, ctx)
   return why ? `"${value}" after --${name}= ${why}` : null
 }
 
+/** The kind of machine a launch's words are read on: `windows` (PowerShell
+ *  on this computer, cmd.exe or the helper's argument list on a Windows
+ *  machine) or `posix` (a Mac or Linux machine's shell, here or over SSH). */
+export type ClaudeLaunchHost = 'windows' | 'posix'
+
 /** What the rule knows of the session besides its words: its permission mode
- *  (a launch's, a config's), for --restricted, which refuses Bypass. */
-export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown }
+ *  (a launch's, a config's), for --restricted, which refuses Bypass; and,
+ *  when it is known, the kind of machine the launch runs on (`host`), for a
+ *  path value (a drive path is a folder of the session's own on a Mac or
+ *  Linux machine). Unknown: a drive path is taken, as the launch's own rule
+ *  then decides (the pty:spawn schema and the restore step always know it). */
+export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown; readonly host?: ClaudeLaunchHost }
 
 /** Why the words of a Claude Code session's extra CLI arguments are refused,
  *  or null: a first word that is not an option (the app's own --mcp-config
@@ -308,7 +343,8 @@ export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown }
  *  the table refuses, in any spelling, with its row's reason; an allowed one
  *  whose spelling or value its check refuses, or --restricted beside Bypass; a
  *  short option that is not one letter alone; a word PowerShell would expand
- *  (a leading `@` splats a variable); a word that starts with an address; a
+ *  (a leading `@` splats a variable); a word zsh would expand (a leading `=`
+ *  names a program's path); a word that starts with an address; a
  *  word Claude would read as a command. A channel option is taken with its
  *  channels (claudeChannelOption); any other spelling of one, shortened or
  *  extended, is refused. `whole` is false for one word checked on its own. */
@@ -335,7 +371,7 @@ function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {},
       const found = claudeRowOf(name)
       if (found?.row.decision === 'allow') {
         if (found.how !== 'exact') return `"${word}": give --${found.of} exactly so; an option that only starts with it, or adds to its name, is not taken`
-        const problem = claudeAllowedProblem(word, name, CLAUDE_ALLOWED.get(name)!)
+        const problem = claudeAllowedProblem(word, name, CLAUDE_ALLOWED.get(name)!, ctx)
         if (problem) return problem
         taken.add(name)
         continue
@@ -354,6 +390,13 @@ function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {},
       if (short) return `"${word}" is short for --${short.long}, which ${short.row.why}`
     } else if (w.startsWith('@')) {
       return `"${word}": PowerShell reads a word that starts with @ as a variable`
+    } else if (w.startsWith('=')) {
+      // aicc_planning #544 part 2, review fix round (MINOR; a fault that was
+      // already there): zsh, the login shell of a Mac and of many hosts, reads
+      // a word that starts with = as the full path of the command it names
+      // (its EQUALS option, on by default), or stops the whole line when no
+      // such command exists, so the session would not start.
+      return `"${word}": a word may not start with an = sign, as zsh (a Mac's shell, and many hosts') reads =name as the path of the program name, or stops the line when there is none; give a value right after its option's = sign, such as --add-dir=docs`
     } else if (CLAUDE_ADDRESS_WORD_RE.test(w)) {
       const channel = CLAUDE_CHANNEL_RE.test(word) ? '; a channel goes right after --channels or --dangerously-load-development-channels' : ''
       return `"${word}": a word that starts with an address (such as name://) can name a server for Claude to run the session on; give an option's value after an = sign (--option=value)${channel}`

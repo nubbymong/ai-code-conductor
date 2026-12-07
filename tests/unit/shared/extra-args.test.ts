@@ -103,7 +103,9 @@ describe('every row of the table: each name is refused, or taken, by its own row
     expect(WHY('enable-auto-mode')).toMatch(/from Permission mode, as Auto$/)
     expect(WHY('resume')).toMatch(/the resume list a session opens with, and with Restart$/)
     expect(WHY('continue')).toMatch(/the resume list a session opens with, and with Restart$/)
-    expect(WHY('worktree')).toMatch(/Working directory \(Remote directory over SSH\)$/)
+    // Review fix round (MINOR): the plan's reason, the control that makes no
+    // worktree, and what to do instead.
+    expect(WHY('worktree')).toMatch(/^starts the session in a new git worktree, a folder other than the config's, and the app has no control that makes one: .* Working directory \(Remote directory over SSH\)\. Make the worktree first, and set its folder as the Working directory$/)
     for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'app-control')) {
       expect(r.why, r.names[0]).toMatch(/Starting model|Starting effort|Permission mode|the resume list a session opens with/)
     }
@@ -116,6 +118,9 @@ describe('every row of the table: each name is refused, or taken, by its own row
     expect(WHY('tmux')).toMatch(/needs|only with --worktree/)
     expect(WHY('safe-mode')).toMatch(/Terminal only tab$/)
     expect(WHY('update')).toMatch(/claude update in a Terminal only tab$/)
+    // Review fix round (MINOR): every not-a-session reason ends by naming
+    // where to run it instead, as the plan's words do.
+    for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'not-a-session')) expect(r.why, r.names[0]).toMatch(/; (?:.*, and )?run claude [^;]+ in a Terminal only tab$/)
     for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'one-start')) expect(r.why, r.names[0]).toMatch(/every start, Restart included/)
     for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'internal')) expect(r.why, r.names[0]).toMatch(/not one to type|in place of a conversation/)
   })
@@ -270,11 +275,18 @@ describe('the allowed options: each value check, taken and refused', () => {
         ['--setting-sources=all', /is not a list of setting sources/], ['--setting-sources=user,,local', /is not a list of setting sources/],
         ['--setting-sources=us\\er', /is not a list of setting sources/], ['--Setting-Sources=user', /give --setting-sources exactly so/]]],
     ['mcp-config',
-      ['--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\Users\\me\\mcp.json', '--mcp-config=C:/Users/me/mcp.json', '--mcp-config=d:\\x.json', '--mcp-config=//srv/share/m.json'],
+      ['--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\Users\\me\\mcp.json', '--mcp-config=C:/Users/me/mcp.json', '--mcp-config=d:\\x.json'],
       [['--mcp-config=x.json', /after --mcp-config= is not the full path of an MCP config file; give its full path, starting with \/ or a drive letter/],
         ['--mcp-config=./x.json', /is not the full path/], ['--mcp-config=..\\x.json', /is not the full path/], ['--mcp-config=.mcp.json', /is not the full path/],
         ['--mcp-config=/a\\b.json', /is not the full path/], ['--mcp-config=C:x.json', /is not the full path/],
-        ['--mcp-config=\\\\server\\share\\m.json', /is not the full path/], ['--mcp-config=', /is not the full path/],
+        // Review fix round (MINOR): a network path, in either spelling, is
+        // one refusal with its own reason (it was refused with a backslash
+        // and taken with a slash); so is a comma in a path.
+        ['--mcp-config=\\\\server\\share\\m.json', /is a network path; give the full path of an MCP config file on the machine the session runs on/],
+        ['--mcp-config=//srv/share/m.json', /is a network path; give the full path of an MCP config file on the machine the session runs on/],
+        ['--mcp-config=/\\srv\\m.json', /is a network path/],
+        ['--mcp-config=/home/me/a,b.json', /holds a comma, which a path given here may not hold/],
+        ['--mcp-config=', /is not the full path/],
         ['--mcp-config /home/me/mcp.json', /needs its value after an = sign/], ['--mcp-config', /needs its value after an = sign/],
         ['--mcp\\-config=/x.json', /give --mcp-config exactly so/], ['--MCP-CONFIG=/x.json', /give --mcp-config exactly so/]]],
     ['strict-mcp-config', ['--strict-mcp-config', '--mcp-config=/m.json --strict-mcp-config'],
@@ -458,6 +470,53 @@ describe('a word PowerShell would expand is refused', () => {
       expect(claudeExtraArgsProblem(v)).toMatch(/PowerShell/)
     })
   }
+})
+
+// Review fix round (MINOR, a fault that was already there): zsh, a Mac's
+// login shell and many hosts', reads a word that starts with = as the path
+// of the program it names (its EQUALS option), or stops the line.
+describe('a word zsh would expand is refused', () => {
+  for (const v of ['=ls', '--verbose =claude', '=', '--add-dir /srv/a =x', '\\=ls']) {
+    it(`refuses ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(/a word may not start with an = sign, as zsh .* reads =name as the path of the program name/)
+    })
+  }
+  it('takes an = sign inside a word, after its option', () => {
+    taken('--add-dir=docs')
+    taken('--foo=bar=baz')
+  })
+})
+
+// Review fix round (MINOR): a path value is read on the machine the session
+// runs on, so a drive path there is a folder of the session's own on a Mac or
+// Linux machine (read from its folder, which a cloned project can fill).
+describe('a path value is held to the machine the launch runs on', () => {
+  const drive = ['--mcp-config=C:\\Users\\me\\mcp.json', '--plugin-dir=D:/plugins/mine', '--plugin-dir-no-mcp=e:\\p']
+  for (const v of drive) {
+    it(`refuses ${JSON.stringify(v)} for a Mac or Linux machine, saying why`, () => {
+      refused(v, { host: 'posix' })
+      expect(claudeExtraArgsProblem(v, { host: 'posix' })).toMatch(/is a Windows drive path, and this session runs on a Mac or Linux machine, which would read it from the session's folder; give the full path of .* there, starting with \/$/)
+    })
+    it(`takes ${JSON.stringify(v)} for a Windows machine, and when the machine is not known`, () => {
+      taken(v, { host: 'windows' })
+      taken(v)
+    })
+  }
+  it('takes a POSIX full path on either machine', () => {
+    taken('--mcp-config=/home/me/mcp.json', { host: 'posix' })
+    taken('--mcp-config=/home/me/mcp.json', { host: 'windows' })
+  })
+  it('refuses a network path on either machine, and when it is not known', () => {
+    for (const host of ['posix', 'windows', undefined] as const) {
+      for (const v of ['--mcp-config=\\\\srv\\s\\m.json', '--mcp-config=//srv/s/m.json', '--plugin-dir=\\/srv/p']) {
+        expect(claudeExtraArgsProblem(v, { host }), `${v} ${host}`).toMatch(/is a network path/)
+      }
+    }
+  })
+  it('refuses a comma in a path on either machine', () => {
+    for (const host of ['posix', 'windows'] as const) expect(claudeExtraArgsProblem('--plugin-dir=/a,b', { host })).toMatch(/holds a comma/)
+  })
 })
 
 describe('a word that starts or ends with a comma is refused; a comma inside a word is the word\'s own', () => {
