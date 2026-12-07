@@ -497,10 +497,11 @@ export const BASH_MODE: Row[] = [...HISTORY, rule(), plain('!'), rule(), plain('
 /** A prompt row with a top border and no bottom border in reach. */
 export const NO_BOTTOM_BORDER: Row[] = [...HISTORY, rule(), plain(POINTER), plain('  ? for shortcuts')]
 
-/** A prompt box with more rows under it than any footer has. */
+/** A prompt box with more rows under it than any footer has (2.1.3-beta.31:
+ *  the bound is 32 rows, src/shared/claude-screen.ts MAX_FOOTER_ROWS). */
 export const TALL_TAIL: Row[] = [
   rule(), plain(POINTER), rule(),
-  ...Array.from({ length: 13 }, (_, i) => plain(`  line ${i + 1} of some output`)),
+  ...Array.from({ length: 33 }, (_, i) => plain(`  line ${i + 1} of some output`)),
 ]
 
 /** The shell after Claude Code exited. */
