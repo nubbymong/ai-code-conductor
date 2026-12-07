@@ -1170,6 +1170,8 @@ mod claude {
         impl Job {
             /// A new job holding `child`'s process; None when the job could not
             /// be made or the process not put in it.
+            /// The process is already running when it is put in the job, so a
+            /// program it started before this call is outside it (see the module doc).
             #[allow(unsafe_code)]
             pub fn around(child: &std::process::Child) -> Option<Job> {
                 // SAFETY: CreateJobObjectW is given two null pointers (no security
