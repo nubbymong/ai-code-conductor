@@ -12,7 +12,7 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import { useThroughHelper } from './useThroughHelper'
 import { isHelperTab } from '../utils/sessionLaunch'
-import { helperSwitchMoves, switchHelperTabAccount } from '../utils/helperSwitch'
+import { helperSwitchAsks, switchHelperTabAccount } from '../utils/helperSwitch'
 
 /**
  * Guard for the mid-session account switch. A switch is only meaningful when
@@ -238,8 +238,9 @@ export function useSwitchAccount(
         }
         // A tab through the helper that started: its next start carries on
         // with the conversation it is on there (or the newest in its
-        // folder), so it asks, for a switch that would go ahead.
-        if (session.neverStarted !== true && helperSwitchMoves(session, newProfileId)) ask(run)
+        // folder), so it asks, for a switch that would go ahead now or once
+        // the account is signed in there (the notice keeps the answer).
+        if (session.neverStarted !== true && helperSwitchAsks(session, newProfileId)) ask(run)
         else run(true)
         return
       }

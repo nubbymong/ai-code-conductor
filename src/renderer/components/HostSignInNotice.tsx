@@ -174,6 +174,8 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
       profileId: notice.profileId,
       mode: notice.kind === 'launch' ? 'restart' : 'switch',
       carry: notice.carry === true,
+      // planning #533: a switch whose question was answered "Start a new conversation".
+      ...(notice.newConversation === true ? { newConversation: true } : {}),
     })
     close()
   }
@@ -182,8 +184,9 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
     close()
     // Round 1 (MINOR-3): it carries the conversation when the notice does (a
     // switch, a refused start that carried it, a kept tab); a new tab starts
-    // a new one. The switch drops any wait the tab had.
-    switchHelperTabAccount(session, other, restart, { carry: notice.carry === true })
+    // a new one. The switch drops any wait the tab had. planning #533: a
+    // switch answered "Start a new conversation" starts a new one there.
+    switchHelperTabAccount(session, other, restart, notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
   }
   // Round 2 (R2-1): Adopt the account's folder there (and, when the machine
   // says every such folder may be this computer's own, all of them): the
@@ -278,7 +281,8 @@ function HostRunner({ run }: { run: HostRun }) {
       const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
       restart(run.carry ? { ...pin, carryConversation: true } : pin)
     } else {
-      switchHelperTabAccount(session, run.profileId, restart, { carry: run.carry })
+      // planning #533: a switch answered "Start a new conversation" starts a new one.
+      switchHelperTabAccount(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
     }
   })
   return null

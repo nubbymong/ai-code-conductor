@@ -48,6 +48,10 @@ export interface HostNotice {
   /** Round 1 (MINOR-3): the tab's next start continues its conversation (a
    *  Switch Account's, or a refused start that carried it, or a kept tab). */
   carry?: boolean
+  /** planning #533 (L5.1, L5.2): a Switch Account whose question was answered
+   *  "Start a new conversation" (carry is then off): the switch it leads to,
+   *  on either of the notice's ways on, starts the tab on a new one. */
+  newConversation?: boolean
   /** Round 1 (MINOR-2): the account's folder there is the app on another
    *  computer's, so no Sign in there is offered. */
   elsewhere?: boolean
@@ -84,6 +88,8 @@ export interface HostWaiting {
   profileId: string
   mode: HostRunMode
   carry: boolean
+  /** planning #533: the switch it leads to starts a new conversation (HostNotice.newConversation). */
+  newConversation?: boolean
   /** Past this it waits no more. */
   until: number
   /** Its sign-in tab's terminal ended: its sign-in end must come by then. */
@@ -98,6 +104,8 @@ export interface HostRun {
   profileId: string
   mode: HostRunMode
   carry: boolean
+  /** planning #533: the switch starts a new conversation (HostNotice.newConversation). */
+  newConversation?: boolean
 }
 
 interface HostAccountsStore {
@@ -255,7 +263,7 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
     if (done.length === 0) return {}
     const waiting = s.waiting.filter((w) => !mine(w))
     if (!launchable) return { waiting }
-    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry }))] }
+    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}) }))] }
   }),
 
   takeRun: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),

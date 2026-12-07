@@ -65,12 +65,16 @@ function helperSwitchRoute(session: Session, nextId: string | undefined): 'none'
   return 'switch'
 }
 
-/** planning #533 (L5.1): whether a switch of helper tab `session` to
- *  `nextId` goes straight to the restart on it, with no side effect. A
- *  Switch Account asks whether to carry the conversation only then: the
- *  notice and the "Check first" message switch nothing yet. */
-export function helperSwitchMoves(session: Session, nextId: string | undefined): boolean {
-  return helperSwitchRoute(session, nextId) === 'switch'
+/** planning #533 (L5.1): whether a Switch Account of helper tab `session` to
+ *  `nextId` asks first whether to carry the conversation, with no side
+ *  effect: when it goes straight to the restart on that account, and when it
+ *  goes to the not-signed-in notice, whose ways on (a sign-in there, another
+ *  account) then switch as answered (HostNotice.newConversation). The
+ *  "Check first" message switches nothing, so it asks nothing; the switch
+ *  made after the Check asks then. */
+export function helperSwitchAsks(session: Session, nextId: string | undefined): boolean {
+  const route = helperSwitchRoute(session, nextId)
+  return route === 'switch' || route === 'notice'
 }
 
 /**
@@ -81,7 +85,8 @@ export function helperSwitchMoves(session: Session, nextId: string | undefined):
  * `newConversation` (planning #533, a Switch Account's "Start a new
  * conversation", with `carry` off): the tab started, so its next start would
  * reconnect to its conversation there; the restart lets go of that and asks
- * for a new conversation outright (`freshConversation`).
+ * for a new conversation outright (`freshConversation`). When the account is
+ * not signed in there, the notice keeps it for the switch it leads to.
  * Returns what it did: `notice` (the account is not signed in there: the
  * notice opened), `switching`, or `none` (nothing to do: the same account,
  * an account that is not active, or a switch in progress).
@@ -113,7 +118,9 @@ export function switchHelperTabAccount(
       state: there.state,
       ...(there.state === 'someone-else' && there.facts?.identity ? { identity: there.facts.identity } : {}),
       signedInThere: acc.accounts.filter((a) => hostLaunchable(a.state) && a.profileId !== nextId && a.profileId !== sessionHostAccountId(session)).map((a) => a.profileId),
-      carry: opts.carry !== false,
+      carry: opts.carry !== false && opts.newConversation !== true,
+      // planning #533: its ways on switch as the question was answered.
+      ...(opts.newConversation === true ? { newConversation: true } : {}),
       ...(hostElsewhere(acc, nextId) ? { elsewhere: true } : {}),
       // Round 2 (R2-1): it may be this computer's own: the notice offers Adopt.
       ...(hostEarlierInstall(acc, nextId) ? { adoptable: true } : {}),
