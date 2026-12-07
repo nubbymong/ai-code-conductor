@@ -29,16 +29,16 @@ scope on 2026-12-07 ("Yes") and plan v4 on the Agent Canvas the same day ("Appro
 - `AICC_FAKE_CLI_LOG`: a record a line of what it was given (start with its command-hook counts,
   prompt, hook, context, stop-block, turn-end, paste-key, exit), which the row reads to say
   whether a decision reached it and how.
-- Tests: `helper/tests/fake_cli_claude.rs` (seven, on pipes, every Helper job's OS); the
-  existing fake CLI tests are unchanged.
+- Tests: `helper/tests/fake_cli_claude.rs` (thirteen after the fix round, on pipes, every Helper
+  job's OS); the existing fake CLI tests are unchanged.
 
 ### The row (`tests/e2e/remote-app-machine.spec.ts`, a describe of its own, last)
 
 A LOCAL Claude Code tab on the runner, held by the session helper on the same machine
 (`agentSessionsThroughHelper`; no SSH), the fake CLI first on the app's PATH as `claude`:
 launched, restarted eight times inside two minutes with the status strip's Restart, then a
-canvas decision at its idle prompt, a second while a turn runs (`busy 8`), and a picture pasted
-with the image paste key (focused). It runs in the existing app machine check step of the
+canvas decision at its idle prompt, a second while a turn runs (`busy 15` after the fix round,
+`busy 8` before it), and a picture pasted with the image paste key (focused). It runs in the existing app machine check step of the
 linux-x64, macos-arm64 and windows-x64 entries; no ci.yml change. Its readings
 (`app-machine-rc1-readings.json` in the job's artifact, and one `RC1-ROW {...}` line in the
 step's log): the route main logged, each restart's time, every why-not-ready word main logged for
@@ -49,12 +49,64 @@ not judge: a decision that never arrived is a reading, not a failure. On Linux t
 paste key only with an xclip or wl-paste on its PATH, so the row puts stand-ins there that are
 never asked for a picture.
 
+### What a reading means, and what the row does not exercise
+
+Planning #536 names RC1's trigger as unknown. The row records what happened; it does not name a
+trigger unless a reading shows one, and then only for the fake CLI. It does NOT exercise:
+
+- an account rotation (the eight restarts of 6 Dec 2026 came during one);
+- a Restart pressed while a run is still starting (each press here waits for the last run's ready
+  prompt, which shows its own run id on its first row);
+- the tab hidden behind the canvas pane when a decision is filed (the terminal is in front);
+- the real Claude Code (the fake CLI draws only what `src/shared/claude-screen.ts` reads).
+
+A row that finds nothing therefore does not clear RC1.
+
+**Result of the first build** (run 47887706146 on a55d0cd7c, attempt 1; linux-x64, macos-arm64 and
+windows-x64): RC1 was not reproduced. After eight restarts (4.4 s, 6.9 s and 7.2 s in all) both
+decisions reached the fake CLI (the idle one typed at its prompt, the one filed during the turn
+through a Stop hook's block) and the picture's placeholder was seen; the only why-not-ready word
+logged was `busy`, once, for the decision filed during the turn. RC1's trigger is still unnamed.
+
+### Fix round (review of lane L7r)
+
+Every finding of the independent review, fixed in new commits:
+
+- The fake CLI reads an escape sequence a read ends inside whole: `ESC` then `v` (the image
+  paste key the app sends on Windows), a control sequence, a paste's markers. Before, a split
+  Alt+V read as an Esc and a typed `v`, which the row would have recorded as a missing picture,
+  an artefact of the stand-in that could pass for RC1. An `ESC` nothing follows for 300 ms is an
+  Esc; a closed input settles it at once.
+- A queued prompt a UserPromptSubmit hook blocks no longer strands the prompts after it (the
+  program, its input ended, waited on them for ever).
+- A hook that times out is ended with what it started (its process group on Unix, its process
+  tree on Windows), and its output is read for no longer than 2 s past its time.
+- The fake CLI's first row names its run (eight characters of its session id), so the row's
+  ready check after each restart reads that run's screen and not the replaced run's; it records
+  a `resize` when its terminal's size changes.
+- The row records, after each restart and once at its end, the tab's size (rows its view shows,
+  columns it last reported to main) beside the holder's (the fake CLI's own latest record) and
+  the columns main applied: RC1's candidate (b), numbers only. The tab's columns are the view's
+  last report to main, which lags a change by about a second, so the reading at the end is the
+  settled one.
+- The decision during a turn records when it was filed and whether the turn was still running
+  then (`filedMs`, `filedInTurn`); the turn is 15 s; the row is not green if the turn had ended
+  first. "Typed at its prompt" now counts a line typed with other text beside it (told apart in
+  the reading). The paste's other not-seen line (the prompt read ready, no new picture) is read
+  as `no-new-picture`.
+- Wording: the row restarts eight times inside two minutes, "the count and the window of 6 Dec";
+  it no longer calls itself the sequence of that day.
+- The doc of the Stop-block cap says what the code does: three more turns, the fourth block ends
+  the turn (a test pins it).
+
 ### ADR-009 note for #320
 
 Not security-sensitive: no IPC, preload, MCP, PTY argv, credential or updater code is touched,
 and no `src/` file changes. The fake CLI is a test binary (built by the Helper and e2e jobs,
 never in the app's package or the helper manifest); its mode runs only the hooks a settings file
-it is given names, as the real CLI does, and makes no network call. The row's readings hold why
+it is given names, as the real CLI does, and makes no network call. The fix round adds, to that
+binary alone, a process-group `kill` (Unix; one `unsafe` call with its SAFETY comment, on a group
+the binary itself made) and a `taskkill /T` (Windows) for a hook that timed out. The row's readings hold why
 words, counts, the fake CLI's own records of test data, and the main process's session helper, canvas, marker, decision record and paste lines (which
 carry no screen row, A15). Only when a wait for the fake CLI's ready prompt fails do the readings
 keep its last rows, as the file's other waits do: the stand-in's own test screen.
