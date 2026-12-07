@@ -9,7 +9,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   addReading, weeklyReadingOf, resetBetween, parseHistory, historyAnswer, trimRecord, UsageHistoryStore, noteProfileReadings,
-  noteRegistryReading, _setUsageHistoryForTest, HISTORY_DAYS, WEEKLY_POINT_DAYS, type AccountHistoryRecord, type WeeklyReading,
+  noteRegistryReading, _setUsageHistoryForTest, HISTORY_ACCOUNTS_MAX, HISTORY_DAYS, WEEKLY_POINT_DAYS, type AccountHistoryRecord, type WeeklyReading,
 } from '../../../src/main/usage/usage-history'
 import { saveSnapshots } from '../../../src/main/usage/usage-snapshots'
 import { localDay } from '../../../src/shared/account-types'
@@ -49,6 +49,18 @@ describe('the daily rise', () => {
     expect(resetBetween(R(at(1, 10), 50, at(1, 12)), R(at(1, 11), 5, at(8, 12)))).toBe(true)
     // The same window read twice, its time a few seconds apart.
     expect(resetBetween(R(at(1, 10), 50, at(8, 12)), R(at(1, 11), 52, at(8, 12) + 30_000))).toBe(false)
+  })
+
+  it('a reset time that moves on with no fall in the figure is no reset: the rise is the plain difference', () => {
+    // The provider moved its schedule a day while the figure rose 60 to 62.
+    const before = R(at(1, 10), 60, at(8, 12))
+    const after = R(at(1, 11), 62, at(9, 12))
+    expect(resetBetween(before, after)).toBe(false)
+    // The same figure is no fall either.
+    expect(resetBetween(before, R(at(1, 11), 60, at(9, 12)))).toBe(false)
+    const rec = feed([before, after])
+    expect(rec.days).toEqual([{ day: day(1), rise: 2 }])
+    expect(rec.weekly.map((p) => !!p.reset)).toEqual([false, false])
   })
 
   it('a drop with no reset time to tell is not use either', () => {
@@ -142,6 +154,25 @@ describe('usage-history.json', () => {
     expect(again.answer()).toEqual([{ source: 'profile', id: 'profile-a', days: [{ day: day(1), rise: 6 }], weekly: [{ at: at(1, 10), percent: 20 }, { at: at(1, 11), percent: 26 }] }])
     // Figures only: no email, no token, no path in the file.
     expect(readFileSync(file, 'utf8')).not.toMatch(/@|token|[\\/]/i)
+  })
+
+  it('keeps at most HISTORY_ACCOUNTS_MAX accounts: the one read longest ago goes first', () => {
+    const now = at(1, 10)
+    const { file, store } = make(() => now)
+    const ref = (n: number) => ({ source: 'profile' as const, id: `p${n}` })
+    store.note(Array.from({ length: HISTORY_ACCOUNTS_MAX }, (_, n) => ({ ref: ref(n), reading: R(now - 60_000, 10, null) })))
+    expect(store.answer()).toHaveLength(HISTORY_ACCOUNTS_MAX)
+    // The first account is read again, so the second is the one read longest ago.
+    store.note([{ ref: ref(0), reading: R(now - 30_000, 12, null) }])
+    // One account more than the bound: the second goes, the first (read again) stays.
+    store.note([{ ref: ref(HISTORY_ACCOUNTS_MAX), reading: R(now - 60_000, 10, null) }])
+    for (const s of [store.answer(), new UsageHistoryStore(() => file, () => now).answer()]) {
+      const ids = s.map((a) => a.id)
+      expect(ids).toHaveLength(HISTORY_ACCOUNTS_MAX)
+      expect(ids).not.toContain('p1')
+      expect(ids).toContain('p0')
+      expect(ids).toContain(`p${HISTORY_ACCOUNTS_MAX}`)
+    }
   })
 
   it('a file that is there and cannot be read is never written over', () => {

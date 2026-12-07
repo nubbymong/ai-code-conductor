@@ -86,11 +86,14 @@ export function weeklyReadingOf(buckets: readonly UsageBucket[], readAt: number)
 }
 
 /** Whether the window reset between two readings: the earlier one's reset time
- *  had come by the later one, or the reset time moved on (RESET_MOVE_MS). */
+ *  had come by the later one, or the reset time moved on (RESET_MOVE_MS) while
+ *  the figure fell. A moved time with no fall is no evidence of a reset (the
+ *  provider moved its schedule, or its clock did), and counting it as one would
+ *  draw the whole new figure as use in a day. */
 export function resetBetween(prev: WeeklyReading, next: WeeklyReading): boolean {
   if (prev.resetsAt === null) return false
   if (prev.resetsAt <= next.at) return true
-  return next.resetsAt !== null && next.resetsAt - prev.resetsAt >= RESET_MOVE_MS
+  return next.resetsAt !== null && next.resetsAt - prev.resetsAt >= RESET_MOVE_MS && next.percent < prev.percent
 }
 
 /** The record with its old days and readings dropped, as of `now`. */
