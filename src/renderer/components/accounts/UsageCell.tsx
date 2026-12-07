@@ -59,7 +59,7 @@ export function shownBuckets(buckets: readonly UsageBucket[], now: number, expan
 }
 
 /** The windows kept from an older reading, each with its own age ("Weekly
- *  as of 3 h ago"): said once, on the open part's Usage read row. */
+ *  as of 3 h ago"): said once, on the details bar's Usage read row. */
 export function keptWindowAges(buckets: readonly UsageBucket[], now: number): string[] {
   return buckets
     .filter((b) => typeof b.readingAt === 'number' && !bucketPastReset(b, now))
@@ -212,8 +212,8 @@ function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now
   )
 }
 
-/** A quiet 11 px line in a 20 px box, on the open part (out from under the
- *  line's toggle, so it takes its own tooltip). */
+/** A quiet 11 px line in a 20 px box, in the details bar, with its own
+ *  tooltip while it is cut. */
 function Quiet({ text, testId }: { text: string; testId?: string }) {
   return <p className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-testid={testId} onMouseEnter={titleWhenCut(text)}>{text}</p>
 }
@@ -257,28 +257,28 @@ export interface UsageCellProps {
   onSignInAgain: (key: AccountKey, problem?: UsageSignInProblem | null) => void
 }
 
-/** A note on the open part's Usage read row, and how it is drawn: `lead`
+/** A note on the details bar's Usage read row, and how it is drawn: `lead`
  *  when it is the row's first words (no source line before it), in the row's
  *  own 12 px like any row's value; else as a quiet 11 px line under the
  *  source (#517 UX review: the sentence that matters most is not the
  *  faintest). */
 interface Note { id: string; draw: (lead: boolean) => React.ReactNode }
 
-/** What an account's usage says, worked out once for both parts: the line's
- *  body, its notes, and the open part's facts. */
+/** What an account's usage says, worked out once for the details bar's
+ *  Usage section and its rows: the body, its notes, and the rows' facts. */
 interface UsageParts {
   body: React.ReactNode
-  /** The quiet notes, most telling first: said on the open part's Usage
+  /** The quiet notes, most telling first: said on the details bar's Usage
    *  read row only (#517). */
   notes: Note[]
   /** The figures are an estimate, marked "~" (#517): exactly where the first
    *  note changes what the number means (in use and waiting for its
    *  session's first reading, or idle with its last reading an estimate). */
   approx: boolean
-  /** The windows the line draws from. */
+  /** The windows the Usage section draws from. */
   buckets: readonly UsageBucket[]
   credits: { value: string; muted: boolean; testId: string } | null
-  /** Where the figure is from, said on the open part only. */
+  /** Where the figure is from, said on the details bar's rows only. */
   source: string | null
   /** What the Sign-in cell's reason does not say (a duplicate's account). */
   signInNote: string | null
@@ -381,7 +381,7 @@ export function UsageCell(props: UsageCellProps) {
   )
 }
 
-/** The open part's rows that come from the usage: the credits; "Usage
+/** The details bar's rows that come from the usage: the credits; "Usage
  *  read", where the figure is from, with every note and the age of each
  *  window kept from an older reading; and what a duplicate's or a wrong
  *  sign-in's reason does not say. */

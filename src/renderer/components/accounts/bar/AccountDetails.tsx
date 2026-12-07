@@ -9,7 +9,7 @@
 // rare actions the ledger line's menu had. A change here shows on the line
 // at once (the page applies it before main answers: onEdited).
 //
-// Everything the open line held stays (the owner's rule: a redesign moves an
+// Everything the old ledger's open line held stays (the owner's rule: a redesign moves an
 // ability, it never drops one): the accounts linked with it, why it cannot run
 // code reviews, a change's answer (a refusal names the tabs holding the
 // account, each with Go to), Check sign-in's answer until the account's record
@@ -293,7 +293,8 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
   const active = item.active
   const setActive = (next: boolean) => run('account', next ? undefined : 'made inactive')(() => actions.setActive(key, next))
 
-  // The rare actions: what the ledger line's "..." had (LedgerRow.tsx:219-260).
+  // The rare actions, in the "..." of the bar's head: what the old ledger
+  // line's "..." had.
   const items: MenuItem[] = []
   if (profile) {
     if (!parked && state !== 'sign-in' && state !== 'off') {

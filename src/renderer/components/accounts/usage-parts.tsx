@@ -83,7 +83,7 @@ export function TextButton({ children, onClick, disabled, testId, title }: { chi
   )
 }
 
-/** One row of an open line's form: a quiet label and its value. */
+/** One row of the details bar's form: a quiet label and its value. */
 export interface FormRowSpec {
   key: string
   label: string
@@ -93,7 +93,7 @@ export interface FormRowSpec {
 
 export { FORM_LABEL_TRACK } from './layout'
 
-/** One row of the open part's form, on a 28 px pitch: an 11 px quiet label
+/** One row of the details bar's form, on a 28 px pitch: an 11 px quiet label
  *  in the 96 px track, then the value and its buttons (24 px controls with
  *  2 px above and below; a 20 px line of text centred in the same 28). A
  *  value that wraps grows the row; its label stays on the first line. */
@@ -142,7 +142,7 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
   )
 }
 
-/** The words before an open line's countdown: its row's label (Usage read)
+/** The words before the details bar's countdown: its row's label (Usage read)
  *  already says whose figures they are. */
 export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
 /** The words before the page's countdown, in its Usage heading, where no
@@ -155,8 +155,8 @@ export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries 
  *  quiet note: the limit is on the app's background check, and never stops a
  *  session starting. #517: the page says it once, in its Usage heading (the
  *  pause is the host's, the same for every account waiting on it; `as` span,
- *  RATE_LIMITED_PAGE_LEAD), and an open line on its own Usage read row; never
- *  on a closed line. `value`: the row's first words (no source line before
+ *  RATE_LIMITED_PAGE_LEAD), and the details bar on its own Usage read row;
+ *  never on an account's line. `value`: the row's first words (no source line before
  *  it), drawn in the row's own 12 px, not as a quiet 11 px note. `wrap`:
  *  the words wrap at the right end instead of being cut (planning #518: the
  *  heading's note shares the Usage column with the Resets heading, and at
@@ -201,8 +201,8 @@ export function inSessionLine(row: AccountUsage, now: number): string {
 
 /** #509: an idle account no background check will read (its sign-in lapsed,
  *  or was refused): its last reading's age, and that the bars are an
- *  estimate from it until a session opens on it. #517: said on the open line
- *  only; the closed line marks its figures "~" instead. */
+ *  estimate from it until a session opens on it. #517: said in the details
+ *  bar only; the account's line marks its figure "~" instead. */
 export function estimateLine(row: AccountUsage, now: number): string {
   const ago = relAgo(row.fetchedAt, now)
   return ago ? `Last reading ${ago} · estimate` : 'Estimate from its last reading'

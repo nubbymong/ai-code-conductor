@@ -1,5 +1,5 @@
-// An open line's sign-in layers on the Accounts page
-// (nubbymong/aicc_planning#499): one row of the open part's form per layer,
+// An account's sign-in layers in the Accounts page's details bar
+// (nubbymong/aicc_planning#499): one row of the bar's form per layer,
 // named in the label track, with its state and its actions on one line.
 //  - The provider's own sign-in on this computer (the CLI's): its flow and
 //    Change for a profile (with the SSO browser beside it, where there is a

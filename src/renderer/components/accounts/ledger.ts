@@ -83,7 +83,7 @@ const LEVEL_TONE: Readonly<Record<EndLevel, CellTone>> = { ok: 'plain', soon: 'w
 
 /** A sign-in's end said as a sentence, from the same grammar: "Signed in
  *  until 22 Dec", "Sign-in ends in 5 days", "Sign-in expired 28 Nov". The
- *  open line says it only where its Sign-in cell names a problem instead. */
+ *  details bar says it only where its Sign-in row names a problem instead. */
 export function signInDateLine(expiry: number, now: number): { text: string; tone: CellTone } {
   const d = endDate(expiry, now)
   const text = d.level === 'ok' ? `Signed in until ${shortDate(expiry, now)}` : `Sign-in ${d.text.charAt(0).toLowerCase()}${d.text.slice(1)}`
@@ -125,7 +125,7 @@ export interface LedgerItem {
   roles: string[]
   /** The other live accounts on its identity, as "Linked with" names them. */
   linked: LinkedAccount[]
-  /** Why it cannot run code reviews, as the open line says it; null when
+  /** Why it cannot run code reviews, as the details bar says it; null when
    *  nothing stops it. */
   reviews: string | null
   /** Its launches are confirmed each time (this computer's own sign-in, or
@@ -263,7 +263,7 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
       if (a.lifecycle === 'active' && a.isProviderDefault) roles.push('Default')
       if (showsReviewerBadge(a)) roles.push('Reviewer')
       // A sign-in confirmed at each launch cannot run reviews: the line says
-      // so in its roles, and the open line says why.
+      // so in its roles, and the details bar says why.
       const confirmWhy = a.external || a.unverified ? confirmEachLaunchWhy(a) : null
       if (confirmWhy) roles.push('Confirm each launch')
       out.push({
@@ -403,7 +403,7 @@ export function codexWebCell(view: CodexWebSessionView | undefined, now: number)
   return webEnd(view.expiresAt, now)
 }
 
-/** The claude.ai or chatgpt.com web session's state for the open line. */
+/** The claude.ai or chatgpt.com web session's state for the details bar. */
 export type WebState = 'none' | 'active' | 'expired' | 'unread' | 'unavailable'
 
 export function claudeWebState(web: AccountWebSession | null | undefined, unread: boolean, now: number): WebState {
@@ -420,7 +420,7 @@ export function codexWebState(view: CodexWebSessionView | undefined): WebState {
 
 // --- Other machines ---
 
-/** What an account's open line says of its sessions on other machines: the
+/** What an account's details bar says of its sessions on other machines: the
  *  provider signs in there, on that machine, the first time a tab opens
  *  there. One sentence, the same for every provider, named by the provider's
  *  own name. (Lending this computer's sign-in comes with #443.) */
