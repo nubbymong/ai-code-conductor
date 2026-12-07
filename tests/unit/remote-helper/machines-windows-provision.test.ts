@@ -157,9 +157,22 @@ function result(nonce: string, lines: Record<string, string>, end = 'ok'): strin
  * reading `dialog-cmd-sh-probe` measured it (run 47782142456, both Windows legs: windows-x64 job
  * 146503437300 log line 440, windows-arm64 job 146503437157 log line 414; exit 255, nothing on standard
  * output, `unexplained` true): cmd.exe runs the command line it was given and ends it with 255. The
- * 'return' is the word cmd.exe took from the probe's own text after a `||`.
+ * 'return' is the word cmd.exe took from the probe's own text after a `||`. That was the probe's
+ * line before lane L19 (`/bin/sh -c '<probe>' aicc <values>`); the pins of L18's fallback for an
+ * unexplained 255 give it explicitly (`shStderr`).
  */
 const CMD_SH_STDERR = "The system cannot find the path specified.\r\n'return' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
+
+/**
+ * Lane L19 (planning #546): what cmd.exe gives the sh probe as the app sends it now, `/bin/sh -s
+ * <values>` with the probe's text on standard input. It takes /bin/sh for a path, finds none, says
+ * so (the first line of CMD_SH_STDERR, which it said for the same /bin/sh before) and runs nothing
+ * more; nothing reads the text. Its exit is cmd.exe's for a path it cannot find, which the live row
+ * reads (`dialog-cmd-sh-probe`, tests/live/remote-windows-host.live.ts 4b); any exit but 255 is read
+ * the same way here, so the pins run it as 1 and as 3.
+ */
+const CMD_SH_STDIN_STDERR = 'The system cannot find the path specified.\r\n'
+const CMD_PATH_NOT_FOUND = 1
 
 /** What the Windows probe reads of a machine (its lines before hex). */
 interface WinMachine {
@@ -174,8 +187,12 @@ interface WinMachine {
   job: 'outside' | 'inside' | ''
   /** Its local application data folder; absent: the profile's AppData\Local. */
   local?: string
-  /** Lane L18: under cmd.exe, what ssh's standard error holds for the sh probe (CMD_SH_STDERR when absent; '' is a user's LogLevel QUIET). */
+  /** Lane L18: under cmd.exe, an sh probe whose ssh ends with 255 and these words on standard error
+   *  (CMD_SH_STDERR, as cmd.exe ended the probe's line before lane L19; '' is a user's LogLevel QUIET).
+   *  Absent: cmd.exe's end of the probe as lane L19 sends it (CMD_SH_STDIN_STDERR, `shExit`). */
   shStderr?: string
+  /** Lane L19: that end's exit (CMD_PATH_NOT_FOUND when absent). */
+  shExit?: number
 }
 const WIN: WinMachine = {
   arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
@@ -193,11 +210,14 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     // after it connected and signed in, printing none of the lines sshFailure names: run
     // 47769726818 (both Windows legs) read that end as "ssh could not connect to it" (sshFailure's
     // words for a 255 and nothing else), and the sshd log there starts the session and closes it
-    // 34 ms later. Its standard error is `shStderr` (CMD_SH_STDERR, as measured live, by default). Before, this fake answered
+    // 34 ms later. Its standard error is `shStderr` (CMD_SH_STDERR, as measured live). Before, this fake answered
     // it with exit 1, which neither Windows leg gave under cmd.exe. Under PowerShell (the 4b row
     // that passed there): exit 1, with its own words for a program it did not find.
+    // Lane L19: that 255 was cmd.exe's end of the probe's line before (its text on it); the probe
+    // comes as `/bin/sh -s <values>` now, its text on standard input (Call.textOnStdin), and cmd.exe
+    // ends it at /bin/sh's path (CMD_SH_STDIN_STDERR), unless a pin gives the 255 (`shStderr`).
     if (!c.windows) {
-      if (w.shell === '') return { stderr: w.shStderr ?? CMD_SH_STDERR, code: 255 }
+      if (w.shell === '') return w.shStderr !== undefined ? { stderr: w.shStderr, code: 255 } : { stderr: CMD_SH_STDIN_STDERR, code: w.shExit ?? CMD_PATH_NOT_FOUND }
       if (/pwsh|powershell/i.test(w.shell)) return { stderr: "/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n", code: 1 }
       return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
     }
@@ -475,7 +495,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
   // sshFailure names (windowsHost). Before, Add stopped there: "render.lan could not be reached: ssh
   // could not connect to it." and the question was never asked again (run 47769726818).
   it('a Linux question and a Windows machine whose ssh shell is cmd.exe (the sh probe\'s ssh ends with 255): asked again in the same way, nothing said before it, and that answer adds it', async () => {
-    // The measured standard error (the fake's default), and none at all (a user's ssh set to LogLevel QUIET).
+    // The measured standard error (as cmd.exe ended the probe's line before lane L19), and none at all (a user's ssh set to LogLevel QUIET).
     for (const shStderr of [CMD_SH_STDERR, '']) {
       const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr }))
       const m = machines(ssh)
@@ -487,6 +507,31 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(m.list()).toEqual([])
       const second = await m.add(done.again!.token)
       expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+      expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
+    }
+  })
+
+  // 2.1.3-beta.31 (lane L19, planning #546): the sh probe goes as `/bin/sh -s <values>`, its text on
+  // standard input, so cmd.exe ends it at /bin/sh's path and runs none of its text (no 255, and none
+  // of the probe's words not recognized). The Windows probe follows as after any first probe that got
+  // no answer: not a first connection again, and the question is asked again in the same way.
+  it('lane L19: a Linux question and a Windows machine whose ssh shell is cmd.exe: the sh probe\'s text comes on standard input, cmd.exe ends it at /bin/sh with no 255, and the question is asked again; that answer adds it', async () => {
+    for (const shExit of [CMD_PATH_NOT_FOUND, 3]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shExit }))
+      const signIn = recordingSignIn()
+      ssh.signIn = signIn
+      const m = machines(ssh)
+      const { done } = await addFrom(m)
+      expect(ssh.scripts(), String(shExit)).toEqual(['probe', 'w:probe'])
+      expect(ssh.calls[0], String(shExit)).toMatchObject({ script: 'probe', windows: false, textOnStdin: true })
+      expect(ssh.calls[0].stdin.length).toBe(0)
+      expect(done.ok).toBe(false)
+      expect(done.message).toBe(askAgainText('render-box', 'Windows'))
+      expect(done.again?.system).toBe('windows')
+      expect(signIn.leases, String(shExit)).toEqual([{ firstConnection: true }, {}])
+      expect(m.list()).toEqual([])
+      expect((await m.add(done.again!.token)).ok, String(shExit)).toBe(true)
       expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
       expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
@@ -515,7 +560,7 @@ const UNNAMED_LOST = 'kex_exchange_identification: read: Connection reset by pee
 describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and each failure in its own words', () => {
   it('the Windows probe after the sh probe\'s 255 signs in exactly as the sh probe did (the same options, one press), for a key config and a config that keeps a password', async () => {
     for (const hasPassword of [false, true]) {
-      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr: CMD_SH_STDERR }))
       const signIn = recordingSignIn()
       ssh.signIn = signIn
       const m = machines(ssh)
