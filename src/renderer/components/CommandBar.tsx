@@ -1160,7 +1160,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           sub={menu.tool === 'partner' ? (caps.panesOnDifferentMachines ? 'the partner shell · on this PC' : 'the partner shell')
             : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
             : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
-            : menu.tool === 'snap' ? `a screenshot, sent to ${caps.agentName || 'the agent'}`
+            : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
             : menu.tool === 'notes' ? 'encrypted notes · Global and this config'
             : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
             : 'the browser pane'}

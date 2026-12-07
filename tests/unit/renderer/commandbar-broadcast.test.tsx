@@ -164,7 +164,9 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send "Review all" to')
     expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
     expect(byTest('broadcast-chooser-choose')!.textContent).toBe('Choose sessions')
-    expect(byTest('broadcast-chooser-body')!.textContent).toContain('each open Claude Code and Codex session')
+    // 2.1.3-beta.31 (aicc_planning#539): the sentence names no harness.
+    expect(byTest('broadcast-chooser-body')!.textContent).toContain('each open agent session, SSH and background tabs included')
+    expect(byTest('broadcast-chooser-body')!.textContent).not.toMatch(/claude|codex/i)
     expect(submitPrompt).not.toHaveBeenCalled()
     expect(ptyWrite).not.toHaveBeenCalled()
   })

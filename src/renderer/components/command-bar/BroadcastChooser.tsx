@@ -86,7 +86,6 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
     if (choosing) listRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus()
   }, [choosing])
 
-  const agents = Array.from(new Set(choices.map((c) => c.agent).filter(Boolean)))
   const none = choices.length === 0
   const body = none
     ? <>No open agent session to send to.</>
@@ -119,7 +118,7 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
           ))}
         </div>
       )
-      : <>All sends it once to each open {agents.join(' and ')} session, SSH and background tabs included. Terminal-only tabs and Ask Conductor never get it.</>
+      : <>All sends it once to each open agent session, SSH and background tabs included. Terminal-only tabs and Ask Conductor never get it.</>
 
   return (
     <ConfirmCard

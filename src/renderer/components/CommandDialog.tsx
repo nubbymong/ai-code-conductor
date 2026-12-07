@@ -4,7 +4,7 @@ import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } f
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretRef, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
-import { sessionCapabilities, describeTarget, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
+import { sessionCapabilities, describeTarget, describeAgent, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { describeReviewReason, planSecretMove } from '../lib/command-upgrade'
 import { CommandChip } from './command-bar/chips'
@@ -83,7 +83,7 @@ export interface WhereOption {
   id: ShellWhere | 'browser'
   /** The machine, in words: "On this PC" / "On build-box" / "From this PC". */
   place: string
-  /** What runs there: "partner shell", "Claude terminal", "the browser pane"… */
+  /** What runs there: "partner shell", "the agent", "the browser pane"… */
   detail: string
   enabled: boolean
   /** Why it cannot be chosen, when it cannot. */
@@ -95,15 +95,17 @@ export interface WhereOption {
  * one answer exists the other chip is still drawn, disabled, with the reason:
  * on an agent session the main pane reads prompts, not shell lines. The
  * partner shell runs where the session runs (#86): on an SSH session it is a
- * shell on the host, and its chip names the host.
+ * shell on the host, and its chip names the host. 2.1.3-beta.31
+ * (aicc_planning#539): the main pane of an agent session is "the agent",
+ * whichever harness runs there.
  */
 export function whereOptions(kind: CommandKind, caps: SessionCapabilities): WhereOption[] {
   const mainPlace = caps.mainRunsOn === 'remote' ? `On ${caps.remoteHost ?? 'the host'}` : 'On this PC'
   if (kind === 'page') return [{ id: 'browser', place: 'From this PC', detail: 'the browser pane', enabled: true }]
-  if (kind === 'prompt') return [{ id: 'main', place: mainPlace, detail: `${caps.agentName || 'the agent'} terminal`, enabled: true }]
+  if (kind === 'prompt') return [{ id: 'main', place: mainPlace, detail: 'the agent', enabled: true }]
   const main: WhereOption = caps.mainPaneIsShell
     ? { id: 'main', place: mainPlace, detail: 'this shell', enabled: true }
-    : { id: 'main', place: mainPlace, detail: `${caps.agentName} terminal — not a shell`, enabled: false, reason: `The main pane is ${caps.agentName}; it reads prompts, not shell lines.` }
+    : { id: 'main', place: mainPlace, detail: 'the agent, not a shell', enabled: false, reason: 'The main pane is an agent; it reads prompts, not shell lines.' }
   const partnerPlace = caps.partnerRunsOn === 'remote' ? `On ${caps.remoteHost ?? 'the host'}` : 'On this PC'
   const partner: WhereOption = { id: 'partner', place: partnerPlace, detail: 'partner shell', enabled: true }
   return [main, partner]
@@ -146,7 +148,6 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   useOccludesNativePanes()
   const isEdit = !!initial
   const caps = capabilities ?? sessionCapabilities({ provider: 'claude', sessionType: 'local', shellOnly: mainPaneIsShell, configId } as never)
-  const agentName = caps.agentName || 'Claude'
 
   // A NEW command starts with no kind chosen and the dialog reveals itself once
   // it is answered; EDIT opens fully revealed with the stored (or inferred) kind.
@@ -330,7 +331,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // into it -- the label, helper and placeholder have to say which.
   const textField = kind === 'shell'
     ? { label: 'Command to run', helper: 'Typed into the terminal exactly as written, then Enter.', placeholder: 'e.g. npm test', mono: true }
-    : { label: 'Prompt to send', helper: `Submitted to ${agentName} as if you had typed it and pressed Enter.`, placeholder: 'Fix all lint errors and run the linter again', mono: false }
+    : { label: 'Prompt to send', helper: 'Submitted to the agent as if you had typed it and pressed Enter.', placeholder: 'Fix all lint errors and run the linter again', mono: false }
 
   // The preview shows the REFERENCE the shell will see, never a value. On
   // create the id does not exist yet, so the name is shown with a placeholder.
@@ -446,7 +447,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     )
   }
 
-  const promptSub = caps.mainRunsOn === 'remote' ? `to ${agentName} on ${caps.remoteHost ?? 'the host'}` : `to ${agentName}`
+  const promptSub = `to ${describeAgent(caps)}`
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="command-dialog">
@@ -666,8 +667,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                   hint={kind === 'page'
                     ? 'The page is fetched from this computer and shown in this session\'s browser pane.'
                     : caps.panesOnDifferentMachines
-                      ? <>This is an SSH session: {caps.mainPaneIsShell ? 'the main shell' : agentName} runs on {caps.remoteHost ?? 'the host'}, the partner shell runs on this computer. A remote shell line belongs in the SSH config's "After connecting, run".</>
-                      : 'This is also the cluster the button sits in on the bar, so the bar always says where it runs.'}
+                      ? <>This is an SSH session: {caps.mainPaneIsShell ? 'the main shell' : 'the agent'} runs on {caps.remoteHost ?? 'the host'}, the partner shell runs on this computer. A remote shell line belongs in the SSH config's "After connecting, run".</>
+                      : kind === 'shell' ? 'On the bar it sits after the shell mark.' : undefined}
                 >
                   <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Where it runs" data-testid="command-runs-in">
                     {options.map((o) => {

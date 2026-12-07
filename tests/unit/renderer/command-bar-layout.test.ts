@@ -1,9 +1,14 @@
 /**
  * The plan of the one-row bar, without React: which band, which cluster, which
  * section group, and whether a button can run here (ADR-018 D1, D3-D5, D9).
+ * 2.1.3-beta.31 (aicc_planning#538 changes 5 to 7): the clusters go agent,
+ * page, main shell, partner, the same for every harness; only a shell cluster
+ * has a title (its mark); a prompt's title names "the agent", never a
+ * harness. Red on b522f332f (the partner before the page, an agent mark
+ * titled by the harness, "runs in the Claude terminal").
  */
 import { describe, it, expect } from 'vitest'
-import { planBar, planBand, inapplicability, clusterOf, chipTitle, clusterTitle, pinnedFirst } from '../../../src/renderer/components/command-bar/layout'
+import { planBar, planBand, inapplicability, clusterOf, chipTitle, clusterTitle, pinnedFirst, isShellCluster, CLUSTER_ORDER } from '../../../src/renderer/components/command-bar/layout'
 import { sessionCapabilities } from '../../../src/renderer/lib/session-capabilities'
 import type { CustomCommand, CommandSection } from '../../../src/renderer/stores/commandStore'
 
@@ -42,6 +47,22 @@ describe('a legacy record that carries a secret is a shell line (ADR-009 pass on
   })
 })
 
+describe('cluster order: agent, page, main shell, partner (#538 change 6)', () => {
+  it('is the order on the bar, whichever harness the session runs', () => {
+    expect(CLUSTER_ORDER).toEqual(['agent', 'page', 'main-shell', 'partner'])
+    const all = [
+      cmd({ id: 'sh', target: 'partner', order: 0 }),
+      cmd({ id: 'pg', kind: 'page', pageUrl: 'http://x', order: 1 }),
+      cmd({ id: 'pr', order: 2 }),
+    ]
+    const kinds = (caps: typeof local) => planBand('global', all, [], caps).clusters.map((c) => c.kind)
+    expect(kinds(local)).toEqual(['agent', 'page', 'partner'])
+    expect(kinds(codex)).toEqual(kinds(local))
+    expect(planBand('global', all, [], codex).clusters.map((c) => c.groups.flatMap((g) => g.chips.map((x) => x.id))))
+      .toEqual(planBand('global', all, [], local).clusters.map((c) => c.groups.flatMap((g) => g.chips.map((x) => x.id))))
+  })
+})
+
 describe('clusters inside a band follow the target, named for THIS session', () => {
   it('local Claude: prompt → agent, partner → partner, page → page', () => {
     expect(clusterOf(cmd({ id: 'p' }), local)).toBe('agent')
@@ -55,9 +76,11 @@ describe('clusters inside a band follow the target, named for THIS session', () 
     // legacy Global claude-target: a prompt (inert here; it goes to overflow with a reason)
     expect(clusterOf(cmd({ id: 'g', target: 'claude' }), term)).toBe('agent')
   })
-  it('cluster titles name the agent and the machine', () => {
-    expect(clusterTitle('agent', codex)).toBe('These run in Codex')
-    expect(clusterTitle('agent', ssh)).toBe('These run in Claude on box')
+  it('only a shell cluster has a mark and a title; the agent and page clusters have none (#538 change 5)', () => {
+    expect(isShellCluster('agent')).toBe(false)
+    expect(isShellCluster('page')).toBe(false)
+    expect(isShellCluster('main-shell')).toBe(true)
+    expect(isShellCluster('partner')).toBe(true)
     // #86: an SSH session's partner shell runs on the host, and its mark says so.
     expect(clusterTitle('partner', ssh)).toBe('These run in the partner shell on box')
     expect(clusterTitle('partner', local)).toBe('These run in the partner shell')
@@ -102,15 +125,19 @@ describe('chip title = menu header, one string', () => {
     const t = chipTitle(cmd({ id: 'Deploy', label: 'Deploy', target: 'partner', defaultArgs: ['-Env prod'] }), ssh, 'Deploy')
     expect(t).toBe('Deploy — Shell line · runs in the partner shell on box · Global — every config · section Deploy · args: -Env prod (Ctrl+click to change for one run)')
   })
-  it('a Codex prompt names Codex; a page names its url', () => {
-    expect(chipTitle(cmd({ id: 'Fix', label: 'Fix' }), codex)).toContain('runs in the Codex terminal')
+  it('a prompt says it is sent to the agent, the same words for every harness, and the host on SSH; a page names its url (#539)', () => {
+    const fix = cmd({ id: 'Fix', label: 'Fix' })
+    expect(chipTitle(fix, local)).toContain('sent to the agent')
+    expect(chipTitle(fix, codex)).toBe(chipTitle(fix, local))
+    expect(chipTitle(fix, ssh)).toContain('sent to the agent on box')
+    for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
     expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toContain('Opens https://d/ in the browser pane')
   })
   it('a broadcast button says it sends to every open session, or the ones you pick (#413); the same record without the option does not (#399)', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
     expect(on).toContain('sends to every open session, or the ones you pick')
-    expect(on).toContain('runs in the Claude terminal')
+    expect(on).toContain('sent to the agent')
     expect(chipTitle(cmd({ ...base }), local)).not.toContain('every open session')
     // The option on a record that is not a simple prompt does nothing, so the title says nothing.
     expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('every open session')

@@ -106,7 +106,10 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
   }
 }
 
-/** Plain words for where a target runs, for tooltips, menus and the dialog. */
+/** Plain words for where a target runs, for tooltips, menus and the dialog.
+ *  2.1.3-beta.31 (aicc_planning#539): the main pane of an agent session is
+ *  "the agent's terminal", whichever harness runs there: a command is the
+ *  same command in each, so no command's words single one out. */
 export function describeTarget(caps: SessionCapabilities, target: CommandTarget): string {
   // #86: the partner runs where the session runs; over SSH, on its host.
   if (target === 'partner') {
@@ -114,5 +117,11 @@ export function describeTarget(caps: SessionCapabilities, target: CommandTarget)
     return caps.panesOnDifferentMachines ? 'the partner shell (this PC)' : 'the partner shell'
   }
   if (caps.mainPaneIsShell) return caps.mainRunsOn === 'remote' ? `this shell on ${caps.remoteHost ?? 'the host'}` : 'this shell'
-  return caps.mainRunsOn === 'remote' ? `${caps.agentName} on ${caps.remoteHost ?? 'the host'}` : `the ${caps.agentName} terminal`
+  return caps.mainRunsOn === 'remote' ? `the agent's terminal on ${caps.remoteHost ?? 'the host'}` : "the agent's terminal"
+}
+
+/** The agent in the main pane, in words that name no harness: "the agent",
+ *  or "the agent on <host>" over SSH (aicc_planning#539). */
+export function describeAgent(caps: SessionCapabilities): string {
+  return caps.mainRunsOn === 'remote' ? `the agent on ${caps.remoteHost ?? 'the host'}` : 'the agent'
 }

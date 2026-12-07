@@ -5,7 +5,7 @@
  * it runs: since #86 (2.1.1) on the host, as the session is.
  */
 import { describe, it, expect } from 'vitest'
-import { sessionCapabilities, describeTarget } from '../../../src/renderer/lib/session-capabilities'
+import { sessionCapabilities, describeTarget, describeAgent } from '../../../src/renderer/lib/session-capabilities'
 
 const local = (over: Record<string, unknown> = {}) => ({ provider: 'claude', sessionType: 'local', configId: 'cfg', ...over }) as never
 const ssh = (over: Record<string, unknown> = {}) => ({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: 'build-box', port: 22, username: 'u', remotePath: '/' }, ...over }) as never
@@ -31,7 +31,9 @@ describe('sessionCapabilities', () => {
     expect(c.agentName).toBe('Codex')
     expect(c.logsEmptyReason).toBeNull()
     expect(c.canIndexLogs).toBe(true)
-    expect(describeTarget(c, 'claude')).toBe('the Codex terminal')
+    // 2.1.3-beta.31 (aicc_planning#539): where a command goes names no harness.
+    expect(describeTarget(c, 'claude')).toBe("the agent's terminal")
+    expect(describeAgent(c)).toBe('the agent')
   })
 
   it('terminal-only: no agent, the main pane accepts a shell line, no snap, no transcript', () => {
@@ -57,7 +59,8 @@ describe('sessionCapabilities', () => {
     expect(c.logsEmptyReason).toBe('ssh')
     expect(c.runsOn('claude')).toBe('remote')
     expect(c.runsOn('partner')).toBe('remote')
-    expect(describeTarget(c, 'claude')).toBe('Claude on build-box')
+    expect(describeTarget(c, 'claude')).toBe("the agent's terminal on build-box")
+    expect(describeAgent(c)).toBe('the agent on build-box')
     expect(describeTarget(c, 'partner')).toBe('the partner shell on build-box')
   })
 

@@ -3,7 +3,7 @@ import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
-import { chipTitle, clusterTitle, effectiveKind, type ClusterKind } from './layout'
+import { chipTitle, clusterTitle, effectiveKind, isShellCluster, type ClusterKind } from './layout'
 import { isBroadcastButton, BROADCAST_PILL_LABEL } from '../../lib/commandBroadcast'
 
 /** The neutral chip every Core tool and user button shares (D1, D4). */
@@ -56,10 +56,10 @@ export function ReservedLabel({ current }: { current: React.ReactNode }) {
   )
 }
 
-// Stroked marks, the same family as the Core tool glyphs.
+// Stroked marks, the same family as the Core tool glyphs. No harness has a
+// mark of its own here (aicc_planning#539, 2.1.3-beta.31): a prompt is the
+// same prompt in every agent, so the bar singles none out.
 const Paths = {
-  claude: 'M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01',
-  codex: 'M12 3l8 4.6v8.8L12 21l-8-4.6V7.6zM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z',
   shell: 'M4 17l6-6-6-6M12 19h8',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
   lock: 'M4 11h16v10H4zM8 11V7a4 4 0 0 1 8 0v4',
@@ -114,11 +114,13 @@ export function BroadcastPill({ className }: { className?: string }) {
   )
 }
 
-/** The muted mark that opens a target cluster inside a band (D4). */
+/** The muted mark that opens a shell cluster inside a band (D4). Since
+ *  2.1.3-beta.31 (aicc_planning#538 change 5, #539) only a shell cluster has
+ *  one: the agent's prompts and the pages open with nothing, so this draws
+ *  nothing for them, on the bar and in the "N more" list alike. */
 export function TargetMark({ kind, caps }: { kind: ClusterKind; caps: SessionCapabilities }) {
-  const d = kind === 'agent' ? (caps.agent === 'codex' ? Paths.codex : Paths.claude)
-    : kind === 'page' ? Paths.globe
-    : Paths.shell
+  if (!isShellCluster(kind)) return null
+  const d = Paths.shell
   // harmonise-remote Phase 3 (owner, 2026-08-30): keep ONLY the "this PC" mark
   // on the partner cluster — it earns its place, since the partner shell really
   // does run locally while the main pane is remote. The "remote" badge on the

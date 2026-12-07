@@ -103,7 +103,7 @@ describe('the dialog asks what the button does FIRST', () => {
     expect(container.textContent).toContain('exactly as written')
     act(() => { byTest('command-kind-prompt')!.click() })
     expect(container.textContent).toContain('Prompt to send')
-    expect(container.textContent).toContain('Submitted to Claude')
+    expect(container.textContent).toContain('Submitted to the agent')
   })
 
   it('EDIT opens fully revealed with the kind read off the stored target', () => {
@@ -197,7 +197,7 @@ describe('the preview shows the button and the exact text it will type', () => {
     act(() => { byTest('command-kind-shell')!.click() })
     expect(byTest('command-preview')!.textContent).toContain('types into the partner shell')
     act(() => { byTest('command-kind-prompt')!.click() })
-    expect(byTest('command-preview')!.textContent).toContain('sends to the Claude terminal')
+    expect(byTest('command-preview')!.textContent).toContain('sends to the agent')
   })
 
   it('shows the page it will watch once the watch is on', () => {

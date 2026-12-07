@@ -367,7 +367,8 @@ describe('Commands card -- a plain searchable list', () => {
     // g1: a Global prompt to the agent.
     const g1 = rowFor('g1')!.textContent ?? ''
     expect(g1).toContain('Prompt')
-    expect(g1).toContain('runs in the Claude terminal')
+    // 2.1.3-beta.31 (aicc_planning#539): no harness named.
+    expect(g1).toContain("runs in the agent's terminal")
     expect(g1).toContain('shows in Global')
     expect(g1).not.toContain('section')
     // c1: a Session shell line to the partner shell, in a section.

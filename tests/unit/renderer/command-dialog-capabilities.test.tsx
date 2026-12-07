@@ -15,6 +15,11 @@
  * Same mock pattern as command-dialog-type-first: the store is replaced by a
  * hand-rolled object whose functions can be asserted; ids are fixed; the Ask
  * Conductor launcher (loaded by dynamic import) is a spy.
+ *
+ * 2.1.3-beta.31 (aicc_planning#539): the dialog's words name no harness: the
+ * main pane of an agent session is "the agent", whichever runs there, and an
+ * SSH session's still names its host. Red on b522f332f ("to Codex",
+ * "Submitted to Codex", "to Claude on build-box", "Claude terminal").
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -108,24 +113,24 @@ const optionValues = () => Array.from(byTest<HTMLSelectElement>('command-section
 const optionTexts = () => Array.from(byTest<HTMLSelectElement>('command-section')!.options).map((o) => o.textContent)
 const argChip = (arg: string) => q(`button[aria-label="Remove argument ${arg}"]`)
 
-describe('a. the agent is named, never assumed (Codex)', () => {
-  it('says Codex on the tile, the helper and the preview, and "Claude" appears nowhere', () => {
+describe('a. the agent is "the agent", never a harness (#539)', () => {
+  it('says "the agent" on the tile, the helper and the preview, the same for Codex as for Claude Code, and names neither', () => {
     render({ capabilities: codex, configId: 'cfg' })
     const tile = byTest('command-kind-prompt')!
     expect(tile.textContent).toContain('Send a prompt')
-    expect(tile.textContent).toContain('to Codex')
-    expect(container.textContent).not.toContain('Claude')
+    expect(tile.textContent).toContain('to the agent')
+    expect(container.textContent).not.toMatch(/claude|codex/i)
     pick('prompt')
-    expect(container.textContent).toContain('Submitted to Codex')
-    expect(byTest('command-preview')!.textContent).toContain('sends to the Codex terminal')
-    expect(container.textContent).not.toContain('Claude')
+    expect(container.textContent).toContain('Submitted to the agent')
+    expect(byTest('command-preview')!.textContent).toContain('sends to the agent')
+    expect(container.textContent).not.toMatch(/claude|codex/i)
   })
 })
 
 describe('b. an SSH Claude session says which machine', () => {
   it('the prompt tile names the host', () => {
     render({ capabilities: sshClaude, configId: 'cfg' })
-    expect(byTest('command-kind-prompt')!.textContent).toContain('to Claude on build-box')
+    expect(byTest('command-kind-prompt')!.textContent).toContain('to the agent on build-box')
   })
 
   // #86: the partner shell of an SSH session runs on the host, so a shell
@@ -138,7 +143,7 @@ describe('b. an SSH Claude session says which machine', () => {
     const partner = byTest<HTMLButtonElement>('command-where-partner')!
     expect(main.disabled).toBe(true)
     expect(main.textContent).toContain('On build-box')
-    expect(main.textContent).toContain('Claude terminal')
+    expect(main.textContent).toContain('the agent, not a shell')
     expect(main.getAttribute('title')).toContain('reads prompts, not shell lines')
     expect(partner.disabled).toBe(false)
     expect(partner.getAttribute('aria-checked')).toBe('true')

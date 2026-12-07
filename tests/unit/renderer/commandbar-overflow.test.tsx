@@ -584,14 +584,14 @@ describe('running a row from the popover (D5, D8)', () => {
     expect(ptyWrite).not.toHaveBeenCalled()
   })
 
-  it('each row carries the mark of where it runs, the same mark its chip would sit behind', () => {
+  it('each row carries the mark of where it runs, the same mark its chip would sit behind: a shell line its shell\'s, a prompt none (#538 change 5)', () => {
     installLayout()
     COMMANDS = [...globals(5), { id: 'g6', label: 'Global 6', prompt: 'ls', scope: 'global', order: 6, target: 'partner' }]
     render()
     const dlg = openOverflow('global')
     const items = allByTestId('command-overflow-item', dlg)
     expect(items.map((i) => i.dataset.commandId)).toEqual(['g5', 'g6'])
-    expect(byTestId('command-cluster-agent', items[0])).not.toBeNull()
+    expect(byTestId('command-cluster-agent', items[0])).toBeNull()
     expect(byTestId('command-cluster-partner', items[0])).toBeNull()
     expect(byTestId('command-cluster-partner', items[1])).not.toBeNull()
     expect(byTestId('command-cluster-agent', items[1])).toBeNull()

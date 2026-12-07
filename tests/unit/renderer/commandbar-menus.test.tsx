@@ -196,7 +196,8 @@ describe('right-click a chip: the button menu', () => {
     expect(open[0].dataset.testid).toBe('command-menu')
     // The bar's own right-click handler sits underneath: it must NOT also fire.
     expect(byTestId('bar-menu')).toBeNull()
-    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · runs in the Claude terminal · Global — every config' })
+    // 2.1.3-beta.31 (aicc_planning#539): a prompt is "sent to the agent", no harness named.
+    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · sent to the agent · Global — every config' })
     for (const id of ['menu-run', 'menu-run-args', 'menu-edit', 'menu-duplicate', 'menu-icon-colour', 'menu-pin', 'menu-show-in', 'menu-move-section', 'menu-move', 'menu-delete']) {
       expect(byTestId(id), id).not.toBeNull()
     }
