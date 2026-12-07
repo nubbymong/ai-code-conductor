@@ -159,7 +159,8 @@ function withEdit(item: LedgerItem, edit: LineEdit | undefined): LedgerItem {
   if (!edit) return item
   const throwaway = edit.throwaway ?? item.throwaway
   const until = edit.throwaway === undefined ? item.throwawayUntil : (edit.throwawayUntil ?? undefined)
-  const next: LedgerItem = { ...item, name: edit.name ?? item.name, colourKey: edit.colourKey ?? item.colourKey, throwaway }
+  // A name given in the bar is the user's own, no longer the default.
+  const next: LedgerItem = { ...item, name: edit.name ?? item.name, nameIsDefault: edit.name === undefined && item.nameIsDefault, colourKey: edit.colourKey ?? item.colourKey, throwaway }
   if (throwaway && until) next.throwawayUntil = until
   else delete next.throwawayUntil
   next.subject = { ...item.subject, throwaway, ...(throwaway && until ? { throwawayUntil: until } : { throwawayUntil: undefined }) }

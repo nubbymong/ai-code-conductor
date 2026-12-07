@@ -155,6 +155,10 @@ export interface LedgerItem {
   throwaway: boolean
   /** With `throwaway`: its day, YYYY-MM-DD, when one was entered. */
   throwawayUntil?: string
+  /** Its name is the default the app gave it when it was added (the
+   *  provider's name and the next number), not one the user chose: the
+   *  details bar asks for a better one. */
+  nameIsDefault: boolean
   /** Its kept usage history: the spark and the bar's weekly curve. */
   history?: AccountUsageHistory
   /** What a saved view's rules ask of it. */
@@ -294,7 +298,7 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
 
 /** The pieces a line has as the list sees it before the merge: the rest is
  *  added by withDashboard. */
-type BaseItem = Omit<LedgerItem, 'sessions' | 'readingInUse' | 'active' | 'throwaway' | 'throwawayUntil' | 'history' | 'subject'>
+type BaseItem = Omit<LedgerItem, 'sessions' | 'readingInUse' | 'active' | 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'history' | 'subject'>
 
 /** This window's tabs on an account, as sessions, for a page given no merged
  *  count (the Machines page's account rows). */
@@ -303,8 +307,8 @@ function tabSessions(it: BaseItem): AccountRunningSession[] {
 }
 
 /** A line's dashboard facts (#534): its merged sessions (In use when it has
- *  one), its active state, its throwaway mark, its history, and what a view
- *  asks of it. */
+ *  one), its active state, its throwaway mark, whether its name is the
+ *  default one, its history, and what a view asks of it. */
 function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
   const sessions = d.sessions ? (d.sessions.get(it.key) ?? []) : tabSessions(it)
   const marks: AccountDashboardFields | undefined = it.source === 'profile' ? it.profile : (it.registry as (AccountView & AccountDashboardFields) | undefined)
@@ -326,6 +330,7 @@ function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
     active,
     throwaway,
     ...(throwawayUntil ? { throwawayUntil } : {}),
+    nameIsDefault: marks?.nameIsDefault === true,
     history: d.history?.[historyKeyOf(it.source, it.account.id)],
     subject: {
       providerId: it.providerId,

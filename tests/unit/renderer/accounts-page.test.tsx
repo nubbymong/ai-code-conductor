@@ -312,6 +312,25 @@ describe('a change in the bar shows on the line at once', () => {
     expect(line(RESEARCH)?.dataset.colour).toBe('pink')
   })
 
+  it('a default name asks, quietly, for a better one; the field is ready to replace it; a rename takes the ask away', async () => {
+    const s = seed()
+    const list = s.profiles.list!.map((p) => (p.id === pid('res3arch') ? { ...p, name: 'Claude Code 3', nameIsDefault: true } : p))
+    const actions = fakeActions({ rename: vi.fn(() => new Promise<string | null>(() => {})) })
+    await draw({ ...s, profiles: { ...s.profiles, list } }, actions)
+    await click(line(profileKey('w0rk')))
+    expect(one('accounts-bar-name-default')).toBeNull()
+    await click(line(RESEARCH))
+    expect(one('accounts-bar-name-default')?.textContent).toBe('A default name: give it one you will know it by.')
+    const name = one('accounts-bar-name') as HTMLInputElement
+    await act(async () => { name.focus(); name.dispatchEvent(new FocusEvent('focusin', { bubbles: true })) })
+    expect([name.selectionStart, name.selectionEnd]).toEqual([0, name.value.length])
+    expect(name.value.length).toBeGreaterThan(0)
+    await type(name, 'Research lab')
+    await blur(name)
+    expect(actions.rename).toHaveBeenCalled()
+    expect(one('accounts-bar-name-default')).toBeNull()
+  })
+
   it('a refused rename is undone, with its reason', async () => {
     const actions = fakeActions({ rename: vi.fn(async () => 'That name is taken.') })
     await draw(seed(), actions)

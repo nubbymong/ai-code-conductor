@@ -52,6 +52,10 @@ export interface LineEdit {
   throwawayUntil?: string | null
 }
 
+/** Under a name the app gave the account when it was added (owner note a2:
+ *  encourage the filling of the name): one quiet line. */
+export const DEFAULT_NAME_ASK = 'A default name: give it one you will know it by.'
+
 /** The throwaway warning: the app cannot read the day. */
 export const THROWAWAY_WARNING = 'The app cannot detect the day this account drops to the free plan. Enter it here.'
 
@@ -341,6 +345,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
             ref={nameRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            // A default name is ready to be replaced: focusing the field
+            // selects it, so typing takes its place.
+            onFocus={(e) => { if (item.nameIsDefault) e.currentTarget.select() }}
             onBlur={commitName}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitName() } }}
             maxLength={120}
@@ -349,6 +356,12 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
             data-testid="accounts-bar-name"
           />
         </label>}
+        {editable && item.nameIsDefault && (
+          <p className={`grid ${FORM_LABEL_TRACK} gap-x-3 text-[11px] leading-4 mt-1`} style={{ color: MUTED }} data-testid="accounts-bar-name-default">
+            <span aria-hidden />
+            <span>{DEFAULT_NAME_ASK}</span>
+          </p>
+        )}
         {colourable && <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center mt-2`}>
           <span className="text-[11px]" style={{ color: MUTED }}>Colour</span>
           <div className="flex flex-wrap gap-2.5 py-1" role="group" aria-label="Colour">
