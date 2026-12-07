@@ -31,9 +31,18 @@
 //    composer is empty as the key is handled, so it is never sent (PB9);
 //  - characters outside the Basic Multilingual Plane are dropped by the
 //    composer itself (PB3), so a text holding one cannot be confirmed.
+//
+// 2.1.3-beta.31 (aicc_planning#538 change 4, plan 3.5): a caller that asks
+// for it (`paste`, the command bar's prompt door) may hand a text holding a
+// line break, a tab or a character outside the BMP. Such a text is written as
+// ONE bracketed paste, then confirmed on the composer's rows (or, from 1,001
+// code points, by its placeholder), then Enter as its own write, as any text.
+// Every other control character is still refused, the escape character among
+// them, so no paste-end sequence can ride inside the text. Fact F6 (the
+// codex-conformance job) measures what the pinned Codex does with it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
-  type ScreenLine,
+  codexPromptKeeps, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
 
@@ -75,24 +84,56 @@ export function submitIngestionWindowMs(codePoints: number): number {
 /** Why a text is refused before anything is typed: empty, a control
  *  character (C0, DEL or C1), a lone surrogate, or a character outside the
  *  Basic Multilingual Plane (Codex's composer drops those, so the text could
- *  never be confirmed). Defence in depth beside each caller's own check. */
-export function submitTextRefusal(text: unknown): 'refused-text' | null {
+ *  never be confirmed). Defence in depth beside each caller's own check.
+ *  `paste` (2.1.3-beta.31, #538): the text goes as one bracketed paste, so a
+ *  line break (LF or CR), a tab and a whole surrogate pair are taken; every
+ *  other control character, the escape character with them, and a lone
+ *  surrogate are still refused. */
+export function submitTextRefusal(text: unknown, opts: { paste?: boolean } = {}): 'refused-text' | null {
   if (typeof text !== 'string' || text.length === 0 || text.trim() === '') return 'refused-text'
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
+    if (opts.paste && (c === 0x0a || c === 0x0d || c === 0x09)) continue
     if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return 'refused-text'
+    if (opts.paste && c >= 0xd800 && c <= 0xdbff) {
+      const d = i + 1 < text.length ? text.charCodeAt(i + 1) : 0
+      if (d >= 0xdc00 && d <= 0xdfff) { i++; continue }
+      return 'refused-text'
+    }
     if (c >= 0xd800 && c <= 0xdfff) return 'refused-text'
   }
   return null
 }
 
-/** The display width of one BMP code point: 2 for the wide East Asian ranges,
- *  else 1 (an upper bound is what the fit check needs). */
+/** The bracketed paste's start and end, as a terminal sends them. */
+export const PASTE_START = `${String.fromCharCode(27)}[200~`
+export const PASTE_END = `${String.fromCharCode(27)}[201~`
+
+/** 2.1.3-beta.31 (#538): whether a text must go as a bracketed paste: it
+ *  holds a line break, a tab or a character outside the BMP. A text with none
+ *  goes as it always went, one plain write. */
+export function needsBracketedPaste(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c === 0x0a || c === 0x0d || c === 0x09 || (c >= 0xd800 && c <= 0xdfff)) return true
+  }
+  return false
+}
+
+/** The text a bracketed paste carries: every CRLF and lone CR becomes LF, so
+ *  a CR can never act as Enter where the paste is not taken as one. */
+export function pasteBody(text: string): string {
+  return text.replace(/\r\n?/g, '\n')
+}
+
+/** The display width of one code point: 2 for the wide East Asian ranges and
+ *  for a character outside the BMP (most are emoji), else 1 (an upper bound
+ *  is what the fit check needs). */
 function cellWidth(code: number): number {
   if (
     (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3)
     || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
-    || (code >= 0xffe0 && code <= 0xffe6)
+    || (code >= 0xffe0 && code <= 0xffe6) || code > 0xffff
   ) return 2
   return 1
 }
@@ -100,12 +141,18 @@ function cellWidth(code: number): number {
 /** An upper bound on the composer rows a visible text takes in a pane `cols`
  *  wide. Codex word-wraps after its two-cell prompt; a wrap can waste up to a
  *  word's width per row, so this counts the text's cells against a narrower
- *  row and adds a row of slack: a text it says fits does fit. */
+ *  row and adds a row of slack: a text it says fits does fit. 2.1.3-beta.31
+ *  (#538): each line of a text with line breaks starts a row of its own (an
+ *  empty one takes a row too), and a tab counts as eight cells. */
 export function estimateComposerRows(text: string, cols: number): number {
-  let cells = 0
-  for (const ch of text) cells += cellWidth(ch.codePointAt(0) ?? 0)
   const usable = Math.max(1, Math.floor(cols) - 2 - 8)
-  return Math.ceil(cells / usable) + 1
+  let rows = 0
+  for (const line of text.split(/\r\n?|\n/)) {
+    let cells = 0
+    for (const ch of line) cells += ch === '\t' ? 8 : cellWidth(ch.codePointAt(0) ?? 0)
+    rows += Math.max(1, Math.ceil(cells / usable))
+  }
+  return rows + 1
 }
 
 export interface ComposerSubmitDeps {
@@ -175,6 +222,14 @@ export interface ComposerSubmitOptions {
    *  it starts), nothing is typed, `interrupted` is told, and the answer is
    *  `session-gone`, as a withdrawn one's. Absent: the wait goes on. */
   firstReady?: { interrupted: () => void }
+  /** 2.1.3-beta.31 (aicc_planning#538 change 4): a text holding a line
+   *  break, a tab or a character outside the BMP is written as ONE bracketed
+   *  paste (its line breaks as LF, pasteBody) instead of being refused, and
+   *  confirmed as any text is: on the composer's rows up to 1,000 code
+   *  points, by the paste placeholder from 1,001. Absent or false: such a
+   *  text is refused untyped, as before. Only the command bar's prompt door
+   *  sets it. */
+  paste?: boolean
 }
 
 type Ready = 'ready' | 'blocked' | 'waiting'
@@ -208,18 +263,25 @@ const PASTED_DRAFT_RE = /^\[PastedContent\d{1,7}chars\]$/
  *  a contiguous part of the text (a draw still partial, or a composer at its
  *  full height with its first rows hidden), or, for a folded text, Codex's
  *  paste placeholder alone. Anything else is someone else's typing too (the
- *  user typed beside it), and Ctrl+U would clear that as well. */
-function holdsOnlyOwnText(draft: string, text: string, folded: boolean): boolean {
+ *  user typed beside it), and Ctrl+U would clear that as well.
+ *  2.1.3-beta.31 (#538): `own` is every form this submission's own write
+ *  can take in the composer: the text, and for a bracketed paste the text
+ *  less the characters a composer drops (codexPromptKeeps) and the write as
+ *  keys would type it, its marks' printable part included. */
+function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean): boolean {
   if (draft === '') return true
   if (folded && PASTED_DRAFT_RE.test(draft)) return true
-  return text.replace(/\s+/g, '').includes(draft)
+  return own.some((t) => t.replace(/\s+/g, '').includes(draft))
 }
 
 /**
  * Type `text` into the session's composer and submit it, confirmed on screen.
  *
  * 1. Refuses an empty text, a control character or a character outside the
- *    BMP, before anything is typed.
+ *    BMP, before anything is typed. With `paste` (2.1.3-beta.31, #538), a
+ *    line break, a tab and a character outside the BMP are taken, and a text
+ *    holding one is written in step 4 as one bracketed paste, its line breaks
+ *    as LF (pasteBody); what follows reads that body.
  * 2. Waits, within `readyWaitMs` and never past `readyBy`, for Codex's ready,
  *    EMPTY composer, ready on two reads SUBMIT_READY_SECOND_READ_MS apart;
  *    never while the trust prompt, the sandbox menu or the MCP approval form
@@ -235,8 +297,9 @@ function holdsOnlyOwnText(draft: string, text: string, folded: boolean): boolean
  * 3. A text up to 1,000 code points is typed only when it fits the composer
  *    (the pane's rows minus 4, by an upper-bound estimate); one that does not
  *    is refused untyped as `too-tall`.
- * 4. Writes the text in ONE write, then re-reads the screen once before any
- *    further key: a prompt there (the race window between the second ready
+ * 4. Writes the text in ONE write (with `paste`, one bracketed paste for a
+ *    text that needs it), then re-reads the screen once before any further
+ *    key: a prompt there (the race window between the second ready
  *    read and the write) stops it with no further key.
  * 5. Enter, as its own write, only once the screen confirms the text: the
  *    exact mode (up to 1,000 code points) when codexTextTyped reads the whole
@@ -262,8 +325,13 @@ function holdsOnlyOwnText(draft: string, text: string, folded: boolean): boolean
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<SubmitTextResult> {
   const models = deps.models ?? null
   const log = (msg: string): void => { try { deps.log?.(msg) } catch { /* a log line never breaks the rule */ } }
-  if (submitTextRefusal(text)) return notDelivered('refused-text')
-  const codePoints = [...text].length
+  // 2.1.3-beta.31 (#538): with `paste`, a text holding a line break, a tab
+  // or a character outside the BMP goes as one bracketed paste; `body` is
+  // what is written between its marks, and what every step below reads.
+  const paste = opts.paste === true && submitTextRefusal(text, { paste: true }) === null && needsBracketedPaste(text)
+  if (!paste && submitTextRefusal(text)) return notDelivered('refused-text')
+  const body = paste ? pasteBody(text) : text
+  const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
   // Every read waits for the screen to draw what the session has already
   // sent: a prompt that arrived just before a read is on it (ADR-009 round 1).
@@ -328,12 +396,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // 3. A visible text must fit the composer to be confirmed at all.
   if (!folded) {
     const { cols, rows } = deps.size()
-    if (estimateComposerRows(text, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
+    if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
   }
 
   // 4. One write, then one read before any further key.
   if (!wanted()) return withdrawn()
-  deps.write(text)
+  const written = paste ? `${PASTE_START}${body}${PASTE_END}` : body
+  deps.write(written)
+  if (paste) log(`a text of ${codePoints} code points written as one bracketed paste`)
   const wroteAt = deps.now()
   if (!deps.live()) return notDelivered('session-gone')
   if (readyState(await read(), models) === 'blocked') {
@@ -355,7 +425,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
     const confirmed = opts.command === true
       ? codexCommandTyped(screen.lines, text, models, screen.title)
-      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, text, models, screen.title)
+      : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, body, models, screen.title)
     if (confirmed) {
       deps.write(ENTER)
       return { delivered: true }
@@ -393,7 +463,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // submission's own text. The user typed beside it, or what it holds cannot
   // be read: nothing taken back, and their text stays as they left it.
   const draft = codexComposerDraft(before.lines, models)
-  if (draft === null || !holdsOnlyOwnText(draft, text, folded)) {
+  const own = paste ? [body, codexPromptKeeps(body).text, written.split(String.fromCharCode(27)).join('')] : [body]
+  if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
     log(draft === null
       ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
       : 'the text was not confirmed and the composer holds more than it typed; nothing taken back')

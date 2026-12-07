@@ -14,11 +14,16 @@ import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from
 import type { PromptButtonResult, SubmitTextResult } from '../../../shared/types'
 import { codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
+import type { ComposerSubmitOptions } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
  *  main reads the session's screen, the submit primitive, and (ADR-032) the
- *  clipboard paste rule. */
-export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has' | 'submit'>> & Pick<SessionRunScreen, 'submitClipboard'>
+ *  clipboard paste rule. The submit primitive takes the Codex package's own
+ *  options (2.1.3-beta.31: `paste` among them, which only the prompt door
+ *  sets), a superset of the run screen's. */
+export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has'>> & Pick<SessionRunScreen, 'submitClipboard'> & {
+  submit(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<SubmitTextResult>
+}
 
 /** The door members, over `base`. */
 export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard'>> {
@@ -48,14 +53,19 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  and Ask Conductor use it, waiting for the ready, empty composer; its
      *  answer is the answer. A text over the door's `maxCodePoints` is not
      *  handed to it: nothing is typed, and the answer is not sent
-     *  (`refused-text`). A text it refuses before typing (a control
-     *  character, a line break, a character Codex's composer drops) is typed
-     *  with no Enter, as a press always left it on Codex, for the user to
-     *  check and send, and the answer says so. */
+     *  (`refused-text`). 2.1.3-beta.31 (aicc_planning#538 change 4): a text
+     *  with a line break, a tab or a character outside the BMP is handed with
+     *  `paste`, so the primitive writes it as one bracketed paste and sends
+     *  Enter once the composer shows it, as for any text: a written message,
+     *  an Announce above all, is sent in a Codex session as in a Claude Code
+     *  one. A text it still refuses before typing (another control
+     *  character, the escape character among them) is typed with no Enter,
+     *  as a press always left it on Codex, for the user to check and send,
+     *  and the answer says so. */
     async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
-      const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs })
+      const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, paste: true })
       if (result.delivered) return { outcome: 'sent' }
       if (result.reason !== 'refused-text') return { outcome: 'not-sent', reason: result.reason }
       if (!typing.live()) return { outcome: 'not-sent', reason: 'session-gone' }

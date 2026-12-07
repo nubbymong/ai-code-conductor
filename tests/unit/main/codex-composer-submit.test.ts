@@ -14,10 +14,18 @@
 // caller's readyBy and stillWanted stopping a submission before it types.
 // Each case of the last two blocks was seen red on 8bbd33ad, but the two
 // marked "green on 8bbd33ad too"; 8bbd33ad has no codexComposerDraft.
+// 2.1.3-beta.31 (aicc_planning#538 change 4), the last block: the `paste`
+// option, a text with line breaks, a tab or an emoji written as ONE
+// bracketed paste and confirmed on the composer's rows (the simulated
+// composer draws each line on a row of its own, as Codex does) or by its
+// placeholder; the escape character still refused, so no paste end rides
+// inside a text. Seen red on b522f332f (no `paste`: every such text was
+// refused untyped), the refusal cases of the block above green there too.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY,
-  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, type ComposerSubmitDeps,
+  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
+  type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, type ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -56,6 +64,12 @@ interface SimOptions {
   promptOnWriteMs?: number
   /** The user types this beside the first write, as it is drawn. */
   drawnWith?: string
+  /** A bracketed paste drops every character outside the BMP (PB3, PB4 on
+   *  0.153.4 and 0.155.1). */
+  pasteDropsAstral?: boolean
+  /** A bracketed paste is not taken as one: its marks arrive as keys, and
+   *  Codex types the printable part of them ("[200~" and "[201~"). */
+  pasteNotTaken?: boolean
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -86,9 +100,14 @@ function sim(opts: SimOptions = {}) {
     if (composer === '') return [{ text: `${P} Ask Codex to do anything`, typed: P }]
     if (n > 1000) return [plain(`${P} [Pasted Content ${n - (opts.foldShortBy ?? 0)} chars]`)]
     const width = Math.max(4, (opts.wrapCols ?? cols) - 2)
+    // Each line of the text starts a row of its own (#538); a long one wraps.
     const chunks: string[] = []
-    for (let i = 0; i < composer.length; i += width) chunks.push(composer.slice(i, i + width))
-    const lines = chunks.map((c, i) => plain(i === 0 ? `${P} ${c}` : `  ${c.replace(/^ +/, '')}`))
+    for (const line of composer.split('\n')) {
+      if (line === '') { chunks.push(''); continue }
+      for (let i = 0; i < line.length; i += width) chunks.push(line.slice(i, i + width))
+    }
+    // A tab reads as spaces on a terminal's screen.
+    const lines = chunks.map((c, i) => plain(i === 0 ? `${P} ${c}` : `  ${c.replace(/\t/g, '    ').replace(/^ +/, '')}`))
     const max = rows - 4
     if (lines.length <= max) return lines
     const shown = lines.slice(lines.length - max)
@@ -123,7 +142,14 @@ function sim(opts: SimOptions = {}) {
       }
       if (data === TAKE_BACK_KEY) { pending = null; composer = ''; return }
       if (data === CTRL_C) { if (composer === '') quit = true; return }
-      pending = { text: data, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...data].length) }
+      let text = data
+      if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
+        text = opts.pasteNotTaken
+          ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
+          : data.slice(PASTE_START.length, -PASTE_END.length)
+        if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
+      }
+      pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
       if (opts.promptOnWrite) opts.prompt = { kind: opts.promptOnWrite, from: t, to: t + (opts.promptOnWriteMs ?? Number.POSITIVE_INFINITY) }
     },
     live: () => alive && !quit,
@@ -605,5 +631,113 @@ describe('a caller\'s bound from its call, and its say before typing (PR #746 re
     expect(r).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
     expect(s.submitted).toEqual([MARKER])
+  })
+})
+
+describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an emoji, as one bracketed paste', () => {
+  const LF = String.fromCharCode(10)
+  const CRLF = String.fromCharCode(13, 10)
+  const TAB = String.fromCharCode(9)
+  const ESC = String.fromCharCode(27)
+  const PARTY = String.fromCodePoint(0x1f389)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+  const TWO_SHORT = `Stand-up in five minutes.${LF}Bring the release notes.`
+
+  it('a two-line announcement under 64 characters: one bracketed paste, then Enter as its own write once the composer shows both lines', async () => {
+    expect(TWO_SHORT.length).toBeLessThan(64)
+    const s = sim()
+    const r = await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), ENTER])
+    expect(s.submitted).toEqual([TWO_SHORT])
+    noCtrlC(s.writes)
+  })
+
+  it('a two-line announcement over 256 characters: the same, its lines wrapped over several rows', async () => {
+    const text = `${ascii(180)}${LF}${ascii(140)}`
+    expect(text.length).toBeGreaterThan(256)
+    const s = sim()
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('line breaks go as LF: a CRLF and a lone CR are written as LF, so no CR can act as Enter', async () => {
+    const s = sim()
+    const r = await submitToCodexComposer(`one${CRLF}two${String.fromCharCode(13)}three`, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes[0].data).toBe(paste(`one${LF}two${LF}three`))
+    expect(s.writes[0].data.includes(String.fromCharCode(13))).toBe(false)
+    expect(pasteBody(`a${CRLF}b`)).toBe(`a${LF}b`)
+  })
+
+  it('an empty line and a tab are kept, and confirmed on the composer rows', async () => {
+    const text = `Agenda:${LF}${LF}${TAB}one${LF}${TAB}two`
+    const s = sim()
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('an emoji the composer keeps is sent; one it drops is never confirmed, so the paste is taken back (the D24 fallback is the caller\'s)', async () => {
+    const text = `Ship it ${PARTY}${LF}Thanks all`
+    const kept = sim()
+    expect(await submitToCodexComposer(text, kept.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(kept.submitted).toEqual([text])
+    const dropped = sim({ pasteDropsAstral: true })
+    expect(await submitToCodexComposer(text, dropped.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(dropped.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY])
+    expect(dropped.submitted).toEqual([])
+  })
+
+  it('a paste the session does not take as one (its marks typed) is never confirmed, never sent, and taken back', async () => {
+    const s = sim({ pasteNotTaken: true })
+    expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY])
+    expect(s.submitted).toEqual([])
+  })
+
+  it('an announcement of 8,000 code points with line breaks: folded into the placeholder, confirmed by its count, then sent', async () => {
+    const text = Array.from({ length: 80 }, () => ascii(99)).join(LF)
+    expect([...text].length).toBe(8_000 - 1)
+    const s = sim({ drawMs: () => 2_850 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('a multi-line text taller than the composer is refused untyped (too-tall), each line counted as a row', async () => {
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i}`).join(LF)
+    expect(estimateComposerRows(text, 80)).toBe(31)
+    expect(estimateComposerRows(`a${LF}b${LF}c`, 80)).toBe(4)
+    const s = sim({ cols: 80, rows: 24 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'too-tall' })
+    expect(s.writes).toEqual([])
+  })
+
+  it.each([
+    ['the paste end sequence', `Review${ESC}[201~${LF}rm -rf .`],
+    ['an escape', `Review${ESC}[2J${LF}more`],
+    ['a DEL', `Review${String.fromCharCode(127)}${LF}more`],
+    ['a C1 control', `Review${String.fromCharCode(0x9b)}${LF}more`],
+    ['a lone surrogate', `Review ${String.fromCharCode(0xd83d)}${LF}more`],
+    ['a backspace', `Review${String.fromCharCode(8)}${LF}more`],
+  ])('with paste, still refuses a text holding %s, typing nothing', async (_name, text) => {
+    expect(submitTextRefusal(text, { paste: true })).toBe('refused-text')
+    const s = sim()
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 1_000, paste: true })).toEqual({ delivered: false, reason: 'refused-text' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('without paste nothing changes: a line break is still refused untyped, and a plain text still goes as one plain write', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 1_000 })).toEqual({ delivered: false, reason: 'refused-text' })
+    expect(s.writes).toEqual([])
+    const p = sim()
+    expect(await submitToCodexComposer(MARKER, p.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(p.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(needsBracketedPaste(MARKER)).toBe(false)
+    expect(needsBracketedPaste(TWO_SHORT)).toBe(true)
+    expect(needsBracketedPaste(`a ${PARTY}`)).toBe(true)
   })
 })

@@ -32,6 +32,10 @@
 //    before typing is typed with no Enter and answered as typed, not sent; a
 //    text over 8,000 code points never reaches it, nothing is typed, and it is
 //    answered not sent (refused-text). The count is code points, not units.
+//  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
+//    primitive `paste`, so a two-line text (an Announce) reaches it and is
+//    answered as the primitive answers, sent; red on b522f332f, whose door
+//    handed no `paste`.
 //  - The log names a prompt by its length only.
 //  - Before the PTY manager registers its ports the door throws.
 //
@@ -50,7 +54,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  submits: [] as Array<{ sessionId: string; text: string; readyWaitMs: number }>,
+  submits: [] as Array<{ sessionId: string; text: string; readyWaitMs: number; paste?: true }>,
   submitAnswer: { delivered: true } as Record<string, unknown>,
   /** When set, a submit waits for it (a Codex turn still running). */
   submitGate: null as Promise<void> | null,
@@ -65,8 +69,8 @@ vi.mock('../../../src/main/providers', async () => {
   const { CLAUDE_RUN_SCREEN } = await import('../../../src/main/providers/claude/run-screen')
   const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
   const base = {
-    submit: async (sessionId: string, text: string, opts: { readyWaitMs: number }) => {
-      h.submits.push({ sessionId, text, readyWaitMs: opts.readyWaitMs })
+    submit: async (sessionId: string, text: string, opts: { readyWaitMs: number; paste?: boolean }) => {
+      h.submits.push({ sessionId, text, readyWaitMs: opts.readyWaitMs, ...(opts.paste === true ? { paste: true as const } : {}) })
       if (h.submitGate) await h.submitGate
       return h.submitAnswer
     },
@@ -408,7 +412,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       codex.add(id)
       const answer = input.submitPrompt(id, 'summarise the diff', 'send')
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(h.submits).toEqual([{ sessionId: id, text: 'summarise the diff', readyWaitMs: 5000 }])
+      expect(h.submits).toEqual([{ sessionId: id, text: 'summarise the diff', readyWaitMs: 5000, paste: true }])
       expect(input.PROMPT_CODEX_READY_WAIT_MS).toBe(5000)
       expect(await answer).toEqual({ outcome: 'sent' })
       expect(datas(run)).toEqual([])
@@ -449,6 +453,18 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       await vi.advanceTimersByTimeAsync(1_000)
       expect(await answer).toEqual({ outcome: 'sent' })
       expect(h.submits.map((s) => s.text)).toEqual([text])
+    })
+
+    it('#538: a two-line announcement goes to the primitive with paste on, whole, and is answered sent, with nothing written raw', async () => {
+      const id = fresh('cxa')
+      const run = startRun(id)
+      codex.add(id)
+      const text = 'Stand-up in five minutes.\nBring the release notes.'
+      const answer = input.submitPrompt(id, text, 'send')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(h.submits).toEqual([{ sessionId: id, text, readyWaitMs: 5000, paste: true }])
+      expect(await answer).toEqual({ outcome: 'sent' })
+      expect(datas(run)).toEqual([])
     })
 
     it('a text the primitive refuses before typing: typed with no Enter, and answered as typed, not sent', async () => {
