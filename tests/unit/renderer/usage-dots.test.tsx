@@ -186,7 +186,8 @@ describe('each dot keeps the shape and size it had in the bottom bar', () => {
 
   it('the pending ring and the no-reading ring', () => {
     expect(renderToStaticMarkup(createElement(PendingDot))).toBe(tag(
-      'role="img" aria-label="waiting for the status line" title="Waiting for the status line" data-testid="account-usage-dot-pending" class="statusline-pending-track"',
+      // planning #533 (L5.5): RateLimitBarPending's words; no wait for the status line is claimed.
+      'role="img" aria-label="no reading yet" title="No reading yet; it shows once the session reports one" data-testid="account-usage-dot-pending" class="statusline-pending-track"',
       'border:1.5px dashed var(--text-muted);background:transparent;flex:none;display:inline-block'))
     expect(renderToStaticMarkup(createElement(NoReadingDot, { title: 'T' }))).toBe(tag(
       'role="img" aria-label="no reading since its reset" title="T" data-testid="account-usage-dot-no-reading"',

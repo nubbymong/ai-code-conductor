@@ -39,6 +39,7 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
+import { takeFreshConversation } from '../utils/freshConversation'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
@@ -1164,6 +1165,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // carries the name from its first run (#119 rename → logs durability).
           const configLabel = session?.customName?.trim() || session?.label || 'default'
           const useResumePicker = shouldUseResumePicker(sessionId)
+          // planning #533 (L5.2): a Restart that starts a new conversation (a
+          // Switch Account's "Start a new conversation") marked this launch.
+          // Spent here, as the picker's mark is, it resumes none: not a
+          // restored tab's exact target, not the one main would carry on with
+          // (the spawn option `freshConversation`; main's resumeUnlessFresh).
+          const freshConversation = takeFreshConversation(sessionId) && !shellOnly
           // P3.6: the account a launch ran on, by the footer's label rule,
           // for the line a Switch account's respawn may say.
           const launchAccountName = (accountId: string | undefined): string => {
@@ -1225,8 +1232,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // `resume`). Moved from here it starts without it, as the
             // confirm then says: the exact resume looks only in the picked
             // account's conversations, and a launch carries none over (a
-            // running session's Switch account does).
-            const resumesConversation = !shellOnly && !!session?.resumeUuid && !!session?.resumeCwd
+            // running session's Switch account does). One that starts a new
+            // conversation (planning #533) resumes nothing either way.
+            const resumesConversation = !shellOnly && !freshConversation && !!session?.resumeUuid && !!session?.resumeCwd
             let reply: LaunchAckAnswer
             try {
               reply = await acks.requestChoice({ sessionId, sessionLabel: configLabel, ...step.question, ...(offerSwitch ? { accountId: plan.accountId, offerSwitch: true, ...(resumesConversation ? { resumesConversation: true } : {}) } : {}) })
@@ -1332,9 +1340,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // after this spawn so a later in-session restart doesn't re-send a
             // stale relaunch uuid that would shadow main's self-capture.
             const resume =
-              !shellOnly && session?.resumeUuid && session?.resumeCwd
+              !shellOnly && !freshConversation && session?.resumeUuid && session?.resumeCwd
                 ? { uuid: session.resumeUuid, cwd: session.resumeCwd }
                 : undefined
+            // planning #533 (L5.2): a launch that starts a new conversation
+            // lets go of a restored tab's target for good: the user chose not
+            // to carry that conversation on, so a refusal puts nothing back.
+            if (freshConversation && (session?.resumeUuid || session?.resumeCwd)) updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined })
             // Ask Conductor's opening question. Read off the session record for
             // the same reason `resume` is: it is one-shot launch state, not
             // configuration. Consumed immediately below so a later in-session
@@ -1374,7 +1386,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // Round 1 (MINOR-3): what this start carried is noted, so a start
             // main refuses for its account carries it again on the notice's
             // ways on (stores/hostAccountsStore).
-            if (ssh) noteStartCarried(sessionId, carry)
+            if (ssh) noteStartCarried(sessionId, carry, freshConversation)
             const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning || carry } : ssh
             // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
             // main runs the CLI's own sign-in for its account on that machine.
@@ -1389,7 +1401,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
             exitHold.begin()
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off

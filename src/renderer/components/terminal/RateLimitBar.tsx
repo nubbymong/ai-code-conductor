@@ -23,12 +23,18 @@ export { shortBucketLabel }
  *
  * No colour and no number: the live bar's colour ramp and percentage both carry
  * meaning, and a placeholder that borrowed either would read as a real value.
+ *
+ * planning #533 (L5.5): its words do not say it waits for the status line.
+ * The reading comes from the session's own report, which can be held up by
+ * something other than the status line: Claude Code asking which account a
+ * conversation belongs to sends nothing until the user answers. So it says
+ * only that there is no reading yet, which is true in every case.
  */
 export function RateLimitBarPending({ label, compact }: { label: string; compact?: boolean }) {
   return (
     <span
       className="flex items-center gap-1.5"
-      title={`${label} window — waiting for the status line`}
+      title={`${label} window — no reading yet; it shows once the session reports one`}
       data-testid="rate-limit-pending"
     >
       <span className="text-subtext0 opacity-60">{compact ? shortBucketLabel(label) : `${label}:`}</span>
@@ -41,7 +47,7 @@ export function RateLimitBarPending({ label, compact }: { label: string; compact
         // validators that expect a bounded range are satisfied.
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuetext="waiting for the status line"
+        aria-valuetext="no reading yet"
         aria-label={`${label} rate limit used, not yet reported`}
       />
       {!compact && <span className="text-subtext0 tabular-nums opacity-60">--%</span>}

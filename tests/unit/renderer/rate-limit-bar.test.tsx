@@ -43,3 +43,36 @@ describe('RateLimitBar per-window reset', () => {
     expect(container.textContent).not.toContain('resets')
   })
 })
+
+// planning #533 (L5.5): the pending meter's words claim no wait for the
+// status line. While Claude Code asks which account a conversation belongs
+// to, nothing is sent and no reading can come until the user answers; the
+// tooltip and the spoken value say only that there is no reading yet.
+describe('RateLimitBarPending words', () => {
+  let container: HTMLDivElement
+  let root: Root
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('says there is no reading yet, and nothing of the status line', async () => {
+    const { RateLimitBarPending } = await import('../../../src/renderer/components/terminal/RateLimitBar')
+    act(() => root.render(<><RateLimitBarPending label="5h" /><RateLimitBarPending label="Weekly" compact /></>))
+    const pending = [...container.querySelectorAll('[data-testid="rate-limit-pending"]')]
+    expect(pending).toHaveLength(2)
+    expect(pending.map((p) => p.getAttribute('title'))).toEqual([
+      `5h window ${String.fromCharCode(0x2014)} no reading yet; it shows once the session reports one`,
+      `Weekly window ${String.fromCharCode(0x2014)} no reading yet; it shows once the session reports one`,
+    ])
+    for (const p of pending) {
+      expect(p.getAttribute('title')).not.toMatch(/status line/i)
+      expect(p.querySelector('[role="progressbar"]')?.getAttribute('aria-valuetext')).toBe('no reading yet')
+    }
+  })
+})

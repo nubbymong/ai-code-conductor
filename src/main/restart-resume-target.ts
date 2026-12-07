@@ -26,6 +26,7 @@ import { getTranscriptBinder } from './logging/logging-service'
 import { isExactBindSourceActive } from './hooks'
 import { resolveResumeTargetFromTranscript } from './logging/transcript-discovery'
 import { logInfo, logWarn } from './debug-logger'
+import { onFreshStart } from './fresh-conversation'
 
 export interface ResumeTarget { uuid: string; cwd: string }
 
@@ -60,6 +61,9 @@ export function resumableTarget<T extends ResumeTarget>(sessionId: string, targe
 const readableRuns = new Map<string, boolean>()
 /** What a Restart's kill read, by session id, until the next spawn of the id takes it. */
 const keptByRestart = new Map<string, ResumeTarget>()
+// planning #533: a tab that asks for a new conversation lets go of the target its Restart's kill read
+// (fresh-conversation.ts), even when that start is then refused.
+onFreshStart((sessionId) => { keptByRestart.delete(sessionId) })
 
 /** The conversation the binder holds for the session now; null when none. */
 function readNow(sessionId: string): ResumeTarget | null {

@@ -46,6 +46,7 @@ import { enrichSessionStateWithResumeTargets, type ResumeEnrichDeps } from '../.
 import type { SessionState } from '../../../src/main/session-state'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
+import { dropResumeAtFreshStart } from '../../../src/main/fresh-conversation'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
 
@@ -325,6 +326,122 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteHelperPty(win, usualId, { ssh: SSH_TAB, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
     expect(remoteTabResumeTarget(usualId)).toBeUndefined()
     forgetRemoteHelperTab(usualId)
+  })
+
+  // planning #533 (plan 3.3, L5.2; plan D32): a Switch Account's "Start a new
+  // conversation" on a tab that showed its conversation this run. Its start
+  // resumes none there (no --resume, no --continue) and keeps none for the
+  // next save. Only `true` counts: anything else carries on as before.
+  it('a start that begins a new conversation resumes none there and keeps none for the save; only true counts', async () => {
+    const id = 'cl-resume-fresh'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    const fresh = await restarted(id, first, SSH_TAB, { freshConversation: true })
+    expect(resumeOf(argv(fresh.holder))).toEqual([])
+    expect(argv(fresh.holder)).not.toContain(ONE)
+    expect(remoteTabConversation(id)).toBeUndefined()
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    fresh.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: TWO })
+    await until('the new one', () => remoteTabConversation(id) === TWO)
+    const after = await restarted(id, fresh, SSH_TAB, { freshConversation: 'true' })
+    expect(resumeOf(argv(after.holder))).toEqual(['--resume', TWO])
+    await closed(id, after)
+  })
+
+  // planning #533 (L5.2, the review's open point 3): a start that asks for a
+  // new conversation but main refuses at its door (its provider is off, another
+  // copy of its config runs) never reaches this launch. The door lets go of the
+  // conversation first (dropResumeAtFreshStart, run before any refusal), and
+  // the starts after it begin a new conversation until the tab has one of its
+  // own: a plain Restart would otherwise launch --continue, the newest in its
+  // folder, which is the conversation the user chose not to carry on.
+  it('a start that asks for a new conversation and is refused at the door: the conversation is let go of there, and the Restarts after it resume none until the tab has its own', async () => {
+    const id = 'cl-resume-fresh-refused'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    // The Restart's kill, then the spawn's door: the start is refused after this step.
+    first.pty.kill()
+    forgetRemoteHelperTab(id, true)
+    await until('the holder ended', () => first.holder.ended)
+    dropResumeAtFreshStart(id, { freshConversation: true, ssh: SSH_TAB })
+    expect(remoteTabConversation(id)).toBeUndefined()
+    // What a save would write for the tab: none, so the next run resumes none either.
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    // A plain Restart (no freshConversation of its own): no --resume, and no --continue.
+    const plain = await started(id)
+    expect(resumeOf(argv(plain.holder))).toEqual([])
+    expect(argv(plain.holder)).not.toContain(ONE)
+    // Nothing typed there yet: the Restart after that begins a new conversation too.
+    const again = await restarted(id, plain)
+    expect(resumeOf(argv(again.holder))).toEqual([])
+    // Its own conversation named: from then on a Restart carries on with it.
+    again.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: TWO })
+    await until('the new one', () => remoteTabConversation(id) === TWO)
+    const later = await restarted(id, again)
+    expect(resumeOf(argv(later.holder))).toEqual(['--resume', TWO])
+    await closed(id, later)
+  })
+
+  it('the door lets go only for freshConversation === true, and only a tab on another machine waits for its own conversation', async () => {
+    const id = 'cl-resume-fresh-door-strict'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    for (const v of [false, 'true', 1, undefined, null]) dropResumeAtFreshStart(id, { freshConversation: v, ssh: SSH_TAB })
+    dropResumeAtFreshStart(id, undefined)
+    dropResumeAtFreshStart(id, null)
+    expect(remoteTabConversation(id)).toBe(ONE)
+    const second = await restarted(id, first)
+    expect(resumeOf(argv(second.holder))).toEqual(['--resume', ONE])
+    // A local tab (no ssh) lets go of nothing here and leaves no mark to take later.
+    dropResumeAtFreshStart(id, { freshConversation: true })
+    expect(remoteTabConversation(id)).toBeUndefined()
+    const third = await restarted(id, second)
+    // The conversation was let go of, and no mark waits: the start after it is a reconnect with none known.
+    expect(resumeOf(argv(third.holder))).toEqual(['--continue'])
+    await closed(id, third)
+  })
+
+  it('a closed tab forgets that it asked: the next tab of that id resumes as any does', async () => {
+    const id = 'cl-resume-fresh-closed'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    dropResumeAtFreshStart(id, { freshConversation: true, ssh: SSH_TAB })
+    await closed(id, first)
+    const reopened = await started(id)
+    reopened.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    const restartedAgain = await restarted(id, reopened)
+    expect(resumeOf(argv(restartedAgain.holder))).toEqual(['--resume', ONE])
+    await closed(id, restartedAgain)
+  })
+
+  it('a closed tab forgets that it asked: with no conversation seen, the next tab of that id carries on with --continue as any does', async () => {
+    const id = 'cl-resume-fresh-closed'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    dropResumeAtFreshStart(id, { freshConversation: true, ssh: SSH_TAB })
+    await closed(id, first)
+    const reopened = await started(id)
+    const restartedAgain = await restarted(id, reopened)
+    // Nothing asked there: a reconnect with no conversation known carries on (--continue), as before.
+    expect(resumeOf(argv(restartedAgain.holder))).toEqual(['--continue'])
+    await closed(id, restartedAgain)
+  })
+
+  it('a restored tab whose start begins a new conversation: the one it was saved on is neither resumed nor kept', async () => {
+    const id = 'cl-resume-fresh-restored'
+    forgetRemoteHelperTab(id)
+    const t = await started(id, SSH_TAB, { resume: { uuid: ONE, cwd: '/home/dev/work' }, freshConversation: true })
+    expect(resumeOf(argv(t.holder))).toEqual([])
+    expect(argv(t.holder)).not.toContain(ONE)
+    expect(remoteTabResumeTarget(id)).toBeUndefined()
+    await closed(id, t)
   })
 })
 
