@@ -549,6 +549,18 @@ export interface HookEventFrame {
   payload: Record<string, unknown>
   /** How many events the holder dropped just before this one. */
   lost?: number
+  /** 2.1.3-beta.31 (planning #536, plan step L13.4, fact F12): three numbers
+   *  a holder adds to an event only on a connection that acked INBOX_CAP. Not
+   *  read yet: readEventFrame refuses an event that carries any of them until
+   *  the app takes them (lane L6), and no connection the app makes acks
+   *  `inbox` before then. `spent`: the milliseconds its hook mode had used
+   *  when it sent the event, its tries at the holder's door included. */
+  spent?: number
+  /** With `spent`: the milliseconds the event waited in the holder's queue. */
+  held?: number
+  /** With `spent`: the connections the holder turned away at its door
+   *  (`busy`) since the last event it wrote. */
+  refused?: number
 }
 
 const EVENT_FIELDS = new Set(['t', 'seq', 'kind', 'payload', 'lost'])
@@ -572,6 +584,126 @@ export function readEventFrame(m: unknown, size: number, kinds: readonly string[
   if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > HOOK_PAYLOAD_MAX) return null
   if (m.lost !== undefined && !isWhole(m.lost)) return null
   return { seq: m.seq, kind: m.kind, payload, ...(m.lost !== undefined ? { lost: m.lost } : {}) }
+}
+
+// ── the session's canvas decisions (capability `inbox`, 2.1.3-beta.31) ────────
+//
+// Planning #536; plan section 3.4 (D6 one owner per decision, D15 at least
+// once, D17 the hook pump). The shapes the app (lane L6) and the helper (lane
+// L13, steps L13.2 to L13.4) build to. Types and bounds only: no holder offers
+// `inbox` yet, no connection the app makes acks it, and nothing here is read
+// or sent. docs/remote/helper-protocol.md takes the section with step L13.2.
+
+/** A holder that keeps a session's canvas decisions and hands them to the
+ *  agent in its hook mode's reply to the main agent's Stop or prompt (step
+ *  L13.3 offers it, last in the hello). Acked beside `local` by the app's
+ *  connection attached to a session whose launch asked for the inbox, which
+ *  alone may send the inbox frames, and by the hook mode beside `hooks`. */
+export const INBOX_CAP = 'inbox'
+
+/** The `term.launch` member that asks for the session's inbox: present and
+ *  true, or absent. Sent only to a holder that offers INBOX_CAP (one from
+ *  before it refuses the field, `bad-field`), and only in a Claude Code
+ *  launch. A put for a session whose launch did not ask is `bad-field`. */
+export interface InboxLaunchMember {
+  inbox?: true
+}
+
+/** The most items a session's inbox holds. */
+export const INBOX_ITEMS_MAX = 32
+/** The longest line an item may carry, in characters (code points), none a
+ *  control character. At least the canvas marker bound
+ *  (shared/canvas-marker-line.ts CANVAS_MARKER_MAX_LINE), so every marker
+ *  line fits. */
+export const INBOX_LINE_MAX = 400
+/** The most times one item is offered to a hook. After that it waits for the
+ *  idle prompt or a pull, and shows on the tab. */
+export const INBOX_OFFERS_MAX = 3
+/** An item's key, one per decision: the canvas id and the review id, or the
+ *  canvas id, the version id and its verdict, joined by `:`
+ *  (shared/canvas.ts CANVAS_ID_RE, CANVAS_REVIEW_ID_RE, CANVAS_VERSION_ID_RE,
+ *  VERSION_VERDICT_STATES). The holder reads it as text of this shape only. */
+export const INBOX_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
+
+/** Where an item stands with the holder: `held` (it waits), `offered` (a hook
+ *  reply that carries it is open), `handed` (a hook mode said it printed it;
+ *  remembered until the app takes it or the session ends). */
+export const INBOX_STATES = ['held', 'offered', 'handed'] as const
+export type InboxState = (typeof INBOX_STATES)[number]
+/** What a take found for one key: its state then, or `none`. */
+export const INBOX_TOOK = ['held', 'offered', 'handed', 'none'] as const
+export type InboxTook = (typeof INBOX_TOOK)[number]
+
+/** app -> holder: give the holder one item. A key the holder has, in any
+ *  state, is left as it is. The answer is `inbox.state`. */
+export interface InboxPutFrame {
+  t: 'inbox.put'
+  id: number
+  key: string
+  line: string
+}
+
+/** app -> holder: take items back. A held or a handed item is removed; an
+ *  offered one is left as it is. The answer is `inbox.took`. */
+export interface InboxTakeFrame {
+  t: 'inbox.take'
+  id: number
+  keys: string[]
+}
+
+/** app -> holder: ask for the holder's whole list. The answer is `inbox.state`. */
+export interface InboxListFrame {
+  t: 'inbox.list'
+  id: number
+}
+
+/** One item as the holder lists it: never its line. */
+export interface InboxStateItem {
+  key: string
+  state: InboxState
+  /** How many times it was offered, 0 to INBOX_OFFERS_MAX. */
+  offers: number
+}
+
+/** holder -> app: its whole list. With `re`, the answer to a put or a list;
+ *  without, written by the holder's pump after an item was handed or came
+ *  back from an offer, to the attached connection that acked `inbox`. */
+export interface InboxStateFrame {
+  t: 'inbox.state'
+  re?: number
+  items: InboxStateItem[]
+}
+
+/** holder -> app: the answer to a take, one entry per key it named. */
+export interface InboxTookFrame {
+  t: 'inbox.took'
+  re: number
+  items: Array<{ key: string; was: InboxTook }>
+}
+
+/** One item the holder offers a hook mode: the key and its line. */
+export interface InboxOfferItem {
+  key: string
+  line: string
+}
+
+/** holder -> hook mode: `hook.taken` with the items it offers, for the main
+ *  agent's Stop or prompt (an event with no `agent_id`) in a session that
+ *  asked for the inbox. The app never reads this frame; it is written here so
+ *  the shape has one place on the app's side. */
+export interface HookTakenFrame {
+  t: 'hook.taken'
+  re: number
+  seq: number
+  offer?: InboxOfferItem[]
+}
+
+/** hook mode -> holder: the keys of an offer it printed, sent before it
+ *  exits. No answer. A connection that ends with no such word puts its items
+ *  back to held, with one offer counted. */
+export interface InboxPrintedFrame {
+  t: 'inbox.printed'
+  keys: string[]
 }
 
 // ── tool streams (section 15, capability `mcp`) ───────────────────────────────

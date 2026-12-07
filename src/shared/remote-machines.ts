@@ -238,6 +238,14 @@ export interface RemoteKeptSession {
   attached: boolean
   /** Its program still runs. */
   running: boolean
+  /** 2.1.3-beta.31 (nubbymong/aicc_planning#534): the account the app started
+   *  it on, from the app's own record of its sessions (shared/account-types.ts
+   *  SessionAccountEntry) by `appSessionId`. Missing when the record names
+   *  none: such a session is not counted on the Accounts page. */
+  accountId?: string
+  /** 2.1.3-beta.31 (#534): its tab's title, from the same record. Missing
+   *  when the record names none. */
+  title?: string
 }
 
 /** One machine's sessions, from one list exec, or why they were not read. */

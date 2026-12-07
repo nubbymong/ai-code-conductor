@@ -555,6 +555,26 @@ export const IPC = {
   // reading. Takes no input. Cached data only: no network, no credential read.
   ACCOUNT_USAGE_LAST_KNOWN: 'accountUsage:lastKnown',
 
+  // 2.1.3-beta.31, the Accounts dashboard (nubbymong/aicc_planning#534; plan
+  // section 3.1). The names and their shapes only (the beta's contract, lane
+  // L0): each handler and its preload bridge come together with the lane that
+  // answers it (L1), so no renderer call can reach one before main answers it.
+  // The shapes are in shared/account-types.ts. No credential crosses any of them.
+  /** renderer -> main: () -> AccountUsageHistory[]: each account's kept usage
+   *  history (per day, how far its weekly window rose; the weekly window's
+   *  readings over the last 8 days). Cached data only: no network, no
+   *  credential read. Not `usage:history` (USAGE_HISTORY), which is the
+   *  token-usage tracker's. */
+  ACCOUNTS_USAGE_HISTORY: 'accounts:usage-history',
+  /** renderer -> main: (req: SetThrowawayRequest) -> SetThrowawayResult: mark
+   *  an account of either store a throwaway, with the day it drops to the free
+   *  plan, or clear the mark; written beside the rename and colour writes. */
+  ACCOUNTS_SET_THROWAWAY: 'accounts:set-throwaway',
+  /** renderer -> main: () -> SessionAccountEntry[]: the app's own record of the
+   *  sessions it started and the account each runs on (session-accounts.json),
+   *  kept after a tab closes. Ids and titles only. */
+  ACCOUNTS_SESSIONS: 'accounts:sessions',
+
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',
   ACCOUNT_IDENTITY_GET: 'identity:accountGet',

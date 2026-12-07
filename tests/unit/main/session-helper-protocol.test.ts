@@ -11,6 +11,13 @@ import {
   validHookKinds,
   HOOK_EVENT_JSON_MAX,
   HOOK_PAYLOAD_MAX,
+  INBOX_CAP,
+  INBOX_ITEMS_MAX,
+  INBOX_KEY_RE,
+  INBOX_LINE_MAX,
+  INBOX_OFFERS_MAX,
+  INBOX_STATES,
+  INBOX_TOOK,
   JSON_DEPTH_MAX,
   JSON_FROM_HELPER_MAX,
   JSON_TO_HELPER_MAX,
@@ -54,6 +61,8 @@ import {
   type HelperOs,
 } from '../../../src/main/session-helper/protocol'
 import { MVP_EVENTS } from '../../../src/main/hooks/session-hooks-writer'
+import { CANVAS_MARKER_MAX_LINE } from '../../../src/shared/canvas-marker-line'
+import { CANVAS_ID_RE, CANVAS_REVIEW_ID_RE, CANVAS_VERSION_ID_RE, VERSION_VERDICT_STATES } from '../../../src/shared/canvas'
 
 // The app's own client against the helper's shared vectors (helper/fixtures):
 // the same files the Rust helper and the reference readers in
@@ -651,5 +660,57 @@ describe('session helper protocol: the hook kinds a launch declares (hookKinds, 
     expect(readEventFrame(notification, size(notification), six)).toBeNull()
     // A session that declared none takes none.
     expect(readEventFrame(ev('Stop'), size(ev('Stop')), [])).toBeNull()
+  })
+})
+
+// 2.1.3-beta.31 (planning #536; plan section 3.4), the beta's contract (lane
+// L0): the inbox's word and bounds, which the app (lane L6) and the helper
+// (lane L13) both build to. helper/fixtures has no inbox vectors yet: they come
+// with step L13.2, and this block then reads them as the blocks above do.
+describe('session helper protocol: the inbox of canvas decisions (capability inbox, 2.1.3-beta.31 contract)', () => {
+  it('the cap is inbox, and no connection the app makes acks it yet', () => {
+    expect(INBOX_CAP).toBe('inbox')
+    expect(helloAck(true, true, true, true, true, true, true).caps).not.toContain(INBOX_CAP)
+  })
+
+  it('a session holds 32 items at most, each offered three times at most, with a line every marker line fits', () => {
+    expect(INBOX_ITEMS_MAX).toBe(32)
+    expect(INBOX_OFFERS_MAX).toBe(3)
+    expect(INBOX_LINE_MAX).toBe(400)
+    expect(CANVAS_MARKER_MAX_LINE).toBeLessThanOrEqual(INBOX_LINE_MAX)
+  })
+
+  it('a key takes every key the app builds for a decision, each part at its longest', () => {
+    const canvasId = `c${'0123456789abcdef-'.repeat(4)}`.slice(0, 64)
+    const reviewId = `R${'9'.repeat(9)}`
+    const versionId = `v${'9'.repeat(9)}`
+    expect(canvasId).toHaveLength(64)
+    expect(CANVAS_ID_RE.test(canvasId)).toBe(true)
+    expect(CANVAS_REVIEW_ID_RE.test(reviewId)).toBe(true)
+    expect(CANVAS_VERSION_ID_RE.test(versionId)).toBe(true)
+    expect(INBOX_KEY_RE.test(`${canvasId}:${reviewId}`)).toBe(true)
+    for (const verdict of VERSION_VERDICT_STATES) expect(INBOX_KEY_RE.test(`${canvasId}:${versionId}:${verdict}`), verdict).toBe(true)
+    expect(INBOX_KEY_RE.test('a'.repeat(128))).toBe(true)
+  })
+
+  it('a key is plain text of that shape and nothing else', () => {
+    for (const key of ['', ':R1', '-a:R1', 'a b', 'a/b', '../a', 'a\\b', `a${String.fromCharCode(1)}b`, `a${String.fromCharCode(0xe4)}`, 'a'.repeat(129)]) {
+      expect(INBOX_KEY_RE.test(key), JSON.stringify(key)).toBe(false)
+    }
+  })
+
+  it("the holder's three states, and what a take finds for a key", () => {
+    expect([...INBOX_STATES]).toEqual(['held', 'offered', 'handed'])
+    expect([...INBOX_TOOK]).toEqual(['held', 'offered', 'handed', 'none'])
+  })
+
+  it("an event carrying the three numbers (spent, held, refused) is still refused: the app's reader takes them from lane L6", () => {
+    const ok = { t: 'event', seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    expect(readEventFrame(ok, size(ok))).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } })
+    for (const extra of [{ spent: 5 }, { held: 2 }, { refused: 0 }]) {
+      const m = { ...ok, ...extra }
+      expect(readEventFrame(m, size(m)), JSON.stringify(extra)).toBeNull()
+    }
   })
 })
