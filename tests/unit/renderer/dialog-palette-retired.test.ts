@@ -132,10 +132,9 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   'components/TabBar.tsx': { max: 9, what: 'the tab context menu' },
   'components/CloudAgentsPage.tsx': { max: 86, what: 'the agent context menu' },
   'components/ScreenshotButton.tsx': { max: 5, what: 'the dropdown menu' },
-  'components/MultiAccountStatusline.tsx': {
-    max: 3,
-    what: 'the account overflow popover (already on E5; the hits are footer chrome)',
-  },
+  // components/MultiAccountStatusline.tsx left this list in 2.1.3-beta.31
+  // (#534, lane L14): its three hits were the dots' colour tokens, which moved
+  // to components/usage-dots.tsx, so the file is policed in full now.
   'components/Sidebar.tsx': {
     max: 52,
     what: 'the + New menu (#483) — the menu itself is token-clean (role="menu" is what pulled the file in); the hits are the surrounding sidebar chrome, out of #360\'s dialog scope',
