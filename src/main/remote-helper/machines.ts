@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scrip
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, sshUserProblem, targetProblem,
+  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -1411,7 +1411,8 @@ export class RemoteMachines {
     // 2. probe, in the C4 order (2.1.3-beta.30, plan step L5.4;
     // windows-probe.ts): the sh probe first, unless the question was for a
     // Windows machine or the record is one. A second probe reuses the first
-    // one's sign-in and the host key it kept: it is never a first connection.
+    // one's sign-in and the host key it kept: it is never a first connection,
+    // but after a first one whose ssh ended unexplained (below).
     let nonce = newNonce()
     // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
     // password only from the config it is from (askpass.ts LeaseOptions).
@@ -1426,11 +1427,23 @@ export class RemoteMachines {
     }
     const startWindows = (a.system ?? a.known?.flavour ?? 'posix') === 'windows'
     const probed = await probeAs(startWindows ? 'windows' : 'posix', firstOpts)
-    const pf = this.sshFailed(target.host, probed.r)
+    // 2.1.3-beta.31 (lane L18): a first probe whose ssh ended with 255 and
+    // said none of the reasons sshFailure names (ssh-exec.ts
+    // sshEndUnexplained) may be the machine's own end, ssh having connected:
+    // Windows' cmd.exe ends the sh probe's command so (run 47769726818). It
+    // is read as no answer, so the other system's probe runs before anything
+    // is said. That one runs with the first one's own options: the same
+    // sign-in (a password typed for the first is held for the next steps of
+    // the Add, askpass.ts, so it is not asked again), and the same host key
+    // rule, as the first may have ended before it kept a key (a key kept by
+    // the first is the only one either takes).
+    const firstUnexplained = sshEndUnexplained(probed.r)
+    const pf = firstUnexplained ? null : this.sshFailed(target.host, probed.r)
     // Its ssh reached nothing (no answer, no route, refused, a name not
     // found): the card reads Not reachable. One this computer could not start,
     // or a sign-in or host key the machine refused, had an answer or none to have.
     if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.`, ...(!probed.r.notStarted && !isFinalSshFailure(probed.r) ? { unreachable: true as const } : {}) }
+    const nextOpts = firstUnexplained ? firstOpts : againOpts
     let probe: ScriptResult | null = null
     let windows: ScriptResult | null = null
     let wsl = false
@@ -1441,7 +1454,7 @@ export class RemoteMachines {
         probe = probed.res
         wsl = reading.wsl === 'own-server'
       } else {
-        const w = await probeAs('windows', againOpts)
+        const w = await probeAs('windows', nextOpts)
         if (readWindowsAnswer(w.res).next === 'windows') windows = w.res
         else if (reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(probed.res?.values.get('os'), 64) ?? 'MINGW')) }
         // The sh probe's own refusal stands (a home folder check), or there was no answer at all.
@@ -1450,7 +1463,7 @@ export class RemoteMachines {
     } else if (readWindowsAnswer(probed.res).next === 'windows') {
       windows = probed.res
     } else {
-      const sh = await probeAs('posix', againOpts)
+      const sh = await probeAs('posix', nextOpts)
       const reading = readPosixProbe(sh.res)
       if (reading.next === 'refuse') { seen = { at: this.now() }; return no(WINDOWS_TEXT.wslFronted) }
       if (reading.next === 'windows' && reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(sh.res?.values.get('os'), 64) ?? 'MINGW')) }

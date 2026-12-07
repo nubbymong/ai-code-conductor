@@ -474,7 +474,27 @@ export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 
   if (/Could not resolve|Name or service not known|No such host is known/i.test(t)) return 'its host name was not found'
   if (/Connection refused/i.test(t)) return 'it refused the connection'
   if (/timed out|No route to host|Network is unreachable/i.test(t)) return 'it did not answer'
-  return 'ssh could not connect to it'
+  return SSH_NOT_CONNECTED
+}
+
+/** sshFailure's words for an ssh that ended with 255 and said none of the
+ *  reasons it names. */
+export const SSH_NOT_CONNECTED = 'ssh could not connect to it'
+
+/**
+ * 2.1.3-beta.31 (lane L18): an ssh that ended with 255 saying none of the
+ * reasons sshFailure names (it started, did not run out of time, and no
+ * password question was cancelled), which sshFailure words SSH_NOT_CONNECTED.
+ * ssh's 255 is not always its own: a remote command's exit status of 255 is
+ * passed on as it is, and Windows' cmd.exe, as a machine's ssh shell, ends
+ * the sh probe's command with 255 after ssh connected and signed in (run
+ * 47769726818, both Windows legs: the sshd log starts the session and closes
+ * it 34 ms later, and Add said ssh could not connect). Add's and Check's
+ * probe (machines.ts provision) ask the other system's question then, before
+ * anything is said; every other step words it as before.
+ */
+export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): boolean {
+  return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
 }
 
 /**
