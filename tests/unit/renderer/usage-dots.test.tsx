@@ -35,6 +35,7 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 
 const { default: MultiAccountStatusline, ragFor: footerRagFor } = await import('../../../src/renderer/components/MultiAccountStatusline')
 const { UsageDot, PendingDot, NoReadingDot, ragFor, DOT_SIZE } = await import('../../../src/renderer/components/usage-dots')
+const { RightBar } = await import('../../../src/renderer/components/RightBar')
 
 let container: HTMLDivElement
 let root: Root
@@ -120,6 +121,36 @@ describe('the bottom bar draws the shared dots, pixel for pixel', () => {
     expect(drawn.length).toBe(1)
     const alone = drawAlone(createElement(NoReadingDot, { title: drawn[0].getAttribute('title')! }))
     expect(drawn[0].outerHTML).toBe(alone.outerHTML)
+  })
+
+  it('a dot in the right bar is the bottom bar\'s dot, for the same reading', () => {
+    sessionState.sessions = [
+      { id: '1', label: 'x', status: 'working', accountEmail: 'a@x.com',
+        usageBuckets: [b('session:', '5h', 10), b('weekly_all:', 'Weekly', 75)] },
+      { id: '2', label: 'y', status: 'working', accountEmail: 'jane.doe@example.com',
+        usageBuckets: [b('session:', '5h', 40, PAST), b('weekly_all:', 'Weekly', 30, PAST)] },
+    ]
+    settingsState.settings.statusLineEnabled = true
+    renderFooter()
+    const footerUsage = container.querySelector('[data-testid="account-usage-dot"]')!
+    const footerNone = container.querySelector('[data-testid="account-usage-dot-no-reading"]')!
+    // The Accounts page's bar draws the module's dots inside its body.
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const r = createRoot(host)
+    act(() => {
+      r.render(createElement(RightBar, { mode: 'details', title: 'Work', accent: '#3ba8d4', onClose: () => {} },
+        createElement(UsageDot, { rag: footerUsage.getAttribute('data-rag') as 'amber', title: footerUsage.getAttribute('title')!, label: footerUsage.getAttribute('aria-label')! }),
+        createElement(NoReadingDot, { title: footerNone.getAttribute('title')! }),
+        createElement(PendingDot)))
+    })
+    const body = host.querySelector('[data-testid="right-bar-body"]')!
+    expect(body.querySelector('[data-testid="account-usage-dot"]')!.outerHTML).toBe(footerUsage.outerHTML)
+    expect(body.querySelector('[data-testid="account-usage-dot-no-reading"]')!.outerHTML).toBe(footerNone.outerHTML)
+    expect(body.querySelector('[data-testid="account-usage-dot-pending"]')!.outerHTML)
+      .toBe(drawAlone(createElement(PendingDot)).outerHTML)
+    act(() => { r.unmount() })
+    host.remove()
   })
 
   it('the bottom bar keeps no dot of its own: it imports the module\'s', () => {
