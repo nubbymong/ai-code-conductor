@@ -1130,6 +1130,12 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
         let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
         let refusal = local_only(&value, true).expect_err(name);
         assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        // It is refused for its inbox member alone: without it the launch reads.
+        let rest = match &value {
+            Value::Obj(members) => Value::Obj(members.iter().filter(|(k, _)| k != "inbox").cloned().collect()),
+            other => panic!("{name}: not an object: {other:?}"),
+        };
+        assert!(local_only(&rest, true).is_ok(), "{name}: refused for more than its inbox member");
         ran += 1;
     }
     assert!(ran >= 5 && asked >= 1, "only {ran} launch vectors for the inbox, {asked} asking for it");

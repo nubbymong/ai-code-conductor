@@ -3702,10 +3702,10 @@
         {
           "name": "a launch that does not ask on Windows",
           "os": "windows",
-          "json": "{\"t\":\"term.launch\",\"id\":9,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40}",
+          "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40}",
           "expect": {
             "type": "term.launch",
-            "id": 9,
+            "id": 8,
             "argv": [
               "C:\\Windows\\System32\\cmd.exe"
             ],

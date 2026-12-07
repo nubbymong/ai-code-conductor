@@ -917,6 +917,8 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
       type LaunchVector = Vector & { os: HelperOs; error?: string; expect?: { inbox?: true } }
       const parsed = (v: LaunchVector) => JSON.parse(v.json) as Record<string, unknown>
       const without = (m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'inbox'))
+      // The app numbers its requests with even whole numbers; the holder refuses any other id.
+      const evenId = (m: Record<string, unknown>) => typeof m.id === 'number' && Number.isSafeInteger(m.id) && m.id > 0 && m.id % 2 === 0
       // The members helper-pty.ts writes, in its order, then `inbox: true` only
       // for a session that asks.
       const written = (m: Record<string, unknown>, asked: boolean) => JSON.stringify({ t: m.t, id: m.id, argv: m.argv, cwd: m.cwd, env: m.env, cols: m.cols, rows: m.rows, ...(asked ? { inbox: true } : {}) })
@@ -928,6 +930,7 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
         const m = parsed(v)
         const asked = v.expect?.inbox === true
         expect('inbox' in m, v.name).toBe(asked)
+        expect(evenId(m), v.name).toBe(true)
         expect(written(m, asked), v.name).toBe(v.json)
         expect(checkLaunch(m as never, v.os), v.name).toBeNull()
       }
@@ -936,6 +939,7 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
       for (const v of invalid) {
         const m = parsed(v)
         expect(v.error, v.name).toBe('bad-field')
+        expect(evenId(m), v.name).toBe(true)
         // Neither a value other than true nor a member given twice is the
         // app's frame; the rest of the launch is one the app's own check passes.
         const given = (v.json.match(/"inbox":/g) ?? []).length
