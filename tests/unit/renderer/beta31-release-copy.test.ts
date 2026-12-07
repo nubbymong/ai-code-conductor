@@ -240,7 +240,15 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) is a dashboard.')
-    expect(g).toContain('| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` |')
+    // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session
+    // (SettingsPage.tsx, a fixed row) cannot be rebound, so they are not in
+    // the table of shortcuts Settings changes, and a Mac presses Option.
+    const fixedAt = g.indexOf('These two are fixed: Settings does not change them.')
+    expect(fixedAt).toBeGreaterThan(0)
+    expect(g.indexOf('| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |')).toBeGreaterThan(fixedAt)
+    expect(g.indexOf('| Jump to session 1')).toBeGreaterThan(fixedAt)
+    expect(g).toContain('| Repaint terminal | `Ctrl+Alt+R` |')
+    expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')
     expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)
     const r = read('README.md')
     expect(r).toContain('is a dashboard of every Claude Code and')

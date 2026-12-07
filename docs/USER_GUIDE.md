@@ -955,18 +955,27 @@ covered above.
 - **Testing changes to CCC itself?** Run the dev build with `ccc` so it can't
   touch your real config/sessions — see the dev-alongside-prod guide.
 
-## Keyboard shortcuts (defaults, rebindable in Settings)
+## Keyboard shortcuts
+
+These are the defaults; change any of them in **Settings → Shortcuts**.
 
 | Action | Shortcut |
 |---|---|
 | New config | `Ctrl+T` |
 | Close session | `Ctrl+W` |
 | Next / previous session | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
-| Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
 | Rename active session | `F2` |
 | Toggle sidebar | `Ctrl+B` |
 | Paste clipboard image | `Alt+V` |
-| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` |
+| Repaint terminal | `Ctrl+Alt+R` |
+| Capture glyph diagnostic | `Ctrl+Alt+G` |
+
+These two are fixed: Settings does not change them.
+
+| Action | Shortcut |
+|---|---|
+| Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
+| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
 ## Removing the app
 
