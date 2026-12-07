@@ -4,8 +4,14 @@
  * verdict), so the app's decision record keys it by its canvas and review
  * rather than by the line's words; and a line that names a canvas must name
  * the one the marker is filed on (the one its session owns, checked first).
+ * Fix round 1 (review MINOR): a ref that names another decision than its
+ * line names is refused ('ref-mismatch'), and the record keys a line of the
+ * new shapes by what it names when no ref came (decisionKeyOf reads
+ * markerRefOf first), so one review is never filed under two keys.
  * Mutants this must catch: the ref dropped on its way to the record; a line
- * naming another canvas delivered; a ref of another shape let through.
+ * naming another canvas delivered; a ref of another shape let through; a ref
+ * that disagrees with its line let through; the new review line keyed by a
+ * digest of its words.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -35,6 +41,7 @@ vi.mock('../../../src/main/canvas/canvas-marker-delivery', () => ({
 }))
 
 const { registerCanvasHandlers } = await import('../../../src/main/ipc/canvas-handlers')
+const { decisionKeyOf } = await import('../../../src/main/canvas/decision-inbox')
 
 const SID = 'a1b2c3d4e5f6a7b8c9d0e1f2'
 const CID = 'c1c2c3c4c5c6c7c8c9c0d1d2'
@@ -86,6 +93,20 @@ describe('what is refused', () => {
     expect(delivery.deliver).not.toHaveBeenCalled()
   })
 
+  it('a ref that names another decision than its line names, and nothing delivered', async () => {
+    const review = reviewMarkerLineFor('R3', 5, CID)
+    const approval = approvalMarkerLineFor('v3', CID)
+    for (const [line, ref] of [
+      [review, { reviewId: 'R4' }],
+      [review, { versionId: 'v3', verdict: 'approved' }],
+      [approval, { versionId: 'v4', verdict: 'approved' }],
+      [approval, { reviewId: 'R3' }],
+    ] as const) {
+      expect(await invoke({ sessionId: SID, canvasId: CID, line, ref }), JSON.stringify(ref)).toEqual({ delivery: 'refused', reason: 'ref-mismatch' })
+    }
+    expect(delivery.deliver).not.toHaveBeenCalled()
+  })
+
   it('a ref of any other shape is rejected outright', async () => {
     const line = reviewMarkerLineFor('R1', 1, CID)
     for (const ref of [
@@ -99,5 +120,18 @@ describe('what is refused', () => {
       await expect(Promise.resolve().then(() => invoke({ sessionId: SID, canvasId: CID, line, ref }))).rejects.toThrow()
     }
     expect(delivery.deliver).not.toHaveBeenCalled()
+  })
+})
+
+describe('the record keys a line by what it names when no ref came', () => {
+  it('the new review and approval lines, for the canvas they are filed on', () => {
+    expect(decisionKeyOf(CID, reviewMarkerLineFor('R3', 5, CID))).toBe(`${CID}:R3`)
+    expect(decisionKeyOf(CID, approvalMarkerLineFor('v7', CID))).toBe(`${CID}:v7:approved`)
+    // The same key the ref gives, so one review is one item.
+    expect(decisionKeyOf(CID, reviewMarkerLineFor('R3', 5, CID))).toBe(decisionKeyOf(CID, 'any words', { reviewId: 'R3' }))
+    // A line naming another canvas is not read as this one's review.
+    expect(decisionKeyOf(CID, reviewMarkerLineFor('R3', 5, OTHER))).toMatch(new RegExp(`^${CID}:x[0-9a-f]{16}$`))
+    // The older words still key as before.
+    expect(decisionKeyOf(CID, 'Review #3 - 5 notes - canvas_review R3')).toBe(`${CID}:R3`)
   })
 })

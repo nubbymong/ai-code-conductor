@@ -690,8 +690,8 @@ const reviewSubmitSchema = z
  * other renderer string that reaches a terminal.
  *
  * `canvasId` is REQUIRED, and it is the ownership binding (adversarial review,
- * 2026-09-01). The marker names a verdict ("Approved v7 on the canvas ·
- * canvas_version_verdict recorded") and is the ONLY thing that tells the agent
+ * 2026-09-01). The marker names a verdict ("Approved v7 · canvas <id>", built
+ * by shared/canvas-marker-line.ts) and is the ONLY thing that tells the agent
  * one was filed — a clean approval creates no review record at all. Without a
  * canvas in the payload there was nothing to check the claim against: any
  * session id plus any 400 characters was accepted, so the channel delivered an
@@ -1126,6 +1126,12 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
    * own window, its main frame, as every channel here does (above), checked
    * before the payload is read; that refusal is reported in the same shape.
    */
+  /** Whether the renderer's ref names the decision the line names. */
+  const sameDecision = (ref: { reviewId?: string; versionId?: string; verdict?: string }, named: { reviewId?: string; versionId?: string; verdict?: string }): boolean =>
+    named.reviewId !== undefined
+      ? ref.reviewId === named.reviewId && ref.versionId === undefined
+      : ref.reviewId === undefined && ref.versionId === named.versionId && ref.verdict === named.verdict
+
   ipcMain.handle(IPC.CANVAS_AGENT_MARKER, async (e, args: unknown) => {
     if (!trusted(e)) return refused('agent marker', { delivery: 'refused' as const, reason: 'not-app-window' })
     const { sessionId, canvasId, line, ref } = agentMarkerSchema.parse(args)
@@ -1137,6 +1143,11 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // when the renderer named none.
     const named = markerRefOf(line)
     if (named && named.canvasId !== canvasId) return { delivery: 'refused' as const, reason: 'canvas-mismatch' }
+    // Fix round 1 (review MINOR): the renderer's ref keys the record, so it
+    // must name what the line itself names when the line names anything: a
+    // ref and a line that disagree would file one decision under the key of
+    // another.
+    if (ref && named && !sameDecision(ref, named)) return { delivery: 'refused' as const, reason: 'ref-mismatch' }
     const decision = ref ?? (named ? (named.reviewId ? { reviewId: named.reviewId } : { versionId: named.versionId, verdict: named.verdict }) : undefined)
     // WP2 PR 4, P4.1: the canvas rides along, so a Codex session's marker the
     // submit primitive could not deliver can be shown on the review it
