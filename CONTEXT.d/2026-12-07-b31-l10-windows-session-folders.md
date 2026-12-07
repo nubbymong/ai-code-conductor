@@ -63,7 +63,9 @@ sentence for a drive path typed before the machine is added). Base dfe5a120a.
   only a Windows machine takes gets one line, MACHINES_NOT_READ_YET (remote-os.ts:121):
   "Checking whether this machine is added on the Machines page."; configFolderRefusal takes
   null for "not read yet". A read that fails ends the wait: the rule then reads no machine, as
-  main's door does when the records do not read.
+  main's door does when the records do not read. The wider run found one existing row this
+  changes (f767092e7): session-dialog-credentials.test.tsx read a backslash folder's refusal in
+  the render's own tick; its refusal rows now let the read end first.
 - NIT, kind against flavour (a5bc14720): the dialog read a card's kind, main the record's
   flavour; a POSIX record whose system reads MINGW, MSYS or CYGWIN (before beta.30) is the
   windows kind on its card. machineSystemsOfCards (remote-os.ts:54) reads a card as Windows
