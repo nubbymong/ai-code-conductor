@@ -53,10 +53,11 @@ This lane is the app side (plan section 3.4); the helper side is lane L13.
   invariant of `sessions/launch-bindings.ts`, kept): what it left undelivered stays in the record
   ENDED, with the reason (`session-gone`; `app-restarted` for what the saved record brings back).
   Nothing claims, puts, carries or pulls an ended item, and no SessionStart hands it on. It comes
-  back only by the user's Send again (`sendDecisionAgain`, which types it into the run now), by
-  the holder listing it, or by a take-over of the session kept running (an adopted attach: the
-  same conversation). What a session delivered leaves the record at its end, and the saved
-  record keeps only what was not delivered, so the file does not grow with every session.
+  back only by the user's Send again (`sendDecisionAgain`, which types it into the run now), or
+  by the list of the holder of a take-over of the session kept running (an adopted attach: what
+  that holder still has is the same conversation's; nothing else comes back at a take-over, see
+  fix round 2). What a session delivered leaves the record at its end, and the saved record
+  keeps only what was not delivered, so the file does not grow with every session.
 - A put that had no answer (`timeout`, or the connection lost under it) may have reached the
   holder: the item stays with the holder (`holder-unconfirmed`) until the holder's word (a take,
   or its list) settles it; only a refusal (`busy`, `bad-field`, `not-connected`,
@@ -88,6 +89,27 @@ verdict) when the caller passes them, and the queue and the typing chain key a m
 item the record filed (`keyOf`), never by reading the line again; the saved record is validated
 field by field. MAJOR 1 and MAJOR 2 are open points below.
 
+### Fix round 2 (independent recheck, 2026-12-07)
+
+- MAJOR: fix round 1's take-over brought back every ENDED item of the tab. The record keeps no
+  stamp of the session an item was filed in, and an update or a crash leaves the items of a
+  session a Restart ended beside those of the session kept running, ENDED alike, so a decision
+  filed before a Restart could be put into the next session's holder after an update. Now a
+  take-over brings back only what its holder lists (the holder's list is the only proof the
+  item is that conversation's); what was with the app when the run ended stays ENDED for Send
+  again. The other way, a launch stamp saved with each item, was not taken: both holders would
+  have to carry it, and Send again already covers the rest.
+- MINOR: only the tab's registered holder moves an item or brings an ENDED one back. A port
+  whose session ended (its connection is open until its term.end is answered) is heard only for
+  what it handed, and is never attached again; a claim whose take was on its way at the end
+  answers wait (a claim turn, so a Send again in that window is not typed twice); an ENDED item
+  whose put is refused keeps the reason it ended with. A holder this run launched that lists an
+  ENDED item (by a fault: nothing puts one) gives it back.
+- MINOR: the remote attach test checks, on every connection, that its `term.attach` came before
+  its first inbox frame and that every list was answered, as the local manager's test does.
+- Each with a regression test shown red without its fix (13 mutants, and the builder tip's early
+  attach for the remote order check).
+
 ### Open points
 
 - NEEDS A RE-SCOPE (review MAJOR 1): the gateway reply route is not reachable in any production
@@ -105,19 +127,19 @@ field by field. MAJOR 1 and MAJOR 2 are open points below.
   the live legs of `tests/live/remote-inbox.live.ts` on the integration branch once L13.3's
   helper is in; the gateway row waits for the re-scope above; the SSH row needs the canvas pane
   and a fake CLI ready prompt in that spec, a file this lane was not given.
-- For lane L7 (renderer): `UNDELIVERED_WORDS` still says the agent did not get a `busy-timeout`
-  line; with D9 it is still held and typed later. Drive the notice from
-  `onDecisionInboxChanged` / `listDecisions` (an item typed after it was told late shows as
-  delivered). Pass `DecisionRef` from `canvas:agentMarker` into `deliverCanvasMarker`. Give ended
-  items (reasons `session-gone`, `app-restarted`) Send again and Copy. New reason words to show:
-  `queue-full`, `holder-unconfirmed`, `holder-put-failed`.
+- For lane L7 (renderer): the canvas notice's words for `busy-timeout` (the undelivered-line
+  table, `UNDELIVERED_WORDS`) still say the agent did not get the line; with D9 it is still held
+  and typed later. Drive the notice from `onDecisionInboxChanged` / `listDecisions` (an item
+  typed after it was told late shows as delivered). Pass `DecisionRef` from `canvas:agentMarker`
+  into `deliverCanvasMarker`. Give ended items (reasons `session-gone`, `app-restarted`) Send
+  again and Copy; Send again is also the only way back for what a take-over's holder does not
+  list (fix round 2). The notice's Dismiss after Copy calls `remove()`, which has no caller yet:
+  ENDED items are kept with no end, so that dismiss is the only way they leave the record. New
+  reason words to show: `queue-full`, `holder-unconfirmed`, `holder-put-failed`.
 - For lane L12 (integration): this lane's `src/main/index.ts` lines sit outside the window the
   scope gave it (near 1085-1098): the record's import with the others at the top, and the boot
   block that starts the record and wires the gateway's reply (about 1088-1155). Keep them in the
   merge.
-- The canvas notice's words for `busy-timeout` (the renderer's undelivered-line table,
-  `UNDELIVERED_WORDS`) still say the agent did not get the line; with D9 the line is still held
-  and typed later. The renderer is not this lane's.
 - `tests/live/remote-inbox.live.ts` needs lane L13.3's helper; its CI step (the paste check's
   shape, `REMOTE_INBOX_CLAUDE`, an rc step reading `.aicc-e2e-inbox-env`) is lane L12's to add
   to ci.yml. The background-agent case is covered there by a subagent's Stop handed nothing,
@@ -137,11 +159,15 @@ What this lane gives the attack surface, for that pass to attack:
   connection. Cases to attack: a take that pulls a decision away just before its Stop, a reply
   reaching a subagent's hook, replay after an attach, a handed key made held again, a second
   connection to the same holder reaching the inbox, an adopted attach that is not the same
-  conversation.
+  conversation (only what its holder lists is taken back), a frame or an attach from the port
+  of a session that ended (only a handed word is heard from it).
 - The teardown invariant (a decision is never written into another conversation) is kept with
-  ENDED items; the plan's SessionStart re-hand was reversed in fix round 1. Cases to attack: an
-  ended item reaching the typing without the user's Send again (a holder list, a load, a
-  re-filing, an adopted attach after a Restart), and the saved record edited by hand.
+  ENDED items; the plan's SessionStart re-hand was reversed in fix round 1, and fix round 2
+  takes only the take-over holder's own list as proof an ended item is its conversation's. Cases
+  to attack: an ended item reaching the typing without the user's Send again (a list from a
+  holder that is not a take-over's, a load, a re-filing, a take-over after a Restart and an
+  update or a crash, a claim on its way across a session's end), and the saved record edited by
+  hand.
 - A9, the gateway's reply (not reachable in production today: the open point above; attack it
   once the re-scope wires it): built only after the per-session token check, keyed by the
   authenticated session, only for the main agent's Stop or prompt, and marked handed only on a
