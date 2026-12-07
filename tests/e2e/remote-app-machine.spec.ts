@@ -1618,17 +1618,26 @@ function rc1HolderSize(): { start: string; now: string } | null {
  * RC1's candidate (b), the holder's size differing from the tab's after the restarts: the tab's own size beside the
  * holder's. The tab's rows are those its terminal view shows (the DOM renderer draws one div a row); its columns are
  * what the view last reported to main, and `appliedCols` what main last applied to the PTY (the diagnostics' pty
- * rows). `same` is null when a size is unknown. Numbers only (A15). The view reports about a second after a change,
- * so a reading taken right after a restart may still be the previous mount's: the reading at the row's end is not.
+ * rows; null when main keeps none for the tab, as the first run of this row found for a held tab). `same` is null
+ * when a size is unknown. Numbers only (A15). The view reports its columns about a second after a new mount, and
+ * main keeps none for the new mount before that (the first run of this row read `?` for them right after each
+ * restart): with `waitMs` the reading waits up to that long for them, which also spaces the restarts as a person
+ * would; `tab` then still says `?` for a size that never came.
  */
-async function rc1Sizes(page: Page, id: string): Promise<{ holderAtStart: string | null; holderNow: string | null; tab: string; appliedCols: number | null; same: boolean | null }> {
-  const tab = await page.evaluate(async (sid) => {
+async function rc1Sizes(page: Page, id: string, waitMs = 0): Promise<{ holderAtStart: string | null; holderNow: string | null; tab: string; appliedCols: number | null; same: boolean | null }> {
+  const read = () => page.evaluate(async (sid) => {
     const rows = document.querySelectorAll(`[data-terminal-session="${sid}"] .xterm-rows > div`).length
     type Health = { pty?: { sessions: Array<{ sessionId: string; rendererCols: number | null; appliedCols: number | null }> } }
     const api = (window as unknown as { electronAPI: { serviceHealth: { get: () => Promise<Health> } } }).electronAPI
     const mine = (await api.serviceHealth.get()).pty?.sessions.find((s) => s.sessionId === sid)
     return { rows, cols: mine?.rendererCols ?? null, appliedCols: mine?.appliedCols ?? null }
   }, id)
+  const until = Date.now() + waitMs
+  let tab = await read()
+  while (tab.cols === null && Date.now() < until) {
+    await sleep(250)
+    tab = await read()
+  }
   const holder = rc1HolderSize()
   const shown = `${tab.cols ?? '?'}x${tab.rows > 0 ? tab.rows : '?'}`
   return {
@@ -1792,8 +1801,8 @@ if (HOSTS) {
         // Read, not waited for: the line comes before the run it names starts.
         const r = await rc1Route(id, lineFrom, 0)
         const ms = Date.now() - clicked
-        // A reading, taken after the press's own time is counted: the tab's size and the holder's (RC1's candidate b).
-        const sizes = await rc1Sizes(page, id)
+        // A reading, taken after the press's own time is counted: the tab's size and the holder's (RC1's candidate b); it waits up to 3 s for the view's columns.
+        const sizes = await rc1Sizes(page, id, 3000)
         restarts.push({ i, ms, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line', sizes })
         if (!newRun || !ready) throw new Error(`restart ${i}: ${newRun ? 'the fake CLI\'s prompt did not show again' : 'no new run of the fake CLI'} within its time`)
       }
@@ -1879,10 +1888,10 @@ if (HOSTS) {
         markerStillHeld: rc1Lines.slice(launchFrom).filter((l) => l.includes(`[canvas-marker] ${id}: a marker for Claude Code is still held`)).length,
         restarts: restarts.map((r) => `${String(r.i)}:${String(r.ms)}ms:${String(r.hooks)}`).join(' '),
         restartWindowMs: took,
-        // After each restart: h = the holder's size now (its own latest record), t = the tab's (the view's columns and rows), a = the columns main applied; a ! marks a restart where the two differ. Columns the view reports a second late, so a reading taken at once after a restart may be the previous mount's (sizesAtEnd is not).
-        sizes: restarts.map((r) => `${String(r.i)}:h${r.sizes.holderNow ?? '?'}/t${r.sizes.tab}/a${r.sizes.appliedCols ?? '?'}${r.sizes.same === false ? '!' : ''}`).join(' '),
+        // After each restart: h = the holder's size now (its own latest record), t = the tab's (the view's columns, waited for up to 3 s, and the rows its view shows; ? is a size that did not come); a ! marks a restart where the two differ. The columns main applied are in the readings file (steps.restarts), where a held tab has none.
+        sizes: restarts.map((r) => `${String(r.i)}:h${r.sizes.holderNow ?? '?'}/t${r.sizes.tab}${r.sizes.same === false ? '!' : ''}`).join(' '),
         sizeMismatches: restarts.filter((r) => r.sizes.same === false).length,
-        sizesAtEnd: `h${sizesAtEnd.holderNow ?? '?'}/t${sizesAtEnd.tab}/a${sizesAtEnd.appliedCols ?? '?'}${sizesAtEnd.same === false ? '!' : ''}`,
+        sizesAtEnd: `h${sizesAtEnd.holderNow ?? '?'}/t${sizesAtEnd.tab}${sizesAtEnd.same === false ? '!' : ''}`,
         whyWords: whys.map((w) => `${w.where}:${w.why}(${w.rows}/${w.footerRows}${w.size ? `,${w.size}` : ''})`),
         decisionAtIdle: { delivery: idle.delivery.delivery, reachedWithin30s: idleWays, reachedByEnd: rc1Reached(idle.line, idleAt) },
         decisionInTurn: { delivery: inTurn.delivery.delivery, filedMs: filedAt - turnAt, filedInTurn, reachedWithin45s: turnWays, reachedByEnd: rc1Reached(inTurn.line, turnAt) },
