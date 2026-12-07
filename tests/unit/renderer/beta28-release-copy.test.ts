@@ -221,10 +221,13 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('no surface says one account line is the only one open', () => {
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toMatch(/One line is open at a time/i)
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!
-    expect(JSON.stringify(tip.variants)).toContain('Several lines can be open at once, and **Escape** closes the line you are in.')
+    // 2.1.3-beta.31 (planning #534): lines no longer open; a line opens the
+    // account's details in the right bar, and Escape closes them.
+    expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
     for (const file of ['src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
-    expect(read('docs/USER_GUIDE.md')).toContain('Lines open and close on their own, so several can be open at once, and Escape closes the one you are in.')
+    expect(read('docs/USER_GUIDE.md')).not.toContain('Lines open and close on their own')
+    expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
 
   it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
