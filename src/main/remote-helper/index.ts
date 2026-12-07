@@ -9,8 +9,10 @@
  * leaves the SSH branch exactly as it was (the usual SSH
  * path), and either way one log line says which and why. The switch is read
  * first: while it is off nothing else of the feature is asked here (its
- * records file is not read or made by remoteHelperPty; machineSystems below
- * reads it for every SSH tab's remote OS, on or off). Until main plugs in the deps
+ * records file is not read or made by remoteHelperPty). machineSystems below
+ * is the exception, from 2.1.3-beta.31: it reads the records for every SSH
+ * tab's remote OS, on or off, and the first such read on an install that has
+ * none makes the file (see there). Until main plugs in the deps
  * (setRemoteHelperDeps, from ipc/remote-machines-handlers.ts at start-up)
  * every tab takes the usual path.
  *
@@ -169,10 +171,14 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
  * flavour, which Add's probe set), for the remote OS rule
  * (shared/remote-os.ts) that the spawn's door and End ask for every SSH tab
  * (ipc/pty-handlers.ts). Read whatever the switch says: a tab on the usual
- * SSH path needs its machine's system too. Like the Machines page's first
- * read at start, the read makes the records file when there is none. None
- * before the deps are plugged in, and none when the records do not read:
- * each config then keeps its own value, as before.
+ * SSH path needs its machine's system too. The read goes through
+ * RemoteMachines.list(), which writes a new records file (this install's id
+ * and no machine) when there is none: on an install where nothing made it
+ * yet (the Machines page's state is read only when something asks for it),
+ * the first SSH spawn or End after the deps are plugged in makes it, the
+ * switch on or off. Nothing else is written. None before the deps are
+ * plugged in, and none when the records do not read: each config then keeps
+ * its own value, as before.
  */
 export function machineSystems(): MachineSystem[] {
   const d = deps
