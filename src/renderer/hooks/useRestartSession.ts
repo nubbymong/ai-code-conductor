@@ -10,6 +10,7 @@ import { useConfigStore } from '../stores/configStore'
 import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
+import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
 
 // Shared restart/recover logic for SessionHeader and the v2 bottom bar.
 // Behaviour is identical to the inline functions that previously lived in
@@ -31,16 +32,10 @@ export interface RestartOptions {
   freshConversation?: boolean
 }
 
-/** Sessions whose next spawn starts a new conversation (planning #533): a
- *  one-shot mark, as the resume picker's is, spent by the spawn. */
-const freshNext = new Set<string>()
-
-/** planning #533 (L5.2): whether the session's spawn starts a new
- *  conversation, spending the mark a restart with `freshConversation` left.
- *  The terminal view reads it at its spawn and passes the spawn option. */
-export function takeFreshConversation(sessionId: string): boolean {
-  return freshNext.delete(sessionId)
-}
+/** planning #533 (L5.2): the one-shot mark a restart with
+ *  `freshConversation` leaves; the terminal view's launch spends it
+ *  (utils/freshConversation.ts). */
+export { takeFreshConversation } from '../utils/freshConversation'
 
 /** A tab whose launch started nothing is not its config's running copy, so
  *  restarting it launches the config, and it passes the Multi Spawn rule like
@@ -220,8 +215,8 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // planning #533: a restart that starts a new conversation marks its spawn;
   // any other lets go of a mark a torn-down view never spent.
   const fresh = options?.freshConversation === true
-  if (fresh) freshNext.add(session.id)
-  else freshNext.delete(session.id)
+  if (fresh) markFreshConversation(session.id)
+  else forgetFreshConversation(session.id)
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
   // Restart's kill (P3.16a round 2, Q5): main does not take the exit as the
   // session's end, so a Restart pressed in the partner view, whose main
@@ -275,7 +270,7 @@ export function useRestartSession(
     if (!session) return
     if (refuseRestart(session.id)) return
     // planning #533: a Recover carries on as it always has.
-    freshNext.delete(session.id)
+    forgetFreshConversation(session.id)
     const partnerPtyId = session.id + '-partner'
     // Kill both main and partner PTYs (ignore errors -- process may already be
     // dead), as a Restart's kills (P3.16a round 2, Q5).
