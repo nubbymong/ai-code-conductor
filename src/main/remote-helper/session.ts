@@ -134,7 +134,8 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
-import { HOOK_REPLY_PROVIDERS, attachInboxHolder, detachInboxHolder, inboxStateFromHolder, type InboxHolderPort } from '../canvas/decision-inbox'
+import { attachInboxHolder, detachInboxHolder, inboxStateFromHolder, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
+import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -1751,7 +1752,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  always has its hooks on its holder (its launch writes them). */
   private takesInbox(): boolean {
     const plan = this.current.plan
-    return !!plan && HOOK_REPLY_PROVIDERS.has(plan.provider) && this.signals?.asks.hooks === true
+    return !!plan && readsHookReply(tryGetProvider(plan.provider)) && this.signals?.asks.hooks === true
   }
 
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the

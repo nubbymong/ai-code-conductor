@@ -64,6 +64,9 @@ import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../
 import { nodeSshRunner, execArgv, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteSessionId } from '../../src/main/remote-helper/session'
 import { remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
+import { registerProvider } from '../../src/main/providers'
+import type { SessionProvider } from '../../src/main/providers/types'
+import { DEFAULT_PROVIDER_ID } from '../../src/shared/providers/ids'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../src/main/providers/claude/run-screen'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
@@ -323,6 +326,10 @@ beforeAll(async () => {
   helper = bundled.helper
   note('target', `${target.user}@${target.host}:${target.port}`)
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => tabs.filter((t) => t.pty && !t.exited).length, log: (l) => { logs.push(l) } })
+  // The provider, as the registry gives the tab's own: Claude Code's remote
+  // launch and run screen (the app registers its packages at boot; under
+  // plain Node nothing does). Its run screen says it reads a hook's reply.
+  registerProvider({ id: DEFAULT_PROVIDER_ID, displayName: 'Claude Code', remoteLaunch: claudeRemoteLaunch, runScreen: CLAUDE_RUN_SCREEN } as unknown as SessionProvider)
   // The app's record and the marker queue, as src/main/index.ts starts them;
   // a tab with no holder routed for it reads no reply (no gateway here).
   startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => true, log: (m) => { logs.push(m) } })

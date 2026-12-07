@@ -6,7 +6,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DecisionInbox,
-  HOOK_REPLY_PROVIDERS,
+  readsHookReply,
+  readsHookReplyBy,
   decisionKeyOf,
   isDelivered,
   type DecisionInboxDeps,
@@ -14,6 +15,7 @@ import {
   type RouteReading,
 } from '../../../src/main/canvas/decision-inbox'
 import { INBOX_KEY_RE, INBOX_OFFERS_MAX, type InboxStateItem, type InboxTook } from '../../../src/main/session-helper/protocol'
+import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 
 const SID = 'tab-one'
 const CANVAS = 'c0ffee12'
@@ -416,7 +418,19 @@ describe('the route is decided at each put', () => {
     expect(holder.calls).toEqual([])
     expect(inbox.replyFor(SID, 'Stop')).toBeNull()
     expect(inbox.get(SID, key)).toMatchObject({ place: 'app', state: 'waiting', reason: 'composer' })
-    expect([...HOOK_REPLY_PROVIDERS]).toEqual(['claude'])
+  })
+
+  it('a provider reads a hook reply only when its own package said so for its run screen', () => {
+    const screen = {}
+    expect(readsHookReply({ runScreen: screen })).toBe(false)
+    readsHookReplyBy(screen)
+    expect(readsHookReply({ runScreen: screen })).toBe(true)
+    expect(readsHookReply({ runScreen: {} })).toBe(false)
+    expect(readsHookReply({})).toBe(false)
+    expect(readsHookReply(null)).toBe(false)
+    expect(readsHookReply(undefined)).toBe(false)
+    // Claude Code's package says so as it loads.
+    expect(readsHookReply({ runScreen: CLAUDE_RUN_SCREEN })).toBe(true)
   })
 })
 

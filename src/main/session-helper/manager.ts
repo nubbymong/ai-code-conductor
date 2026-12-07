@@ -386,7 +386,7 @@ export interface HelperHookDeps {
   ended(appPtyId: string): void
   /** 2.1.3-beta.31 (planning #536): the session's canvas decisions through
    *  its holder, for a provider whose CLI reads a hook's reply
-   *  (canvas/decision-inbox.ts HOOK_REPLY_PROVIDERS). Its connections ask
+   *  (canvas/decision-inbox.ts readsHookReply). Its connections ask
    *  for `inbox`, its launch asks its holder to keep them, and each
    *  connection that acked `inbox` after that launch is attached to the
    *  app's record. Absent: none of that, as before. */

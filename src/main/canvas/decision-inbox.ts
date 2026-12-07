@@ -47,7 +47,6 @@
 import { createHash } from 'crypto'
 import type { InboxStateItem, InboxTook } from '../session-helper/protocol'
 import { INBOX_ITEMS_MAX, INBOX_KEY_RE, INBOX_LINE_MAX, INBOX_OFFERS_MAX } from '../session-helper/protocol'
-import type { ProviderId } from '../../shared/types'
 
 /** Where a tab's hooks go, which decides who has its decisions. */
 export type DecisionRoute =
@@ -97,11 +96,27 @@ export interface DecisionInboxRecordItem extends DecisionInboxItem {
   canvasId?: string
 }
 
-/** The providers whose CLI reads a hook's reply: only their decisions are
- *  put into a holder or carried in the gateway's reply. Every other provider
- *  keeps its composer door, never dropped, and retried at its next Stop
- *  (canvas-marker-delivery.ts). */
-export const HOOK_REPLY_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['claude'])
+/** The run screens (SessionProvider.runScreen) of the providers whose CLI
+ *  reads a hook's reply: only their decisions are put into a holder or
+ *  carried in the gateway's reply. Each such provider's own package names its
+ *  run screen here as it loads (readsHookReplyBy); the app asks by the
+ *  session's own provider through the registry (readsHookReply), never by a
+ *  provider's name. Every other provider keeps its composer door, never
+ *  dropped, and retried at its next Stop (canvas-marker-delivery.ts). */
+const HOOK_REPLY_SCREENS = new WeakSet<object>()
+
+/** A provider's package: its CLI reads a hook's reply (a Stop's
+ *  `decision: block`, a prompt's added context). */
+export function readsHookReplyBy(runScreen: object): void {
+  HOOK_REPLY_SCREENS.add(runScreen)
+}
+
+/** Whether a provider (the registry's, for the session's own provider id)
+ *  reads a hook's reply. None, or one whose package did not say so: no. */
+export function readsHookReply(provider: { readonly runScreen?: object } | null | undefined): boolean {
+  const screen = provider?.runScreen
+  return screen !== undefined && HOOK_REPLY_SCREENS.has(screen)
+}
 
 /** Why a tab is on the no-reply route, in one word, for its notice (S21, S25). */
 export type NoReplyWhy =
@@ -155,7 +170,7 @@ export interface GatewayReply {
 export interface DecisionInboxDeps {
   /** The route of a tab with no holder routed for it attached. */
   route(sessionId: string): RouteReading
-  /** Whether the session's provider reads a hook's reply (HOOK_REPLY_PROVIDERS). */
+  /** Whether the session's provider reads a hook's reply (readsHookReply). */
   takesHookReply(sessionId: string): boolean
   /** The whole record, after each change (kept with the canvas record). */
   save?(items: DecisionInboxRecordItem[]): void

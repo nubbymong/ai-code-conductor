@@ -15,7 +15,7 @@ import { switchHooksToHelper } from '../hooks/session-hooks-writer'
 import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
-import { HOOK_REPLY_PROVIDERS, attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder } from '../canvas/decision-inbox'
+import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
 import { bundledHelperPath, helperRootDir } from './install'
@@ -118,7 +118,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     ended: (appPtyId) => endHelperHooks(appPtyId),
     // 2.1.3-beta.31 (planning #536): a provider whose CLI reads a hook's
     // reply keeps its sessions' canvas decisions with their holder.
-    ...(HOOK_REPLY_PROVIDERS.has(provider) ? { inbox: helperInboxDeps } : {}),
+    ...(readsHookReply(tryGetProvider(provider)) ? { inbox: helperInboxDeps } : {}),
   }
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {

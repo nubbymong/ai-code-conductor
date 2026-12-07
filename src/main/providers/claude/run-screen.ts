@@ -21,6 +21,7 @@ import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type Cl
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
 import { randomId } from '../../../shared/id'
+import { readsHookReplyBy } from '../../canvas/decision-inbox'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -293,3 +294,9 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
   // link was back.
   heldEnterWaitMs: PROMPT_ENTER_DELAY_MS,
 }
+
+// 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code reads a hook's
+// reply (a Stop's `decision: block`, a prompt's added context), so its
+// sessions' canvas decisions may be kept with their holder or carried in the
+// gateway's reply (canvas/decision-inbox.ts readsHookReply).
+readsHookReplyBy(CLAUDE_RUN_SCREEN)

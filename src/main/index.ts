@@ -14,7 +14,7 @@ import { holdsCodexGatewayToken } from './sessions/launch-bindings'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
 import { isRemoteHelperTab } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
-import { HOOK_REPLY_PROVIDERS, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
+import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
 import { registerResumeHandlers } from './ipc/resume-handlers'
 import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
@@ -34,7 +34,7 @@ import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, 
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
-import { getProvider, providerMembers } from './providers'
+import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow } from './provider-accounts'
@@ -1121,7 +1121,7 @@ if (!gotTheLock) {
     const decisions = startDecisionInbox({
       // A session with no run now is read as one whose CLI reads a hook's
       // reply: nothing is put or carried for it until it runs again.
-      takesHookReply: (id) => { const p = providerOfSession(id); return p === null || HOOK_REPLY_PROVIDERS.has(p) },
+      takesHookReply: (id) => { const p = providerOfSession(id); return p === null || readsHookReply(tryGetProvider(p)) },
       route: decisionRoute,
       save: (items) => {
         const first = inboxToSave === null
