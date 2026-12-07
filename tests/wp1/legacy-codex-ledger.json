@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "64ed60189d8f5d0786c2b73c4a56f6de8abc7a3cdf1da6ce5b59ce2b08edd3fd",
-  "manifestHead": "29976520321ef46eb5308b360ee2b5c2a454bed5",
+  "manifestPathDigest": "0c86613eea83a73157e9a0a651605e2267669c641502d774bd0c2c6c3816601a",
+  "manifestHead": "beb46358c36d6391184b71dbed794e27425e330b",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4780,16 +4780,6 @@
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.6 (row 58): the pane's claude.ai entry only for a Claude session, never the primary Claude profile on a Codex tab (the #216 fallback, P3.6 V5) (WP1.68); tests/unit/renderer/webview-pane-browser.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a local Codex session's start page offers chatgpt.com as its own account, opened through the codexWeb channel, and the strip names the service (WP1.68); tests/unit/renderer/webview-pane-browser.test.tsx",
       "note": ""
-    },
-    {
-      "path": "src/renderer/components/accounts/LedgerRow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): one line of the Accounts page, a Claude Code profile's and a registry account's (Codex's) alike; the Sign-in and Web session cells take a registry account's words (codexSignInCell, codexWebCell) where a profile's take its dates, and no provider name is compared (WP1.39); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-ledger.test.ts",
-      "note": "imports the ledger's Codex cell helpers by name; no Codex code path"
     },
     {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",

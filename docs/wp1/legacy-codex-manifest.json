@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-06T08:59:00.435Z",
-  "head": "29976520321ef46eb5308b360ee2b5c2a454bed5",
-  "tree": "a531b015697860c59ecfa2539ac8e5303cfbffe1",
+  "generatedAt": "2026-12-07T18:04:11.410Z",
+  "head": "beb46358c36d6391184b71dbed794e27425e330b",
+  "tree": "5c016c85dfb665bc9c28082b726b6da7443de480",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 4462,
-  "excludedFileCount": 770,
-  "scannedFileCount": 3692,
+  "trackedFileCount": 4538,
+  "excludedFileCount": 789,
+  "scannedFileCount": 3749,
   "unscopedFileCount": 15,
   "unscoped": [
     ".claude/settings.json",
@@ -139,8 +139,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1296,
-  "pathDigest": "64ed60189d8f5d0786c2b73c4a56f6de8abc7a3cdf1da6ce5b59ce2b08edd3fd",
+  "matchedPathCount": 1295,
+  "pathDigest": "0c86613eea83a73157e9a0a651605e2267669c641502d774bd0c2c6c3816601a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -148,7 +148,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 193
+      "lineCount": 194
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -205,7 +205,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 209
+      "lineCount": 208
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1816,7 +1816,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 7
     },
     {
       "path": "src/main/hooks/per-session-settings.ts",
@@ -2244,7 +2244,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 219
+      "lineCount": 227
     },
     {
       "path": "src/main/providers/codex/clipboard-paste.ts",
@@ -2444,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 206
+      "lineCount": 209
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3251,13 +3251,6 @@
       "lineCount": 49
     },
     {
-      "path": "src/renderer/components/accounts/LedgerRow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 3
-    },
-    {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
       "predicates": [
         "P11"
@@ -3269,14 +3262,14 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/renderer/components/accounts/ledger.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 10
+      "lineCount": 12
     },
     {
       "path": "src/renderer/components/accounts/model.ts",
@@ -4197,7 +4190,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 226
+      "lineCount": 233
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5348,7 +5341,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 53
     },
     {
       "path": "tests/live/remote-review.live.ts",
@@ -7569,7 +7562,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 61
+      "lineCount": 62
     },
     {
       "path": "tests/unit/providers/codex/hook-wrapper-start-folder.test.ts",
@@ -7601,7 +7594,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 186
+      "lineCount": 192
     },
     {
       "path": "tests/unit/providers/codex/insights-exec.test.ts",
@@ -7729,7 +7722,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 218
+      "lineCount": 245
     },
     {
       "path": "tests/unit/providers/codex/remote-signals.test.ts",
@@ -8169,7 +8162,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 103
+      "lineCount": 102
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
@@ -8291,7 +8284,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/accounts-added-order.test.ts",
@@ -8346,7 +8339,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 77
+      "lineCount": 82
     },
     {
       "path": "tests/unit/renderer/accounts-page.test.tsx",
@@ -8360,7 +8353,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 10
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -8384,14 +8377,14 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 17
     },
     {
       "path": "tests/unit/renderer/accounts-widths.test.ts",
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/active-indicator.test.tsx",
@@ -8490,7 +8483,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 83
+      "lineCount": 86
     },
     {
       "path": "tests/unit/renderer/beta26-release-copy.test.ts",
@@ -8886,7 +8879,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 46
+      "lineCount": 47
     },
     {
       "path": "tests/unit/renderer/held-terminal-lost.test.ts",
@@ -10019,7 +10012,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 74
+      "lineCount": 78
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
