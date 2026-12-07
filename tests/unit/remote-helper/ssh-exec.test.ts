@@ -31,7 +31,7 @@ beforeEach(() => {
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
   USER_BACKSLASH_REFUSED, USER_DOLLAR_REFUSED, USER_NAME_REFUSED, USER_MAX, USER_SSH_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
-  SSH_NOT_CONNECTED, sshConnectionLine, sshEndUnexplained,
+  SSH_NOT_CONNECTED, SSH_OWN_CONFIG, isFinalSshFailure, sshConnectionLine, sshEndUnexplained,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
@@ -272,19 +272,14 @@ describe('ssh exec: what a host prints', () => {
       'ssh_exchange_identification: Connection closed by remote host',
       'Connection closed by render.lan port 22',
       'Connection reset by render.lan port 22',
-      'Connection timed out during banner exchange',
       'banner exchange: Connection to render.lan port 22: invalid format',
       'Connection to render.lan closed by remote host.',
-      'Connection to render.lan timed out while waiting to read',
       'ssh_dispatch_run_fatal: Connection to render.lan port 22: message authentication code incorrect',
       'Unable to negotiate with render.lan port 22: no matching host key type found. Their offer: ssh-rsa',
       'Received disconnect from render.lan port 22:2: Too many authentication failures',
       'Disconnected from render.lan port 22',
       'Timeout, server render.lan not responding.',
       'client_loop: send disconnect: Broken pipe',
-      'Bad owner or permissions on C:\\Users\\dev/.ssh/config',
-      'C:\\Users\\dev/.ssh/config: line 3: Bad configuration option: nosuchoption',
-      'C:\\Users\\dev/.ssh/config: terminating, 1 bad configuration options',
     ]
     for (const line of lines) {
       expect(sshConnectionLine(`${line}\r\n`), line).toBe(true)
@@ -301,6 +296,43 @@ describe('ssh exec: what a host prints', () => {
       'Warning: Permanently added \'render.lan\' (ED25519) to the list of known hosts.',
     ]
     for (const text of others) expect(sshConnectionLine(text), text).toBe(false)
+  })
+
+  // Fix round: a line of ssh's own for a connection that timed out is named by sshFailure
+  // ("it did not answer"), so it is never an unexplained end, and the pattern holds no
+  // alternative for it.
+  it('a timed out line is sshFailure\'s own, not an unexplained end, and not in the connection lines', () => {
+    for (const line of ['Connection timed out during banner exchange', 'Connection to render.lan timed out while waiting to read']) {
+      expect(sshFailure({ code: 255, stderr: `${line}\r\n`, timedOut: false }), line).toBe('it did not answer')
+      expect(sshEndUnexplained({ code: 255, stderr: `${line}\r\n`, timedOut: false }), line).toBe(false)
+      expect(sshConnectionLine(`${line}\r\n`), line).toBe(false)
+    }
+  })
+
+  // Fix round (review MINOR): the user's own ssh configuration stops ssh before it connects to
+  // anything; that was worded as no connection ("ssh could not connect to it") and, on Add and
+  // Check, marked the card Not reachable.
+  it('a file of the user\'s own ssh configuration that stops ssh is said as that, final, and not as a connection or an unexplained end', () => {
+    const lines = [
+      'Bad owner or permissions on C:\\Users\\dev/.ssh/config',
+      'C:\\Users\\dev/.ssh/config: line 3: Bad configuration option: nosuchoption',
+      '/home/dev/.ssh/config line 3: Bad configuration option: usekeychain',
+      'C:\\Users\\dev/.ssh/config: terminating, 1 bad configuration options',
+    ]
+    for (const line of lines) {
+      for (const stderr of [`${line}\r\n`, `Warning: something first\r\n${line}\r\n`]) {
+        const r = { code: 255, stderr, timedOut: false }
+        expect(sshFailure(r), line).toBe(SSH_OWN_CONFIG)
+        expect(sshEndUnexplained(r), line).toBe(false)
+        expect(sshConnectionLine(stderr), line).toBe(false)
+        expect(isFinalSshFailure({ ...r, signInCancelled: false }), line).toBe(true)
+      }
+      // Only an ssh's own end (255) says so: a remote command that printed the same words is not ssh's.
+      expect(sshFailure({ code: 1, stderr: `${line}\r\n`, timedOut: false }), line).toBeNull()
+      expect(isFinalSshFailure({ code: 1, stderr: `${line}\r\n`, signInCancelled: false }), line).toBe(false)
+    }
+    expect(SSH_OWN_CONFIG).toContain('its own configuration files')
+    expect(SSH_OWN_CONFIG).not.toContain('connect to it')
   })
 })
 

@@ -469,6 +469,7 @@ export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 
   if (r.signInCancelled) return r.signInNote ?? KEY_SIGN_IN_REFUSED
   if (r.code !== 255) return null
   const t = r.stderr
+  if (SSH_CONFIG_LINE.test(t)) return SSH_OWN_CONFIG
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(t)) return 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again'
   if (/Permission denied/i.test(t)) return r.signInNote ?? KEY_SIGN_IN_REFUSED
   if (/Could not resolve|Name or service not known|No such host is known/i.test(t)) return 'its host name was not found'
@@ -480,6 +481,19 @@ export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 
 /** sshFailure's words for an ssh that ended with 255 and said none of the
  *  reasons it names. */
 export const SSH_NOT_CONNECTED = 'ssh could not connect to it'
+
+/**
+ * 2.1.3-beta.31 (lane L18, fix round): ssh's own lines for a file of this
+ * computer's ssh configuration that it stopped at, before it connected to
+ * anything, as OpenSSH prints them: a file whose owner or permissions it
+ * refuses, an option it does not know (and the line that ends it for that).
+ * The app runs ssh with the user's own configuration (no -F), so a file of
+ * theirs can stop every step; the machine and the network are not to blame.
+ */
+const SSH_CONFIG_LINE = /^Bad owner or permissions on |\bline \d+: Bad configuration option|: terminating, \d+ bad configuration options/m
+
+/** sshFailure's words for an ssh stopped by its own configuration file. */
+export const SSH_OWN_CONFIG = 'ssh on this computer stopped at one of its own configuration files (usually ~/.ssh/config), before it connected to anything: check that file, then try again'
 
 /**
  * 2.1.3-beta.31 (lane L18): an ssh that ended with 255 saying none of the
@@ -497,13 +511,14 @@ export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timed
   return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
 }
 
-/** ssh's own lines, past the five sshFailure names, for a connection it
- *  could not make or keep, as OpenSSH prints them (a function's name and a
- *  colon may come first): a connect() error, a key exchange or banner cut
- *  short, no algorithm in common, a connection closed, reset or timed out, a
- *  disconnect the machine sent, a server that stopped answering, and a bad
- *  file or option of the user's own ssh configuration. */
-const SSH_CONNECTION_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host |kex_exchange_identification: |ssh_exchange_identification: |banner exchange: |Connection (?:closed|reset) by |Connection timed out during banner exchange|Connection to \S+ (?:closed by remote host|timed out while waiting|port \d+: )|Unable to negotiate with |Received disconnect from |Disconnected from |Timeout, server \S+ not responding|send disconnect: |Bad owner or permissions on )|^.*: (?:line \d+: Bad configuration option|terminating, \d+ bad configuration options)/m
+/** ssh's own lines, past those sshFailure names (its five reasons, and a
+ *  timed out line), for a connection it could not make or keep, as OpenSSH
+ *  prints them (a function's name and a colon may come first): a connect()
+ *  error of another kind, a key exchange or banner cut short, no algorithm in
+ *  common, a connection closed or reset, a disconnect the machine sent, and a
+ *  server that stopped answering. A line of the user's own ssh configuration
+ *  is not one (SSH_CONFIG_LINE). */
+const SSH_CONNECTION_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host |kex_exchange_identification: |ssh_exchange_identification: |banner exchange: |Connection (?:closed|reset) by |Connection to \S+ (?:closed by remote host|port \d+: )|Unable to negotiate with |Received disconnect from |Disconnected from |Timeout, server \S+ not responding|send disconnect: )/m
 
 /**
  * 2.1.3-beta.31 (lane L18): whether an ssh's standard error holds one of
@@ -552,10 +567,11 @@ export function exitText(r: Pick<ExecResult, 'code' | 'signal' | 'windowsStatus'
 export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, press Check on the Machines page: the app asks you for it there; a config that keeps a password signs in with it)'
 
 /** An authentication or host key failure (a password question the user
- *  cancelled included): never tried again by itself (section 11). */
+ *  cancelled included), or an ssh stopped by its own configuration file
+ *  (2.1.3-beta.31, lane L18): never tried again by itself (section 11). */
 export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signInCancelled'>): boolean {
   if (r.signInCancelled === true) return true
-  return r.code === 255 && /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr)
+  return r.code === 255 && (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr) || SSH_CONFIG_LINE.test(r.stderr))
 }
 
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
