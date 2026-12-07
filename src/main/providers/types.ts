@@ -3,7 +3,6 @@ import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
-import type { ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import type { AccountLease } from './core'
 
 export interface SpawnOptions {
@@ -1252,9 +1251,12 @@ export interface RunScreenTyping {
 export type RunScreenClipboardResult =
   | { outcome: 'placeholder' | 'sent' }
   /** 2.1.3-beta.31 (planning #536, plan S28): `why`, when the last reading
-   *  found no prompt, says why (shared/claude-screen.ts ClaudeNotReadyWhy),
-   *  for the paste hint's words. */
-  | { outcome: 'no-placeholder'; why?: ClaudeNotReadyWhy }
+   *  found no prompt, says why in the provider's own word (Claude Code's
+   *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
+   *  hint's words. A plain word here: provider core names no provider's
+   *  module (tests/wp1/dependency-boundaries.test.ts R1); a word the
+   *  hint's words do not know adds nothing (shared/clipboard-paste.ts). */
+  | { outcome: 'no-placeholder'; why?: string }
   | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or

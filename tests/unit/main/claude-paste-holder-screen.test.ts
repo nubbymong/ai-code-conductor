@@ -178,6 +178,16 @@ describe('a paste on a tab the session helper holds on this computer', () => {
   it('a prompt shown with no new picture says no why: today\'s hint alone', () => {
     expect(fromDoor({ outcome: 'no-placeholder' })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.' })
   })
+
+  // The door's why is a plain word (provider core names no provider's module,
+  // dependency-boundaries R1): only a word the hint's words list adds words.
+  // Mutant this must catch: any word looked up, unknown ones included.
+  it('a why word the hint\'s words do not know adds nothing', () => {
+    const alone = 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.'
+    expect(fromDoor({ outcome: 'no-placeholder', why: 'made-up' })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: alone })
+    expect(fromDoor({ outcome: 'no-placeholder', why: 'toString' })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: alone })
+    expect((fromDoor({ outcome: 'no-placeholder', why: 'busy' }) as { note: string }).note).toMatch(/^The picture is on the clipboard, .* The app could not see it because .+\.$/)
+  })
 })
 
 describe('a canvas marker on a tab the session helper holds on this computer', () => {
