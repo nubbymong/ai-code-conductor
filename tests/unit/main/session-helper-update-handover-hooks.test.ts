@@ -13,7 +13,8 @@
  * it, and an event written is one the holder counts as sent and drops from
  * its queue (helper/src/serve.rs: the hook pump, `hook_pump`, writes the
  * oldest waiting event to the attached connection in `pump_one`, and
- * `HookQueue::sent_seq` drops it once the write succeeds). Now
+ * `HookQueue::sent_seq` (helper/src/holder.rs) drops it once the write
+ * succeeds). Now
  * the let-go of a connection that takes hook events is a `term.detach`: the
  * holder sends no event after `term.detached` (protocol section 15), so a
  * later one waits for the next attach, and the old app still reads the ones
