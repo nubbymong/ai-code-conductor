@@ -296,7 +296,14 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
       'with a post-connect command when the machine\'s SSH shell is Git Bash, or, when it is cmd.exe, one whose command holds %, rem, if, for, a label or more than one line, or leaves a quote or bracket open',
       'Workaround: do what the line says.',
       'set the machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell; or press Check on the Machines page; then Restart the tab.',
+      // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
+      // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
+      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), since the session helper starts the assistant only after that command ends;',
+      'make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
     ]) expect(i, part).toContain(part)
+    expect(section('machines')).toContain('and a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
+    expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
+    expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')
     expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
     expect(route).toContain('windowsContainer: \'set its config\\\'s Runtime to On the host, then Restart\'')
@@ -311,12 +318,32 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   })
 
   it('names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
-    expect(issue('each account\'s folder holds a copy of your CLAUDE.md and AGENTS.md')).toContain('Workaround: make the changes every account should share in your own file in your home folder there, not through an account\'s session.')
+    // L9 fix round (the review's MINOR 4): the shared files are the CLIs' own,
+    // in their own folders of the profile (scripts-windows.ts: a COPY of the
+    // same name in RF), not files directly in the home folder.
+    const copies = issue('each account\'s folder holds a copy of your shared CLAUDE.md')
+    expect(copies).toContain('a copy of your shared CLAUDE.md (the one in the .claude folder of your home folder there) and AGENTS.md (the one in the')
+    expect(copies).toContain('Workaround: make the changes every account should share in those shared files themselves, the CLAUDE.md in the .claude folder and the AGENTS.md in the')
+    expect(copies).not.toContain('in your own file in your home folder there')
+    expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('is a COPY of the same name in')
     expect(issue('a project\'s own hooks are added to a session only when the project\'s folder is one your account alone can write')).toContain('Workaround: keep the project in a folder under your profile folder on that machine.')
     expect(issue('can leave a small working folder behind in the app\'s aicc folder there')).toContain('Workaround: Remove the machine on the Machines page and Add it again')
     expect(issue('a Linux distribution of WSL that runs an SSH server of its own')).toContain('its sessions last only while Windows keeps that distribution running')
     expect(issue('every command the app sends to a Windows machine is one encoded Windows PowerShell script')).toContain('has not been tried')
     expect(issue('reaching a machine on your local network needs macOS\'s Local Network permission')).toContain('System Settings, Privacy and Security, Local Network, then press Check')
+  })
+
+  // L9 fix round (the review's MINOR 6): lane L7 part 2g's open points 2 and
+  // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
+  // being used (the wrapper's tmux path and the stage sentinel take only
+  // [A-Za-z0-9_./-]; the push's bare $HOME words split).
+  it('names the usual SSH path to a home with a space, which runs without the app\'s own tmux, with its workaround', () => {
+    const i = issue('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
+    expect(i).toContain('An SSH Persistent session on the usual SSH path to a Linux or Mac host whose home folder\'s path holds a space')
+    expect(i).toContain('it cannot use a tmux from a folder whose path holds a space, so the session runs like an SSH session that is not persistent: its tab says persistent session unavailable')
+    expect(i).toContain('Workaround: install tmux from the host\'s own packages (for example sudo apt install tmux), or add the machine on the Machines page with Remote sessions through the session helper on, so its tabs run through the session helper, then start the session again.')
+    expect(read('src/main/ssh-tmux.ts')).toContain('export const SAFE_TMUX_BIN_RE = /^[A-Za-z0-9_./-]+$/')
+    expect(read('src/shared/ssh-tmux-persistence.ts')).toContain('return `persistent session unavailable: ')
   })
 
   it('scopes the attention issue to the usual SSH path, and refuses a review on a Windows machine as on a Mac', () => {
