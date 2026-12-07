@@ -409,6 +409,10 @@ export class CanvasMarkerQueue {
       // a crashed/killed turn, and holding for a boundary that will never
       // arrive is the loss this whole module exists to prevent.
       live.turnOpen = false
+      // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4, RC5): the open
+      // agent calls go with it. A lost PostToolUse would otherwise keep a
+      // later agent's events counting as the main turn's with no end.
+      live.agentCallsOpen = 0
       this.flush(sessionId)
     }, MARKER_FALLBACK_FLUSH_MS)
     s.cancelFallback = cancel
