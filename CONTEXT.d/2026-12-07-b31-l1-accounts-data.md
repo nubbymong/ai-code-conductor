@@ -12,10 +12,15 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
 - Usage history (`src/main/usage/usage-history.ts`, new). Per account, two series of its weekly
   window (the account-wide one, never a per-model one): per day how far it rose (14 days; a
   rise counts on either side of a reset, the drop at a reset is not use, a day with no reading
-  has no entry), and its readings over 8 days at most one per 15 minutes (the first after a
+  has no entry; a reset time that moves on counts as a reset only when the figure fell, else
+  the rise is the plain difference), and its readings over 8 days at most one per 15 minutes (the first after a
   reset marked). Written where a reading is stored: `usage-snapshots.ts` saveSnapshots for an
-  app profile, and the provider registry's reads (read, stream, background read) for a registry
-  account. A reading already counted changes nothing. Kept in `usage-history.json` in CONFIG,
+  app profile, and the provider registry's reads (read, stream, background read, which also
+  shows the cached figure when it read nothing because the last one was young enough) for a
+  registry account. A reading already counted changes nothing. Known limit: an account in use
+  is never a background candidate, so a registry account in use while the Accounts page is
+  closed gets no entry until the page next reads it (the stored readings that would fill that
+  are private to the registry's accounts service, not this lane's file). Kept in `usage-history.json` in CONFIG,
   figures only, under the persist-latch rule (a file that could not be read is never written
   over). Answered on `accounts:usage-history`, never `usage:history`.
 - Throwaway and default name, both stores. App profiles (`account-profiles.ts`): a new account
@@ -35,7 +40,11 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
   pure matcher for the list and the editor's count; bounded readers for the two settings keys.
   `settingsStore.ts`: `accountViews` and `accountContext` replace `accountUsageSort` and
   `accountUsageProvider`; `migrateAccountViews` drops the two old keys at hydrate (they stay in
-  the type, deprecated, until L2's page stops reading them).
+  the type, deprecated, until L2's page stops reading them). A provider that was chosen carries
+  over as the new context's pressed tile (`{ kind: 'availability', providerId }`, unless a
+  context was already saved); the old sort has no counterpart and is dropped. The views and the
+  context are never rewritten at hydrate: they are read through `accountViewsOf` and
+  `accountContextOf` where used, so a rule a newer build saved survives a downgrade.
 - The session-accounts record (`src/main/session-accounts.ts`, `session-accounts.json`): per app
   session id the provider, the account, the tab's title and where it runs (This computer, a
   machine's id, or the usual SSH path). Fed at the call that feeds noteSavedTabs (app-wiring).
@@ -43,7 +52,10 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
   after its tab closes and goes only when its place was listed and holds no session for it (a
   machine's kept list in `kept.ts`; This computer's helper status, taken as complete only with
   the helper off or ready; the left-running list for the usual SSH path), when its machine is
-  removed (forgetMachineSessions), or past 500 entries. A place that could not be listed, and
+  removed (`forgetMachineSessions` is built and tested, but nothing calls it yet: the machine
+  Remove door is another lane's file and the call is an open point), or past 500 entries (the
+  closed one seen longest ago first; any session the save's left-running list holds counts as
+  seen now, whatever its place). A place that could not be listed, and
   any listing before this run's first save, removes nothing. `toHeld` falls back to it, and
   `RemoteKeptSession` gets `accountId` and `title` from it by `appSessionId`. Answered on
   `accounts:sessions`, with each This-computer entry's held id so a held session with no tab is
@@ -52,6 +64,15 @@ no tab in this window. This lane builds that data side (plan section 3.1, D3, D2
   counted. `figuresAreEstimate` is not touched: it keeps reading this window's tabs.
 - IPC: the three `accounts:*` handlers in `src/main/ipc/accounts-handlers.ts` (new), registered
   from `index.ts`, with their preload bridges (`window.electronAPI.accounts`).
+
+### Hand-overs (outside this lane's files)
+
+- The machine Remove door (`ipc/remote-machines-handlers.ts`, MACHINES_REMOTE_REMOVE) calls
+  `forgetMachineSessions(did)` after a Remove that succeeded.
+- The renderer's own typing of `window.electronAPI.accounts` (`renderer/types/electron.d.ts`,
+  lane L0's file) mirrors the block in `preload/index.ts`; lane L2's page needs it.
+- This lane ships with lane L2: hydrate drops `accountUsageSort` and `accountUsageProvider`, and
+  the page that still reads them is replaced by L2's, so the data side is not cut without it.
 
 ### ADR-009 (#320 list)
 
@@ -68,5 +89,6 @@ the owner's rule for betas the adversarial round runs once before stable. Lines 
 - A14 (L1) The session-accounts record: ids and a title only; a title carrying terminal text
   (control and spoofing characters become spaces, 120 characters); an entry kept for a machine
   that never answers again (counted only through a live source, bounded at 500, dropped when
-  the machine is removed: the Remove door's call is an open point); a record that cannot be
+  the machine is removed: the Remove door's call is an open point, so until it lands only the
+  500 bound clears a removed machine's entries); a record that cannot be
   read is never written over.
