@@ -121,6 +121,14 @@ export interface HelperPtyDriver {
   ending(sid: string, done: Promise<void>): void
   /** This terminal is attached to its tab, or no longer is. */
   attachedChanged(sid: string, attached: boolean): void
+  /** 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 1): the
+   *  holder answered this terminal's `term.attach` on `conn` (a launch's, a
+   *  take-over's, an attach again's): `conn` is now the connection attached
+   *  to the terminal, the one its holder takes the inbox frames from (it
+   *  answers any other `not-connected`). Called once per answered attach,
+   *  right after attachedChanged(true); never for a connection that only
+   *  sends `term.end`. */
+  attachedOn?(conn: HolderConnection): void
   /** The holder launched the program, on `conn`, and nothing typed has
    *  reached it yet (the tab's input waits for the attach that follows): the
    *  last moment what the launch line starts reads may change. */
@@ -965,6 +973,13 @@ export class HelperPty implements IPty {
     this.everAttached = true
     this.resolveAdoption(true)
     this.driver.attachedChanged(this.sid, true)
+    // 2.1.3-beta.31 fix round 1: only now is `conn` the one its holder takes
+    // the inbox frames from.
+    try {
+      this.driver.attachedOn?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: after the attach: ${(err as Error).message}`)
+    }
     if (reply.running === false) {
       // Over before this attach: the replay follows the reply, then nothing.
       const end = typeof reply.ring_end === 'number' ? reply.ring_end : this.offset

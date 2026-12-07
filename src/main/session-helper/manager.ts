@@ -177,7 +177,7 @@ import {
   type LaunchSpec,
 } from './protocol'
 import { wireToolStreams, type HelperToolLink } from './tool-links'
-import type { InboxHolderPort, NoReplyWhy } from '../canvas/decision-inbox'
+import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
@@ -477,12 +477,15 @@ interface HookRoute {
   ended(): void
   /** 2.1.3-beta.31 (planning #536): its connections ask for `inbox`
    *  (HelperHookDeps.inbox), its launch asks its holder to keep the
-   *  session's canvas decisions (launchInbox), and each of its connections
-   *  that acked `inbox` once that launch was taken (or after a take-over) is
-   *  attached to the app's record (connected). */
+   *  session's canvas decisions (launchInbox), and (fix round 1, review
+   *  BLOCKER 1) each of its connections that acked `inbox` is attached to the
+   *  app's record once its holder answered that connection's term.attach
+   *  (attached: the driver's attachedOn), never before and never for a
+   *  connection that only ends the session: the holder takes the inbox
+   *  frames from the connection attached to the terminal alone. */
   inbox?: {
     launchInbox(conn: HolderConnection): boolean
-    connected(conn: HolderConnection): void
+    attached(conn: HolderConnection): void
   }
 }
 
@@ -1529,13 +1532,18 @@ export class SessionHelperManager implements MachinesSource {
     let asked = takenOver
     const noReply = (why: NoReplyWhy | null): void => { try { inboxDeps?.noReply(appId, why) } catch { /* a note never breaks the route */ } }
     // One port per connection: attached again (its list read again, what it
-    // lacks put) when the hooks switch turns its route on after it opened.
+    // lacks put) at each attach answered on it.
     const ports = new WeakMap<HolderConnection, InboxHolderPort>()
+    /** Fix round 1 (review BLOCKER 1): `conn` is the connection attached to
+     *  the terminal now (the driver's attachedOn, after its term.attach was
+     *  answered): only it may send the inbox frames. */
     const attachInbox = (conn: HolderConnection): void => {
       if (!inboxDeps || conn.isClosed) return
       if (!conn.inbox) {
-        // Its hooks go to a holder with no inbox: no reply carries a decision.
-        if (on) noReply(conn.hello.helperVersion !== this.info?.version ? 'restart-once' : 'holder-no-inbox')
+        // Its hooks go to a holder with no inbox: no reply carries a
+        // decision. "Restart once" only for a holder older than the app's
+        // own copy of the helper (fix round 1, review MINOR).
+        if (on) noReply(noInboxWhy(conn.hello.helperVersion, this.info?.version))
         return
       }
       if (!asked) {
@@ -1544,6 +1552,10 @@ export class SessionHelperManager implements MachinesSource {
         if (on) noReply('holder-no-inbox')
         return
       }
+      // Its hooks do not go to this holder (the switch left them on the
+      // gateway, or nowhere): its hook mode answers no Stop of this session,
+      // so the holder keeps none of its decisions.
+      if (!on) return
       let port = ports.get(conn)
       if (!port) {
         const p: InboxHolderPort = {
@@ -1551,15 +1563,16 @@ export class SessionHelperManager implements MachinesSource {
           take: (keys) => conn.inboxTake(keys),
           list: () => conn.inboxList(),
           routed: () => on && !conn.isClosed,
+          // A take-over: the session ran before this app's run.
+          adopted: takenOver,
         }
         port = p
         ports.set(conn, p)
         conn.on('inboxState', (items) => { try { inboxDeps.state(appId, items, p) } catch { /* the record's own */ } })
         conn.once('close', () => { try { inboxDeps.detach(appId, p) } catch { /* the record's own */ } })
       }
-      // Its hooks go to this holder: the record's note of no reply goes. A
-      // connection whose route is not on yet leaves the note as it is.
-      if (on) noReply(null)
+      // Its hooks go to this holder: the record's note of no reply goes.
+      noReply(null)
       try { inboxDeps.attach(appId, port) } catch (err) { this.deps.log(`[session-helper] ${appId}: its canvas decisions could not be attached: ${message(err)}`) }
     }
     /** The kinds its package declares, when they are ones a holder takes:
@@ -1596,7 +1609,9 @@ export class SessionHelperManager implements MachinesSource {
         }
         on = true
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
-        attachInbox(conn)
+        // Its canvas decisions are attached once the attach that follows is
+        // answered (attached, below), not here: the holder takes the inbox
+        // frames from the connection attached to the terminal alone.
       },
       event: (e) => {
         if (!on) {
@@ -1622,7 +1637,7 @@ export class SessionHelperManager implements MachinesSource {
           asked = true
           return true
         },
-        connected: (conn) => attachInbox(conn),
+        attached: (conn) => attachInbox(conn),
       }
     }
     // A take-over launches nothing: its launch was switched by the run that made it.
@@ -1908,8 +1923,10 @@ export class SessionHelperManager implements MachinesSource {
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
       // 2.1.3-beta.31 (planning #536): a launch that asks its holder to keep
-      // the session's canvas decisions, on a connection that acked `inbox`.
-      ...(hooks?.inbox ? { launchInbox: hooks.inbox.launchInbox } : {}),
+      // the session's canvas decisions, on a connection that acked `inbox`;
+      // and (fix round 1) the connection each answered attach is on, which
+      // alone may send the inbox frames.
+      ...(hooks?.inbox ? { launchInbox: hooks.inbox.launchInbox, attachedOn: hooks.inbox.attached } : {}),
       // 2.1.3-beta.24 (aicc_planning#473): every holder here is on this
       // computer, so a launch and every attach name this process to a holder
       // that takes it: it does not end by its away clock while the app runs,
@@ -1950,10 +1967,10 @@ export class SessionHelperManager implements MachinesSource {
     // The connection reports an event only when it acked `hooks` (connection.ts;
     // tests/unit/main/session-helper-connection.test.ts): that is the one guard.
     if (hooks) conn.on('event', (e) => hooks.event(e))
-    // 2.1.3-beta.31: a connection after the launch that asked for the inbox
-    // (an attach again, a take-over's) is attached to the app's record now;
-    // the launch's own once its launch was taken (hookRoute's launched).
-    if (hooks?.inbox) hooks.inbox.connected(conn)
+    // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): no connection is attached
+    // to the app's record of its canvas decisions here, at its open: only once
+    // its holder answered its term.attach (the driver's attachedOn), and never
+    // one that only sends term.end.
     if (tools) tools.connected(conn)
     return conn
   }

@@ -89,10 +89,12 @@
  *
  * Canvas decisions (2.1.3-beta.31, planning #536; capability `inbox`, offered
  * only when a test adds it to `caps`): `inbox.put`, `inbox.list` and
- * `inbox.take` from a connection that acked `inbox`, in a session whose
- * launch asked for it (`inbox: true`), keep `inbox` and answer as the helper
- * does: a put of a key it has changes nothing, a take removes a held or a
- * handed item and leaves an offered one. `inboxRefusal` refuses them all.
+ * `inbox.take` from a connection that acked `inbox` and is the one attached
+ * to the terminal (any other is answered `not-connected`, as the helper's
+ * serve.rs inbox_app does: fix round 1), in a session whose launch asked for
+ * it (`inbox: true`; `bad-field` otherwise), keep `inbox` and answer as the
+ * helper does: a put of a key it has changes nothing, a take removes a held
+ * or a handed item and leaves an offered one. `inboxRefusal` refuses them all.
  * Not modelled: the hook mode's printing and the pump (helper/tests own them).
  */
 import { createHash, randomBytes } from 'crypto'
@@ -725,6 +727,8 @@ export class FakeHolder {
       case 'inbox.take': {
         // 2.1.3-beta.31 (planning #536): the session's canvas decisions.
         if (!conn.ackedCaps.includes('inbox')) return err('unknown-type', String(m.t))
+        // Fix round 1 (review BLOCKER 1): from the attached connection alone.
+        if (this.attached !== conn) return err('not-connected', 'only the connection attached to the terminal uses the inbox of the session')
         if (this.inboxRefusal) return err(this.inboxRefusal, 'refused by the test')
         if (this.launch?.inbox !== true) return err('bad-field', 'the launch did not ask for the inbox')
         const list = () => [...this.inbox].map(([key, i]) => ({ key, state: i.state, offers: i.offers }))

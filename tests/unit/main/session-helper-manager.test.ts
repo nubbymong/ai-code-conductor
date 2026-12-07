@@ -2714,6 +2714,10 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     function inboxManager(answer: Answer) {
       const notes: Array<[string, NoReplyWhy | null]> = []
       const attached: Array<[string, InboxHolderPort]> = []
+      /** Fix round 1 (review BLOCKER 1): what each attached port's list
+       *  answered, read at once, as the app's record reads it first
+       *  (decision-inbox.ts attachHolder): 'ok', or the holder's code. */
+      const lists: Array<Promise<string>> = []
       const m = makeManager({
         log: (msg) => logs.push(msg),
         hooks: {
@@ -2726,7 +2730,10 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
             event: (id, e) => { events.push([id, e as unknown as Record<string, unknown>]) },
             ended: (id) => { ended.push(id) },
             inbox: {
-              attach: (id, port) => { attached.push([id, port]) },
+              attach: (id, port) => {
+                attached.push([id, port])
+                lists.push(port.list().then(() => 'ok', (e: unknown) => String((e as { code?: unknown }).code ?? 'error')))
+              },
               detach: () => {},
               state: () => {},
               noReply: (id, why) => { notes.push([id, why]) },
@@ -2734,7 +2741,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
           },
         },
       })
-      return { m, notes, attached }
+      return { m, notes, attached, lists }
     }
 
     async function launched(answer: Answer, id: string, offers = INBOX_OFFERS) {
@@ -2789,6 +2796,34 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       expect(r.h.launch?.inbox).toBeUndefined()
       expect(r.notes).toEqual([[id, 'holder-no-inbox']])
       expect(r.attached).toEqual([])
+    })
+
+    // Fix round 1 (review BLOCKER 1): the holder takes the inbox frames from
+    // the connection attached to the terminal alone (helper serve.rs
+    // inbox_app; the fake holder answers any other `not-connected`). Mutant:
+    // attach the port at the launch (hookRoute's launched) or at a
+    // connection's open, before its term.attach is answered: its list is
+    // then refused, and the record took that for "keeps no decision".
+    it('the launch: the port is attached once the term.attach of the launch is answered, and its list is answered', async () => {
+      const id = 'abcdef0123456789abcdef46'
+      const r = await launched('switched', id)
+      expect(r.attached.map(([who]) => who)).toEqual([id])
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok'])
+      const order = r.h.requests.map((q) => String(q.t)).filter((t) => t === 'term.attach' || t.startsWith('inbox.'))
+      expect(order[0]).toBe('term.attach')
+    })
+
+    it('an attach again over a new connection: the new port is attached after that attach is answered, and its list is answered', async () => {
+      const id = 'abcdef0123456789abcdef47'
+      const r = await launched('switched', id)
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok'])
+      const first = r.h.attached!
+      first.close()
+      await until(() => r.h.attaches === 2 && !!r.h.attached && r.h.attached !== first, 'the attach again')
+      await until(() => r.attached.length === 2, 'the new port')
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok', 'ok'])
+      expect(r.attached[1][1]).not.toBe(r.attached[0][1])
+      expect(r.attached[1][1].adopted).toBe(false)
     })
   })
 })

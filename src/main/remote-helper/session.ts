@@ -134,7 +134,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
-import { attachInboxHolder, detachInboxHolder, inboxStateFromHolder, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
+import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
 import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
@@ -1459,11 +1459,12 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Set once the session's files were sent to the host: its end removes the folder. */
   private filesSent = false
   /** 2.1.3-beta.31 (planning #536): this start's launch asked its holder to
-   *  keep the session's canvas decisions (launchInbox). */
+   *  keep the session's canvas decisions (launchInbox). Not set: no launch
+   *  of this run did, so an attach is a take-over of the session kept
+   *  running (its launch was an earlier run's). */
   private inboxAsked = false
-  /** The tab's own connection that acked `inbox` last, and the port the
-   *  app's record holds for it (attachInbox). */
-  private inboxConn: HolderConnection | undefined
+  /** The connection attached to the terminal last that acked `inbox`, and
+   *  the port the app's record holds for it (attachInbox). */
   private inboxPort: { conn: HolderConnection; port: InboxHolderPort } | undefined
   /** 2.1.3-beta.21 (ADR-032): true exactly when this driver's `files` exec
    *  (one per driver, at its launch) answered `clip ok`, so the CLI it
@@ -1763,23 +1764,44 @@ export class RemoteDriver implements HelperPtyDriver {
     return true
   }
 
-  /** 2.1.3-beta.31: the launch on `conn` was taken: a launch that asked for
-   *  the inbox attaches the tab's decisions to that connection. */
-  launched(conn: HolderConnection): void {
-    if (this.inboxAsked) this.attachInbox(conn)
+  /**
+   * 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the holder answered the
+   * tab's term.attach on `conn` (a launch's, a take-over's, an attach again
+   * over a new link): `conn` is the connection attached to the terminal, the
+   * one its holder takes the inbox frames from (it answers any other
+   * `not-connected`). Never at the launch itself, nor at a connection's
+   * open, nor for a connection that only ends the session. A connection to a
+   * holder that does not offer `inbox` notes why the tab's decisions get no
+   * hook reply: "restart once" only when that holder is older than the
+   * helper copy the app put on the machine (review MINOR).
+   */
+  attachedOn(conn: HolderConnection): void {
+    if (conn.isClosed || !this.takesInbox()) return
+    if (!conn.inbox) {
+      try { decisionInbox()?.noteRoute(this.o.appPtyId, noInboxWhy(conn.hello.helperVersion, this.o.machine.helper?.version)) } catch { /* the record's own */ }
+      return
+    }
+    this.attachInbox(conn)
   }
 
-  /** 2.1.3-beta.31: one connection that acked `inbox` attached to the app's
-   *  record (canvas/decision-inbox.ts) for the tab, its pump's lists passed
-   *  on, and taken away again when it closes. */
+  /** 2.1.3-beta.31: one connection that acked `inbox`, attached to the
+   *  terminal, attached to the app's record (canvas/decision-inbox.ts) for
+   *  the tab, its pump's lists passed on, and taken away again when it
+   *  closes. Each answered attach reads the holder's list again. */
   private attachInbox(conn: HolderConnection): void {
-    if (!conn.inbox || conn.isClosed || this.inboxPort?.conn === conn) return
+    if (!conn.inbox || conn.isClosed) return
     const appId = this.o.appPtyId
+    if (this.inboxPort?.conn === conn) {
+      try { attachInboxHolder(appId, this.inboxPort.port) } catch { /* the record's own */ }
+      return
+    }
     const port: InboxHolderPort = {
       put: (key, line) => conn.inboxPut(key, line),
       take: (keys) => conn.inboxTake(keys),
       list: () => conn.inboxList(),
       routed: () => !conn.isClosed,
+      // No launch of this run asked: a take-over of the session kept running.
+      adopted: !this.inboxAsked,
     }
     this.inboxPort = { conn, port }
     conn.on('inboxState', (items) => { try { inboxStateFromHolder(appId, items, port) } catch { /* the record's own */ } })
@@ -2483,13 +2505,9 @@ export class RemoteDriver implements HelperPtyDriver {
       if (tabs) this.watchSudo(conn)
       if (tabs) this.hostClipboardFrom(conn)
       if (asks) this.signals?.connected(conn)
-      // 2.1.3-beta.31: a connection after this start's launch asked for the
-      // inbox (an attach again over a new link) attaches the tab's decisions
-      // at once; the launch's own once its launch is taken (launched).
-      if (tabs && conn.inbox) {
-        this.inboxConn = conn
-        if (this.inboxAsked) this.attachInbox(conn)
-      }
+      // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the tab's canvas
+      // decisions are attached to a connection only once its holder answered
+      // its term.attach (attachedOn), never here at its open.
       return conn
     } catch (err) {
       // ssh's exit status first (a bridge that found no holder exits 3; ssh
@@ -2572,12 +2590,6 @@ export class RemoteDriver implements HelperPtyDriver {
   onNote: ((text: string) => void) | undefined
 
   attachedChanged(_sid: string, attached: boolean): void {
-    // 2.1.3-beta.31: an attach to a kept session launches nothing here; its
-    // launch (an earlier run's) may have asked for the inbox, and its
-    // holder's list says (one that did not refuses it, and the app keeps
-    // the tab's decisions).
-    const conn = this.inboxConn
-    if (attached && !this.inboxAsked && conn && !conn.isClosed) this.attachInbox(conn)
     // The Machines page reads tabs and list mode, not attaches; a kept
     // session shown once may be ended from here only by End.
     if (!attached || this.everAttached) return

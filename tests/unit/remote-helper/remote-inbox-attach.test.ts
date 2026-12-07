@@ -12,11 +12,19 @@
  * - the connection's close takes that holder port away again, and the
  *   tab's next connection over a new link is attached in its place;
  * - a holder that does not offer `inbox` sees no inbox frame, and the tab is
- *   not attached.
+ *   not attached;
+ * - fix round 1 (review BLOCKER 1): the holder takes the inbox frames from
+ *   the connection attached to the terminal alone (the fake holder answers
+ *   any other `not-connected`, as helper serve.rs inbox_app does), so a
+ *   connection is attached to the record only once its term.attach is
+ *   answered: at the launch, at an attach again, and at a take-over of the
+ *   session kept running, whose port is `adopted` and brings back what ended
+ *   with the last run.
  *
  * Mutants this must catch: the launch not asking for the inbox; the
- * connection not attached after the launch; the close not detaching it; the
- * frames sent to a holder that did not offer `inbox`.
+ * connection attached before its term.attach is answered (at the launch, or
+ * at its open); the close not detaching it; the frames sent to a holder that
+ * did not offer `inbox`; a take-over's port not adopted.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -42,6 +50,10 @@ const MACHINE: RemoteMachineRecord = {
   path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
+/** An SSH Persistent tab through the helper: kept running until it is ended,
+ *  on a machine whose check read that logind keeps a session's processes. */
+const KEPT_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const KEPT_MACHINE: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
 const CANVAS = 'c0ffee12'
 const R1 = 'Review #1 - 1 note · canvas_review R1'
 const R2 = 'Review #2 - 2 notes · canvas_review R2'
@@ -61,12 +73,12 @@ const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
 
-function plugIn(): void {
+function plugIn(machine: RemoteMachineRecord = MACHINE): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({ remoteSessionsThroughHelper: true }),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -90,6 +102,31 @@ function host(holder: FakeHolder): void {
   }
 }
 
+/** The fake host for a session kept running until it is ended: a hold
+ *  starts it until it is launched; from then on a hold exits 3, as a holder
+ *  for that session runs, and list mode lists it, until it has ended. */
+function hostKept(holder: FakeHolder): void {
+  const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' })
+  ssh.host = {
+    answer: (c) => {
+      const n = c.values[0]
+      if (c.script === 'reads') return { stdout: result(n, {}) }
+      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
+      if (c.script === 'hold') {
+        if (holder.launch && !holder.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record())}\n` }
+      }
+      if (c.script === 'list') {
+        const sessions = holder.launch && !holder.ended ? [record()] : []
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
+      }
+      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      return { code: 1 }
+    },
+    bridge: () => (holder.ended ? null : holder.connect()),
+  }
+}
+
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now()
   while (!ok()) {
@@ -98,9 +135,10 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 
-async function started(id: string, caps: string[]): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
+async function started(id: string, caps: string[], helperVersion?: string): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   holder.caps = caps
+  if (helperVersion !== undefined) holder.helperVersion = helperVersion
   host(holder)
   const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
   expect(pty).not.toBeNull()
@@ -159,6 +197,44 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await until('the holder ended', () => t.holder.ended)
   })
 
+  it('a take-over of the session kept running: its port is adopted and read after its attach, and a decision that ended with the last run comes back and is put again', async () => {
+    const id = 'rh-inbox-kept'
+    forgetRemoteHelperTab(id)
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = ['core', 'local', 'hooks', 'mcp', 'away', 'inbox']
+    plugIn(KEPT_MACHINE)
+    hostKept(holder)
+    const first = remoteHelperPty(win, id, { ssh: KEPT_TAB }, 100, 30)!
+    await until('the launch', () => holder.launch !== null && holder.attached !== null).catch((e: Error) => { throw new Error(`${e.message}\n${logs.slice(-12).join('\n')}`) })
+    await until('the holder attached', () => inbox.hasHolder(id))
+    expect((holder.launch as { inbox?: unknown }).inbox).toBe(true)
+    const { key, settled } = inbox.file(id, R1, CANVAS)
+    await settled
+    expect(holder.inbox.get(key)?.state).toBe('held')
+    // Taken back to be typed (the app's now), then the app quits before it
+    // is typed: the session is let go of, kept running there, and the quit's
+    // teardown ends what was not delivered.
+    await expect(inbox.claim(id, key)).resolves.toBe('go')
+    expect(holder.inbox.has(key)).toBe(false)
+    first.kill()
+    await until('let go', () => holder.attached === null)
+    inbox.sessionEnded(id)
+    expect(inbox.get(id, key)).toMatchObject({ place: 'app', state: 'waiting', ended: true, reason: 'session-gone' })
+    // The next start: the restored tab takes the session kept running over.
+    forgetRemoteHelperTab(id)
+    const listsBefore = inboxFrames(holder).filter((f) => f === 'inbox.list').length
+    const second = remoteHelperPty(win, id, { ssh: KEPT_TAB, remoteVia: 'helper' }, 100, 30)!
+    await until('attached again', () => holder.attached !== null)
+    await until('its list read', () => inboxFrames(holder).filter((f) => f === 'inbox.list').length === listsBefore + 1)
+    await until('the decision put again', () => holder.inbox.get(key)?.state === 'held')
+    expect(holder.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+    expect(inbox.get(id, key)).toMatchObject({ place: 'holder', state: 'waiting' })
+    expect(inbox.get(id, key)?.ended).toBeUndefined()
+    expect(inbox.routeOf(id)).toEqual({ route: 'holder' })
+    second.kill()
+    forgetRemoteHelperTab(id)
+  })
+
   it('a holder that does not offer inbox sees no inbox frame, and the tab is not attached: its decisions stay with the app', async () => {
     const id = 'rh-inbox-older'
     forgetRemoteHelperTab(id)
@@ -170,6 +246,33 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(inbox.hasHolder(id)).toBe(false)
     expect(inbox.get(id, key)).toMatchObject({ place: 'app', state: 'waiting' })
     expect(inboxFrames(t.holder)).toEqual([])
+    // The same version as the app's copy: restarting would not help.
+    expect(inbox.routeOf(id)).toEqual({ route: 'none', why: 'holder-no-inbox' })
+    t.pty.kill()
+    forgetRemoteHelperTab(id)
+    await until('the holder ended', () => t.holder.ended)
+  })
+
+  // Fix round 1 (review MINOR): the remote side says restart-once too, and
+  // only for a holder older than the app's copy for its machine. Mutant: no
+  // note at all on the remote side (the builder's), or one by `!==`.
+  it('a holder older than the copy of the app that does not offer inbox: the note says restart once', async () => {
+    const id = 'rh-inbox-oldest'
+    forgetRemoteHelperTab(id)
+    const t = await started(id, ['core', 'local', 'hooks', 'mcp'], '0.0.9')
+    await until('the note', () => inbox.routeOf(id).route === 'none')
+    expect(inbox.routeOf(id)).toEqual({ route: 'none', why: 'restart-once' })
+    t.pty.kill()
+    forgetRemoteHelperTab(id)
+    await until('the holder ended', () => t.holder.ended)
+  })
+
+  it('a holder newer than the copy of the app that does not offer inbox: the plain reason, not restart once', async () => {
+    const id = 'rh-inbox-newer'
+    forgetRemoteHelperTab(id)
+    const t = await started(id, ['core', 'local', 'hooks', 'mcp'], '0.2.0')
+    await until('the note', () => inbox.routeOf(id).route === 'none')
+    expect(inbox.routeOf(id)).toEqual({ route: 'none', why: 'holder-no-inbox' })
     t.pty.kill()
     forgetRemoteHelperTab(id)
     await until('the holder ended', () => t.holder.ended)
