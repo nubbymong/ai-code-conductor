@@ -51,12 +51,14 @@ not left as an issue. Base f0d8e38e0 (the lane's base); the fix is on top of the
 - None that need a known-issues sentence: after this change no Remove path leaves a removed
   machine's session counting its account, so no workaround is live for L11 to describe. (The
   record is new in beta.31, so no earlier build left entries behind.)
-- Remove's answer waits up to REMOTE_REMOVE_TIMEOUT_MS, which is set longer than every exec
-  Remove runs, so a Remove that outlives it is not expected. If one did, the door would have
-  answered "no answer" and forgotten nothing while the machine list went on to forget the
-  machine; the entries would then wait for the 500 bound. Wiring the call into the machine
-  list's own `forgotten` hook would close that, and is a larger touch of a file outside this
-  lane.
+- Closed by lane L12a (`CONTEXT.d/2026-12-07-b31-l12a-follow-ups.md`). Remove's answer waits up
+  to REMOTE_REMOVE_TIMEOUT_MS (780 s), and that is shorter than Remove can run: its sign-outs
+  run one exec per provider, each up to REMOVE_SIGN_OUT_EXEC_MS (600 s). A Remove past the wait
+  got "no answer" from the door, which then forgot nothing, while the machine list went on to
+  forget the machine. `forgetMachineSessions(did)` is now called in the machine list's own
+  `forgotten` hook (wired in `src/main/ipc/remote-machines-handlers.ts`), which runs as the
+  machine leaves the list on Remove and on Remove anyway, whenever that is; the door's own call
+  was dropped.
 
 ADR-009 note for #320: the Remove door is an IPC handler, so this is on the security-sensitive
 list; by the owner's rule for betas the adversarial round runs once before stable. A15 (L1):

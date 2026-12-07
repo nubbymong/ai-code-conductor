@@ -20,7 +20,8 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { ipcMain } from 'electron'
 import { IPC } from '../../../src/shared/ipc-channels'
-import { REMOTE_OTHER_HELPER, type RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { REMOTE_OTHER_HELPER, type RemoteActionResult, type RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { MACHINES_NO_ANSWER } from '../../../src/shared/machines'
 import { accountKeyOf, accountsInUse } from '../../../src/shared/account-views'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { initSessionAccounts, noteSavedSessions, sessionAccountEntries, _resetSessionAccountsForTest } from '../../../src/main/session-accounts'
@@ -59,7 +60,7 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
   readBundledHostHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
 }))
 
-const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, REMOTE_REMOVE_TIMEOUT_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
 const { setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 const { RemoteMachines } = await import('../../../src/main/remote-helper/machines')
@@ -456,5 +457,42 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
     register()
     expect((await call(IPC.MACHINES_REMOTE_REMOVE, DID, { forget: true })).ok).toBe(true)
     expect(sessionAccountEntries().map((e) => e.sessionId)).toEqual(['t2'])
+  })
+
+  // Lane L12a: the record goes in the machine list's `forgotten` hook, when
+  // the machine leaves the list, not on the door's answer. A Remove whose
+  // sign-outs outlive the door's wait (REMOTE_REMOVE_TIMEOUT_MS) gets "no
+  // answer" from the door and still forgets the machine when it ends.
+  it('a Remove that outlives the door\'s wait: the door says no answer, and when the Remove ends the machine is off the list and its session no longer counts', async () => {
+    h.ssh = answering()
+    register()
+    // The list's own Remove, held until the door has answered, then run as it is.
+    const original = RemoteMachines.prototype.remove
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const late: { remove?: Promise<RemoteActionResult> } = {}
+    vi.spyOn(RemoteMachines.prototype, 'remove').mockImplementation(function (this: InstanceType<typeof RemoteMachines>, ...args: Parameters<typeof original>) {
+      late.remove = held.then(() => original.apply(this, args))
+      return late.remove
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let answered: RemoteActionResult
+    try {
+      const asked = call(IPC.MACHINES_REMOTE_REMOVE, DID)
+      await vi.advanceTimersByTimeAsync(REMOTE_REMOVE_TIMEOUT_MS)
+      answered = await asked
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answered).toEqual({ ok: false, message: MACHINES_NO_ANSWER })
+    // The Remove still runs: nothing is forgotten yet.
+    expect((h.stored as { machines: unknown[] }).machines).toHaveLength(1)
+    expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])
+    release()
+    const done = await late.remove!
+    expect(done.ok, done.message).toBe(true)
+    expect((h.stored as { machines: unknown[] }).machines).toEqual([])
+    expect(sessionAccountEntries()).toEqual([])
+    expect(inUse()).toEqual([])
   })
 })
