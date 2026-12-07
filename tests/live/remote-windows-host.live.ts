@@ -1466,8 +1466,8 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         }, 420_000)
         // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
         // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
-        // machines.ts read that as ssh not reaching the machine: Add said "127.0.0.1 could not
-        // be reached: ssh could not connect to it." and the question was never asked again (run
+        // machines.ts read that as ssh not reaching the machine: Add said "<host> could not be
+        // reached: ssh could not connect to it." and the question was never asked again (run
         // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
         // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
         // this row must pass.
