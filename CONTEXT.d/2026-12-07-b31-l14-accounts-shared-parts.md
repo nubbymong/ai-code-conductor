@@ -41,7 +41,10 @@ section 5 (L14's tests) and screens S19, S20 and D22.
   Escape (a readable text) or a pick; Escape on an unreadable text, or on a field emptied of the
   day it showed, puts the last day back and stops there (clearing is a blur or Enter). A field
   that showed no day (none, or a stored value it cannot write) clears nothing on a focus and a
-  blur. The input draws the dialogs' own style (`DIALOG_INPUT_STYLE`).
+  blur. A stored day outside 2000 to 2100 (a hand-edited config; the stored-day pattern checks
+  the shape only) shows as written, and a focus, a blur or an Escape leave it alone until the
+  person changes the text, which is then read and refused as any other. The input draws the
+  dialogs' own style (`DIALOG_INPUT_STYLE`).
 - `tests/unit/renderer/dialog-palette-retired.test.ts`: `MultiAccountStatusline.tsx` leaves its
   exclusion list. Its three hits were the dots' colour tokens that moved, so the guard's own
   stale-entry check asked for it; the file is now policed in full.
@@ -65,17 +68,29 @@ section 5 (L14's tests) and screens S19, S20 and D22.
   changed; a private dot copy in the bottom bar; a dot's pixels changed in the module; the
   bar's width, its Escape, its "already handled" check, a rail on a view; the field writing the
   locale's date, accepting a locale date, giving a day twice, opening the calendar on no day.
-- Review round (an independent review of the first build): a year typed with fewer than four
-  digits ("9 Dec 0226") was kept as year 226, written back as an empty field, and erased the
+- Review round (an independent review of the first build): a year below 1000
+  ("9 Dec 0226") was kept as year 226, written back as an empty field, and erased the
   stored day on the next blur. The field now takes 2000 to 2100 only, counts the days of a year
   below 100 as that year (`setUTCFullYear`, not `Date.UTC`), and writes years in four digits; a
-  pick is read like a typed day. Each fix has a test that was red without it, and a mutant
-  that turns it red: the year window off (5 tests), `Date.UTC` back (1), Escape clearing an
+  pick is read like a typed day. Each fix but the shared dialog input style (a drift guard, red
+  only under its mutant) has a test that was red without it, and each has a mutant that turns
+  its test red: the year window off (5 tests), `Date.UTC` back (1), Escape clearing an
   emptied field (1), an emptied field that showed no day erasing (1), the year-first reason
   removed (1), the pick skipping the reader (1), a drifted copy of the dialog input style (1), a
   clock year outside the window (1), an inherited name read as a hue (1). One mutant survives
   by design: writing the year unpadded inside `stored()`, which cannot show while the window
   keeps every year four digits.
+- Recheck round (a second independent review): the first round made the field write a stored
+  day it then refused to read back. A stored "2150-01-01" or "1999-06-01" showed as written,
+  a blur refused it as if typed, and Escape was held back and put the same text back, so
+  Escape from that field never closed the bar. The text the field wrote for the day it holds
+  is now not an edit: blur and Escape let it through, nothing is given, and a changed text is
+  read and refused as before. New test over both years (red on the code before the fix). One
+  test line was vacuous: the second half of the Escape test checked the first draw's
+  `onChange`; it checks the new one. Mutants, each red under its pin: the check removed, the
+  check skipping the read for any day outside the window (a changed text never refused), the
+  check answering false (Escape held back), Escape giving a day on a field with none (the old
+  assertion stays green under that one, the new one goes red). No data was ever lost.
 
 ### ADR-009
 
