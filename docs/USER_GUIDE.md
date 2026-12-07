@@ -178,7 +178,8 @@ instance of it. You can run many sessions from the same config.
   yet: the ssh on this computer refuses such a name on its command line, so
   Add and Check say so before connecting. For an account you sign in there,
   reach the machine with its saved password, not a key: a key sign-in cannot
-  unlock the Windows data protection that sign-in is kept with.
+  unlock Windows' data protection there, so a CLI that keeps its sign-in that
+  way cannot sign in.
 - **SSH Persistent where logind ends your processes at logout.** With the
   same preview on, an SSH Persistent tab goes through the session helper on a
   checked machine. Where the machine's logind does not end your processes

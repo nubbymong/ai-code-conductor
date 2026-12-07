@@ -378,7 +378,9 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       'A session\'s folder on such a machine is given under your home folder there, as in ~/My Work: a drive path such as C:\\Users\\me, a backslash and any other symbol the app does not take are refused for now',
       'for example: The remote directory cannot hold & (U+0026).',
       'A sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet',
-      'reach the machine with its saved password, not a key: a key sign-in cannot unlock the Windows data protection that sign-in is kept with.',
+      // L9 fix round (the review's MINOR 3): hedged as the known issue is;
+      // F19 measured the logon, not where either CLI keeps its sign-in.
+      'reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.',
     ]) expect(w, part).toContain(part)
     expect(g).toContain('(off by default: Settings, General, in the app on every system), on a Linux machine, a Mac or a Windows machine you added')
     expect(g).toContain('An arm64 machine, a Mac or a Windows machine refuses with a reason until it is proven there')
@@ -402,7 +404,7 @@ describe('a tip says how to add a Windows machine', () => {
     expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent.')
     expect(b).toContain('Give a session\'s folder there under your home folder, as in ' + '\u0060~/My Work\u0060' + ': a drive path is not taken yet.')
     expect(b).not.toContain('Remote OS')
-    expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key')
+    expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.')
     expect(b).toContain('Code reviews are not available on a Windows machine yet')
   })
 })
@@ -427,7 +429,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
     expect(r).toContain('On a Windows host the usual SSH path does not raise it yet; a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
     expect(r).not.toContain('but not on Windows hosts yet')
     expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) or on the usual SSH path is refused.')
-    expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock the Windows data protection the sign-in is kept with')
+    expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')
   })
 
   it('gives one Windows installer for x64 and Arm64, by the name the release workflow writes, and says a real Windows on Arm PC was not tried', () => {
@@ -492,6 +494,9 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
       read('docs/USER_GUIDE.md'),
       read('README.md'),
     ].join('\n')
+    // L9 fix round (the review's MINOR 3): nothing measured that either CLI
+    // keeps its sign-in with Windows' data protection.
+    expect(said).not.toMatch(/data protection (the|that) sign-in is kept with/)
     expect(said).not.toMatch(/remote OS names|Remote OS\*\* set to Windows|with its Remote OS set|may be a drive path|a drive path such as C:\\Users\\me\\My Work|may be a Windows path that starts with a drive letter/)
     expect(read('src/renderer/components/SessionDialog.tsx')).toContain('remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === \'windows\')')
     expect(read('src/main/ipc/pty-handlers.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === \'windows\')')
