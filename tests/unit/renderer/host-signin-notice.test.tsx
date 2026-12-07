@@ -279,11 +279,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
   })
 
   it('answered "Start a new conversation": Use this account starts a new one on that account', async () => {
-    useAccountProfilesStore.setState({ profiles: [
-      { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never,
-      { id: 'p2', name: 'Personal', accountEmail: 'p@x.io', active: true } as never,
-      { id: 'p3', name: 'Spare', accountEmail: 's@x.io', active: true } as never,
-    ] })
+    useAccountProfilesStore.setState({ profiles: [...useAccountProfilesStore.getState().profiles, { id: 'p3', name: 'Spare', accountEmail: '', active: true } as never] })
     const there = { ...read('signed-in-here', 'not-signed-in'), accounts: [...read('signed-in-here', 'not-signed-in').accounts, { profileId: 'p3', state: 'signed-in-here' as never, facts: null, folder: true }] }
     ;(window as any).electronAPI.machines.remote.accounts.mockResolvedValue({ machines: [there] })
     useHostAccountsStore.getState().setAccounts({ machines: [there] })
