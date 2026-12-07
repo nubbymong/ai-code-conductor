@@ -40,9 +40,10 @@ export const HISTORY_DAYS = 14
 export const WEEKLY_POINT_DAYS = 8
 /** At most one weekly reading is kept per slot this long. */
 export const WEEKLY_POINT_SLOT_MS = 15 * 60_000
-/** A window's reset time that moved on by this much or more between two
- *  readings: the window reset between them (it moves on by a week). A smaller
- *  move is the same window read twice. */
+/** A reset time that moved on by this much or more, with the figure falling,
+ *  before the old reset time came: the window reset between the readings (see
+ *  resetBetween; it moves on by a week). A smaller move is the same window
+ *  read twice. */
 export const RESET_MOVE_MS = 60 * 60_000
 /** The most accounts kept. */
 export const HISTORY_ACCOUNTS_MAX = 200

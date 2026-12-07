@@ -28,11 +28,13 @@
  *    neither does any listing before this run's first save (which tabs are
  *    open is not known yet);
  *  - when its tab names no account any more (it became terminal only, say);
- *  - when its machine is removed from the app: forgetMachineSessions does it,
- *    but the machine Remove door (ipc/remote-machines-handlers.ts, another
- *    lane's file) does not call it yet, so until it does an entry for a
- *    removed machine is bounded only by ENTRIES_MAX, and is counted only
- *    through a live source (a machine that is not listed has none);
+ *  - when its machine is removed from the app: the machine Remove door
+ *    (ipc/remote-machines-handlers.ts) calls forgetMachineSessions after a
+ *    Remove that succeeded, and after Remove anyway, so the machine's entries
+ *    leave the record at that moment and a session left running there stops
+ *    counting its account (the left-running list is read against the record
+ *    and never asks whether the machine is still listed). A Remove that failed
+ *    forgets nothing;
  *  - past ENTRIES_MAX, the closed one seen longest ago first.
  *
  * Electron-free (it is imported by remote-helper/kept.ts, which the
@@ -328,8 +330,9 @@ export function noteThisComputerListing(status: { helper?: { state?: unknown }; 
   }
 }
 
-/** Machine `did` was removed from the app: its entries go with it, but for
- *  a tab still open (its next save notes it again). Never throws. */
+/** Machine `did` was removed from the app (the Remove door calls this, for
+ *  Remove and for Remove anyway): its entries go with it, but for a tab still
+ *  open (its next save notes it again). Never throws. */
 export function forgetMachineSessions(did: string): void {
   try {
     if (!deps || typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return
@@ -339,7 +342,7 @@ export function forgetMachineSessions(did: string): void {
       if (e.machineId === did && !openTabs?.has(id)) { entries.delete(id); changed = true }
     }
     if (changed) save()
-  } catch { /* the record keeps them; nothing counts them without a listing */ }
+  } catch { /* the record keeps them, bounded by ENTRIES_MAX */ }
 }
 
 /** The account the record names for a session that runs on This computer,
