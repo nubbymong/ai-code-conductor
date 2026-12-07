@@ -80,16 +80,24 @@ sentence for a drive path typed before the machine is added). Base dfe5a120a.
   say what happens: RemoteMachines.list() writes a new file (the install's id and no machine)
   when there is none, so on an install where nothing made it yet the first SSH spawn or End
   after the deps are plugged in makes it, the switch on or off. Nothing else is written.
-- MINOR, the live proof's Add (4c3c61fc2): new E14 on windows-x64, after E9 (the machine E7
-  removed), runs the steps D25 names: the dialog-made config, opened with Edit, says to add the
-  machine first and holds Save; it is saved with ~; the machine is added from it (the first
-  question for a Linux machine or a Mac, then asked again for Windows) and checked; Add sets
-  no Remote OS on the config; the folder is changed back to the drive path, which the dialog
-  takes; the tab starts there through the session helper; the machine is removed again.
+- MINOR, the live proof's Add (4c3c61fc2, then 58367079e): new E14 on windows-x64, after E9
+  (the machine E7 removed), runs the steps D25 names: the dialog-made config, opened with Edit,
+  says to add the machine first and holds Save; it is saved with ~; the machine is added and
+  checked; Add sets no Remote OS on the config; the folder is changed back to the drive path,
+  which the dialog takes; the tab starts there through the session helper; the machine is
+  removed again. The Add from the dialog-made config itself runs in the Windows host live file
+  (4b, both Windows legs, cmd.exe): run 47764574905 showed it cannot run in the app check,
+  whose app carries the Windows row's files alone (ci.yml writes its manifest
+  --only-present), while a config that names no Remote OS is asked first for a Linux machine
+  or a Mac, which needs a Linux row (every package carries every row). In 4b the bundle
+  carries a Linux row whose file is not there beside the leg's Windows one: the first question
+  is the Linux and Mac one, the machine is found to be Windows with nothing added, the
+  question is asked again with the Windows files, that answer adds a Windows record, the door
+  row runs on it, then Remove. E14 adds from the KEY config, as E1 does.
 - NIT, the label (4c3c61fc2): the app check's E10 shared its label with the password check's
   E10 in the same job; it is E13 now (E11 and E12 name other checks there too).
 - MINOR, the windows-arm64 door row (f92f4e356): tests/live/remote-windows-host.live.ts runs
-  doorRowOn (:466) after E1 in every round but the x64 Node one, on the round's real record: a
+  doorRowOn (:510) after E1 in every round but the x64 Node one, on the round's real record: a
   dialog-shaped block with no Remote OS passes the door's user-name and folder rules for a
   drive path to a folder with a space and an apostrophe, & is refused, the control (no machine
   added) is refused at the colon, and the dialog's read of the card agrees.
@@ -130,6 +138,10 @@ only: the door decides, on main's own read of the records.
   colon sentence, and the dialog gives D25, until the machine is added again.
 - The dialog's own read (the MAJOR) is proved by unit rows only: in the app check the store is
   already filled by the Machines page or a helper tab before each dialog opens.
+- The app check cannot add a machine from a config that names no Remote OS on its Windows
+  entry: its app carries the Windows row's files alone, and that Add asks first for a Linux
+  machine or a Mac. The Machines page's Add, asked again for Windows, is therefore proved in
+  the live file's 4b (main's RemoteMachines over real ssh), not through the page itself.
 - Not tested in this lane (section 13): the second CLI on a Windows machine's drive path,
   macOS and Linux hosts with drive paths beyond the control, the usual path to a Windows host
   live, the app on windows-arm64, and the hosts linux-arm64 and macos-x64.
