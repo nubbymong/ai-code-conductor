@@ -26,6 +26,7 @@ import type { AccountsPageActions, AccountsPageData, ActionResult } from '../../
 import type { AccountRunningSession, AccountView as SavedView } from '../../../src/shared/account-views'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
 import { NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -103,6 +104,17 @@ const blur = async (el: HTMLElement) => { await act(async () => { el.dispatchEve
 
 const RESEARCH = profileKey('res3arch')
 const keptOn = (accountId: string): AccountRunningSession => ({ key: 'k-1', sessionId: 'k-1', providerId: 'claude', accountId, title: 'Left on the lab box', from: 'kept', machineId: 'dev-1' })
+/** The merged sessions (#534) the seed's own tabs make (this window's tabs
+ *  on Work, Studio and the registry's account), with `more` added. */
+function merged(s: Seed, more: Record<string, AccountRunningSession[]> = {}): Map<string, AccountRunningSession[]> {
+  const out = new Map<string, AccountRunningSession[]>()
+  for (const [key, titles] of Object.entries(s.running)) {
+    const at = key.indexOf(':')
+    out.set(key, titles.map((title, i) => ({ key: `${key}#${i}`, sessionId: `${key}#${i}`, providerId: key.slice(0, at) as AccountRunningSession['providerId'], accountId: key.slice(at + 1), title, from: 'tab' as const })))
+  }
+  for (const [key, list] of Object.entries(more)) out.set(key, [...(out.get(key) ?? []), ...list])
+  return out
+}
 
 describe('the overview: one tile per provider (#534 point 1)', () => {
   it('a tile per provider, its available count the same as its lines in Available, a column per account', async () => {
@@ -161,23 +173,39 @@ describe('the contexts (#534 point 2)', () => {
 })
 
 describe('an account whose only session has no tab here (plan 3.1, sessions per account)', () => {
-  it('reads In use on the band, the tile and the pill, leaves Hide in use, and its figure does not wait', async () => {
-    await draw(seed())
+  it('reads In use on the band, the tile and the pill, leaves Hide in use, and its figures do not wait for a session reading', async () => {
+    // Its reading has no session reading (as a session that never reported
+    // leaves it). No tab here runs on it, so its figures are the reading's
+    // own all the same: never marked "~", and no note waits for a session.
+    const base = seed()
+    const row = base.profiles.usage[pid('res3arch')]
+    const s: Seed = { ...base, profiles: { ...base.profiles, usage: { ...base.profiles.usage, [pid('res3arch')]: { ...row, sessionReading: false } } } }
+    await draw({ ...s, sessions: merged(s) })
     const before = tileCount('claude')
-    const figure = one('accounts-used', line(RESEARCH)!)?.textContent
-    expect(figure).toBe('3% used')
+    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
     expect(bandKeys('free')).toContain(RESEARCH)
     expect(one('accounts-line-pill', line(RESEARCH)!)).toBeNull()
-    await draw(seed({ sessions: new Map([[RESEARCH, [keptOn(pid('res3arch'))]]]) }))
+    await draw({ ...s, sessions: merged(s, { [RESEARCH]: [keptOn(pid('res3arch'))] }) })
     expect(bandKeys('in-use')).toContain(RESEARCH)
     expect(one('accounts-line-pill', line(RESEARCH)!)?.textContent).toBe('1')
     expect(tileCount('claude')).toBe(before - 1)
     expect(column(RESEARCH)?.dataset.band).toBe('in-use')
-    // Its figure is the reading's, unmarked: no session reading is waited for.
-    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe(figure)
+    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
     expect(one('accounts-meters-pending', line(RESEARCH)!)).toBeNull()
+    // The bar's Usage read row: when it was read, not a session's words.
+    await click(line(RESEARCH))
+    expect(one('accounts-source')?.textContent).toMatch(/^Updated /)
+    expect(one('accounts-readings-row')?.textContent).not.toContain(WAITING_FIRST_LINE)
+    expect(one('accounts-readings-row')?.textContent).not.toContain('Live from its open session')
     await click(one('accounts-hide-in-use'))
     expect(line(RESEARCH)).toBeNull()
+  })
+
+  it('a line with a tab here reads its figure as live from that session', async () => {
+    const s = seed()
+    await draw({ ...s, sessions: merged(s) })
+    await click(line(profileKey('w0rk')))
+    expect(one('accounts-source')?.textContent).toMatch(/^Live from its open session/)
   })
 
   it('the bar names where it runs, with no Go to tab for a session no tab here shows', async () => {
