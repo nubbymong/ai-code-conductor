@@ -82,9 +82,12 @@ const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'refused-text': 'it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.',
   'session-gone': 'the session was not running, or it ended or restarted before it could be sent.',
 }
-/** A text main typed and left unsent, for the user to check and send (the
- *  answer type allows it; since 2.1.3-beta.31 no prompt door gives it). */
-const PROMPT_TYPED_REFUSED = 'it was left in the prompt. Check it, then press Enter.'
+/** A text main typed and left unsent, for the user to check and send. The
+ *  answer type allows it; since 2.1.3-beta.31 no prompt door gives it. Its
+ *  words stay the ones the Feature Guide's beta.10 sweep pins
+ *  (tests/unit/shared/app-knowledge.test.ts) until that guide's sentence on
+ *  prompt buttons is rewritten with the user-facing surfaces. */
+const PROMPT_TYPED_REFUSED = 'it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.'
 
 /** How long the bar says why a prompt button's prompt was not sent. */
 const PROMPT_NOTE_MS = 6000

@@ -190,11 +190,11 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).not.toMatch(/claude|codex/i)
   })
 
-  it('typed but not sent: the note says it was left in the prompt, naming no harness', async () => {
+  it('typed but not sent: the note says it was left in the prompt (words the Feature Guide sweep pins)', async () => {
     SUBMIT_ANSWER = { outcome: 'typed', reason: 'refused-text' }
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was typed but not sent: it was left in the prompt. Check it, then press Enter.')
+    expect(note()).toBe('The prompt was typed but not sent: it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.')
   })
 
   it('a bridge that fails: the note says not sent, and nothing is written raw', async () => {
