@@ -2031,6 +2031,32 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 30_000 })).toEqual([1013, 1012])
   })
 
+  // L17 pins. The holder's own start time bounds the root-parent rule, not
+  // only the window's end: the app's clock and the table's can disagree, so a
+  // holder can look as if it started inside the root's lifetime. And no row
+  // at the root's pid is ever named -- the root's own row as it goes, or a
+  // process that took the pid -- even where another rule would name it.
+  it("L17: with the root's pid held, only the root's children started before the holder; no row at the root's pid is ever named", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 30_000 }
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 20_000) }
+    const rows: CodexProcessEntry[] = [
+      holder,
+      { pid: 950, ppid: 1000, name: 'git.exe', created: at(T0 + 19_999) },      // before the holder: the root's own child
+      { pid: 951, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_000) },  // with the holder: may be its child
+      { pid: 952, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_500) },  // after it, though inside the window: the holder's
+    ]
+    expect(codexLeftoverPids(1000, rows, members, w)).toEqual([950])
+    // The root's own row, its recorded start time and all, is never named.
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const helper: CodexProcessEntry = { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) }
+    expect(codexLeftoverPids(1000, [rootRow, helper], members, w)).toEqual([1012])
+    // Nor a process at the root's pid below one the walk names (no records here).
+    const child: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) }
+    const atRootPid: CodexProcessEntry = { pid: 1000, ppid: 900, name: 'x.exe', created: at(T0 + 6_000) }
+    expect(codexLeftoverPids(1000, [child, atRootPid], new Map(), { since: T0, until: T0 + 5_000 })).toEqual([900])
+  })
+
   it('the records: the root only when its row is its own; below it by start time; a pid another process holds now never', () => {
     // A root row started after the read began is a later holder of its pid.
     expect(records([{ pid: 1000, ppid: 1, name: 'x.exe', created: at(T0 + 5_000) }], T0 + 1_000).size).toBe(0)
