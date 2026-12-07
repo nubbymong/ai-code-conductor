@@ -271,7 +271,8 @@ describe('the words the tab shows', () => {
     expect(note.lines[0]).toMatch(/^Exit Claude Code: the session ends and nothing is sent\./)
     expect(note.lines[1]).toMatch(/^Change login: not advised in this tab\..*use Switch Account\.$/)
     expect(note.lines[2]).toMatch(/^Copy to the account and continue: .*Copying shares its history, including the files Claude read, with that account\.$/)
-    expect(note.lines[3]).toMatch(/^Continue, and don't ask again: /)
+    // Review MINOR: as Claude Code's own words beside that answer say, continuing shares the history too.
+    expect(note.lines[3]).toMatch(/^Continue, and don't ask again: .*Continuing shares its history, including the files Claude read, with this account\.$/)
     expect(note.lines[4]).toBe('The app does not answer this for you.')
   })
 

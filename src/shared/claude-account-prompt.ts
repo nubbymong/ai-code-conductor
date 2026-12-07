@@ -187,7 +187,7 @@ export function claudeAccountPromptNote(reading: ClaudeAccountPromptReading): Cl
     if (answer === 'exit') lines.push('Exit Claude Code: the session ends and nothing is sent. The tab then says what you can do next.')
     else if (answer === 'copy') lines.push('Copy to the account and continue: the conversation goes on in this account. Copying shares its history, including the files Claude read, with that account.')
     else if (answer === 'change-login') lines.push("Change login: not advised in this tab. The app starts this tab on its account; to change a tab's account, use Switch Account.")
-    else lines.push("Continue, and don't ask again: the conversation goes on in this account, and Claude Code stops asking for these two accounts.")
+    else lines.push("Continue, and don't ask again: the conversation goes on in this account, and Claude Code stops asking for these two accounts. Continuing shares its history, including the files Claude read, with this account.")
   }
   lines.push('The app does not answer this for you.')
   return { title: 'Claude Code is asking which account this conversation belongs to', lines }
