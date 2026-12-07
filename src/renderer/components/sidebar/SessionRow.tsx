@@ -33,6 +33,19 @@ interface SessionRowProps {
    *  present only when that config has 2+ instances. Rendered as a muted "#2"
    *  after the name so otherwise-identical rows are tellable apart. */
   ordinal?: number
+  /** planning #542: drag to reorder inside the card's own list (its group,
+   *  its section's loose list, or the loose list). The Sidebar owns the rules;
+   *  the card only carries the handlers. */
+  draggable?: boolean
+  onDragStart?: (e: React.DragEvent) => void
+  onDragOver?: (e: React.DragEvent) => void
+  onDragLeave?: (e: React.DragEvent) => void
+  onDrop?: (e: React.DragEvent) => void
+  onDragEnd?: () => void
+  /** planning #542: the drop line, while a card of this list is dragged over
+   *  this one: above it ('before') or below it ('after'). Only a drop that
+   *  would move something draws it. */
+  dropLine?: 'before' | 'after'
 }
 
 // Map store SessionStatus -> UI SessionState (see ui/StatusDot). error wins over
@@ -55,7 +68,7 @@ function meterClass(pct: number): string {
   return 'meter-neutral'
 }
 
-export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal }: SessionRowProps) {
+export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine }: SessionRowProps) {
   const theme = useResolvedTheme()
   const identity = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
   const st = toSessionState(session.status, needsAttention)
@@ -186,6 +199,16 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
+      data-session-id={session.id}
+      // Alt+Up / Alt+Down move the card inside its list (the Sidebar's
+      // list handles the keys, by the same rule as the drag).
+      aria-keyshortcuts={draggable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       className={`session-card w-full text-left transition-all duration-150 group relative overflow-hidden ${
         isActive ? 'text-text' : 'text-subtext0 hover:text-text'
       } ${isFocused ? 'card-focus' : ''}`}
@@ -327,6 +350,18 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             data-testid="context-meter-fill"
           />
         </div>
+      )}
+      {dropLine && (
+        // planning #542: where the dragged card would land. Drawn only for a
+        // drop that moves something, inside the dragged card's own list, and
+        // drawn last so the attention tint never covers it.
+        <span
+          aria-hidden="true"
+          data-testid="drop-line"
+          data-place={dropLine}
+          className="absolute left-0 right-0 h-0.5 rounded-full pointer-events-none"
+          style={{ [dropLine === 'before' ? 'top' : 'bottom']: 0, background: 'var(--accent)' }}
+        />
       )}
     </button>
   )

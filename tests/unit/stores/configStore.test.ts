@@ -167,4 +167,43 @@ describe('configStore', () => {
       expect(useConfigStore.getState().configs[0].sectionId).toBe('s1')
     })
   })
+
+  // planning #542: the sidebar's drag and Alt+Up/Down hand the store a new
+  // order. It is only ever a reorder of what the store holds.
+  describe('reorderConfigs', () => {
+    const order = () => useConfigStore.getState().configs.map((c) => c.id)
+    beforeEach(() => {
+      useConfigStore.setState({ configs: ['a', 'b', 'c'].map((id) => makeConfig({ id, label: id })) })
+    })
+
+    it('takes the new order', () => {
+      const [a, b, c] = useConfigStore.getState().configs
+      useConfigStore.getState().reorderConfigs([c, a, b])
+      expect(order()).toEqual(['c', 'a', 'b'])
+    })
+
+    it('keeps each config\'s newest record: an order built before an edit does not undo the edit', () => {
+      const stale = useConfigStore.getState().configs
+      useConfigStore.getState().updateConfig('a', { label: 'renamed' })
+      useConfigStore.getState().reorderConfigs([stale[2], stale[0], stale[1]])
+      expect(order()).toEqual(['c', 'a', 'b'])
+      expect(useConfigStore.getState().configs[1].label).toBe('renamed')
+    })
+
+    it('refuses an order that drops, adds or repeats a config, and changes nothing', () => {
+      const before = useConfigStore.getState().configs
+      const [a, b, c] = before
+      useConfigStore.getState().reorderConfigs([c, a])
+      useConfigStore.getState().reorderConfigs([c, a, b, makeConfig({ id: 'd' })])
+      useConfigStore.getState().reorderConfigs([a, a, b])
+      useConfigStore.getState().reorderConfigs([c, a, makeConfig({ id: 'd' })])
+      expect(useConfigStore.getState().configs).toBe(before)
+    })
+
+    it('an order equal to the current one changes nothing', () => {
+      const before = useConfigStore.getState().configs
+      useConfigStore.getState().reorderConfigs([...before])
+      expect(useConfigStore.getState().configs).toBe(before)
+    })
+  })
 })
