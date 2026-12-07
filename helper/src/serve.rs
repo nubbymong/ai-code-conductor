@@ -55,12 +55,20 @@
 //! thread, with the rest.
 //!
 //! Hook events (capability `hooks`): any connection that acked `hooks` may
-//! post one (`hook.event`). Each takes the session's next `seq` and goes at
-//! once, as `event`, to the attached connection if that connection acked
-//! `hooks` too; otherwise it waits in the hook queue (`HookQueue`), which the
-//! next such attach gets right after its `term.attached` reply and replay. A
-//! hook event is only numbered and passed on: nothing is run, opened or
-//! written for it.
+//! post one (`hook.event`). Each takes the session's next `seq`, waits in the
+//! hook queue (`HookQueue`) and is answered `hook.taken` at once; the hook
+//! pump (from 2.1.3-beta.31) writes it, as `event`, to the attached
+//! connection if that connection acked `hooks` too, or to the next such
+//! attach after its `term.attached` reply and replay. A hook event is only
+//! numbered and passed on: nothing is run, opened or written for it.
+//!
+//! The session's inbox (capability `inbox`, from 2.1.3-beta.31; `inbox.rs`):
+//! the app's connection puts the session's canvas decisions in, and the
+//! holder offers the held ones in its `hook.taken` to the main agent's `Stop`
+//! or prompt from a hook mode that acked `inbox`, in a session whose launch
+//! asked for it. The hook mode's `inbox.printed` hands them; a connection
+//! that ends without it puts them back. After either change the hook pump
+//! writes `inbox.state` to the attached connection that acked `inbox`.
 //!
 //! Tool streams (capability `mcp`, from 2.1.3-beta.10): a relay
 //! (`aicc-helper mcp`, `relay.rs`) opens a stream with `mcp.open` and carries
@@ -167,9 +175,11 @@
 //! then the serve state, then the holder's own, its screen's last (never the
 //! other way), and nothing is written to a connection while the status slot,
 //! the record, the serve state or the screen is held. Hook events are written to a
-//! connection under its gate and the hook lock, so they go out in `seq` order
-//! and never inside an attach's reply and replay or after its last word; the
-//! hook lock is held for at most `WRITE_TIMEOUT` of writing at a time. A tool
+//! connection by the hook pump alone (`hook_pump`, from 2.1.3-beta.31), under
+//! the connection's gate, so they go out in `seq` order and never inside an
+//! attach's reply and replay or after its last word; the pump holds the hook
+//! lock only to read the oldest event and to mark it sent, never across a
+//! write, and a hook mode's connection writes to no connection but its own. A tool
 //! message is written under the gate of the connection it goes to, and only
 //! while its stream is with that connection, which a stream joins and leaves
 //! under; so no tool message follows the last word either. A status is
@@ -177,11 +187,20 @@
 //! marked it sent to that connection and been let go. The data-control
 //! socket's slot (`Serve::wayland`) is taken alone, never with another lock
 //! held; the socket's own lock (`wayland::Endpoint`) is taken alone, or
-//! after the slot.
+//! after the slot. The session's inbox (`Serve::inbox`, from 2.1.3-beta.31)
+//! comes last of all, after the screen's, and nothing is written to a
+//! connection while it is held. The hook pump also writes `inbox.state` to
+//! the attached connection that acked `inbox`, under that connection's gate
+//! as it writes an event, after a change it is told of under the hook lock
+//! (`mark_inbox`); it reads the inbox once that lock is let go, still under
+//! the gate. The app's own inbox frames are read and answered under the
+//! same gate (`inbox_app`: the gate, then the serve state, then the inbox),
+//! so the pump's lists and those answers reach the app in the order the
+//! inbox changed.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
-use crate::holder::{lock, HookEvent, HookQueue, Holder};
+use crate::holder::{lock, HookEvent, HookQueue, Holder, Stamp};
 use crate::json::Value;
 use crate::paste::{self, Upload};
 use crate::pids;
@@ -199,6 +218,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// The session's canvas decisions (2.1.3-beta.31, planning #536): kept in
+/// `inbox.rs`, beside this file, and read by the serve loop.
+#[path = "inbox.rs"]
+pub mod inbox;
 
 /// The capability that allows hook events.
 pub const HOOKS_CAP: &str = "hooks";
@@ -247,6 +271,11 @@ pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
 /// the terminal when that one acked it beside `local` (the app's), and
 /// `sudo.answer` from that one back.
 pub const SUDO_CAP: &str = sudo::CAP;
+/// The capability that keeps the session's canvas decisions (from
+/// 2.1.3-beta.31, planning #536; `inbox.rs`): acked beside `local` by the
+/// app's connection, which alone may send the inbox frames, and by the hook
+/// mode beside `hooks`.
+pub const INBOX_CAP: &str = inbox::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -267,13 +296,16 @@ pub const SUDO_CAP: &str = sudo::CAP;
 /// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
 /// From 2.1.3-beta.30, on Windows only, it offers `clipboard` where Linux
 /// offers `wayland`, before `sudo`: it puts a stored picture on its window
-/// station's clipboard (`CLIPBOARD_CAP`).
+/// station's clipboard (`CLIPBOARD_CAP`). From 2.1.3-beta.31 it offers
+/// `inbox` last, on every system: the session's canvas decisions
+/// (`INBOX_CAP`); the hook mode acks it beside `hooks`
+/// (`hook::INBOX_ACK_CAPS`).
 #[cfg(target_os = "linux")]
-pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP];
+pub const HOLDER_CAPS: [&str; 13] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP, INBOX_CAP];
 #[cfg(windows)]
-pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP];
+pub const HOLDER_CAPS: [&str; 13] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP, INBOX_CAP];
 #[cfg(not(any(target_os = "linux", windows)))]
-pub const HOLDER_CAPS: [&str; 11] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP];
+pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP, INBOX_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -452,6 +484,10 @@ struct Conn {
     /// planning #488): while it is attached to the terminal it is passed the
     /// session's sudo asks, and it answers them.
     sudo: AtomicBool,
+    /// Set once its `hello.ack` named `inbox` beside `local` (2.1.3-beta.31,
+    /// planning #536): while it is attached to the terminal of a session
+    /// whose launch asked for the inbox, it may send the inbox frames.
+    inbox: AtomicBool,
 }
 
 impl Conn {
@@ -559,6 +595,9 @@ struct State {
     /// The hook kinds the session takes, as its launch declared them
     /// (`hookKinds`), from the moment a launch is taken; None: the nine.
     hook_kinds: Option<Vec<String>>,
+    /// The session's launch asked for its inbox (`inbox`, from
+    /// 2.1.3-beta.31), from the moment the launch is taken.
+    inbox: bool,
 }
 
 /// A stream read that must finish by `until`: each read waits only for what
@@ -692,9 +731,17 @@ fn mark_running(rec: &mut Record) {
 /// The session's hook events, and where new ones go.
 struct Hooks {
     queue: HookQueue,
-    /// The attached connection that takes hook events, and its attach, once
-    /// every waiting event has been sent to it. None: events wait.
+    /// The attached connection that takes hook events, and its attach: the
+    /// hook pump writes the waiting ones to it, oldest first. None: events
+    /// wait.
     to: Option<(Arc<Conn>, u64)>,
+    /// The attached connection that acked `inbox` beside `local` (the
+    /// app's), and its attach: the hook pump writes it `inbox.state` after a
+    /// change in the inbox (2.1.3-beta.31).
+    inbox_to: Option<(Arc<Conn>, u64)>,
+    /// Set when an item was handed or came back from an offer, until the
+    /// pump has written `inbox.state` (`mark_inbox`).
+    inbox_changed: bool,
 }
 
 /// One tool stream: the relay's connection and the relay's own number for
@@ -781,6 +828,14 @@ struct Serve {
     rebound: Mutex<Option<Arc<Listener>>>,
     state: Mutex<State>,
     hooks: Mutex<Hooks>,
+    /// Wakes the hook pump (`hook_pump`): a new event, a connection that
+    /// takes them, or the end.
+    hook_wake: Condvar,
+    /// The connections turned away at the door (`busy`) since the hook pump
+    /// last wrote an event (`refused`, 2.1.3-beta.31, plan step L13.4): added
+    /// to at the door, taken from by the hook pump, its one reader, by what it
+    /// read once the event is written.
+    door_refused: AtomicU64,
     tools: Mutex<Tools>,
     status: Mutex<Status>,
     /// Wakes the status pump (`status_pump`): a new status, or the end.
@@ -816,6 +871,10 @@ struct Serve {
     /// The sudo asks passed to the app and not answered yet (2.1.3-beta.26,
     /// planning #488; `sudo.rs`). Taken alone, never with another lock held.
     sudo_asks: Mutex<SudoAsks>,
+    /// The session's canvas decisions (2.1.3-beta.31, planning #536;
+    /// `inbox.rs`): the last lock of all, never held while anything is
+    /// written to a connection.
+    inbox: Mutex<inbox::Inbox>,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -867,9 +926,39 @@ fn code_value(code: i32) -> Value {
 /// `event`: one hook event, to the attached connection that takes them.
 /// `lost`, when not 0, is how many were dropped from the queue before it.
 pub fn event_message(ev: &HookEvent, lost: u64) -> Value {
+    event_message_numbered(ev, lost, None)
+}
+
+/// The three numbers an event carries to a connection that acked `inbox`,
+/// when its hook mode said what it spent (2.1.3-beta.31, plan step L13.4,
+/// fact F12): `spent`, the milliseconds the hook mode had used when it sent
+/// the event, its tries at the door included; `held`, the milliseconds the
+/// event waited in the holder's queue; `refused`, the connections the holder
+/// turned away at its door since it last wrote an event. Each at most
+/// 2^53 - 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Numbers {
+    pub spent: u64,
+    pub held: u64,
+    pub refused: u64,
+}
+
+/// `d` in whole milliseconds, at most `u64::MAX`.
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// `event_message`, with the three numbers after `lost` when there are some.
+pub fn event_message_numbered(ev: &HookEvent, lost: u64, numbers: Option<Numbers>) -> Value {
     let mut members = vec![("t", Value::str("event")), ("seq", Value::uint(ev.seq)), ("kind", Value::str(&ev.kind)), ("payload", ev.payload.clone())];
     if lost > 0 {
         members.push(("lost", Value::uint(lost)));
+    }
+    if let Some(n) = numbers {
+        let most = request::MAX_SAFE_INTEGER;
+        members.push(("spent", Value::uint(n.spent.min(most))));
+        members.push(("held", Value::uint(n.held.min(most))));
+        members.push(("refused", Value::uint(n.refused.min(most))));
     }
     Value::obj(members)
 }
@@ -877,6 +966,16 @@ pub fn event_message(ev: &HookEvent, lost: u64) -> Value {
 /// `hook.taken`: the reply to `hook.event` `re`, with the `seq` it took.
 pub fn hook_taken(re: u64, seq: u64) -> Value {
     reply("hook.taken", re, vec![("seq", Value::uint(seq))])
+}
+
+/// `hook.taken` with the items the holder offers (2.1.3-beta.31): `offer`
+/// only when there is one.
+pub fn hook_taken_offering(re: u64, seq: u64, offer: &[(String, String)]) -> Value {
+    let mut more = vec![("seq", Value::uint(seq))];
+    if !offer.is_empty() {
+        more.push(("offer", inbox::offer_value(offer)));
+    }
+    reply("hook.taken", re, more)
 }
 
 /// `status`: the session's status line, to a connection that acked `status`.
@@ -987,25 +1086,6 @@ pub fn screen_lines_message(re: u64, lines: &[screen::TailLine]) -> Value {
     message(lines, cut)
 }
 
-/// Send `conn` every hook event waiting, oldest first; each leaves the queue
-/// once it is sent. The whole queue goes within `WRITE_TIMEOUT`, however
-/// many events it holds, so the hook lock is never held longer: a connection
-/// that does not take them in time is closed. False when a send failed or
-/// the time ran out: that event and those after it wait on (the app drops a
-/// `seq` it has already seen). An event always encodes: its payload came in
-/// a frame of at most 32 levels and is at most `MAX_HOOK_PAYLOAD`, so the
-/// event is at most 64 KiB of JSON.
-fn send_waiting(queue: &mut HookQueue, conn: &Conn) -> bool {
-    let deadline = Instant::now() + transport::WRITE_TIMEOUT;
-    while let Some(message) = queue.front().map(|(ev, lost)| event_message(ev, lost)) {
-        if conn.send_json_by(message, deadline).is_err() {
-            return false;
-        }
-        queue.sent();
-    }
-    true
-}
-
 /// `term.ended` for request `re`, the last thing on `conn`.
 fn say_ended(conn: &Conn, re: u64, code: Option<i32>) {
     let more = match code {
@@ -1033,6 +1113,8 @@ struct Asked {
     title: bool,
     paste: bool,
     sudo: bool,
+    /// `inbox` (from 2.1.3-beta.31): the session's canvas decisions.
+    inbox: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1068,7 +1150,16 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
         return bad(request::CODE_BAD_FIELD, "caps must hold core");
     }
     let allowed = Allowed { local: seen.contains(&"local"), hooks: seen.contains(&HOOKS_CAP), mcp: seen.contains(&MCP_CAP), screen: seen.contains(&SCREEN_CAP), status: seen.contains(&STATUS_CAP) };
-    Ok((allowed, Asked { away: allowed.mcp && seen.contains(&AWAY_CAP), title: allowed.screen && seen.contains(&TITLE_CAP), paste: seen.contains(&PASTE_CAP), sudo: seen.contains(&SUDO_CAP) }))
+    Ok((
+        allowed,
+        Asked {
+            away: allowed.mcp && seen.contains(&AWAY_CAP),
+            title: allowed.screen && seen.contains(&TITLE_CAP),
+            paste: seen.contains(&PASTE_CAP),
+            sudo: seen.contains(&SUDO_CAP),
+            inbox: seen.contains(&INBOX_CAP),
+        },
+    ))
 }
 
 impl Serve {
@@ -1086,52 +1177,242 @@ impl Serve {
         st.attach_gen == gen && st.attached.as_ref().map(|a| a.id) == Some(conn.id)
     }
 
-    /// Number one hook event (its payload `bytes` long as JSON) and send it,
-    /// with any still waiting, to the attached connection that takes them;
-    /// with none, it waits in the queue. Its `seq`; None while the session
+    /// Number one hook event (its payload `bytes` long as JSON) and queue it
+    /// for the hook pump, which writes it to the attached connection that
+    /// takes them; with none, it waits in the queue. Nothing is written here
+    /// (2.1.3-beta.31, plan D17): the caller answers its own connection at
+    /// once, however slowly the app reads. Its `seq`; None while the session
     /// is ending.
-    fn post_hook(&self, kind: String, payload: Value, bytes: usize) -> Option<u64> {
-        let (seq, to) = {
+    fn post_hook(&self, kind: String, payload: Value, bytes: usize, spent: Option<u64>) -> Option<u64> {
+        let seq = {
             let mut hooks = lock(&self.hooks);
             if self.ending.load(Ordering::SeqCst) {
                 return None;
             }
-            let seq = hooks.queue.push(kind, payload, bytes);
-            (seq, hooks.to.clone())
+            hooks.queue.push_spent(kind, payload, bytes, spent)
         };
-        if let Some((conn, gen)) = to {
-            // That connection's gate first, as an attach takes it, so no
-            // event comes between an attach's reply and its replay, or after
-            // `term.exit` or `term.detached`. Then the hook lock again: the
-            // queue goes out in `seq` order, whichever poster sends it, and
-            // only while that attach still holds the terminal. Otherwise the
-            // event waits for the next attach, which takes the queue itself.
-            let _live = lock(&conn.live);
-            let mut hooks = lock(&self.hooks);
-            let still = hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen);
-            if still && (!self.is_current(&conn, gen) || !send_waiting(&mut hooks.queue, &conn)) {
-                hooks.to = None;
-            }
-        }
+        self.hook_wake.notify_all();
         Some(seq)
     }
 
-    /// `conn`, attached by attach `gen`, takes hook events: every one
-    /// waiting goes to it now, and each new one at once. The caller holds
-    /// `conn.live` and has sent the `term.attached` reply and its replay.
-    /// False when a send failed (the events not sent wait on).
-    fn take_hooks(&self, conn: &Arc<Conn>, gen: u64) -> bool {
+    /// `conn`, attached by attach `gen`, takes hook events (`events`): the
+    /// hook pump writes every one waiting to it, and each new one, oldest
+    /// first; and the inbox's changes (`inbox_states`, 2.1.3-beta.31). The caller
+    /// holds `conn.live` and has sent the `term.attached` reply and its
+    /// replay, so the pump, which writes under that gate, writes nothing
+    /// before them.
+    fn take_hooks(&self, conn: &Arc<Conn>, gen: u64, events: bool, inbox_states: bool) {
+        {
+            let mut hooks = lock(&self.hooks);
+            if !self.is_current(conn, gen) {
+                // A newer attach holds the terminal and takes them.
+                return;
+            }
+            if events {
+                hooks.to = Some((Arc::clone(conn), gen));
+            }
+            if inbox_states {
+                hooks.inbox_to = Some((Arc::clone(conn), gen));
+            }
+        }
+        self.hook_wake.notify_all();
+    }
+
+    /// The inbox changed (an item was handed, or came back from an offer):
+    /// the hook pump writes `inbox.state` to the attached connection that
+    /// acked `inbox`, once, for every change since it last did. Called with
+    /// no lock held.
+    fn mark_inbox(&self) {
+        lock(&self.hooks).inbox_changed = true;
+        self.hook_wake.notify_all();
+    }
+
+    /// The hook pump (2.1.3-beta.31, plan D17), a thread of its own for the
+    /// holder's life and the one writer of hook events. While an attached
+    /// connection takes them and one waits, it writes the oldest to that
+    /// connection (`pump_one`). So a hook mode's connection is answered at
+    /// once and keeps no slot waiting on a slow app; while the app is slow
+    /// the events wait in the queue, under its bounds (`holder::HookQueue`).
+    fn hook_pump(self: Arc<Self>) {
+        loop {
+            let (conn, gen, inbox_state) = {
+                let mut hooks = lock(&self.hooks);
+                loop {
+                    if self.ending.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    // A change in the inbox first: one short message that
+                    // stands for every change since the app was last told.
+                    let ready = match (&hooks.inbox_to, &hooks.to) {
+                        (Some((c, g)), _) if hooks.inbox_changed => Some((Arc::clone(c), *g, true)),
+                        (_, Some((c, g))) if hooks.queue.front().is_some() => Some((Arc::clone(c), *g, false)),
+                        _ => None,
+                    };
+                    if let Some(next) = ready {
+                        break next;
+                    }
+                    hooks = wait_on(&self.hook_wake, hooks, None);
+                }
+            };
+            if inbox_state {
+                self.pump_inbox(&conn, gen);
+            } else {
+                self.pump_one(&conn, gen);
+            }
+        }
+    }
+
+    /// Write `inbox.state`, with no `re`, to `conn`, attached by attach `gen`
+    /// and acked `inbox` (2.1.3-beta.31): under that connection's gate, as
+    /// `pump_one` writes an event, so it never comes inside an attach's
+    /// reply and replay or after the connection's last word. The inbox is
+    /// read under that gate too, which the app's own inbox frames take
+    /// (`inbox_app`), so this list and their answers reach the app in the
+    /// order the inbox changed. The mark is cleared before the inbox is read,
+    /// so a change made while this is written is told again. A connection
+    /// that does not take it in time is cut, and the next attach reads the
+    /// list itself.
+    fn pump_inbox(&self, conn: &Arc<Conn>, gen: u64) {
+        let _live = lock(&conn.live);
+        {
+            let mut hooks = lock(&self.hooks);
+            if !hooks.inbox_changed || !hooks.inbox_to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
+                return;
+            }
+            if !self.is_current(conn, gen) {
+                hooks.inbox_to = None;
+                return;
+            }
+            hooks.inbox_changed = false;
+        }
+        let message = inbox::state_message(None, &lock(&self.inbox));
+        if conn.send_json_by(message, Instant::now() + transport::WRITE_TIMEOUT).is_err() {
+            let mut hooks = lock(&self.hooks);
+            if hooks.inbox_to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
+                hooks.inbox_to = None;
+            }
+        }
+    }
+
+    /// The items to offer in the reply to the main agent's `Stop` or prompt
+    /// from `conn`, a hook mode that acked `inbox` (2.1.3-beta.31): every
+    /// held item offered fewer than three times, each now offered on `conn`.
+    /// None in a session whose launch did not ask for the inbox, and none to
+    /// the attached connection (the app's), which never says it printed.
+    fn offer_inbox(&self, conn: &Conn) -> Vec<(String, String)> {
+        {
+            let st = lock(&self.state);
+            if !st.inbox || st.attached.as_ref().map(|a| a.id) == Some(conn.id) {
+                return Vec::new();
+            }
+        }
+        let offered = lock(&self.inbox).offer(conn.id);
+        offered
+    }
+
+    /// A hook mode's `inbox.printed` from `conn` (2.1.3-beta.31): each item
+    /// named that is offered on `conn` is handed; any other key changes
+    /// nothing. No answer.
+    fn inbox_printed(&self, conn: &Conn, keys: &[String]) {
+        let changed = lock(&self.inbox).printed(conn.id, keys);
+        if changed {
+            self.mark_inbox();
+        }
+    }
+
+    /// Write the oldest waiting hook event to `conn`, attached by attach
+    /// `gen`. That connection's gate first, as an attach takes it, so no
+    /// event comes between an attach's reply and its replay, or after
+    /// `term.exit`, `term.detached` or `replaced`; then the hook lock, only
+    /// to look that this attach still takes the events and holds the
+    /// terminal and to read the event, and again once it is written, to mark
+    /// it sent. The write is bounded by `WRITE_TIMEOUT`: a connection that
+    /// does not take the event in time is cut (`send_json_by`), and the
+    /// event, and those after it, wait for the next attach (the app drops a
+    /// `seq` it has already seen). An event always encodes: its payload came
+    /// in a frame of at most 32 levels and is at most `MAX_HOOK_PAYLOAD`, so
+    /// the event is at most 64 KiB of JSON.
+    fn pump_one(&self, conn: &Arc<Conn>, gen: u64) {
+        let _live = lock(&conn.live);
+        let (seq, lost, seen, message) = {
+            let mut hooks = lock(&self.hooks);
+            if !hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
+                return;
+            }
+            if !self.is_current(conn, gen) {
+                hooks.to = None;
+                return;
+            }
+            // The three numbers (2.1.3-beta.31), only to a connection that
+            // acked `inbox`, and only for an event whose hook mode said what
+            // it spent.
+            let seen = self.door_refused.load(Ordering::SeqCst);
+            let stamp = hooks.queue.front_stamp();
+            let numbers = match stamp {
+                Some(Stamp { queued, spent: Some(spent) }) if conn.inbox.load(Ordering::SeqCst) => Some(Numbers { spent, held: millis(queued.elapsed()), refused: seen }),
+                _ => None,
+            };
+            let oldest = hooks.queue.front().map(|(ev, lost)| (ev.seq, lost, seen, event_message_numbered(ev, lost, numbers)));
+            match oldest {
+                Some(oldest) => oldest,
+                None => return,
+            }
+        };
+        let written = conn.send_json_by(message, Instant::now() + transport::WRITE_TIMEOUT).is_ok();
+        if written {
+            // The count starts again from what came since it was read.
+            self.door_refused.fetch_sub(seen, Ordering::SeqCst);
+        }
         let mut hooks = lock(&self.hooks);
-        if !self.is_current(conn, gen) {
-            // A newer attach holds the terminal and takes them.
-            return true;
-        }
-        if !send_waiting(&mut hooks.queue, conn) {
+        if written {
+            hooks.queue.sent_seq(seq, lost);
+        } else if hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
             hooks.to = None;
-            return false;
         }
-        hooks.to = Some((Arc::clone(conn), gen));
-        true
+    }
+
+    /// One of the app's inbox frames (2.1.3-beta.31, planning #536;
+    /// `inbox.rs`), from `conn`, which acked `inbox` beside `local`: taken
+    /// only while it is the connection attached to the terminal
+    /// (`not-connected` otherwise), and only in a session whose launch asked
+    /// for the inbox (`bad-field` otherwise). A put of a new key into a full
+    /// inbox is `busy`. The inbox is read or changed, and the answer written,
+    /// under `conn`'s gate, which the hook pump holds from its read of the
+    /// inbox to the end of its `inbox.state` (`pump_inbox`): so the app hears
+    /// of each change in the order the inbox changed, and no list the pump
+    /// read before this frame follows this frame's answer (plan D6). The
+    /// answer is written once the inbox's lock is let go.
+    fn inbox_app(&self, conn: &Conn, frame: inbox::AppFrame) -> Result<(), Refusal> {
+        let _live = lock(&conn.live);
+        let re = Some(frame.id());
+        let asked = {
+            let st = lock(&self.state);
+            if st.attached.as_ref().map(|a| a.id) != Some(conn.id) {
+                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string() });
+            }
+            st.inbox
+        };
+        if !asked {
+            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string() });
+        }
+        let answer = {
+            let mut items = lock(&self.inbox);
+            match frame {
+                inbox::AppFrame::Put { id, key, line } => {
+                    if items.put(&key, &line).is_err() {
+                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
+                    }
+                    inbox::state_message(Some(id), &items)
+                }
+                inbox::AppFrame::Take { id, keys } => {
+                    let took = items.take(&keys);
+                    inbox::took_message(id, &took)
+                }
+                inbox::AppFrame::List { id } => inbox::state_message(Some(id), &items),
+            }
+        };
+        let _ = conn.send_json(answer);
+        Ok(())
     }
 
     /// `conn` takes no more hook events; they wait for the next attach.
@@ -1143,6 +1424,11 @@ impl Serve {
         let mut hooks = lock(&self.hooks);
         if hooks.to.as_ref().map(|(c, _)| c.id) == Some(conn.id) {
             hooks.to = None;
+        }
+        // Nor the inbox's changes (2.1.3-beta.31): the next attach reads the
+        // list itself.
+        if hooks.inbox_to.as_ref().map(|(c, _)| c.id) == Some(conn.id) {
+            hooks.inbox_to = None;
         }
     }
 
@@ -1670,9 +1956,15 @@ impl Serve {
             (std::mem::take(&mut st.enders), st.attached.clone())
         };
         // No hook event goes out after what the connections are told below:
-        // one being sent finishes first, and later ones are refused
-        // (`ending`) or wait in a queue that ends with the process.
-        lock(&self.hooks).to = None;
+        // one the pump is writing finishes first (it holds the connection's
+        // gate), and later ones are refused (`ending`) or wait in a queue
+        // that ends with the process; the pump stops.
+        {
+            let mut hooks = lock(&self.hooks);
+            hooks.to = None;
+            hooks.inbox_to = None;
+        }
+        self.hook_wake.notify_all();
         {
             // No tool message either: each relay reads the end of its
             // connection when the process exits.
@@ -1925,6 +2217,7 @@ impl Serve {
             away: AtomicBool::new(false),
             title: AtomicBool::new(false),
             sudo: AtomicBool::new(false),
+            inbox: AtomicBool::new(false),
         });
         let admitted = {
             let mut st = lock(&self.state);
@@ -1936,6 +2229,9 @@ impl Serve {
             }
         };
         if !admitted {
+            // Counted for the next event that reports it (`refused`,
+            // 2.1.3-beta.31).
+            self.door_refused.fetch_add(1, Ordering::SeqCst);
             if let Ok(line) = self.hello_line() {
                 let _ = conn.send_bytes(format!("{line}\n").as_bytes());
             }
@@ -2098,6 +2394,9 @@ impl Serve {
                     // `sudo` beside `local` (an app's) answers the session's
                     // sudo asks; `sudo` alone (the asker mode's) asks.
                     conn.sudo.store(asked.sudo && allowed.local, Ordering::SeqCst);
+                    // `inbox` beside `local`: the inbox frames, while it is
+                    // the attached connection (`inbox_app`).
+                    conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
                     (allowed, asked.paste, asked.sudo && !allowed.local)
                 }
                 Err(r) => {
@@ -2217,6 +2516,33 @@ impl Serve {
                         }
                         continue;
                     }
+                    // The session's canvas decisions (`inbox`, 2.1.3-beta.31):
+                    // the app's `inbox.put`, `inbox.take` and `inbox.list` are
+                    // read here, only on a connection that acked `inbox`
+                    // beside `local`. Otherwise each is a type the connection
+                    // does not allow, below.
+                    if conn.inbox.load(Ordering::SeqCst) && t.map_or(false, inbox::is_app_type) {
+                        if let Err(r) = inbox::parse_app(&v).and_then(|frame| self.inbox_app(conn, frame)) {
+                            let _ = conn.refuse(&r);
+                            if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    // A hook mode's word that it printed an offer: no answer.
+                    if conn.inbox.load(Ordering::SeqCst) && t == Some(inbox::PRINTED) {
+                        match inbox::parse_printed(&v) {
+                            Ok(keys) => self.inbox_printed(conn, &keys),
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // A hook event is read against the kinds the session's
                     // launch declared (the nine when it declared none).
                     let declared = if v.get("t").and_then(Value::as_str) == Some("hook.event") { lock(&self.state).hook_kinds.clone() } else { None };
@@ -2276,12 +2602,27 @@ impl Serve {
                 }
                 Flow::Continue
             }
-            Request::HookEvent { id, kind, payload, bytes } => {
-                match self.post_hook(kind, payload, bytes) {
+            Request::HookEvent { id, kind, payload, bytes, spent } => {
+                // The main agent's Stop or prompt, from a hook mode that
+                // acked `inbox` (2.1.3-beta.31): its reply carries the held
+                // items. They are offered before the event is queued, so
+                // the app, which may answer that event with a take, finds
+                // them offered and waits for the holder's word; it never
+                // takes one this reply carries to type it at the prompt. A
+                // connection that ends without saying it printed them puts
+                // them back (`disconnected`), and so does a session that is
+                // ending, which queues nothing.
+                let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
+                let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
+                match self.post_hook(kind, payload, bytes, spent) {
                     Some(seq) => {
-                        let _ = conn.send_json(hook_taken(id, seq));
+                        let _ = conn.send_json(hook_taken_offering(id, seq, &offer));
                     }
                     None => {
+                        let back = !offer.is_empty() && lock(&self.inbox).returned(conn.id);
+                        if back {
+                            self.mark_inbox();
+                        }
                         let _ = conn.send_error(Some(id), request::CODE_NOT_FOUND, "the session is ending");
                     }
                 }
@@ -2416,6 +2757,7 @@ impl Serve {
             // From here a hook event is read against what this launch
             // declared, before its program can send one.
             st.hook_kinds = l.hook_kinds.clone();
+            st.inbox = l.inbox;
         }
         // A launch that asked for the data-control socket: the socket made and
         // served first, and the two variables in the program's environment.
@@ -2469,6 +2811,7 @@ impl Serve {
                     let mut st = lock(&self.state);
                     st.launching = false;
                     st.hook_kinds = None;
+                    st.inbox = false;
                 }
                 let _ = conn.send_error(Some(l.id), frame::CODE_IO, &format!("could not start the program: {e}"));
             }
@@ -2606,10 +2949,14 @@ impl Serve {
             if conn.send_json(reply("term.attached", id, more)).is_err() || conn.send_terminal(&attachment.replay.bytes).is_err() {
                 return Flow::Close;
             }
-            // The hook events waiting go right after the reply and its
-            // replay, before any live output.
-            if allowed.hooks && !self.take_hooks(conn, gen) {
-                return Flow::Close;
+            // The hook events go to this attach from here: the hook pump
+            // writes the waiting ones, and each new one, after the reply and
+            // its replay, under this gate.
+            // So do the inbox's changes, to a connection that acked `inbox`
+            // beside `local` (2.1.3-beta.31).
+            let inbox_states = conn.inbox.load(Ordering::SeqCst);
+            if allowed.hooks || inbox_states {
+                self.take_hooks(conn, gen, allowed.hooks, inbox_states);
             }
             // Tool streams go to an attach that carries live output only: one
             // that replays a program that has exited takes none, and ends any
@@ -2694,6 +3041,12 @@ impl Serve {
             }
         };
         self.stop_hooks(conn);
+        // An offer still open on it comes back (2.1.3-beta.31): its items
+        // are held again, each offer counted, and the app is told.
+        let returned = lock(&self.inbox).returned(conn.id);
+        if returned {
+            self.mark_inbox();
+        }
         {
             // The streams it carried as the attached connection end with it,
             // and its own stream as a relay (whether or not it said
@@ -2864,8 +3217,11 @@ pub fn run(opts: Options) -> io::Result<()> {
             enders: Vec::new(),
             ended: None,
             hook_kinds: None,
+            inbox: false,
         }),
-        hooks: Mutex::new(Hooks { queue: HookQueue::new(), to: None }),
+        hooks: Mutex::new(Hooks { queue: HookQueue::new(), to: None, inbox_to: None, inbox_changed: false }),
+        hook_wake: Condvar::new(),
+        door_refused: AtomicU64::new(0),
         tools: Mutex::new(Tools { to: None, open: Vec::new(), last: 0 }),
         status: Mutex::new(Status { newest: None, last_seq: 0, last_round: None, to: Vec::new() }),
         status_wake: Condvar::new(),
@@ -2881,6 +3237,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         wayland: Mutex::new(None),
         sudo_asks: Mutex::new(SudoAsks { last: 0, open: Vec::new() }),
+        inbox: Mutex::new(inbox::Inbox::new()),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -2893,6 +3250,12 @@ pub fn run(opts: Options) -> io::Result<()> {
     let pump = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || pump.status_pump()) {
         // No status pump, no holder, the same way.
+        store::remove(&serve.opts.store, &serve.opts.sid, std::process::id());
+        return Err(e);
+    }
+    let hook_pump = Arc::clone(&serve);
+    if let Err(e) = thread::Builder::new().spawn(move || hook_pump.hook_pump()) {
+        // No hook pump, no holder, the same way.
         store::remove(&serve.opts.store, &serve.opts.sid, std::process::id());
         return Err(e);
     }
@@ -2928,14 +3291,15 @@ mod tests {
     fn hooks_is_offered_and_an_ack_of_it_allows_hook_events() {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
-        // from 2.1.3-beta.30 one on Windows `clipboard` there instead, and
-        // from 2.1.3-beta.26 one on every system `sudo` last.
+        // from 2.1.3-beta.30 one on Windows `clipboard` there instead, from
+        // 2.1.3-beta.26 one on every system `sudo` after that, and from
+        // 2.1.3-beta.31 `inbox` last.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox"]);
         #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo", "inbox"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -2996,7 +3360,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -3016,7 +3380,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -3038,7 +3402,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -3180,6 +3544,29 @@ mod tests {
         assert_eq!(hook_taken(2, 7).to_json(), "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7}");
     }
 
+    /// 2.1.3-beta.31 (plan step L13.4, fact F12): the three numbers follow
+    /// `lost`, all three or none, each at most 2^53 - 1; `event_message`
+    /// writes the same bytes as before.
+    #[test]
+    fn the_three_numbers_follow_lost_all_or_none() {
+        let n = Numbers { spent: 1873, held: 12, refused: 3 };
+        assert_eq!(event_message_numbered(&event(7), 0, None).to_json(), event_message(&event(7), 0).to_json());
+        assert_eq!(
+            event_message_numbered(&event(7), 0, Some(n)).to_json(),
+            "{\"t\":\"event\",\"seq\":7,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1873,\"held\":12,\"refused\":3}"
+        );
+        assert_eq!(
+            event_message_numbered(&event(45), 44, Some(Numbers { spent: 0, held: 0, refused: 0 })).to_json(),
+            "{\"t\":\"event\",\"seq\":45,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"lost\":44,\"spent\":0,\"held\":0,\"refused\":0}"
+        );
+        let most = event_message_numbered(&event(1), 0, Some(Numbers { spent: u64::MAX, held: u64::MAX, refused: u64::MAX }));
+        for key in ["spent", "held", "refused"] {
+            assert_eq!(most.get(key).and_then(Value::as_u64), Some(request::MAX_SAFE_INTEGER), "{key}");
+        }
+        assert_eq!(millis(Duration::from_micros(2_999)), 2);
+        assert_eq!(millis(Duration::MAX), u64::MAX);
+    }
+
     #[test]
     fn the_largest_event_fits_a_frame_once_launched_and_one_byte_more_is_too_large() {
         // The longest of the nine, and the longest kind a launch may declare.
@@ -3197,6 +3584,11 @@ mod tests {
             let event = event_message(&ev, u64::MAX).to_json();
             assert_eq!(event.len() - most.len(), around, "{kind}: the bytes around the payload");
             assert!(event.len() <= MAX_JSON_AFTER_LAUNCH, "{kind}: the largest event is {} bytes", event.len());
+            // With the three numbers at their most (2.1.3-beta.31).
+            let numbers = Numbers { spent: u64::MAX, held: u64::MAX, refused: u64::MAX };
+            let numbered = event_message_numbered(&ev, u64::MAX, Some(numbers)).to_json();
+            assert_eq!(numbered.len() - most.len(), around + 76, "{kind}: the bytes around the payload with the numbers");
+            assert!(numbered.len() <= MAX_JSON_AFTER_LAUNCH, "{kind}: the largest numbered event is {} bytes", numbered.len());
             // One byte more of payload is `too-large`, not a frame over the
             // limit: the hook.event carrying it, with the longest id, still fits.
             let over = payload_of(request::MAX_HOOK_PAYLOAD + 1);
@@ -3338,11 +3730,11 @@ mod tests {
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
         #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP, INBOX_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -3359,9 +3751,9 @@ mod tests {
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 12);
+            assert_eq!(HOLDER_CAPS.len(), 13);
             assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -3386,9 +3778,9 @@ mod tests {
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 12);
+            assert_eq!(HOLDER_CAPS.len(), 13);
             assert_eq!(CLIPBOARD_CAP, "clipboard");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         }
         #[cfg(not(windows))]
         {
@@ -3400,22 +3792,59 @@ mod tests {
         }
     }
 
-    /// `sudo` (2.1.3-beta.26, planning #488) is offered last, on every
-    /// system. An ack of it beside `local` is an app's, which answers the
-    /// session's sudo asks; one without `local` is the asker mode's, which
-    /// asks. It allows no other type, and no other helper mode acks it.
+    /// `sudo` (2.1.3-beta.26, planning #488) is offered on every system, last
+    /// until `inbox` came after it (2.1.3-beta.31). An ack of it beside
+    /// `local` is an app's, which answers the session's sudo asks; one
+    /// without `local` is the asker mode's, which asks. It allows no other
+    /// type, and no other helper mode acks it.
     #[test]
-    fn sudo_is_offered_last_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&SUDO_CAP));
+    fn sudo_is_offered_before_inbox_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], SUDO_CAP);
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&SUDO_CAP));
         }
+    }
+
+    /// `inbox` (2.1.3-beta.31, planning #536, plan step L13.3) is offered
+    /// last, on every system. The app's connection acks it beside `local`,
+    /// the hook mode beside `hooks` (`hook::INBOX_ACK_CAPS`), and only when
+    /// the hello offers it: its plain ack (`hook::ACK_CAPS`) stays the one
+    /// every holder from 2.1.3-beta.8 takes. An ack without it asks for
+    /// nothing: an older client sees no change. No other helper mode acks it.
+    #[test]
+    fn inbox_is_offered_last_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&INBOX_CAP));
+        assert_eq!(INBOX_CAP, "inbox");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"inbox\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"inbox\"]}"), Ok((both, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok((both, Asked::default())));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"inbox\",\"inbox\"]}"), Err(request::CODE_BAD_FIELD));
+        assert_eq!(crate::hook::INBOX_ACK_CAPS.to_vec(), vec!["core", "local", "hooks", "inbox"]);
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&INBOX_CAP));
+        }
+    }
+
+    /// The reply to a hook event carries `offer` only when the holder offers
+    /// something: an older hook mode, and every event that is not the main
+    /// agent's Stop or prompt, reads the same reply as before.
+    #[test]
+    fn a_hook_reply_names_an_offer_only_when_there_is_one() {
+        assert_eq!(hook_taken_offering(4, 7, &[]).to_json(), hook_taken(4, 7).to_json());
+        let offer = vec![("c1:R1".to_string(), "Review R1".to_string()), ("c2:v3:approved".to_string(), "Approved v3".to_string())];
+        assert_eq!(
+            hook_taken_offering(4, 7, &offer).to_json(),
+            "{\"t\":\"hook.taken\",\"re\":4,\"seq\":7,\"offer\":[{\"key\":\"c1:R1\",\"line\":\"Review R1\"},{\"key\":\"c2:v3:approved\",\"line\":\"Approved v3\"}]}"
+        );
     }
 
     /// aicc_planning#473: a clock holder counts as away from the later of

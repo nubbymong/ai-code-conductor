@@ -8,7 +8,7 @@
 use aicc_helper::client::Client;
 use aicc_helper::frame::{self, Body, Direction, Frame};
 use aicc_helper::hello::{self, Hello, LOCAL_CAPS};
-use aicc_helper::hook::{ACK_CAPS, DEADLINE, SESSION_ENV, STORE_ENV};
+use aicc_helper::hook::{ACK_CAPS, DEADLINE, INBOX_ACK_CAPS, PRINT_MARGIN, SESSION_ENV, STORE_ENV};
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
 use aicc_helper::serve::HOLDER_CAPS;
@@ -28,6 +28,11 @@ const NONCE: &str = "0123456789abcdef0123456789abcdef";
 const WAIT: Duration = Duration::from_secs(20);
 /// The hook mode's 2 s, and time to start and end its process.
 const HOOK_BOUND: Duration = Duration::from_millis(2500);
+/// How soon a holder answers a hook event, however slowly the app reads
+/// (2.1.3-beta.31, the hook pump): at once, and well inside the hook mode's
+/// 2 s. Before the pump an event posted while the app was slow waited for
+/// the app, up to 5 s.
+const ANSWERED: Duration = Duration::from_secs(1);
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -365,14 +370,19 @@ fn launch(app: &mut App, cwd: &Folder) {
 /// Launch the fake CLI from `app`'s connection, declaring the hook kinds
 /// its session takes (`hookKinds`), or none.
 fn launch_declaring(app: &mut App, cwd: &Folder, kinds: Option<&[&str]>) {
+    let more = kinds.map(|kinds| vec![("hookKinds", Value::strs(kinds))]).unwrap_or_default();
+    let launched = launch_answer(app, cwd, more);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+}
+
+/// Launch the fake CLI from `app`'s connection with the launch members
+/// `more` besides the five every launch has: the answer.
+fn launch_answer(app: &mut App, cwd: &Folder, more: Vec<(&str, Value)>) -> Value {
     let id = app.id();
     let env = Value::Obj(launch_env().into_iter().map(|(k, v)| (k, Value::Str(v))).collect());
     let mut fields = vec![("argv", Value::strs(&[FAKE])), ("cwd", Value::Str(cwd.arg())), ("env", env), ("cols", Value::uint(120)), ("rows", Value::uint(30))];
-    if let Some(kinds) = kinds {
-        fields.push(("hookKinds", Value::strs(kinds)));
-    }
-    let launched = app.call(msg("term.launch", id, fields));
-    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    fields.extend(more);
+    app.call(msg("term.launch", id, fields))
 }
 
 /// Attach `app` from offset 0. Nothing may come before the reply.
@@ -390,6 +400,90 @@ fn post(app: &mut App, n: u64) -> u64 {
     let taken = app.call(msg("hook.event", id, vec![("kind", Value::str("Notification")), ("payload", payload)]));
     assert_eq!(t_of(&taken), "hook.taken", "{}", taken.to_json());
     num(&taken, "seq").expect("a seq")
+}
+
+/// Attach `app` from offset 0 and read the replay its reply announces:
+/// nothing comes before the reply, and no message comes inside the replay.
+fn attach_whole(app: &mut App) {
+    let id = app.id();
+    let attached = app.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
+    assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
+    assert!(app.got.is_empty(), "before term.attached came {:?}", texts(&app.got));
+    let want = num(&attached, "ring_end").expect("ring_end") - num(&attached, "from").expect("from");
+    let until = Instant::now() + WAIT;
+    let mut replay = 0u64;
+    while replay < want {
+        match app.client.recv(until.saturating_duration_since(Instant::now())) {
+            Ok(Some(Frame { channel: 1, body: Body::Raw(bytes) })) => {
+                replay += bytes.len() as u64;
+                app.screen.extend_from_slice(&bytes);
+            }
+            Ok(Some(Frame { body: Body::Json(v), .. })) => panic!("{} came inside the replay, after {replay} of {want} bytes", v.to_json()),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("the replay stopped after {replay} of {want} bytes"),
+        }
+    }
+}
+
+/// A connection the holder let in: it read the hello and, unlike one turned
+/// away at the door (`busy`), is sent nothing before its ack. Made again
+/// while the holder still counts connections that have just gone, up to
+/// `WAIT`.
+fn admitted(rec: &Record) -> Client {
+    let until = Instant::now() + WAIT;
+    loop {
+        let mut client = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+        match client.recv(Duration::from_millis(300)) {
+            Err(e) if transport::is_timeout(&e) => return client,
+            other => {
+                assert!(Instant::now() < until, "the holder kept turning connections away: {other:?}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+/// A `PreToolUse` event of about `kib` KiB as JSON, request `id`, its
+/// payload numbered `n`: large enough that a few fill what any system
+/// buffers for a connection that does not read. Under the hook mode's cut
+/// (48 KiB) at 40, and under the holder's bound (`MAX_HOOK_PAYLOAD`) at 60.
+fn big_event(id: u64, n: u64, kib: usize) -> Value {
+    let payload = Value::obj(vec![
+        ("hook_event_name", Value::str("PreToolUse")),
+        ("tool_name", Value::str("Bash")),
+        ("tool_input", Value::obj(vec![("command", Value::Str("x".repeat(kib * 1024)))])),
+        ("n", Value::uint(n)),
+    ]);
+    msg("hook.event", id, vec![("kind", Value::str("PreToolUse")), ("payload", payload)])
+}
+
+/// Post `event` on a connection of its own, as a hook mode posts one: the
+/// answer, and how long it took to come. The connection is closed after.
+fn post_alone(rec: &Record, event: Value) -> (Value, Duration) {
+    let mut client = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+    client.send(hello::ack_message(1, &ACK_CAPS)).expect("ack the hello");
+    let started = Instant::now();
+    client.send(event).expect("send the event");
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => return (v, started.elapsed()),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("no answer to the event after {:?}", started.elapsed()),
+        }
+    }
+}
+
+/// The `seq` of each hook event among `messages`, in order; none may carry
+/// `lost`.
+fn event_seqs(messages: &[Value]) -> Vec<u64> {
+    messages
+        .iter()
+        .filter(|m| t_of(m) == "event")
+        .map(|m| {
+            assert!(m.get("lost").is_none(), "{}", m.to_json());
+            num(m, "seq").expect("a seq")
+        })
+        .collect()
 }
 
 /// A stand-in holder on a real endpoint, with a record in `store_dir`: it
@@ -535,7 +629,8 @@ fn a_hook_run_that_cannot_pass_its_event_on_exits_0_and_says_nothing() {
     }
 
     // A holder that serves 16 connections already (the app and 15 more)
-    // answers busy, and nothing reaches the app.
+    // answers busy. From 2.1.3-beta.31 the hook mode tries again until its
+    // 2 s are used, then ends as quietly; nothing reaches the app.
     let idle: Vec<Client> = (0..15).map(|_| Client::to_record(&held.0, WAIT).expect("an idle connection")).collect();
     let ran = hook_to(&store_dir, sid, good.as_bytes());
     assert!(ran.quiet(), "busy: {}", ran.say());
@@ -700,21 +795,28 @@ fn a_hook_run_against_a_holder_that_never_answers_ends_by_its_deadline() {
 
     // A hello that offers what a holder of this version offers, then
     // nothing: the hook mode acks, sends its event, and waits for a reply
-    // that never comes. Its ack is its own three caps, never `mcp`, so a
-    // holder from 2.1.3-beta.8 or beta.9 takes it too.
+    // that never comes. Its ack is its own caps, never `mcp`: `core`,
+    // `local` and `hooks`, and `inbox` beside them (2.1.3-beta.31) only
+    // when the hello offers it, so a holder from 2.1.3-beta.8 or beta.9
+    // takes it too.
     let sid = "hooks-mute-0001";
     let read = stand_in(&store_dir, sid, Some(&HOLDER_CAPS[..]));
     let ran = hook_to(&store_dir, sid, input.as_bytes());
     assert!(ran.quiet(), "{}", ran.say());
     assert!(ran.took < HOOK_BOUND, "{}", ran.say());
     let bytes = read.recv_timeout(WAIT).expect("the stand-in saw the hook mode go");
-    let ack = match frame::read_frame(&mut Cursor::new(&bytes[..]), Direction::AppToHelper) {
-        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => v,
-        Ok(Some(f)) => panic!("the hook mode's first frame is not a message: {f:?}"),
-        Ok(None) => panic!("the hook mode sent nothing to a holder that offers hooks"),
-        Err(e) => panic!("the hook mode's first frame does not read ({e}): {} bytes", bytes.len()),
-    };
-    assert_eq!(t_of(&ack), "hello.ack", "{}", ack.to_json());
+    let ack = first_ack(&bytes);
+    assert_eq!(hello::parse_ack(&ack), Some((1, ["core", "local", "hooks", "inbox"].iter().map(|c| c.to_string()).collect::<Vec<String>>())), "{}", ack.to_json());
+
+    // A holder from before the inbox (2.1.3-beta.8 to beta.30): no `inbox`
+    // in its hello, and the ack is the three.
+    let sid = "hooks-mute-0003";
+    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox").collect();
+    let read = stand_in(&store_dir, sid, Some(&before[..]));
+    let ran = hook_to(&store_dir, sid, input.as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let bytes = read.recv_timeout(WAIT).expect("the stand-in saw the hook mode go");
+    let ack = first_ack(&bytes);
     assert_eq!(hello::parse_ack(&ack), Some((1, vec!["core".to_string(), "local".to_string(), "hooks".to_string()])), "{}", ack.to_json());
 
     // No hello at all.
@@ -723,6 +825,19 @@ fn a_hook_run_against_a_holder_that_never_answers_ends_by_its_deadline() {
     let ran = hook_to(&store_dir, sid, input.as_bytes());
     assert!(ran.quiet(), "{}", ran.say());
     assert!(ran.took < HOOK_BOUND, "{}", ran.say());
+}
+
+/// The hook mode's first frame among `bytes` (what a stand-in read): its
+/// `hello.ack`.
+fn first_ack(bytes: &[u8]) -> Value {
+    let ack = match frame::read_frame(&mut Cursor::new(bytes), Direction::AppToHelper) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => v,
+        Ok(Some(f)) => panic!("the hook mode's first frame is not a message: {f:?}"),
+        Ok(None) => panic!("the hook mode sent nothing to a holder that offers hooks"),
+        Err(e) => panic!("the hook mode's first frame does not read ({e}): {} bytes", bytes.len()),
+    };
+    assert_eq!(t_of(&ack), "hello.ack", "{}", ack.to_json());
+    ack
 }
 
 #[test]
@@ -911,6 +1026,919 @@ fn a_hook_run_reads_a_store_and_a_session_left_out_from_the_environment() {
     assert!(ran.quiet(), "{}", ran.say());
     if let Some(m) = app.next(Duration::from_secs(1)) {
         panic!("a run with no session reached the app: {}", m.to_json());
+    }
+    end(&held.0);
+}
+
+/// The hook pump (2.1.3-beta.31, plan D17), the review's case: an attached
+/// app that stops reading while tool events keep coming. Each is answered at
+/// once, no slot is kept waiting on the app, a main agent's Stop gets in, the
+/// app is cut once it has taken no event in 5 s, and the events it did not
+/// take wait for the next attach, in order, none lost.
+#[test]
+fn a_slow_app_holds_back_no_hook_event_and_keeps_no_slot() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-slow");
+    let work = Folder::new("work-slow");
+    let sid = "hooks-slow-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    // From here the app reads nothing, and the program writes nothing more.
+    app.wait_text("FAKE-CLI READY");
+
+    // 20 tool events of about 40 KiB, each on a connection of its own as a
+    // hook mode posts it: more than any system buffers for a connection that
+    // does not read, so the pump is soon held writing to the app.
+    for n in 1..=20 {
+        let (taken, took) = post_alone(&held.0, big_event(2, n, 40));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(took < ANSWERED, "event {n} was answered after {took:?}, behind an app that does not read");
+    }
+    let stalled = Instant::now();
+
+    // A main agent's Stop, run as Claude Code runs it: answered inside its 2 s.
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+
+    // None of those 21 connections is still counted: beside the app, 15
+    // more are let in, as many as a holder serves.
+    let idle: Vec<Client> = (0..15).map(|_| admitted(&held.0)).collect();
+    drop(idle);
+
+    // The app took no event in 5 s: the holder cut it. What it had read
+    // came in order from 1.
+    let cut_by = stalled + transport::WRITE_TIMEOUT + Duration::from_secs(1);
+    std::thread::sleep(cut_by.saturating_duration_since(Instant::now()));
+    assert!(app.closed(), "the holder kept an app that took no hook event in 5 s");
+    let first = event_seqs(&app.got);
+    assert_eq!(first, (1..=first.len() as u64).collect::<Vec<u64>>(), "{first:?}");
+    assert!(first.len() < 21, "an app that read nothing was sent every event: {first:?}");
+
+    // The rest waited for the next attach: from the one the cut stopped (or
+    // the next), in order, the Stop last.
+    let mut again = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut again);
+    let mut rest: Vec<Value> = Vec::new();
+    while rest.last().and_then(|m| num(m, "seq")) != Some(21) {
+        rest.extend(again.events(1));
+    }
+    let rest_seqs = event_seqs(&rest);
+    let from = rest_seqs[0];
+    assert!(from >= 1 && from <= first.len() as u64 + 1, "a hole between {first:?} and {rest_seqs:?}");
+    assert_eq!(rest_seqs, (from..=21).collect::<Vec<u64>>());
+    assert_eq!(rest.last().and_then(|m| m.get("kind")).and_then(Value::as_str), Some("Stop"));
+    end(&held.0);
+}
+
+/// While the app is slow the hook queue keeps its bounds (2 MiB here), the
+/// oldest dropped, the one the pump is writing among them: an event that
+/// was written whole is not counted lost, and each event after a gap says
+/// how wide it is.
+#[test]
+fn while_the_app_is_slow_the_queue_keeps_its_bound_and_the_next_event_says_how_many_were_lost() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-bound");
+    let work = Folder::new("work-bound");
+    let sid = "hooks-bound-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+
+    // 48 events of about 60 KiB, near 3 MiB, while the app reads nothing:
+    // the queue keeps about 34. Each is answered at once.
+    let mut poster = App::connect(&held.0, &ACK_CAPS);
+    for n in 1..=48 {
+        let id = poster.id();
+        let started = Instant::now();
+        let taken = poster.call(big_event(id, n, 60));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(started.elapsed() < ANSWERED, "event {n} was answered after {:?}", started.elapsed());
+    }
+
+    // The app reads again, inside the 5 s: every event comes whole and in
+    // order, to the newest, and each one after a gap carries it as `lost`.
+    let mut seen: Vec<(u64, u64)> = Vec::new();
+    while seen.last().map(|(seq, _)| *seq) != Some(48) {
+        let event = app.events(1).remove(0);
+        let seq = num(&event, "seq").expect("a seq");
+        assert_eq!(event.get("payload").and_then(|p| num(p, "n")), Some(seq), "event {seq} is not whole");
+        seen.push((seq, num(&event, "lost").unwrap_or(0)));
+    }
+    let mut last = 0;
+    let mut lost = 0;
+    for (seq, said) in &seen {
+        assert!(*seq > last, "{seq} after {last}: {seen:?}");
+        assert_eq!(*said, *seq - last - 1, "event {seq} after {last}: {seen:?}");
+        lost += *said;
+        last = *seq;
+    }
+    // The bound held: about 2 MiB of these waited at most, so some were lost.
+    assert!(lost > 0, "nothing was lost: {seen:?}");
+    assert_eq!(seen.len() as u64 + lost, 48, "{seen:?}");
+    end(&held.0);
+}
+
+/// Events go out in `seq` order, one writer, across a replacement and a
+/// detach: none comes inside an attach's reply and replay, none after a
+/// connection's last word (`replaced`, `term.detached`), and none twice.
+#[test]
+fn hook_events_keep_their_order_across_a_replacement_and_a_detach_and_never_follow_a_last_word() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-turns");
+    let work = Folder::new("work-turns");
+    let sid = "hooks-turns-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut first = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut first, &work);
+    attach(&mut first);
+    first.wait_text("FAKE-CLI READY");
+    // The first app reads on a thread of its own until its connection ends.
+    let first_reads = std::thread::spawn(move || {
+        let closed = first.closed();
+        (closed, first.got)
+    });
+    let mut poster = App::connect(&held.0, &ACK_CAPS);
+    for n in 1..=100 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+
+    // A second connection takes the terminal while the pump may still be
+    // writing to the first.
+    let mut second = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut second);
+    let (closed, got) = first_reads.join().expect("the first app's reader");
+    assert!(closed, "the holder kept a replaced connection open");
+    let last_word = got.last().expect("the first app was told it was replaced");
+    assert_eq!((t_of(last_word), last_word.get("code").and_then(Value::as_str)), ("error", Some("replaced")), "{}", texts(&got).join(" "));
+    let to_first = event_seqs(&got);
+
+    // Then it detaches while events come.
+    for n in 101..=160 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+    let id = second.id();
+    let detached = second.call(msg("term.detach", id, vec![]));
+    assert_eq!(t_of(&detached), "term.detached", "{}", detached.to_json());
+    let to_second = event_seqs(&std::mem::take(&mut second.got));
+    assert!(second.closed(), "the holder kept a detached connection open");
+    assert!(second.got.iter().all(|m| t_of(m) != "event"), "a hook event after term.detached: {:?}", texts(&second.got));
+
+    // What came meanwhile waits for the third.
+    for n in 161..=200 {
+        assert_eq!(post(&mut poster, n), n);
+    }
+    let mut third = App::connect(&held.0, &ACK_CAPS);
+    attach_whole(&mut third);
+    let mut rest: Vec<Value> = Vec::new();
+    while rest.last().and_then(|m| num(m, "seq")) != Some(200) {
+        rest.extend(third.events(1));
+    }
+    let all: Vec<u64> = to_first.iter().chain(&to_second).chain(&event_seqs(&rest)).copied().collect();
+    assert_eq!(all, (1..=200).collect::<Vec<u64>>(), "first {to_first:?}, second {to_second:?}");
+    end(&held.0);
+}
+
+/// A hook mode turned away at the door (`busy`) tries again inside its 2 s:
+/// once a slot frees, its event is taken (2.1.3-beta.31).
+#[test]
+fn a_hook_run_turned_away_at_the_door_tries_again_and_its_event_is_taken() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-door");
+    let work = Folder::new("work-door");
+    let sid = "hooks-door-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    // The app and 15 more: the holder lets no other in.
+    let mut idle: Vec<Client> = (0..15).map(|_| admitted(&held.0)).collect();
+    let store_arg = store_dir.arg();
+    let stop = event_input("Stop", "");
+    let run = std::thread::spawn(move || hook_run(&["--store", &store_arg, "--session", sid], stop.as_bytes()));
+    // A slot frees while the hook mode is being turned away.
+    std::thread::sleep(Duration::from_millis(600));
+    drop(idle.pop());
+    let ran = run.join().expect("the hook run");
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let event = app.events(1).remove(0);
+    assert_eq!((num(&event, "seq"), event.get("kind").and_then(Value::as_str)), (Some(1), Some("Stop")), "{}", event.to_json());
+    drop(idle);
+    end(&held.0);
+}
+
+/// The session's inbox (2.1.3-beta.31, plan steps L13.2 and L13.3): a launch
+/// asks for it with `true` alone. The holder offers `inbox` last; to a
+/// connection that did not ack it (an app from before), each of its frames
+/// is a type the connection does not allow: `unknown-type`, and the
+/// connection closes.
+#[test]
+fn a_launch_asks_for_the_inbox_and_a_connection_that_did_not_ack_it_sends_none_of_its_frames() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-inbox");
+    let work = Folder::new("work-inbox");
+    let sid = "hooks-inbox-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    assert_eq!(app.client.hello.caps.last().map(String::as_str), Some("inbox"), "{:?}", app.client.hello.caps);
+    for bad in [Value::uint(1), Value::Bool(false), Value::str("true"), Value::Null] {
+        let refused = launch_answer(&mut app, &work, vec![("inbox", bad.clone())]);
+        assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "inbox {}: {}", bad.to_json(), refused.to_json());
+    }
+    let launched = launch_answer(&mut app, &work, vec![("inbox", Value::Bool(true))]);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+
+    let frames = [
+        msg("inbox.put", 100, vec![("key", Value::str("c1:R1")), ("line", Value::str("Review R1"))]),
+        msg("inbox.take", 100, vec![("keys", Value::strs(&["c1:R1"]))]),
+        msg("inbox.list", 100, vec![]),
+    ];
+    for frame in frames {
+        let mut other = App::connect(&held.0, &ACK_CAPS);
+        other.client.send(frame.clone()).expect("send");
+        let refused = other.next(WAIT).expect("an answer");
+        assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("unknown-type")), "{}: {}", frame.to_json(), refused.to_json());
+        assert!(other.closed(), "the holder kept a connection that sent {}", frame.to_json());
+    }
+    // The attached app itself, which did not ack `inbox` either.
+    app.client.send(msg("inbox.list", 200, vec![])).expect("send");
+    let refused = app.next(WAIT).expect("an answer");
+    assert_eq!(refused.get("code").and_then(Value::as_str), Some("unknown-type"), "{}", refused.to_json());
+    assert!(app.closed(), "the holder kept the app after an inbox frame it did not ack");
+    end(&held.0);
+}
+
+/// What the app's connection acks in the tests of the hand-over
+/// (2.1.3-beta.31, plan step L13.3): `local`, `hooks` and `inbox`.
+const APP_INBOX: [&str; 4] = ["core", "local", "hooks", "inbox"];
+
+/// A holder for `sid` whose launch asked for the inbox, with its app
+/// connection attached, `inbox` acked, and the program ready.
+fn inbox_session(store_dir: &Folder, work: &Folder, sid: &str) -> (Held, App) {
+    let held = Held(hold(store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_INBOX);
+    let launched = launch_answer(&mut app, work, vec![("inbox", Value::Bool(true))]);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+    (held, app)
+}
+
+/// Give the holder one item from `app`: the answer.
+fn put(app: &mut App, key: &str, line: &str) -> Value {
+    let id = app.id();
+    app.call(msg("inbox.put", id, vec![("key", Value::str(key)), ("line", Value::str(line))]))
+}
+
+/// Take `keys` back from the holder: each key and what it was.
+fn take(app: &mut App, keys: &[&str]) -> Vec<(String, String)> {
+    let id = app.id();
+    let took = app.call(msg("inbox.take", id, vec![("keys", Value::strs(keys))]));
+    assert_eq!(t_of(&took), "inbox.took", "{}", took.to_json());
+    let items = took.get("items").and_then(Value::as_array).expect("items");
+    items.iter().map(|i| (i.get("key").and_then(Value::as_str).expect("key").to_string(), i.get("was").and_then(Value::as_str).expect("was").to_string())).collect()
+}
+
+/// The items of an `inbox.state`: key, state and offer count each.
+fn items_of(state: &Value) -> Vec<(String, String, u64)> {
+    let items = state.get("items").and_then(Value::as_array).expect("items");
+    items
+        .iter()
+        .map(|i| (i.get("key").and_then(Value::as_str).expect("key").to_string(), i.get("state").and_then(Value::as_str).expect("state").to_string(), num(i, "offers").expect("offers")))
+        .collect()
+}
+
+/// The holder's list, as `app` asks for it.
+fn listed(app: &mut App) -> Vec<(String, String, u64)> {
+    let id = app.id();
+    let state = app.call(msg("inbox.list", id, vec![]));
+    assert_eq!(t_of(&state), "inbox.state", "{}", state.to_json());
+    items_of(&state)
+}
+
+fn item(key: &str, state: &str, offers: u64) -> (String, String, u64) {
+    (key.to_string(), state.to_string(), offers)
+}
+
+/// An `inbox.state` the holder wrote on its own (no `re`).
+fn is_told(m: &Value) -> bool {
+    t_of(m) == "inbox.state" && m.get("re").is_none()
+}
+
+/// The `inbox.state` messages the holder wrote to `app` on its own: read
+/// until one has come (up to `WAIT`), then until nothing more comes for a
+/// second. Every other message is kept for `next`.
+fn told(app: &mut App) -> Vec<Value> {
+    let mut states: Vec<Value> = Vec::new();
+    let mut kept: Vec<Value> = Vec::new();
+    for m in std::mem::take(&mut app.got) {
+        if is_told(&m) {
+            states.push(m);
+        } else {
+            kept.push(m);
+        }
+    }
+    let until = Instant::now() + WAIT;
+    loop {
+        let by = if states.is_empty() { until } else { Instant::now() + Duration::from_secs(1) };
+        match app.read(by) {
+            Some(m) if is_told(&m) => states.push(m),
+            Some(m) => kept.push(m),
+            None => break,
+        }
+    }
+    app.got = kept;
+    states
+}
+
+/// A hook mode's connection made by hand, acked with `caps`: it posts one
+/// `kind` event (its payload `hook_event_name` and `more`) and reads the
+/// reply. The connection, still open, and the reply.
+fn ask(rec: &Record, caps: &[&str], kind: &str, more: Vec<(&str, Value)>) -> (Client, Value) {
+    let mut client = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+    client.send(hello::ack_message(1, caps)).expect("ack the hello");
+    let mut members = vec![("hook_event_name", Value::str(kind))];
+    members.extend(more);
+    client.send(msg("hook.event", 2, vec![("kind", Value::str(kind)), ("payload", Value::obj(members))])).expect("send the event");
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => return (client, v),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("no answer to the {kind} event"),
+        }
+    }
+}
+
+/// The keys a reply offers, oldest first; none when it has no `offer`.
+fn offered(reply: &Value) -> Vec<String> {
+    match reply.get("offer").and_then(Value::as_array) {
+        Some(items) => items.iter().map(|i| i.get("key").and_then(Value::as_str).expect("key").to_string()).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// The hand-over (2.1.3-beta.31, planning #536, plan step L13.3): the main
+/// agent's Stop in a session that asked for the inbox is answered with the
+/// held items. The hook mode prints one JSON object that blocks the stop
+/// with their lines as its reason, says it printed them, and exits 0 inside
+/// its 2 s; each is then handed, and the app is told once, by the pump. A
+/// prompt is answered the same way, with the lines as added context, and a
+/// handed item is never offered again.
+#[test]
+fn the_main_agents_stop_and_prompt_are_handed_the_held_decisions_and_the_app_is_told_once() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-hand");
+    let work = Folder::new("work-hand");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-02");
+    let sid = "hooks-inbox-02";
+    for (key, line) in [("c1:R1", "Review R1: 2 notes, canvas_review c1 R1"), ("c1:v2:approved", "Approved v2 on c1 \"as is\"")] {
+        let state = put(&mut app, key, line);
+        assert_eq!(t_of(&state), "inbox.state", "{}", state.to_json());
+    }
+    assert_eq!(listed(&mut app), vec![item("c1:R1", "held", 0), item("c1:v2:approved", "held", 0)]);
+
+    let ran = hook_to(&store_dir, sid, event_input("Stop", ",\"stop_hook_active\":false").as_bytes());
+    assert_eq!((ran.code, ran.stderr.is_empty()), (Some(0), true), "{}", ran.say());
+    assert!(ran.took < HOOK_BOUND, "{}", ran.say());
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "{\"decision\":\"block\",\"reason\":\"Review R1: 2 notes, canvas_review c1 R1\\nApproved v2 on c1 \\\"as is\\\"\"}\n", "{}", ran.say());
+    let printed = json::parse(String::from_utf8_lossy(&ran.stdout).trim_end().as_bytes()).expect("one JSON object");
+    assert_eq!(printed.get("reason").and_then(Value::as_str), Some("Review R1: 2 notes, canvas_review c1 R1\nApproved v2 on c1 \"as is\""));
+
+    // Told once, by the pump: both handed. The Stop came as an event too.
+    let states = told(&mut app);
+    assert_eq!(states.len(), 1, "{}", texts(&states).join(" "));
+    assert_eq!(items_of(&states[0]), vec![item("c1:R1", "handed", 1), item("c1:v2:approved", "handed", 1)]);
+    let event = app.events(1).remove(0);
+    assert_eq!(event.get("kind").and_then(Value::as_str), Some("Stop"), "{}", event.to_json());
+    assert_eq!(listed(&mut app), vec![item("c1:R1", "handed", 1), item("c1:v2:approved", "handed", 1)]);
+
+    // A put of a handed key leaves it handed; a new one is offered at the
+    // next prompt, as added context, alone.
+    put(&mut app, "c1:R1", "Review R1 again");
+    put(&mut app, "c2:R1", "Review R1 on c2: rejected, 1 note");
+    let ran = hook_to(&store_dir, sid, event_input("UserPromptSubmit", ",\"prompt\":\"go on\"").as_bytes());
+    assert_eq!((ran.code, ran.stderr.is_empty()), (Some(0), true), "{}", ran.say());
+    assert!(ran.took < HOOK_BOUND, "{}", ran.say());
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout),
+        "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"Review R1 on c2: rejected, 1 note\"}}\n",
+        "{}",
+        ran.say()
+    );
+    let states = told(&mut app);
+    assert_eq!(states.len(), 1, "{}", texts(&states).join(" "));
+    assert_eq!(items_of(&states[0]), vec![item("c1:R1", "handed", 1), item("c1:v2:approved", "handed", 1), item("c2:R1", "handed", 1)]);
+
+    // Nothing is held now: the next Stop prints nothing.
+    let ran = hook_to(&store_dir, sid, event_input("Stop", ",\"stop_hook_active\":true").as_bytes());
+    assert!(ran.quiet(), "{}", ran.say());
+
+    // The app takes each back: handed, so the holder forgets them.
+    assert_eq!(take(&mut app, &["c1:R1", "c1:v2:approved", "c2:R1"]), vec![("c1:R1".to_string(), "handed".to_string()), ("c1:v2:approved".to_string(), "handed".to_string()), ("c2:R1".to_string(), "handed".to_string())]);
+    assert_eq!(listed(&mut app), Vec::<(String, String, u64)>::new());
+    end(&held.0);
+}
+
+/// Only the main agent's Stop or prompt, from a hook mode that acked
+/// `inbox`, in a session that asked for the inbox, is offered anything: not
+/// an event that names an `agent_id`, not a tool event, not a hook mode
+/// that did not ack `inbox` (an older one, which sees the reply it always
+/// did), and nothing in a session whose launch did not ask.
+#[test]
+fn an_agents_stop_an_older_hook_mode_and_a_session_without_the_inbox_are_offered_nothing() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-none");
+    let work = Folder::new("work-none");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-03");
+    let sid = "hooks-inbox-03";
+    put(&mut app, "k1", "a decision");
+    for input in [event_input("Stop", ",\"agent_id\":\"a1b2c3\",\"agent_type\":\"general-purpose\""), event_input("UserPromptSubmit", ",\"prompt\":\"x\",\"agent_id\":\"a1\""), event_input("PreToolUse", ",\"tool_name\":\"Bash\"")] {
+        let ran = hook_to(&store_dir, sid, input.as_bytes());
+        assert!(ran.quiet() && ran.took < HOOK_BOUND, "{input}: {}", ran.say());
+    }
+    // An older hook mode: its ack has no `inbox`, and its reply is the one
+    // it always read.
+    let (older, reply) = ask(&held.0, &ACK_CAPS, "Stop", vec![]);
+    drop(older);
+    assert_eq!(reply.keys(), Some(vec!["t", "re", "seq"]), "{}", reply.to_json());
+    // A hook mode that acked `inbox` but sent a subagent's Stop.
+    let (agent, reply) = ask(&held.0, &INBOX_ACK_CAPS, "Stop", vec![("agent_id", Value::str("a9"))]);
+    drop(agent);
+    assert_eq!(offered(&reply), Vec::<String>::new(), "{}", reply.to_json());
+    assert_eq!(listed(&mut app), vec![item("k1", "held", 0)]);
+    end(&held.0);
+
+    // A session whose launch did not ask: a put is refused, and a Stop
+    // prints nothing.
+    let store_dir = Folder::new("store-none-2");
+    let work = Folder::new("work-none-2");
+    let sid = "hooks-inbox-04";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_INBOX);
+    launch(&mut app, &work);
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+    let refused = put(&mut app, "k1", "a decision");
+    assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "{}", refused.to_json());
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let (plain, reply) = ask(&held.0, &INBOX_ACK_CAPS, "Stop", vec![]);
+    drop(plain);
+    assert_eq!(reply.keys(), Some(vec!["t", "re", "seq"]), "{}", reply.to_json());
+    end(&held.0);
+}
+
+/// An offer is open on one connection at a time: another event is offered
+/// nothing of it. A connection that ends without saying it printed puts the
+/// items back to held, one offer counted, and the app is told once, by the
+/// pump. After three offers an item waits for the app. A printed word from
+/// a connection that was offered nothing changes nothing, and one that
+/// breaks its rule is refused `bad-field` and the connection stays.
+#[test]
+fn an_offer_left_unprinted_comes_back_counted_one_is_open_at_a_time_and_three_is_the_most() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-back");
+    let work = Folder::new("work-back");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-05");
+    let sid = "hooks-inbox-05";
+    put(&mut app, "k1", "a decision");
+
+    let (first, reply) = ask(&held.0, &INBOX_ACK_CAPS, "Stop", vec![]);
+    assert_eq!(offered(&reply), vec!["k1".to_string()], "{}", reply.to_json());
+    let (second, reply) = ask(&held.0, &INBOX_ACK_CAPS, "UserPromptSubmit", vec![("prompt", Value::str("x"))]);
+    assert_eq!(offered(&reply), Vec::<String>::new(), "an item whose offer is open was offered again: {}", reply.to_json());
+    drop(second);
+    assert_eq!(listed(&mut app), vec![item("k1", "offered", 1)]);
+    // The app's take of an offered item leaves it where it is.
+    assert_eq!(take(&mut app, &["k1"]), vec![("k1".to_string(), "offered".to_string())]);
+    assert_eq!(listed(&mut app), vec![item("k1", "offered", 1)]);
+
+    // The first ends with no printed word: back to held, told once.
+    drop(first);
+    let states = told(&mut app);
+    assert_eq!(states.len(), 1, "{}", texts(&states).join(" "));
+    assert_eq!(items_of(&states[0]), vec![item("k1", "held", 1)]);
+
+    // Two more offers that come back: three in all.
+    for n in 2..=3 {
+        let (conn, reply) = ask(&held.0, &INBOX_ACK_CAPS, "Stop", vec![]);
+        assert_eq!(offered(&reply), vec!["k1".to_string()], "offer {n}: {}", reply.to_json());
+        drop(conn);
+        let states = told(&mut app);
+        assert_eq!(states.len(), 1, "{}", texts(&states).join(" "));
+        assert_eq!(items_of(&states[0]), vec![item("k1", "held", n)]);
+    }
+    // A fourth is not made: the item waits for the app, and a hook run
+    // prints nothing.
+    let (conn, reply) = ask(&held.0, &INBOX_ACK_CAPS, "Stop", vec![]);
+    drop(conn);
+    assert_eq!(offered(&reply), Vec::<String>::new(), "{}", reply.to_json());
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet(), "{}", ran.say());
+    assert_eq!(listed(&mut app), vec![item("k1", "held", 3)]);
+
+    // A printed word from a connection offered nothing: no answer and no
+    // change. One that breaks its rule: `bad-field`, no `re`, and the
+    // connection stays.
+    let mut stranger = Client::to_record(&held.0, WAIT).expect("connect to the holder and read its hello");
+    stranger.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    stranger.send(Value::obj(vec![("t", Value::str("inbox.printed")), ("keys", Value::strs(&["k1"]))])).expect("send");
+    stranger.send(Value::obj(vec![("t", Value::str("inbox.printed")), ("keys", Value::strs(&[]))])).expect("send");
+    let refused = match stranger.recv(WAIT) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => v,
+        other => panic!("no answer to a printed word that breaks its rule: {other:?}"),
+    };
+    assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str), refused.get("re")), ("error", Some("bad-field"), None), "{}", refused.to_json());
+    stranger.send(msg("ping", 4, vec![])).expect("the connection stays");
+    let pong = match stranger.recv(WAIT) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => v,
+        other => panic!("the holder closed a connection after one bad-field: {other:?}"),
+    };
+    assert_eq!(num(&pong, "re"), Some(4), "{}", pong.to_json());
+    drop(stranger);
+    assert_eq!(listed(&mut app), vec![item("k1", "held", 3)]);
+    end(&held.0);
+}
+
+/// The review's case with the inbox (plan section 5, L13.3): with the app
+/// connection not reading and 20 tool events posted, the main agent's Stop
+/// still gets its offer, and the hook mode prints and exits inside its 2 s.
+/// The item is handed, and the next attach's list says so.
+#[test]
+fn a_slow_app_does_not_keep_the_main_agents_stop_from_its_offer() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-slow-hand");
+    let work = Folder::new("work-slow-hand");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-06");
+    let sid = "hooks-inbox-06";
+    put(&mut app, "c1:R2", "Review R2 on c1: rejected, 3 notes");
+    // From here the app reads nothing.
+    for n in 1..=20 {
+        let (taken, took) = post_alone(&held.0, big_event(2, n, 40));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(took < ANSWERED, "event {n} was answered after {took:?}, behind an app that does not read");
+    }
+    let stalled = Instant::now();
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert_eq!((ran.code, ran.stderr.is_empty()), (Some(0), true), "{}", ran.say());
+    assert!(ran.took < HOOK_BOUND, "{}", ran.say());
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "{\"decision\":\"block\",\"reason\":\"Review R2 on c1: rejected, 3 notes\"}\n", "{}", ran.say());
+
+    // The holder cuts the app that took nothing in 5 s; the next attach
+    // reads the list: handed.
+    let cut_by = stalled + transport::WRITE_TIMEOUT + Duration::from_secs(1);
+    std::thread::sleep(cut_by.saturating_duration_since(Instant::now()));
+    assert!(app.closed(), "the holder kept an app that took no hook event in 5 s");
+    let mut again = App::connect(&held.0, &APP_INBOX);
+    attach_whole(&mut again);
+    assert_eq!(listed(&mut again), vec![item("c1:R2", "handed", 1)]);
+    end(&held.0);
+}
+
+/// The next JSON message on `client`, the answer to `what`.
+fn next_json(client: &mut Client, what: &str) -> Value {
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => return v,
+            Ok(Some(_)) => {}
+            other => panic!("no answer to {what}: {other:?}"),
+        }
+    }
+}
+
+/// The main agent's `Stop` on `client`, a connection the holder let in,
+/// its hello acked: the reply.
+fn stop_on(client: &mut Client) -> Value {
+    let payload = Value::obj(vec![("hook_event_name", Value::str("Stop"))]);
+    client.send(msg("hook.event", 2, vec![("kind", Value::str("Stop")), ("payload", payload)])).expect("send the Stop");
+    next_json(client, "the Stop")
+}
+
+/// The app hears of each change of the inbox in the order it was made
+/// (2.1.3-beta.31, plan D6): the holder answers the app's inbox frames under
+/// the app connection's gate, as its hook pump writes `inbox.state` and the
+/// events, so no word the pump read before an answer can follow it. A take
+/// that comes while the pump is held writing to a slow app waits for that
+/// write: the main agent's Stop, which comes meanwhile, is still offered
+/// the item, and the take's answer, once the app reads again, says it was
+/// offered. The hook mode then goes without printing, and the app is told
+/// that the item is held again.
+#[test]
+fn an_inbox_frame_waits_for_the_pumps_write_so_the_app_hears_of_each_change_in_order() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-gate");
+    let work = Folder::new("work-gate");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-08");
+    put(&mut app, "k1", "a decision");
+    // From here the app reads nothing: the pump is soon held writing to it.
+    for n in 1..=20 {
+        let (taken, took) = post_alone(&held.0, big_event(2, n, 40));
+        assert_eq!((t_of(&taken), num(&taken, "seq")), ("hook.taken", Some(n)), "{}", taken.to_json());
+        assert!(took < ANSWERED, "event {n} was answered after {took:?}, behind an app that does not read");
+    }
+    let take_id = app.id();
+    app.client.send(msg("inbox.take", take_id, vec![("keys", Value::strs(&["k1"]))])).expect("send the take");
+    // The holder reads the take while this connection is let in (300 ms).
+    let mut hook = admitted(&held.0);
+    hook.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let reply = stop_on(&mut hook);
+    assert_eq!(offered(&reply), vec!["k1".to_string()], "the take changed the inbox while the pump was writing to the app: {}", reply.to_json());
+
+    // The app reads again: the take's answer says k1 was offered, and no
+    // word of the inbox came before it.
+    let until = Instant::now() + WAIT;
+    let took = loop {
+        let m = app.read(until).unwrap_or_else(|| panic!("no answer to the take; got {:?}", texts(&app.got)));
+        if num(&m, "re") == Some(take_id) {
+            break m;
+        }
+        app.got.push(m);
+    };
+    assert_eq!(t_of(&took), "inbox.took", "{}", took.to_json());
+    let items = took.get("items").and_then(Value::as_array).expect("items");
+    let was: Vec<(&str, &str)> = items.iter().map(|i| (i.get("key").and_then(Value::as_str).expect("key"), i.get("was").and_then(Value::as_str).expect("was"))).collect();
+    assert_eq!(was, vec![("k1", "offered")], "{}", took.to_json());
+    assert!(!app.got.iter().any(is_told), "{:?}", texts(&app.got));
+
+    // The hook mode goes without printing: held again, and the app is told.
+    drop(hook);
+    let states = told(&mut app);
+    assert_eq!(states.len(), 1, "{}", texts(&states).join(" "));
+    assert_eq!(items_of(&states[0]), vec![item("k1", "held", 1)]);
+    assert_eq!(listed(&mut app), vec![item("k1", "held", 1)]);
+    end(&held.0);
+}
+
+/// Only the connection attached to the terminal uses the session's inbox
+/// (2.1.3-beta.31, plan step L13.2): another connection that acked `inbox`
+/// beside `local`, as a hook mode does, is answered `not-connected` for each
+/// of the app's three frames, keeps its connection, and changes nothing.
+#[test]
+fn only_the_attached_app_uses_the_inbox_and_another_connection_is_not_connected() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-attached");
+    let work = Folder::new("work-attached");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-07");
+    put(&mut app, "k1", "a decision");
+
+    let mut other = admitted(&held.0);
+    other.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let frames = [
+        msg("inbox.put", 2, vec![("key", Value::str("k2")), ("line", Value::str("another decision"))]),
+        msg("inbox.take", 4, vec![("keys", Value::strs(&["k1"]))]),
+        msg("inbox.list", 6, vec![]),
+    ];
+    for frame in frames {
+        other.send(frame.clone()).expect("send");
+        let refused = next_json(&mut other, &frame.to_json());
+        assert_eq!(
+            (t_of(&refused), refused.get("code").and_then(Value::as_str), num(&refused, "re")),
+            ("error", Some("not-connected"), num(&frame, "id")),
+            "{}: {}",
+            frame.to_json(),
+            refused.to_json()
+        );
+    }
+    other.send(msg("ping", 8, vec![])).expect("the connection stays");
+    let pong = next_json(&mut other, "a ping");
+    assert_eq!((t_of(&pong), num(&pong, "re")), ("pong", Some(8)), "{}", pong.to_json());
+    drop(other);
+    assert_eq!(listed(&mut app), vec![item("k1", "held", 0)]);
+    end(&held.0);
+}
+
+/// A put of a new key into an inbox that holds 32 items is `busy`, with its
+/// `re` (2.1.3-beta.31, plan step L13.2), and the connection stays: a put of
+/// a key the holder has is still answered with the whole list.
+#[test]
+fn a_new_key_into_a_full_inbox_is_busy_and_the_connection_stays() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-full");
+    let work = Folder::new("work-full");
+    let (held, mut app) = inbox_session(&store_dir, &work, "hooks-inbox-09");
+    for n in 1..=32 {
+        let state = put(&mut app, &format!("k{n}"), "a decision");
+        assert_eq!(t_of(&state), "inbox.state", "{}", state.to_json());
+    }
+    let id = app.id();
+    let refused = app.call(msg("inbox.put", id, vec![("key", Value::str("k33")), ("line", Value::str("one too many"))]));
+    assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str), num(&refused, "re")), ("error", Some("busy"), Some(id)), "{}", refused.to_json());
+    let state = put(&mut app, "k1", "a decision");
+    assert_eq!(t_of(&state), "inbox.state", "the connection did not stay after busy: {}", state.to_json());
+    let items = items_of(&state);
+    assert_eq!((items.len(), items.first().cloned(), items.last().cloned()), (32, Some(item("k1", "held", 0)), Some(item("k32", "held", 0))), "{}", state.to_json());
+    end(&held.0);
+}
+
+/// A stand-in holder on a real endpoint, with a record in `store_dir`: it
+/// offers what a holder of this version offers, reads the hook mode's ack
+/// and event, and answers `hook.taken` with `offer`, `after` the
+/// connection came. It hands on the bytes it read after its answer, until
+/// the hook mode went.
+fn stand_in_offering(store_dir: &Folder, sid: &str, offer: Value, after: Duration) -> mpsc::Receiver<Vec<u8>> {
+    let listener = Listener::bind(sid).expect("listen");
+    store::prepare(&store_dir.0).expect("a store");
+    store::write(&store_dir.0, &record(sid, listener.endpoint())).expect("a record");
+    let h = Hello { nonce: NONCE, helper_version: "0.1.0", sha256: None, os: std::env::consts::OS, arch: std::env::consts::ARCH, caps: &HOLDER_CAPS[..], sid, state: "live" };
+    let line = hello::hello_line(&h).expect("a hello line");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut read: Vec<u8> = Vec::new();
+        if let Ok(mut s) = listener.accept() {
+            let came = Instant::now();
+            let _ = s.write_all(format!("{line}\n").as_bytes());
+            let _ = s.flush();
+            let _ = s.set_read_timeout(Some(WAIT));
+            let ack_and_event = (0..2).all(|_| matches!(frame::read_frame(&mut s, Direction::AppToHelper), Ok(Some(_))));
+            if ack_and_event {
+                std::thread::sleep((came + after).saturating_duration_since(Instant::now()));
+                let reply = Value::obj(vec![("t", Value::str("hook.taken")), ("re", Value::uint(2)), ("seq", Value::uint(1)), ("offer", offer)]);
+                let bytes = frame::encode(&Frame::json(0, reply), Direction::HelperToApp).expect("a frame");
+                let _ = s.write_all(&bytes);
+                let _ = s.flush();
+                let mut buf = [0u8; 4096];
+                loop {
+                    match s.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => read.extend_from_slice(&buf[..n]),
+                    }
+                }
+            }
+        }
+        let _ = tx.send(read);
+    });
+    rx
+}
+
+/// How long after its connection came a stand-in answers the hook mode's
+/// Stop when the answer should come too late to print: at most 220 ms of
+/// the hook mode's 2 s are then left, under `hook::PRINT_MARGIN`.
+const LATE: Duration = Duration::from_millis(1780);
+
+/// The hook mode prints an offer only with time left to say it printed it
+/// (2.1.3-beta.31): a reply that comes with too little of its 2 s left is
+/// not printed, and no printed word is sent, so the holder holds the items
+/// again once the connection ends and offers them at a later Stop or prompt,
+/// rather than hand over a print it may never hear of. The same reply in
+/// good time is printed, then said to be.
+#[test]
+fn a_hook_mode_prints_an_offer_only_with_time_left_to_say_it_printed_it() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-margin");
+    let offer = Value::Arr(vec![Value::obj(vec![("key", Value::str("k1")), ("line", Value::str("a decision"))])]);
+
+    let sid = "hooks-margin-01";
+    let read = stand_in_offering(&store_dir, sid, offer.clone(), Duration::ZERO);
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert_eq!((ran.code, ran.stderr.is_empty(), ran.took < HOOK_BOUND), (Some(0), true, true), "{}", ran.say());
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "{\"decision\":\"block\",\"reason\":\"a decision\"}\n", "{}", ran.say());
+    let after = read.recv_timeout(WAIT).expect("the stand-in saw the hook mode go");
+    let printed = match frame::read_frame(&mut Cursor::new(&after[..]), Direction::AppToHelper) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => v,
+        other => panic!("no printed word after the print: {other:?}"),
+    };
+    assert_eq!(printed.to_json(), "{\"t\":\"inbox.printed\",\"keys\":[\"k1\"]}");
+
+    let sid = "hooks-margin-02";
+    assert!(DEADLINE.saturating_sub(LATE) < PRINT_MARGIN, "a reply {:?} after the connection may still leave the margin", LATE);
+    let read = stand_in_offering(&store_dir, sid, offer, LATE);
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "an offer that came with too little time left was printed: {}", ran.say());
+    let after = read.recv_timeout(WAIT).expect("the stand-in saw the hook mode go");
+    assert_eq!(after.len(), 0, "the hook mode said it printed an offer that came too late");
+}
+
+/// Post a `Notification` event numbered `n`, request `id`, on `client` (its
+/// hello acked), saying it `spent` that many milliseconds when given: the
+/// reply.
+fn post_on(client: &mut Client, id: u64, n: u64, spent: Option<u64>) -> Value {
+    let payload = Value::obj(vec![("hook_event_name", Value::str("Notification")), ("n", Value::uint(n))]);
+    let mut more = vec![("kind", Value::str("Notification")), ("payload", payload)];
+    if let Some(ms) = spent {
+        more.push(("spent", Value::uint(ms)));
+    }
+    client.send(msg("hook.event", id, more)).expect("send the event");
+    loop {
+        match client.recv(WAIT) {
+            Ok(Some(Frame { channel: 0, body: Body::Json(v) })) if num(&v, "re") == Some(id) => return v,
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("no answer to event {n}"),
+        }
+    }
+}
+
+/// The three numbers an event carries, as far as it carries them.
+fn numbers(event: &Value) -> (Option<u64>, Option<u64>, Option<u64>) {
+    (num(event, "spent"), num(event, "held"), num(event, "refused"))
+}
+
+/// The numbers (2.1.3-beta.31, planning #536, plan step L13.4, fact F12): to
+/// an app that acked `inbox`, an event whose hook mode said what it spent
+/// carries that, how long the event waited in the holder (`held`), and how
+/// many connections the door turned away since the holder last wrote an
+/// event (`refused`). The real hook mode says what it spent; an event that
+/// says nothing carries none of the three.
+#[test]
+fn an_app_that_acked_the_inbox_is_told_what_each_event_spent_how_long_it_waited_and_how_many_were_turned_away() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-numbers");
+    let work = Folder::new("work-numbers");
+    let sid = "hooks-numbers-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &APP_INBOX);
+    let launched = launch_answer(&mut app, &work, vec![("inbox", Value::Bool(true))]);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    // An event that waits for the app to attach says how long it waited.
+    let mut hook = admitted(&held.0);
+    hook.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let taken = post_on(&mut hook, 2, 1, Some(17));
+    assert_eq!(t_of(&taken), "hook.taken", "{}", taken.to_json());
+    std::thread::sleep(Duration::from_millis(400));
+    attach(&mut app);
+    let first = app.events(1).remove(0);
+    let (spent, waited, refused) = numbers(&first);
+    assert_eq!((num(&first, "seq"), spent, refused), (Some(1), Some(17), Some(0)), "{}", first.to_json());
+    let waited = waited.expect("held");
+    assert!((400..WAIT.as_millis() as u64).contains(&waited), "held {waited} ms: {}", first.to_json());
+
+    // The real hook mode says what it spent, at most its deadline.
+    let ran = hook_to(&store_dir, sid, event_input("Notification", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    let real = app.events(1).remove(0);
+    let (spent, waited, refused) = numbers(&real);
+    assert!(spent.is_some_and(|ms| ms <= DEADLINE.as_millis() as u64), "{}", real.to_json());
+    assert!(waited.is_some() && refused.is_some(), "{}", real.to_json());
+
+    // The door turns three away: the next event written says so, and only it.
+    let idle: Vec<Client> = (0..14).map(|_| admitted(&held.0)).collect();
+    // Whatever the door met while the hook mode's connection was still
+    // counted goes with this one.
+    post_on(&mut hook, 4, 2, Some(5));
+    assert!(numbers(&app.events(1).remove(0)).2.is_some());
+    for k in 1..=3 {
+        turned_away_at_the_door(&held.0, k);
+    }
+    post_on(&mut hook, 6, 3, Some(5));
+    let told = app.events(1).remove(0);
+    assert_eq!((numbers(&told).0, numbers(&told).2), (Some(5), Some(3)), "{}", told.to_json());
+    post_on(&mut hook, 8, 4, Some(5));
+    let again = app.events(1).remove(0);
+    assert_eq!(numbers(&again).2, Some(0), "{}", again.to_json());
+
+    // An event that says nothing spent (a hook mode from before) carries none,
+    // and once it is written the count starts again all the same.
+    for k in 4..=5 {
+        turned_away_at_the_door(&held.0, k);
+    }
+    post_on(&mut hook, 10, 5, None);
+    let plain = app.events(1).remove(0);
+    assert_eq!((num(&plain, "seq"), numbers(&plain)), (Some(6), (None, None, None)), "{}", plain.to_json());
+    post_on(&mut hook, 12, 6, Some(5));
+    let after = app.events(1).remove(0);
+    assert_eq!((num(&after, "seq"), numbers(&after).2), (Some(7), Some(0)), "{}", after.to_json());
+    drop(idle);
+    end(&held.0);
+}
+
+/// Connection `k` to a holder that serves 16 already: its hello, then
+/// `error` `busy` with no `re`.
+fn turned_away_at_the_door(rec: &Record, k: u64) {
+    let mut away = Client::to_record(rec, WAIT).expect("connect to the holder and read its hello");
+    match away.recv(WAIT) {
+        Ok(Some(Frame { channel: 0, body: Body::Json(v) })) => {
+            assert_eq!((t_of(&v), v.get("code").and_then(Value::as_str), v.get("re")), ("error", Some("busy"), None), "connection {k}: {}", v.to_json())
+        }
+        other => panic!("connection {k} was not turned away: {other:?}"),
+    }
+}
+
+/// The numbers go only to an app that acked `inbox` (2.1.3-beta.31, plan
+/// step L13.4): an app from before reads an event as it always did, whatever
+/// its hook mode said.
+#[test]
+fn an_app_that_did_not_ack_the_inbox_is_sent_none_of_the_numbers() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-numbers-old");
+    let work = Folder::new("work-numbers-old");
+    let sid = "hooks-numbers-02";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    launch(&mut app, &work);
+    attach(&mut app);
+    let mut hook = admitted(&held.0);
+    hook.send(hello::ack_message(1, &INBOX_ACK_CAPS)).expect("ack the hello");
+    let taken = post_on(&mut hook, 2, 1, Some(17));
+    assert_eq!(t_of(&taken), "hook.taken", "{}", taken.to_json());
+    let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
+    assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
+    for event in app.events(2) {
+        assert_eq!(numbers(&event), (None, None, None), "{}", event.to_json());
+        assert_eq!(event.keys(), Some(vec!["t", "seq", "kind", "payload"]), "{}", event.to_json());
     }
     end(&held.0);
 }
