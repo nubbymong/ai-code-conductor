@@ -1,0 +1,94 @@
+## 2026-12-07 -- beta.31 lane L10: Windows session folders from the machine record (planning #543)
+
+Premise (#543, its premise review): nothing in the app sets a session config's Remote OS. The
+New Session dialog has no control for it, so a config made there for a Windows machine got the
+Linux and Mac rules: a drive path such as `C:\Users\me\My Work` was refused by the dialog and by
+the spawn's door, the usual SSH path typed its POSIX setup into a Windows shell, and End of a
+session left running sent the POSIX clean-up. Add already knew the machine is Windows (its probe,
+kept in the machine's record); the configs pointing at it did not. Every Windows config in CI set
+`remoteOs: 'windows'` by hand. Plan v4 section 3.7 (decision D11: no Remote OS control; D25: one
+sentence for a drive path typed before the machine is added). Base dfe5a120a.
+
+### What changed (each step one commit)
+
+- L10.1 (659e6a3d8). New src/shared/remote-os.ts: resolveRemoteOs (:75) is the one rule: the
+  config's own value when it says Windows; else Windows when an added machine with the same
+  `user@host:port` is a Windows machine; else the config's own value. A value outside the three
+  is left for the door to refuse. withResolvedRemoteOs (:86) lays Windows over a block (a copy;
+  the same object when nothing changes). configFolderRefusal (:110) is the dialog's folder rule,
+  and DRIVE_PATH_NEEDS_MACHINE (:100) the D25 sentence: "A drive path works once this machine is
+  added on the Machines page: save with a folder under ~ for now, add the machine there, then
+  change this folder." Only a drive path the Windows rule takes, typed for a target no machine
+  is added for, gets it; an added Linux machine or Mac keeps the door's colon sentence.
+- L10.2 (1a2f0b1e3). Main lays the rule over every SSH target it builds
+  (src/main/ipc/pty-handlers.ts): the door's folder and user-name rules check a copy of the
+  request with the resolved value (:1042, :1045); the block bound to the saved config, which
+  copies the config's own value (spawn-credential-binding.ts:110, :125), gets it laid over
+  again (:1277), and so does the unbound block of a spawn that names no config (:1283); the End
+  target rebuilt from the saved config for a session left running reads it (:770). The request
+  itself goes on as sent, so the one-at-a-time rule still matches a partner terminal to the
+  block its session was started with (a lay-over on the request refused the partner of a session
+  started before its machine was added; a test pins it). The usual path's setup pick
+  (pty-manager.ts isWindowsRemote), its folder refusal (remote-helper/index.ts usualPathRefusal),
+  the tmux rule (ssh-tmux.ts), the partner folder (ssh-partner-folder.ts) and a live session's
+  End read the bound block and follow without edits; no file of the SSH status line's blast
+  radius was edited. remote-helper/index.ts machineSystems (:177) gives each added machine's
+  target and whether its record's flavour is Windows, read whatever the switch says (its header
+  now says so); none before the deps are plugged in or when the records do not read.
+- L10.3 and L10.4 (78b2640d7). src/renderer/components/SessionDialog.tsx:446-449: the folder
+  rule reads the user, host and port typed in the form and the machines the Machines page
+  loaded (each card's kind), not only the saved config's own value. No new control.
+  tests/unit/renderer/beta30-release-copy.test.ts pinned the dialog's old line as the code
+  behind a beta.30 sentence; its two source pins now follow the code (its check that no surface
+  promises a drive path stays, for the beta.31 copy to change).
+- L10.5 (4063b1c1c). src/renderer/utils/hostAccounts.ts:242: the card's sign-in config no longer
+  skips a config marked Windows; sshTarget uses the one target form (:218).
+- L10.6 (d254aafb2). tests/e2e/remote-app-machine.spec.ts E10, after E5 while E1's machine is
+  added: on windows-x64 the New Session dialog makes a Claude Code SSH config whose remote
+  directory is a drive path under the space-name account's profile folder to a folder named
+  `O'Brien's Work aicc-app-e2e-<run>`, typed with backslashes; the dialog first gives the D25
+  sentence (the user not typed yet, so the target is not the added one), then takes the folder;
+  the saved config names no Remote OS; the tab starts through the session helper and its
+  program runs in that folder. On linux-x64 and macos-arm64 the control: the same dialog refuses
+  a drive path for the added machine in the door's sentence and holds Save.
+
+### Tests (all through runsafe, explicit files)
+
+- tests/unit/shared/remote-os.test.ts (19), tests/unit/main/pty-handlers-remote-os.test.ts (17:
+  the real handlers, the real remote-helper with a machines list), tests/unit/main/
+  remote-os-windows-machine.test.ts (4: the real handlers and pty-manager with the Claude
+  provider; the PowerShell setup on the usual path, the Windows clean-up on End, a Linux
+  control each), tests/unit/renderer/session-dialog-remote-os.test.tsx (6),
+  host-accounts-lines.test.ts (the pin at :95 flipped; new rows).
+- Mutants, each red then restored: the resolver without the machine lookup (6 failed); the door
+  without the lay-over (6 and 1), the bind without it (4 and 1), End without it (1 and 1), the
+  no-config spawn without it (1), the lay-over on the request itself (1); the dialog without the
+  machines (4), with the saved target in place of the typed one (1), ignoring the card's kind
+  (3), without D25 (2); the sign-in exclusion put back (1).
+
+### ADR-009 note for #320 (the pre-stable pass), A12
+
+What this lane gives the attack surface, for that pass to attack: the spawn's door now takes
+the remote OS from a machine record whose flavour a host's answers to Add's probe shaped; a
+drive path and a backslash are taken for such a machine; the usual path's remote command
+construction (its setup line) and the End target's clean-up command are chosen by that
+record for a config that names no Remote OS. Each place reads the same laid-over block, so the
+folder rule, the setup line and the clean-up agree on one system per spawn; the folder still
+passes the narrow character set either way. The cases to attack: a record that says Windows
+for a machine that is not (a drive path reaching the POSIX setup line), the reverse, and the
+End target of a left-running session after the record changed.
+
+### Open points
+
+- The windows-arm64 door row (tests/live/remote-windows-host.live.ts) is not in this lane's
+  files: not done here.
+- E1's Add still starts from the KEY config, which sets its Remote OS by hand. Add from a config
+  that names none (the first question for Linux and Mac, then asked again for Windows) is not
+  run by the app check.
+- machineSystems reads the machine records (making the file when there is none) on every SSH
+  spawn and End, whatever the switch; the Machines state read at start already makes it.
+- A config whose machine is removed keeps its drive path; the door then refuses it with the
+  colon sentence until the machine is added again.
+- Not tested in this lane (section 13): the second CLI on a Windows machine's drive path,
+  macOS and Linux hosts with drive paths beyond the control, the usual path to a Windows host
+  live, the app on windows-arm64, and the hosts linux-arm64 and macos-x64.
