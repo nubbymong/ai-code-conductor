@@ -33,13 +33,15 @@
 //!
 //! The one thing it prints (2.1.3-beta.31, planning #536, plan step L13.3):
 //! when the holder's reply to the main agent's `Stop` or `UserPromptSubmit`
-//! carries an offer (`inbox.rs`), and only inside its 2 s, one JSON object
-//! and a line end (`inbox::hook_output`): for a Stop, a block of the stop
-//! with the waiting lines as its reason; for a prompt, the lines as added
-//! context. Once that is written whole it tells the holder which keys it
-//! printed (`inbox.printed`); a print that fails says nothing, and the
-//! holder holds the items again. Any other event, any other reply, and an
-//! offer of any other shape print nothing, as before.
+//! carries an offer (`inbox.rs`), and only with at least `PRINT_MARGIN`
+//! (250 ms) of its 2 s left, one JSON object and a line end
+//! (`inbox::hook_output`): for a Stop, a block of the stop with the waiting
+//! lines as its reason; for a prompt, the lines as added context. Once that
+//! is written whole it tells the holder which keys it printed
+//! (`inbox.printed`); a print that fails, or would come with less time
+//! left, says nothing, and the holder holds the items again. Any other
+//! event, any other reply, and an offer of any other shape print nothing,
+//! as before.
 //!
 //! From 2.1.3-beta.25 (plan phase 3), for a Codex session whose launch set
 //! `AICC_HELPER_STATUS_FROM`, it also reads the end of Codex's one session
@@ -84,6 +86,15 @@ const EVENT_ID: u64 = 2;
 /// How long the hook mode waits before it tries a holder that turned it
 /// away at its door (`busy`) again (2.1.3-beta.31, plan D17).
 pub const RETRY_EVERY: Duration = Duration::from_millis(50);
+/// The least of its 2 s the hook mode must still have to print an offer
+/// (2.1.3-beta.31): time to write the object and then say it printed it
+/// (`inbox.printed`) before the process ends at its deadline, whatever the
+/// work is doing. With less it prints nothing, and the holder holds the
+/// items again once the connection ends and offers them at a later Stop or
+/// prompt, rather than hand over a print it may never hear of (a second
+/// delivery) or one cut off mid-object (which Claude Code would add to a
+/// prompt as plain text).
+pub const PRINT_MARGIN: Duration = Duration::from_millis(250);
 /// What the hook mode acks: the frozen core, `local` and `hooks`, and never
 /// more, whatever else a holder offers (`serve::HOLDER_CAPS`), so every
 /// holder from 2.1.3-beta.8 on takes it.
@@ -221,13 +232,14 @@ fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant)
 
 /// Print what the holder offered for Claude Code (`inbox::hook_output`),
 /// then tell the holder the keys printed (`inbox.printed`): only for the
-/// main agent's Stop or prompt, only inside `deadline`, and only once the
-/// whole object is written and flushed. A print that fails, or comes too
-/// late, says nothing: the holder holds the items again once this
-/// connection ends, and offers them at a later Stop or prompt.
+/// main agent's Stop or prompt, only with at least `PRINT_MARGIN` left
+/// until `deadline` (`time_to_print`), and only once the whole object is
+/// written and flushed. A print that fails, or would come too late, says
+/// nothing: the holder holds the items again once this connection ends,
+/// and offers them at a later Stop or prompt.
 fn hand_over(client: &mut Client, kind: &str, offer: &[(String, String)], deadline: Instant) {
     let Some(text) = inbox::hook_output(kind, offer) else { return };
-    if left(deadline).is_none() {
+    if !time_to_print(deadline) {
         return;
     }
     let mut out = std::io::stdout().lock();
@@ -244,6 +256,12 @@ fn hand_over(client: &mut Client, kind: &str, offer: &[(String, String)], deadli
 /// let in and acked `hooks` is never sent that.
 fn turned_away(v: &Value) -> bool {
     v.get("t").and_then(Value::as_str) == Some("error") && v.get("re").is_none() && v.get("code").and_then(Value::as_str) == Some(CODE_BUSY)
+}
+
+/// True while at least `PRINT_MARGIN` is left until `deadline`: the hook
+/// mode may still print an offer and say it printed it.
+fn time_to_print(deadline: Instant) -> bool {
+    left(deadline).is_some_and(|rest| rest >= PRINT_MARGIN)
 }
 
 /// The time left until `deadline`; None once it has passed.
@@ -1038,6 +1056,20 @@ mod tests {
         // so a wakeup that is lost costs little of it, and no wait is one
         // long timer. No test can lose a wakeup on demand, so this holds it.
         assert_eq!(RECHECK, Duration::from_millis(100));
+        // Time to print an offer and say so (2.1.3-beta.31): several tries
+        // at the door, and a small part of the 2 s.
+        assert_eq!(PRINT_MARGIN, Duration::from_millis(250));
+        assert!(PRINT_MARGIN >= RETRY_EVERY * 5 && PRINT_MARGIN * 8 <= DEADLINE);
+    }
+
+    #[test]
+    fn an_offer_is_printed_only_with_the_margin_left() {
+        let now = Instant::now();
+        assert!(time_to_print(now + DEADLINE));
+        assert!(time_to_print(now + PRINT_MARGIN * 3));
+        assert!(!time_to_print(now + PRINT_MARGIN / 2));
+        assert!(!time_to_print(now + Duration::from_millis(1)));
+        assert!(!time_to_print(now));
     }
 }
 

@@ -2959,16 +2959,21 @@ before) sees no change: each inbox frame is a type it does not allow
   offered three times waits for the app (the idle prompt, or a pull). The
   attached connection itself is offered nothing. One reply, as before: the
   offer waits on nothing.
-- **What the hook mode prints.** On a reply with an offer, and only inside
-  its 2 s, the hook mode prints one JSON object and a line end, the lines
-  joined by line ends: for a `Stop`, `{"decision":"block","reason":...}`,
-  so the main agent carries on with them; for a prompt,
+- **What the hook mode prints.** On a reply with an offer, and only with at
+  least 250 ms of its 2 s left (time to print and then say so before it
+  ends at its deadline), the hook mode prints one JSON object and a line
+  end, the lines joined by line ends: for a `Stop`,
+  `{"decision":"block","reason":...}`, so the main agent carries on with
+  them; for a prompt,
   `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":...}}`.
   Claude Code waits 10 s for the command, so a print inside 2 s is one it
   still reads. Once the object is written whole it sends `inbox.printed`
-  `{t, keys}` with the keys and exits 0. It prints nothing for an offer of
-  any other shape (1 to 32 items, each exactly a key of its shape and a line
-  of its rule, no key twice) and for any other kind.
+  `{t, keys}` with the keys and exits 0. A reply that comes with less time
+  left is not printed and no printed word is sent, so the items come back
+  to held when the connection ends, rather than be handed in a print the
+  holder may never hear of. It prints nothing for an offer of any other
+  shape (1 to 32 items, each exactly a key of its shape and a line of its
+  rule, no key twice) and for any other kind.
 - **`inbox.printed`** `{keys}` (no id, no answer): each key named that is
   offered on this connection is handed; any other key changes nothing. A
   connection that ends without it puts what is still offered on it back to

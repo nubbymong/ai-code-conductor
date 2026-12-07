@@ -8,7 +8,7 @@
 use aicc_helper::client::Client;
 use aicc_helper::frame::{self, Body, Direction, Frame};
 use aicc_helper::hello::{self, Hello, LOCAL_CAPS};
-use aicc_helper::hook::{ACK_CAPS, DEADLINE, INBOX_ACK_CAPS, SESSION_ENV, STORE_ENV};
+use aicc_helper::hook::{ACK_CAPS, DEADLINE, INBOX_ACK_CAPS, PRINT_MARGIN, SESSION_ENV, STORE_ENV};
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
 use aicc_helper::serve::HOLDER_CAPS;
@@ -1777,7 +1777,7 @@ fn stand_in_offering(store_dir: &Folder, sid: &str, offer: Value, after: Duratio
 
 /// How long after its connection came a stand-in answers the hook mode's
 /// Stop when the answer should come too late to print: at most 220 ms of
-/// the hook mode's 2 s are then left.
+/// the hook mode's 2 s are then left, under `hook::PRINT_MARGIN`.
 const LATE: Duration = Duration::from_millis(1780);
 
 /// The hook mode prints an offer only with time left to say it printed it
@@ -1805,6 +1805,7 @@ fn a_hook_mode_prints_an_offer_only_with_time_left_to_say_it_printed_it() {
     assert_eq!(printed.to_json(), "{\"t\":\"inbox.printed\",\"keys\":[\"k1\"]}");
 
     let sid = "hooks-margin-02";
+    assert!(DEADLINE.saturating_sub(LATE) < PRINT_MARGIN, "a reply {:?} after the connection may still leave the margin", LATE);
     let read = stand_in_offering(&store_dir, sid, offer, LATE);
     let ran = hook_to(&store_dir, sid, event_input("Stop", "").as_bytes());
     assert!(ran.quiet() && ran.took < HOOK_BOUND, "an offer that came with too little time left was printed: {}", ran.say());
