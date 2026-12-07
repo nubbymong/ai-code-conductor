@@ -7,14 +7,23 @@
 // It reads: "9 Dec 2026", the month written out ("9 December 2026"), with
 // or without a dot or comma after the month, a leading zero on the day, and
 // the day as stored ("2026-12-09", what the calendar gives). A day with no
-// year ("9 Dec") is the next one: today, or the first one after.
+// year ("9 Dec") is the next one: today, or the first one after. A year
+// outside 2000 to 2100 is refused: a one-key typo ("9 Dec 0226", "3026") is
+// not a date anyone means.
 //
 // The value it takes and gives is the day as stored, YYYY-MM-DD
 // (THROWAWAY_DATE_RE), or undefined for none. It gives a value only when it
 // read one: blur, Enter, Escape and the calendar commit; a text it cannot
-// read changes nothing and stays in the field to be corrected.
+// read changes nothing and stays in the field to be corrected. Emptying the
+// field and leaving it clears the day; Escape on an emptied field backs out
+// instead and puts the day back.
+//
+// A page that shows one field for several records keys it by the record
+// (key={accountKey}): the field keeps a refused text until its value changes,
+// so two records with the same day, or none, would otherwise carry it over.
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { THROWAWAY_DATE_RE } from '../../shared/account-types'
+import { DIALOG_INPUT_STYLE } from './ui/Dialog'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 const MONTH_NAMES = [
@@ -25,9 +34,21 @@ const MONTH_NAMES = [
 /** An example in the grammar, for the words that ask for one. */
 export const APP_DATE_EXAMPLE = '9 Dec 2026'
 
+/** The years the field takes: a throwaway's end is never further back or
+ *  ahead than this. */
+const FIRST_YEAR = 2000
+const LAST_YEAR = 2100
+
 const pad = (n: number) => String(n).padStart(2, '0')
-const daysIn = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate()
-const stored = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`
+const yearText = (year: number) => String(year).padStart(4, '0')
+/** Days in a month of a year. setUTCFullYear, not Date.UTC: Date.UTC reads
+ *  the years 0 to 99 as 1900 to 1999. */
+const daysIn = (year: number, month: number) => {
+  const d = new Date(0)
+  d.setUTCFullYear(year, month, 0)
+  return d.getUTCDate()
+}
+const stored = (year: number, month: number, day: number) => `${yearText(year)}-${pad(month)}-${pad(day)}`
 
 /** Today on the local calendar, as stored (YYYY-MM-DD). */
 export function localDay(now: Date = new Date()): string {
@@ -40,7 +61,7 @@ export function formatAppDate(day: string | undefined): string {
   if (!day || !THROWAWAY_DATE_RE.test(day)) return ''
   const [y, m, d] = day.split('-').map(Number)
   if (d > daysIn(y, m)) return ''
-  return `${d} ${MONTHS[m - 1]} ${y}`
+  return `${d} ${MONTHS[m - 1]} ${yearText(y)}`
 }
 
 /** What reading a text gave: the day as stored, or the reason it was refused. */
@@ -58,25 +79,37 @@ function monthOf(word: string): number | null {
 }
 
 const NUMBERS_ONLY = /^\d{1,4}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{1,4}$/
+const YEAR_FIRST = /^\d{4}\s*[/.\-]/
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
 const WORDS = /^(\d{1,2})\s+([A-Za-z]+)\.?,?(?:\s+(\d{4}))?$/
 
 /**
  * Read what a person typed, against today (`today`, as stored). Pure.
  * Refused, each with its own reason: a date written in numbers alone other
- * than the stored form (it reads two ways), a day its month does not have,
- * a word that is not a month, and anything else that is not a date.
+ * than the stored form (day first it reads two ways; year first it reads one
+ * way but only in the stored form), a year outside 2000 to 2100, a day its
+ * month does not have, a word that is not a month, and anything else that is
+ * not a date. A day it gives always matches THROWAWAY_DATE_RE.
  */
 export function readAppDate(text: string, today: string): AppDateRead {
   const t = text.trim()
   const ask = `Type it like ${APP_DATE_EXAMPLE}, or pick it from the calendar.`
+  const outside = (y: number): AppDateRead =>
+    ({ refused: `The year ${yearText(y)} is outside ${FIRST_YEAR} to ${LAST_YEAR}. ${ask}` })
+  const yearOk = (y: number) => y >= FIRST_YEAR && y <= LAST_YEAR
   const iso = ISO.exec(t)
   if (iso) {
     const [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])]
+    if (!yearOk(y)) return outside(y)
     if (m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return { refused: `${t} is not a day on the calendar. ${ask}` }
     return { day: stored(y, m, d) }
   }
-  if (NUMBERS_ONLY.test(t)) return { refused: `A date in numbers alone can read two ways. ${ask}` }
+  if (NUMBERS_ONLY.test(t)) {
+    if (YEAR_FIRST.test(t)) {
+      return { refused: `A date with the year first is read only as 2026-12-09, with dashes and two digits each. ${ask}` }
+    }
+    return { refused: `A date in numbers alone can read two ways. ${ask}` }
+  }
   const w = WORDS.exec(t)
   if (!w) return { refused: `This is not a date the field can read. ${ask}` }
   const month = monthOf(w[2])
@@ -85,6 +118,7 @@ export function readAppDate(text: string, today: string): AppDateRead {
   const name = MONTH_NAMES[month - 1]
   if (w[3]) {
     const y = Number(w[3])
+    if (!yearOk(y)) return outside(y)
     if (d < 1 || d > daysIn(y, month)) return { refused: `${name} ${y} has no day ${d}. ${ask}` }
     return { day: stored(y, month, d) }
   }
@@ -94,7 +128,9 @@ export function readAppDate(text: string, today: string): AppDateRead {
   for (let y = thisYear; y <= thisYear + 8; y++) {
     if (d > daysIn(y, month)) continue
     const day = stored(y, month, d)
-    if (day >= today) return { day }
+    // A clock set outside the years the field takes cannot make a day it
+    // would then refuse on the next blur.
+    if (day >= today) return yearOk(y) ? { day } : outside(y)
   }
   return { refused: `${name} has no day ${d}. ${ask}` }
 }
@@ -143,13 +179,20 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
     onChange(day)
   }
 
+  /** Whether the field is showing a day: the value it has, written out. A
+   *  stored value the field cannot write shows as empty and is not a day. */
+  const showsDay = () => formatAppDate(known.current) !== ''
+
   /** Read the text: give its day, or say why not. True when it read. */
   const commit = (): boolean => {
     const t = text.trim()
     if (t === '') {
       setText('')
       setRefused(null)
-      give(undefined)
+      // Emptying a field that showed a day clears it. A field that showed no
+      // day (none, or a stored value it cannot write) clears nothing, so a
+      // focus and a blur never erase what it never displayed.
+      if (showsDay()) give(undefined)
       return true
     }
     const r = readAppDate(t, localDay(now()))
@@ -168,12 +211,18 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
     if (e.key === 'Enter') {
       e.preventDefault()
       commit()
-    } else if (e.key === 'Escape' && !commit()) {
-      // A text it cannot read is put back to the day it had, and this Escape
-      // stops here; the next one is the surrounding surface's.
-      e.preventDefault()
-      setText(formatAppDate(known.current))
-      setRefused(null)
+    } else if (e.key === 'Escape') {
+      // Escape backs out of an edit it cannot keep: a text it cannot read, or
+      // a field emptied of the day it showed (clearing is a blur or Enter).
+      // The day it had comes back and this Escape stops here; the next one is
+      // the surrounding surface's. Anything it can keep is committed and the
+      // Escape goes on to close the surface.
+      const emptied = text.trim() === '' && showsDay()
+      if (emptied || !commit()) {
+        e.preventDefault()
+        setText(formatAppDate(known.current))
+        setRefused(null)
+      }
     }
   }
 
@@ -192,10 +241,19 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
 
   const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
     const day = e.target.value
-    if (!THROWAWAY_DATE_RE.test(day)) return
-    setText(formatAppDate(day))
+    // The platform's own "Clear" gives an empty value: nothing to read.
+    if (day === '') return
+    // A pick is read as a typed day is, so a year the field refuses typed is
+    // refused picked, and the text shows what was refused.
+    const r = readAppDate(day, localDay(now()))
+    if ('refused' in r) {
+      setText(formatAppDate(day) || day)
+      setRefused(r.refused)
+      return
+    }
+    setText(formatAppDate(r.day))
     setRefused(null)
-    give(day)
+    give(r.day)
   }
 
   return (
@@ -216,11 +274,7 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
           autoComplete="off"
           spellCheck={false}
           className="w-full h-8 pl-2.5 pr-8 rounded-lg border text-[12.5px] tabular-nums focus-ring-strong transition-colors"
-          style={{
-            background: 'var(--surface-base)',
-            borderColor: refused ? 'var(--status-danger)' : 'var(--border-strong)',
-            color: 'var(--text-primary)',
-          }}
+          style={{ ...DIALOG_INPUT_STYLE, ...(refused ? { borderColor: 'var(--status-danger)' } : null) }}
           data-testid={`${testId}-text`}
         />
         <button

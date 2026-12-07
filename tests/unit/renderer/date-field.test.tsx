@@ -9,10 +9,13 @@
  *  - the grammar it writes, and every form it reads; a day with no year is
  *    the next one;
  *  - each refusal and its reason: a locale date in numbers (it reads two
- *    ways), a day the month does not have, a word that is not a month,
- *    anything else;
+ *    ways), a year-first date in numbers (its own reason), a year outside
+ *    2000 to 2100 (typed or picked), a day the month does not have, a word
+ *    that is not a month, anything else; and every day it gives matches the
+ *    stored form (THROWAWAY_DATE_RE), for every year 0000 to 9999;
  *  - the field gives a day only when it read one, once, and keeps a refused
- *    text for correction;
+ *    text for correction; Escape backs out of an emptied field and puts its
+ *    day back; a focus and a blur never erase a day the field did not show;
  *  - the calendar: the button opens the platform's own, starting on the day
  *    in the field, and a pick lands in the grammar; with no calendar, the
  *    text field takes focus.
@@ -24,12 +27,14 @@ import { act } from 'react'
 import {
   DateField, formatAppDate, readAppDate, parseAppDate, localDay, type DateFieldProps,
 } from '../../../src/renderer/components/DateField'
+import { DIALOG_INPUT_STYLE } from '../../../src/renderer/components/ui/Dialog'
 import { THROWAWAY_DATE_RE } from '../../../src/shared/account-types'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const TODAY = '2026-12-07'
 const now = () => new Date(2026, 11, 7, 15, 30)
+const ASK = 'Type it like 9 Dec 2026, or pick it from the calendar.'
 
 describe('the grammar it writes', () => {
   it('a day as "9 Dec 2026": no leading zero, the month in three letters, the whole year', () => {
@@ -41,6 +46,14 @@ describe('the grammar it writes', () => {
 
   it('writes nothing for a value that is not a day', () => {
     for (const v of [undefined, '', '2026-13-01', '2027-02-29', '09/12/2026', '2026-1-9']) expect(formatAppDate(v)).toBe('')
+  })
+
+  it('writes the whole year in four digits, and counts the days of a year below 100 as that year', () => {
+    expect(formatAppDate('0226-12-09')).toBe('9 Dec 0226')
+    expect(formatAppDate('0050-06-01')).toBe('1 Jun 0050')
+    // Year 0 is a leap year; Date.UTC alone would count it as 1900.
+    expect(formatAppDate('0000-02-29')).toBe('29 Feb 0000')
+    expect(formatAppDate('0001-02-29')).toBe('')
   })
 
   it('reads back every day it writes, three years of them', () => {
@@ -82,6 +95,31 @@ describe('what it reads', () => {
     expect(day('1 Jan')).toBe('2027-01-01')
     expect(day('29 Feb')).toBe('2028-02-29')
   })
+
+  it('the first and last year it takes, 2000 and 2100', () => {
+    expect(day('1 Jan 2000')).toBe('2000-01-01')
+    expect(day('31 Dec 2100')).toBe('2100-12-31')
+    expect(day('2100-12-31')).toBe('2100-12-31')
+  })
+
+  it('only ever gives a day in the stored form, whatever year it is typed in', () => {
+    // The contract at the top of DateField.tsx: what it gives matches
+    // THROWAWAY_DATE_RE and reads back as itself. Every year 0000 to 9999,
+    // written in words and as stored.
+    let given = 0
+    for (let y = 0; y <= 9999; y++) {
+      const ys = String(y).padStart(4, '0')
+      for (const t of [`9 Dec ${ys}`, `${ys}-06-01`]) {
+        const got = parseAppDate(t, TODAY)
+        if (got === null) continue
+        given++
+        expect(THROWAWAY_DATE_RE.test(got), t).toBe(true)
+        expect(parseAppDate(formatAppDate(got), TODAY), t).toBe(got)
+      }
+    }
+    // 101 years, 2000 to 2100, in two forms each.
+    expect(given).toBe(202)
+  })
 })
 
 describe('what it refuses, each with its own reason', () => {
@@ -91,9 +129,31 @@ describe('what it refuses, each with its own reason', () => {
     return (r as { refused: string }).refused
   }
   it('a locale date in numbers: it reads two ways', () => {
-    for (const t of ['09/12/2026', '12/09/2026', '9/12/2026', '9.12.2026', '09-12-2026', '2026/12/09']) {
-      expect(why(t), t).toBe('A date in numbers alone can read two ways. Type it like 9 Dec 2026, or pick it from the calendar.')
+    for (const t of ['09/12/2026', '12/09/2026', '9/12/2026', '9.12.2026', '09-12-2026']) {
+      expect(why(t), t).toBe(`A date in numbers alone can read two ways. ${ASK}`)
     }
+  })
+
+  it('a date in numbers with the year first: it reads one way, so its reason is not "two ways"', () => {
+    for (const t of ['2026/12/09', '2026-1-9', '2026.12.09', '2026-12-9', '2026 - 12 - 09']) {
+      expect(why(t), t).toBe(`A date with the year first is read only as 2026-12-09, with dashes and two digits each. ${ASK}`)
+    }
+  })
+
+  it('a year the field cannot take: a one-key typo is refused, never kept as another century', () => {
+    const outside = (y: string) => `The year ${y} is outside 2000 to 2100. ${ASK}`
+    expect(why('9 Dec 0226')).toBe(outside('0226'))
+    expect(why('0050-06-01')).toBe(outside('0050'))
+    expect(why('0000-01-01')).toBe(outside('0000'))
+    expect(why('9 Dec 1999')).toBe(outside('1999'))
+    expect(why('9 Dec 3026')).toBe(outside('3026'))
+    expect(why('2101-01-01')).toBe(outside('2101'))
+    expect(why('31 Feb 0226')).toBe(outside('0226'))
+  })
+
+  it('a day with no year on a clock outside those years: refused too, never a day it would then refuse', () => {
+    const r = readAppDate('9 Dec', '1970-01-01')
+    expect(r).toEqual({ refused: `The year 1970 is outside 2000 to 2100. ${ASK}` })
   })
 
   it('a day its month does not have', () => {
@@ -222,6 +282,53 @@ describe('the field', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
+  it('Escape on a field that was emptied puts its day back and stops there; on one that had no day it lets the surface close', () => {
+    const { onChange } = draw({ value: '2026-12-20' })
+    type('')
+    const e = key('Escape')
+    expect(e.defaultPrevented).toBe(true)
+    expect(text().value).toBe('20 Dec 2026')
+    expect(onChange).not.toHaveBeenCalled()
+    // A field with no day has nothing to put back: Escape closes the surface.
+    draw({ value: undefined })
+    expect(text().value).toBe('')
+    expect(key('Escape').defaultPrevented).toBe(false)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('a stored value it cannot write shows as empty, and a focus and a blur do not erase it', () => {
+    // '2026-02-31' passes THROWAWAY_DATE_RE but is not a day: shown as empty.
+    const { onChange } = draw({ value: '2026-02-31' })
+    expect(text().value).toBe('')
+    blur()
+    blur()
+    expect(onChange).not.toHaveBeenCalled()
+    // Escape on it closes the surface: there is no day to put back.
+    expect(key('Escape').defaultPrevented).toBe(false)
+    expect(onChange).not.toHaveBeenCalled()
+    // A day typed over it is given as any other.
+    type('1 Mar 2027')
+    blur()
+    expect(onChange.mock.calls).toEqual([['2027-03-01']])
+  })
+
+  it('a year typo over a stored day gives nothing, says why, and no later blur erases the day', () => {
+    const { onChange } = draw({ value: '2026-12-20' })
+    type('9 Dec 0226')
+    blur()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(text().value).toBe('9 Dec 0226')
+    expect(text().getAttribute('aria-invalid')).toBe('true')
+    expect(q('date-field-refused')!.textContent).toBe(`The year 0226 is outside 2000 to 2100. ${ASK}`)
+    blur()
+    blur()
+    expect(onChange).not.toHaveBeenCalled()
+    // Put back with Escape, the stored day is what the field shows again.
+    key('Escape')
+    expect(text().value).toBe('20 Dec 2026')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('a new day from the page replaces what it shows', () => {
     const { rerender } = draw({ value: '2026-12-20' })
     type('09/12/2026')
@@ -252,6 +359,46 @@ describe('the field', () => {
     })
     expect(onChange.mock.calls).toEqual([['2027-01-15']])
     expect(text().value).toBe('15 Jan 2027')
+  })
+
+  it('a day picked in a year the field cannot take is refused like a typed one', () => {
+    ;(HTMLInputElement.prototype as any).showPicker = function () {}
+    const { onChange } = draw({ value: '2026-12-20' })
+    const cal = q('date-field-calendar') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setter.call(cal, '0226-12-09')
+      cal.dispatchEvent(new Event('input', { bubbles: true }))
+      cal.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(text().value).toBe('9 Dec 0226')
+    expect(q('date-field-refused')!.textContent).toBe(`The year 0226 is outside 2000 to 2100. ${ASK}`)
+    // A pick in range then clears the reason and is given.
+    act(() => {
+      setter.call(cal, '2027-01-15')
+      cal.dispatchEvent(new Event('input', { bubbles: true }))
+      cal.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(onChange.mock.calls).toEqual([['2027-01-15']])
+    expect(q('date-field-refused')).toBeNull()
+  })
+
+  it('draws the dialogs\' input: their background, border and text, and a danger border once refused', () => {
+    draw({ value: '2026-12-20' })
+    const style = (el: HTMLElement) => ({ background: el.style.background, borderColor: el.style.borderColor, color: el.style.color })
+    expect(style(text())).toEqual({
+      background: DIALOG_INPUT_STYLE.background,
+      borderColor: DIALOG_INPUT_STYLE.borderColor,
+      color: DIALOG_INPUT_STYLE.color,
+    })
+    type('soon')
+    blur()
+    expect(style(text())).toEqual({
+      background: DIALOG_INPUT_STYLE.background,
+      borderColor: 'var(--status-danger)',
+      color: DIALOG_INPUT_STYLE.color,
+    })
   })
 
   it('with no calendar on this platform, the text field takes focus', () => {
