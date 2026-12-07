@@ -15,6 +15,12 @@ import { reorderWithinScope } from './reorderWithinScope'
  * permuted, and every grouped or sectioned config keeps its index, not only
  * its relative place. The moved config takes the target's position.
  *
+ * No product code calls this any more: the sidebar calls reorderWithinScope for
+ * every list. It stays only because docs/wp1/baseline-test-inventory.json pins
+ * its test file, and removing a pinned file needs a mapping in the WP1 ledger.
+ * Delete this module and tests/unit/renderer/reorder-loose.test.ts together,
+ * with that mapping (planning #542, L9 cleanup).
+ *
  * Pure: takes the whole config list plus which ids are loose. Returns null when
  * the drop should be ignored (either end is not loose, or nothing would
  * change), so the caller can leave the store untouched.

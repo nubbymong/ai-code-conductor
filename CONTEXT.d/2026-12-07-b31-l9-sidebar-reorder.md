@@ -37,6 +37,14 @@ in the loose list. Built from plan v4, section 3.6, steps L9.1 to L9.5.
   (collapsed groups skipped), not the array. Config rows are focusable. A moved row keeps the
   focus (React restores the focus to an element it moves; the tests emulate the browser's
   blur on a move to prove it).
+  The Running tab's keyboard ring is the id of a card (`focusedSessionId`), not a place in the
+  list: a launch into a group drawn above it, a collapse and a mouse drag all change the list,
+  and a number would then sit on another card (Delete closes the card the ring is on). The
+  ring is drawn only while its card is on screen, and comes back with the card when its list is
+  expanded. Delete hands the ring to the card after the closed one on screen (before it at the
+  end of the list), but leaves it where it is when the card waits for its close dialog (a
+  persistent SSH card). Escape clears the selection and the ring even when every list is
+  collapsed.
 - L9.5: a 2 px accent drop line on the side of the row a drop would land on, drawn only where a
   drop would move something; it replaces the config row's old top-border mark.
 
@@ -56,6 +64,31 @@ for #320.
 
 - `sessionInstanceOrdinals` (`savedConfigsView.ts`, not this lane's file) numbers a config's
   live instances by array order, so a reorder of two sessions of one config swaps their #1/#2.
-- `reorderLoose` has no product caller left (its test still pins it).
+- `reorderLoose` (`src/renderer/utils/reorderLoose.ts`) has no product caller left: the sidebar
+  calls `reorderWithinScope` for every list. The plan says "reorderLoose becomes a call of it",
+  and that is what it is. It is NOT deleted in this lane, on purpose: its test file is pinned
+  by `docs/wp1/baseline-test-inventory.json`, and removing a pinned file needs a mapping in the
+  WP1 ledger, which this lane may not edit. Delete the util and its test together, with that
+  mapping, in a later cleanup (its `grouped configs keep their own index` case is covered by
+  the property test in `reorder-within-scope.test.ts`).
 - The tip, the Feature Guide entry and the changelog line belong to lane L11.
 - Tested in jsdom unit tests only; the drag has not been tried in the running app.
+
+### Scope matrix of what was built and tried
+
+- Built: one renderer path. Every session card is one `SessionRow` and every saved config is one
+  `ConfigRow`, whatever the provider (the Claude Code card or the other provider's card), the
+  tab kind (local, held, helper, usual SSH) or the host the app runs on (Windows, macOS,
+  Linux). Nothing in the drag, the drop line or the keys branches on any of them.
+- Tried: jsdom unit tests with local sessions of the first provider only, and the stores' own
+  persistence tests. No other provider's card, no held, helper or SSH tab (apart from the
+  Delete-key case that uses a persistent SSH record to prove the ring stays while the close
+  dialog waits), and the app itself on Windows, macOS and Linux: not tried live.
+
+### For lane L11 (the user-facing surfaces)
+
+- A session has no "Move to group" of its own: it is drawn in its saved config's group. To put a
+  session in another group, move its saved config (right-click the config, Move to Group or
+  Move to Section).
+- The tab strip: the tabs of the reordered group swap places inside their own slots in the
+  strip; the tabs of other groups do not move.
