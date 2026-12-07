@@ -16,7 +16,8 @@
 // read one: blur, Enter, Escape and the calendar commit; a text it cannot
 // read changes nothing and stays in the field to be corrected. Emptying the
 // field and leaving it clears the day; Escape on an emptied field backs out
-// instead and puts the day back.
+// instead and puts the day back. A stored day outside those years shows as
+// written and is left alone until the person changes the text.
 //
 // A page that shows one field for several records keys it by the record
 // (key={accountKey}): the field keeps a refused text until its value changes,
@@ -193,6 +194,15 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
       // day (none, or a stored value it cannot write) clears nothing, so a
       // focus and a blur never erase what it never displayed.
       if (showsDay()) give(undefined)
+      return true
+    }
+    // The text the field wrote for the day it holds is not an edit. A stored
+    // day outside the years it takes (a hand-edited config; THROWAWAY_DATE_RE
+    // checks the shape only) shows as written, and a focus, a blur or an Escape
+    // must not refuse it as if it had been typed.
+    if (t === formatAppDate(known.current)) {
+      setText(t)
+      setRefused(null)
       return true
     }
     const r = readAppDate(t, localDay(now()))

@@ -290,10 +290,42 @@ describe('the field', () => {
     expect(text().value).toBe('20 Dec 2026')
     expect(onChange).not.toHaveBeenCalled()
     // A field with no day has nothing to put back: Escape closes the surface.
-    draw({ value: undefined })
+    // A new draw makes a new onChange, so the check is on that one.
+    const second = draw({ value: undefined })
     expect(text().value).toBe('')
     expect(key('Escape').defaultPrevented).toBe(false)
+    expect(second.onChange).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('a stored day outside the years the field takes shows as written; a focus, a blur and an Escape leave it alone, and a changed text is still refused', () => {
+    // THROWAWAY_DATE_RE checks the shape only, so a hand-edited config can hold these.
+    for (const [stored, shown, year, changed] of [
+      ['2150-01-01', '1 Jan 2150', '2150', '2 Jan 2150'],
+      ['1999-06-01', '1 Jun 1999', '1999', '2 Jun 1999'],
+    ]) {
+      const { onChange } = draw({ value: stored })
+      expect(text().value, stored).toBe(shown)
+      blur()
+      blur()
+      expect(q('date-field-refused'), stored).toBeNull()
+      expect(text().getAttribute('aria-invalid'), stored).toBeNull()
+      expect(text().value, stored).toBe(shown)
+      // Escape is not held back: the surface closes.
+      expect(key('Escape').defaultPrevented, stored).toBe(false)
+      expect(q('date-field-refused'), stored).toBeNull()
+      expect(onChange, stored).not.toHaveBeenCalled()
+      // A text the person changed is read as any other, and refused.
+      type(changed)
+      blur()
+      expect(q('date-field-refused')!.textContent, stored).toBe(`The year ${year} is outside 2000 to 2100. ${ASK}`)
+      expect(onChange, stored).not.toHaveBeenCalled()
+      // Escape puts the stored day back, as written, and stops there.
+      expect(key('Escape').defaultPrevented, stored).toBe(true)
+      expect(text().value, stored).toBe(shown)
+      expect(q('date-field-refused'), stored).toBeNull()
+      expect(onChange, stored).not.toHaveBeenCalled()
+    }
   })
 
   it('a stored value it cannot write shows as empty, and a focus and a blur do not erase it', () => {
