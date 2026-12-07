@@ -16,10 +16,16 @@
  * useBandFolding.ts is unchanged): a Codex session and a Claude Code session
  * with the same twelve Global buttons, on a 1024 px row, show the same
  * buttons. jsdom lays nothing out, so the row's items are given widths here
- * (each core tool and Announce 28 px, each button 110 px, 4 px gaps), the
- * folding hook measuring them as it would the real row. On b522f332f the
- * Codex row also held its two pills and folded more; a pixel measure of the
- * real row is the e2e spec's (CI only).
+ * (each core tool, Announce and any other control before the buttons 28 px,
+ * each button 110 px, 4 px gaps), the folding hook measuring them as it would
+ * the real row. The widths are chosen so that the base's two pills cross a
+ * fold step: the row's eight fixed items take 256 px, six buttons fit with
+ * 10 px to spare, and two more items (64 px, the pills b522f332f drew on a
+ * Codex row) fold a seventh. The test re-renders the Codex row with that
+ * 64 px added to prove it: five buttons, not six, so the same-buttons
+ * comparison is the assertion that goes red on b522f332f (fix round 1; it
+ * was checked first, before the count of fixed items). A pixel measure of
+ * the real row is the e2e spec's (CI only).
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -206,8 +212,11 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   it('the 1024 px guard: a Codex session and a Claude Code session with the same twelve Global buttons show the same buttons', () => {
     COMMANDS = Array.from({ length: 12 }, (_, i) => ({ id: `g${i + 1}`, label: `Global ${i + 1}`, prompt: `say ${i + 1}`, scope: 'global', kind: 'prompt', target: 'claude', order: i }))
     const TOOL = 28, CHIP = 110, GAP = 4, ROW = 1024
+    // The base's two pills on a Codex row, as two more fixed items.
+    const PILLS = 2 * (TOOL + GAP)
     const zero = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
     let fixed = 0
+    let extra = 0
     const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       if (this.getAttribute('data-testid') === 'command-row') return { ...zero, right: ROW, width: ROW, bottom: 28, height: 28 } as DOMRect
       if (this.hasAttribute('data-command-id') && this.hasAttribute('data-fold-band')) {
@@ -220,7 +229,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
           && !!(el.compareDocumentPosition(this) & Node.DOCUMENT_POSITION_FOLLOWING))
         fixed = items.length * (TOOL + GAP)
         const i = Array.from(row.querySelectorAll('[data-command-id][data-fold-band]')).indexOf(this)
-        const left = fixed + i * (CHIP + GAP)
+        const left = fixed + extra + i * (CHIP + GAP)
         return { ...zero, left, x: left, right: left + CHIP, width: CHIP, bottom: 28, height: 28 } as DOMRect
       }
       return zero as DOMRect
@@ -236,11 +245,20 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
       mockSessions = [mkCodex()]
       bar()
       const codex = shown()
-      // The rows' fixed parts: the Codex row has no item the Claude Code row lacks.
-      expect(fixed).toBeLessThanOrEqual(claudeFixed)
+      const codexFixed = fixed
       expect(claude.length).toBeGreaterThan(0)
       expect(claude.length).toBeLessThan(12)
+      expect(codex.length).toBe(claude.length)
       expect(codex).toEqual(claude)
+      // The rows' fixed parts: the Codex row has no item the Claude Code row lacks.
+      expect(codexFixed).toBeLessThanOrEqual(claudeFixed)
+      // The comparison is sensitive to the pills at these widths: the same
+      // Codex row with the base's two pills' room taken shows fewer buttons.
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      extra = PILLS
+      bar()
+      expect(shown().length).toBeLessThan(claude.length)
     } finally {
       spy.mockRestore()
     }
