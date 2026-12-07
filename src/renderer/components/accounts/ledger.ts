@@ -311,7 +311,12 @@ function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
   const throwaway = marks?.throwaway === true
   const throwawayUntil = throwaway && typeof marks?.throwawayUntil === 'string' ? marks.throwawayUntil : undefined
   const active = it.source === 'profile' ? (it.profile ? isAccountActive(it.profile) : true) : it.registry?.lifecycle === 'active'
-  const inUse = it.entry.inUse || sessions.length > 0
+  // The band reads the merged sessions alone (plan 3.1), so the band, the
+  // tile, Availability, "Hide in use", the pill and the bar's Running list
+  // agree: a reading that says a session is open with no session the app
+  // knows of is not In use here. A page given no merged count (the Machines
+  // page's account rows) keeps the reading's own in-use beside its tabs.
+  const inUse = d.sessions ? sessions.length > 0 : it.entry.inUse || sessions.length > 0
   const entry = inUse === it.entry.inUse ? it.entry : { ...it.entry, inUse }
   return {
     ...it,

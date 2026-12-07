@@ -439,6 +439,15 @@ export function useAccountsPageData(): AccountsPageSource {
       ;(out[key] ??= []).push(sessionTitle(s))
       list.push({ sessionId: s.id, providerId: a.providerId, accountId: a.id, title: sessionTitle(s) })
     }
+    // Every other live tab (an SSH tab: the page names accounts for This
+    // computer's tabs only), with no account: the merge takes the one the
+    // app's record names for it (useAccountSessions tabsWithRecord), so an
+    // account used over SSH has its pill, its band and its Running line.
+    const listed = new Set(list.map((t) => t.sessionId))
+    for (const s of sessions) {
+      if (s.shellOnly || s.ptyExited || s.neverStarted || listed.has(s.id)) continue
+      list.push({ sessionId: s.id, providerId: s.provider ?? PROFILES_PROVIDER, accountId: '', title: sessionTitle(s) })
+    }
     return { running: out, tabs: list }
   }, [profiles, sessions, snapshot])
   const merged = useAccountSessions(tabs)

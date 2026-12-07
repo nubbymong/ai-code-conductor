@@ -95,6 +95,9 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+/** A live tab on this computer running on a Claude Code profile. */
+const localTab = (id: string, profileId: string) => ({ id, label: id, sessionType: 'local', provider: 'claude', profileId, status: 'idle', createdAt: 0, workingDirectory: '', model: '', color: '' })
 
 const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@example.com`, createdAt: 0, ...over })
 /** A reading: `percent` of the 5h window USED (the line shows it as used, #507). */
@@ -497,6 +500,9 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
   })
 
   it('every state lands in its group: In use (used up or not), Available, and Not usable now', async () => {
+    // In use is a session running on it (#534: the merged count, the pill's):
+    // here a tab on this computer on each of the two.
+    useSessionStore.setState({ sessions: [localTab('t-live', 'live'), localTab('t-liveOut', 'liveOut')] } as never)
     const soon = new Date(Date.now() + 3_600_000).toISOString()
     const fiveOut = { key: 'session:', label: '5h', group: 'session', percent: 100, resetsAt: soon, severity: 'normal' as const }
     list.mockResolvedValue([profile('ok'), profile('low'), profile('live'), profile('liveOut'), profile('out'), profile('gone'), profile('parked', { active: false })])
@@ -514,6 +520,55 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     expect(bandKeys('free')).toEqual(['claude:ok', 'claude:low'])
     expect(bandKeys('not')).toEqual(['claude:out', 'claude:gone', 'claude:parked'])
     expect(all('accounts-band-title').map((t) => t.textContent)).toEqual(['In use', 'Available', 'Not usable now'])
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+})
+
+// An account used only over SSH (2.1.3-beta.31 L2 fix round, review MAJOR):
+// the page names accounts for this computer's tabs only, so an SSH tab takes
+// the account the app's record names for it (accounts.sessions). Its pill,
+// its band, its tile and the bar's Running list agree; and a reading that
+// says a session is open, with none the app knows of, is not In use.
+describe('an account used only over SSH: every count agrees', () => {
+  const api = (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI
+  afterEach(() => { delete api.accounts; useSessionStore.setState({ sessions: [] } as never) })
+  const withRecord = (entries: unknown[]) => {
+    api.accounts = { sessions: vi.fn(async () => entries), usageHistory: vi.fn(async () => []), setThrowaway: vi.fn(async () => ({ ok: true })) }
+  }
+
+  it("the SSH tab is its pill, its In use band, its tile's count and its line in the bar's Running list", async () => {
+    withRecord([{ sessionId: 'ssh-1', providerId: 'claude', accountId: 'remote', title: 'deploy', overSsh: true }])
+    useSessionStore.setState({ sessions: [{ ...localTab('ssh-1', 'remote'), label: 'deploy', sessionType: 'ssh', profileId: undefined }] } as never)
+    list.mockResolvedValue([profile('here'), profile('remote')])
+    await mount()
+    latest().emit(usage('here', 10, 20))
+    latest().emit({ ...usage('remote', 10, 20), inSession: true, sessionReading: true })
+    latest().done(); await flush()
+    expect(bandKeys('in-use')).toEqual(['claude:remote'])
+    expect(bandKeys('free')).toEqual(['claude:here'])
+    expect(one('accounts-line-pill', rowOf('claude:remote'))?.textContent).toBe('1')
+    expect(one('accounts-tile-claude-available')?.textContent).toBe('1 available now')
+    await click(rowOf('claude:remote'))
+    const running = all('accounts-bar-session')
+    expect(running).toHaveLength(1)
+    expect(running[0].textContent).toContain('deploy')
+    expect(one('accounts-bar-session-machine', running[0])?.textContent).toBe('Over SSH')
+  })
+
+  it('a reading that says a session is open, with no session the app knows of, is Available with no pill', async () => {
+    withRecord([])
+    list.mockResolvedValue([profile('here'), profile('remote')])
+    await mount()
+    latest().emit(usage('here', 10, 20))
+    latest().emit({ ...usage('remote', 10, 20), inSession: true, sessionReading: true })
+    latest().done(); await flush()
+    expect(bandKeys('in-use')).toEqual([])
+    expect(bandKeys('free')).toEqual(['claude:here', 'claude:remote'])
+    expect(one('accounts-line-pill', rowOf('claude:remote'))).toBeNull()
+    expect(one('accounts-tile-claude-available')?.textContent).toBe('2 available now')
+    await click(rowOf('claude:remote'))
+    expect(all('accounts-bar-session')).toHaveLength(0)
+    expect(one('accounts-bar-running')?.textContent).toContain('No session runs on it now.')
   })
 })
 
@@ -716,6 +771,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   it('both: one list, Claude Code\'s lines first in the list\'s order, and a tile for each provider', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a'), profile('b')])
+    // A tab on this computer runs on Codex w (#534: In use is the merged count).
+    useSessionStore.setState({ sessions: [{ ...localTab('t-w', ''), provider: 'codex', providerAccountId: 'w', profileId: undefined }] } as never)
     await mount()
     expect(order()).toEqual(['claude:a', 'claude:b', 'codex:w'])
     expect(one('accounts-tile-claude')).not.toBeNull()
@@ -725,11 +782,13 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
     expect(container.textContent).toContain('18% used')
-    // Settled: Codex w has an open session (a live view), so it leads, In use.
+    // Settled: Codex w has a tab open on it, so it leads, In use.
     expect(order()).toEqual(['codex:w', 'claude:a', 'claude:b'])
     expect(bandIds()).toEqual(['accounts-band-in-use', 'accounts-band-free'])
+    expect(one('accounts-line-pill', rowOf('codex:w'))?.textContent).toBe('1')
     // Each line carries its provider's mark.
     expect(rowOf('codex:w').querySelector('svg')).not.toBeNull()
+    useSessionStore.setState({ sessions: [] } as never)
   })
 
   it('a pressed tile shows that provider\'s lines, is saved, and is read back when the page opens', async () => {
