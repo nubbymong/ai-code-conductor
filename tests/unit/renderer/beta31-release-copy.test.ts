@@ -82,7 +82,10 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     // (its hooks never switched to its holder), and restarting it with the
     // gateway on does get the decision at the end of the turn; only for any
     // other tab on this computer does the note's advice change nothing.
-    expect(w).toContain('a tab the session helper holds that started while the HTTP Hooks Gateway was off, until you turn it on and restart the tab.')
+    expect(w).toContain('a Claude Code tab the session helper holds on this computer that started while the HTTP Hooks Gateway was off, until you turn it on and restart the tab.')
+    // Round 2: the held tab is on this computer, as the sentence says; a held
+    // tab on another machine keeps its hooks on its holder either way.
+    expect(w).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway was off')
     expect(w).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this version.')
     expect(w).not.toContain('in this version that does not change it')
     expect(w).toContain('No decision is dropped any more')
@@ -95,6 +98,10 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     expect(everything).toContain('is changed in this version, not fixed')
     expect(everything).not.toMatch(/image paste[^.]* is fixed|fixed image paste|image paste now works/i)
     expect(line('Image paste into a Claude Code tab the session helper holds')).toContain('This is a change, not a fix')
+    // Round 2: the screen read from the session helper is new for a held tab on
+    // this computer only; a held tab on another machine has had it since beta.21.
+    expect(line('Image paste into a Claude Code tab the session helper holds')).toContain('Image paste into a Claude Code tab the session helper holds on this computer now reads that tab\'s screen')
+    expect(warnings.find((x) => x.startsWith('Image paste into'))).toContain('Image paste into a Claude Code tab the session helper holds on this computer is changed in this version, not fixed')
   })
 
   it('carries beta.30\'s standing warnings forward and ends with the go-back line', () => {
@@ -122,7 +129,8 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     // Fix round 1: a refused family names the app's control only where the
     // app has one (CLAUDE_REFUSED_FAMILIES' optional `app`).
     expect(line('--channels')).toContain('a refused argument says what the option does and, where the app has its own control for it, names that control.')
-    expect(line('look the same on Claude Code and')).toContain('Permissions and Model pills moved to its status strip')
+    expect(line('look the same on Claude Code and')).toContain('a Codex session\'s Permissions and Model pills moved to its status strip, beside Claude Code\'s Model pill')
+    expect(line('look the same on Claude Code and')).not.toContain('and a session\'s Permissions and Model pills')
     expect(line('can now be a drive path')).toContain('add the machine on the Machines page, then change the folder')
     expect(line('there is no reading yet')).toContain('instead of saying it waits for the status line')
     expect(line('whose SSH shell is cmd.exe')).toContain('although ssh had connected')
@@ -158,7 +166,8 @@ describe('the Feature Guide says what beta.31 changed', () => {
     // the gateway note's advice works for a held tab.
     expect(k).toContain('Only a Claude Code tab the session helper holds, on this computer or on another machine, gets that line at the end of the agent\'s turn.')
     expect(k).not.toContain('(on Windows) or on another machine')
-    expect(k).toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off, until you turn the switch on and restart it,')
+    expect(k).toContain('a Claude Code tab the session helper holds on this computer that started while the HTTP Hooks Gateway switch was off, until you turn the switch on and restart it,')
+    expect(k).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off')
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).not.toContain('in this release that does not change it')
     expect(k).toContain('turn on Remote sessions through the session helper (Settings, General, under Terminal; a preview) and add the machine on the Machines page.')
@@ -184,7 +193,8 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     const s = section('sessions')
     expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    expect(s).toContain('a session\'s Permissions and Model pills are on its status strip, not on the command bar.')
+    expect(s).toContain('a Codex session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill, not on the command bar.')
+    expect(s).not.toContain('and a session\'s Permissions and Model pills')
     expect(s).not.toContain('is typed and left in')
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
     expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
@@ -239,6 +249,10 @@ describe('the tips, the cards, the user guide and README', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
+    // Round 2: only a Codex session has a Permissions pill; a Claude Code
+    // session's Model pill was already on the strip.
+    expect(g).toContain('and a Codex session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
+    expect(g).not.toContain('and a session\'s **Permissions** and **Model** pills')
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) is a dashboard.')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session
     // (SettingsPage.tsx, a fixed row) cannot be rebound, so they are not in

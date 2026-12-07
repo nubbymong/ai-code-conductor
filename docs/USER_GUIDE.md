@@ -239,7 +239,8 @@ instance of it. You can run many sessions from the same config.
   **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
   Announce types it into each session for you to send.
 - The command bar's buttons look the same on Claude Code and Codex sessions,
-  and a session's **Permissions** and **Model** pills are on its status strip.
+  and a Codex session's **Permissions** and **Model** pills are on its status strip,
+  beside Claude Code's **Model** pill.
 - A prompt button's text that holds a line break goes into Codex's prompt in
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the

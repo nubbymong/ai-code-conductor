@@ -30,7 +30,7 @@ const ROWS: { heading: string; items: Item[] }[] = [
     heading: 'What it now tells you',
     items: [
       { title: 'Where a shell button runs.', desc: 'A small mark opens each shell cluster: the main shell, the partner shell. Hover a mark to see where it runs. Prompts and pages carry no mark.' },
-      { title: 'The same buttons on every agent.', desc: 'A Claude Code session and a Codex session show the same buttons, and a session\'s Permissions and Model pills are on its status strip; a terminal-only session hides what it cannot do and dims Logs with the reason.' },
+      { title: 'The same buttons on every agent.', desc: 'A Claude Code session and a Codex session show the same buttons, and a Codex session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill; a terminal-only session hides what it cannot do and dims Logs with the reason.' },
       { title: 'What does not fit.', desc: 'Folds into "N more" per band — Global first, Session last, pinned never. Or pick two rows in Settings.' },
     ],
   },
