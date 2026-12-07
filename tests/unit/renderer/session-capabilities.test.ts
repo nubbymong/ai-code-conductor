@@ -31,8 +31,9 @@ describe('sessionCapabilities', () => {
     expect(c.agentName).toBe('Codex')
     expect(c.logsEmptyReason).toBeNull()
     expect(c.canIndexLogs).toBe(true)
-    // 2.1.3-beta.31 (aicc_planning#539): where a command goes names no harness.
-    expect(describeTarget(c, 'claude')).toBe("the agent's terminal")
+    // 2.1.3-beta.31 (aicc_planning#539 change 7): where a command goes names
+    // no harness, in the ticket's words, the same as describeAgent's.
+    expect(describeTarget(c, 'claude')).toBe('the agent')
     expect(describeAgent(c)).toBe('the agent')
   })
 
@@ -59,7 +60,7 @@ describe('sessionCapabilities', () => {
     expect(c.logsEmptyReason).toBe('ssh')
     expect(c.runsOn('claude')).toBe('remote')
     expect(c.runsOn('partner')).toBe('remote')
-    expect(describeTarget(c, 'claude')).toBe("the agent's terminal on build-box")
+    expect(describeTarget(c, 'claude')).toBe('the agent on build-box')
     expect(describeAgent(c)).toBe('the agent on build-box')
     expect(describeTarget(c, 'partner')).toBe('the partner shell on build-box')
   })
