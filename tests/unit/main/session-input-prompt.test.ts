@@ -98,6 +98,19 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 const input = await import('../../../src/main/session-input')
 const { runChunkedWrite, WRITE_CHUNK_SIZE } = await import('../../../src/main/pty-chunked-write')
+// aicc_planning #544 part 2 (L16.4): a Claude Code session's prompt button
+// types only while its prompt box is up, read on its terminal view through
+// the renderer (askClaudePrompt's 'read'). The renderer here answers at once:
+// up, unless a case says otherwise (tests/unit/main/claude-dev-channels-gate.test.ts
+// drives the readings themselves).
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+let promptUp = true
+setClaudeMarkerSender((ask) => {
+  if (ask.mode === 'read') resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: promptUp, ...(promptUp ? { images: 0 } : { reason: 'not at the prompt' }) })
+  return true
+})
+/** Let the press read the prompt (its answer comes at once) and type. */
+const flush = (): Promise<void> => vi.advanceTimersByTimeAsync(0)
 const { TMUX_WHEEL_EXIT_KEY, TMUX_WHEEL_UP_KEY } = await import('../../../src/shared/tmux-wheel')
 
 /** A terminal process: what was written to it, and when. */
@@ -177,6 +190,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
     h.submitAnswer = { delivered: true }
     h.submitGate = null
     h.infos = []
+    promptUp = true
     portWrites.length = 0
   })
   afterEach(async () => {
@@ -190,6 +204,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const run = startRun(id, kind)
       const t0 = Date.now()
       const answer = input.submitPrompt(id, 'explain this file', 'send')
+      await flush()
       expect(datas(run)).toEqual(['explain this file'])
       await vi.advanceTimersByTimeAsync(299)
       expect(datas(run)).toEqual(['explain this file'])
@@ -327,6 +342,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const t0 = Date.now()
       const first = input.submitPrompt(id, 'first', 'send')
       const second = input.submitPrompt(id, 'second', 'send')
+      await flush()
       expect(datas(run)).toEqual(['first'])
       await vi.advanceTimersByTimeAsync(300)
       expect(datas(run)).toEqual(['first', '\r', 'second'])
@@ -344,6 +360,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const runB = startRun(b)
       void input.submitPrompt(a, 'same words', 'send')
       void input.submitPrompt(b, 'same words', 'send')
+      await flush()
       expect(datas(runA)).toEqual(['same words'])
       expect(datas(runB)).toEqual(['same words'])
       await vi.advanceTimersByTimeAsync(300)

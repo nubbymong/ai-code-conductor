@@ -153,6 +153,12 @@ const BLOCKING_WORDS_RE: RegExp[] = [
   /\bNo, continue without these permissions\b/,
   /\bDo you trust the files in this folder\b/,
   /\btell Claude what to do differently\b/,
+  // aicc_planning #544 part 2 (L16.4): the warning Claude Code (2.1.332)
+  // shows before a session that loads --dangerously-load-development-channels,
+  // its title and its option to go on (in screen-reader mode, the same words
+  // as a y/n question). A typed digit or y would choose an option.
+  /\bWARNING: Loading development channels\b/,
+  /\bI am using this for local development\b/,
   /\bEnter to (?:confirm|select|approve|continue|apply|submit)\b/i,
   /\bEsc to (?:cancel|exit)\b/i,
 ]

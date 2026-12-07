@@ -529,3 +529,52 @@ export const SCROLLED_BACK_UNDER_STATUS_BAR: Row[] = [
   rule(), plain(POINTER), rule(), STATUS, MODE_ROW,
   ...HISTORY,
 ]
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): the warning Claude
+// Code 2.1.332 shows before a session that loads
+// --dangerously-load-development-channels (its DevChannelsDialog: a dialog
+// titled in the error colour, two lines of text, the channels dim, and a
+// confirm whose options are "I am using this for local development" and
+// "Exit"). A typed digit, y or Enter there chooses an option, so nothing the
+// app types may reach it.
+const DEV_CHANNELS_TEXT: Row[] = [
+  plain(' WARNING: Loading development channels'),
+  plain(''),
+  plain(' --dangerously-load-development-channels is for local channel development only. Do not use this option to run channels you'),
+  plain(' have downloaded off the internet.'),
+  plain(' Please use --channels to run a list of approved channels.'),
+  dim(' Channels: server:agent-orchestration'),
+  plain(''),
+]
+
+/** The warning as it starts the session: no prompt box yet. */
+export const DEV_CHANNELS_WARNING: Row[] = [
+  rule(),
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+  plain(''),
+  plain(` Enter to confirm ${DOT} Esc to cancel`),
+  ...blank(6),
+]
+
+/** The same with no key hint, under an earlier frame's prompt box (a resume,
+ *  or a redraw that left the old box in view). */
+export const DEV_CHANNELS_WARNING_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+]
+
+/** In screen-reader mode the confirm is a y/n question with its own input
+ *  row: no pointer, no key hint. Under an earlier frame's prompt box. */
+export const DEV_CHANNELS_WARNING_SCREEN_READER_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain('y. I am using this for local development'),
+  plain('n. Exit'),
+  plain('Enter y/n: '),
+]
