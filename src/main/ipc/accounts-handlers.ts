@@ -56,8 +56,8 @@ export function throwawayRequestOf(raw: unknown): { source: 'profile' | 'registr
 export function setThrowaway(raw: unknown): SetThrowawayResult {
   const req = throwawayRequestOf(raw)
   if (!req) return { ok: false, error: THROWAWAY_INVALID }
-  if (req.source === 'registry') return setRegistryThrowaway(req.id, req.mark)
   try {
+    if (req.source === 'registry') return setRegistryThrowaway(req.id, req.mark)
     return setProfileThrowaway(req.id, req.mark) ? { ok: true } : { ok: false, error: NOT_FOUND }
   } catch (err) {
     if (err instanceof ProfilesUnreadableError) {

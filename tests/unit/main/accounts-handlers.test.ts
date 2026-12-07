@@ -97,6 +97,19 @@ describe('the three channels', () => {
     expect(await set({}, { source: 'profile', id: PROFILE, throwaway: false })).toMatchObject({ ok: false })
   })
 
+  it('answer a store that throws with a sentence, never a rejection (either store)', async () => {
+    const set = handlers.get(IPC.ACCOUNTS_SET_THROWAWAY)!
+    const generic = { ok: false, error: 'The change could not be saved. Try again.' }
+    stores.registry.mockImplementationOnce(() => { throw new Error('disk said no, with a secret in it') })
+    expect(await set({}, { source: 'registry', id: ACCT, throwaway: true })).toEqual(generic)
+    stores.profile.mockImplementationOnce(() => { throw new Error('disk said no, with a secret in it') })
+    expect(await set({}, { source: 'profile', id: PROFILE, throwaway: true })).toEqual(generic)
+    // The accounts list that could not be read says so, in its own words.
+    const { ProfilesUnreadableError } = await import('../../../src/main/account-profiles')
+    stores.profile.mockImplementationOnce(() => { throw new ProfilesUnreadableError('unreadable') })
+    expect(await set({}, { source: 'profile', id: PROFILE, throwaway: true })).toEqual({ ok: false, error: 'The accounts list could not be read.' })
+  })
+
   it('answer the usage history, and the record with a listing of This computer after it', async () => {
     expect(await handlers.get(IPC.ACCOUNTS_USAGE_HISTORY)!({})).toEqual([{ source: 'profile', id: 'profile-a1', days: [], weekly: [] }])
     stores.entries = [{ sessionId: 't1' }]
