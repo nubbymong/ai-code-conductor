@@ -2835,7 +2835,7 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(taskkill).toEqual([['/F', '/PID', '900300'], ['/F', '/PID', '900302']])
   })
 
-  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left, a root pid another process now holds included (L17); nothing for a run with no records or a chain kill; an unreadable table only skips the step', async () => {
+  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left, a root pid another process now holds included (L17); nothing for a run with no records or a chain kill; an unreadable table only skips the step; the root\'s lifetime ends when its /T returns (L17)', async () => {
     flushPendingCodexKills(() => {})
     const t0 = Date.now()
     const root: Entry = { pid: 900300, ppid: 777, name: 'codex.exe', created: FT + t0 }
@@ -2875,6 +2875,29 @@ describe('a tree stop and the quit: what they reach', () => {
     // An unreadable table: the tree call stands, nothing throws.
     await pendingKill(() => { throw new Error('ETIMEDOUT') })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17 (review round 1, MINOR): the root's lifetime ends when its /T
+    // returns, not once the leftovers read is done. The read takes 5 s here;
+    // a process listed as the root's child that started 2 s after the /T
+    // returned (no process holds the root's pid by then) is not named.
+    const realNow = Date.now.bind(Date)
+    let skew = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew)
+    try {
+      await pendingKill(() => {
+        const late: Entry = { pid: 900320, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 2_000 }
+        skew += 5_000
+        return [server, late, stranger]
+      })
+      expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
+      // And the lifetime runs until the /T has returned, not from before it:
+      // a child the root started while its /T ran (3 s here) is still named.
+      let during: Entry | undefined
+      await pendingKill(() => [server, during!, stranger])
+      during = { pid: 900321, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 1_000 }
+      const calls: string[][] = []
+      flushPendingCodexKills((_f, args) => { calls.push(args); if (args.includes('/T')) skew += 3_000 })
+      expect(calls).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900321', '/PID', '900302']])
+    } finally { clock.mockRestore() }
   })
 
   it('the quit\'s table read: the absolute PowerShell\'s CIM query, bounded, synchronous, parsed; none off Windows or with no usable root', () => {

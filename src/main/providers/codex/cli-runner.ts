@@ -616,8 +616,9 @@ interface PendingKill {
 interface QuitLeftovers {
   /** Reads the process table now, synchronously and bounded. */
   read(): CodexProcessEntry[]
-  /** What the run's records prove is left of it in `table`. */
-  pids(table: readonly CodexProcessEntry[]): number[]
+  /** What the run's records prove is left of it in `table`. `until`: when
+   *  the quit's `/T` on the root returned, the end of the root's lifetime. */
+  pids(table: readonly CodexProcessEntry[], until: number): number[]
 }
 
 /** Every kill still reading its table, for the app's quit. Module-wide:
@@ -680,6 +681,10 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
   for (const [root, group] of byRoot) {
     const taskkill = path.win32.join(root, 'System32', 'taskkill.exe')
     const opts = { stdio: 'ignore', windowsHide: true, cwd: root, timeout: CODEX_TASKKILL_TIMEOUT_MS }
+    // L17: when the trees' roots were ended -- once their /T (or the
+    // fallback for each root) has returned -- the end of their lifetime for
+    // the leftovers step below, taken before its read, not after it.
+    let treesEnded = Date.now()
     for (const [batch, tree] of [[group.tree, true], [group.chain, false]] as const) {
       if (!batch.pids.length) continue
       try {
@@ -688,6 +693,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
         // Non-zero (some pid already gone), a timeout or no taskkill.
         for (const k of batch.kills) { try { k.killRoot() } catch { /* best effort at quit */ } }
       }
+      if (tree) treesEnded = Date.now()
     }
     // The trees' leftovers: one read for all, after /T, then exactly the
     // pids the records prove (no /T: each one's own descendants are named
@@ -696,7 +702,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
     try {
       const table = group.leftovers[0].read()
       if (!Array.isArray(table)) continue
-      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table) } catch { return [] } }))]
+      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table, treesEnded) } catch { return [] } }))]
       if (pids.length) runSync(taskkill, ['/F', ...pids.flatMap((p) => ['/PID', String(p)])], opts)
     } catch { /* an unreadable table or a failed taskkill: best effort at quit */ }
   }
@@ -864,9 +870,10 @@ export function makeCodexKillTree(
         const readNow = listProcessesSync
         return {
           read: () => readNow(),
-          // The root's own row, by the start time recorded, is the run's: the
-          // quit has just ended it (taskkill /T), so it is set aside here.
-          pids: (table) => codexLeftoverPids(pid, table.filter((e) => !(e && e.pid === pid && typeof e.created === 'number' && rec.members.has(memberKey(pid, e.created)))), rec.members, { since: rec.since, until: Date.now() }),
+          // The root's own row, by the start time recorded, is the run's:
+          // the quit has just ended it (taskkill /T), and codexLeftoverPids
+          // never names it nor takes it for a later holder of its pid.
+          pids: (table, until) => codexLeftoverPids(pid, table, rec.members, { since: rec.since, until }),
         }
       },
     }
