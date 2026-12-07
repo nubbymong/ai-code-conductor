@@ -2904,8 +2904,8 @@ a state and an offer count. It only keeps and passes them on: it runs, opens
 and writes nothing for one. Step L13.2 of the beta.31 plan builds the store
 and its frames, step L13.3 the hand-over, which offers `inbox`, last in
 the hello, and step L13.4 the numbers an event carries to a connection that
-acked it (hook events, above). A connection that does not ack it (an app or a hook mode from
-before) sees no change: each inbox frame is a type it does not allow
+acked it (hook events, above). A connection that does not ack it beside `local` (an app or a hook mode from
+before, or one that acks `inbox` without `local`) sees no change: each inbox frame is a type it does not allow
 (`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
 
 - **The launch member.** `term.launch` may carry `inbox`, `true` alone, on

@@ -80,8 +80,8 @@ touches that round must cover.
   `inbox.list`) and the holder's two answers to them (`inbox.state`, which the pump also writes
   on its own, and `inbox.took`); one hook-mode frame (`inbox.printed`); and new members on
   `hook.event`, `hook.taken` and `event`. Every frame has exactly its fields, read strictly.
-  Two refusal paths: from a connection that did not ack `inbox`, each inbox frame is
-  `unknown-type` and a close, as for `sudo`; from one that acked `inbox` beside `local` but is
+  Two refusal paths: from a connection that did not ack `inbox` beside `local` (no inbox
+  ack, or `inbox` without `local`), each inbox frame is `unknown-type` and a close, as for `sudo`; from one that acked `inbox` beside `local` but is
   not the attached connection (a hook mode's), the app's frames are `not-connected` and the
   connection stays.
 - Lock order (`helper/src/serve.rs`): `inbox_app` takes the attached connection's gate, then
