@@ -52,7 +52,12 @@
 //      suite that starts the CLI's screen and runs a turn, with no sign-in,
 //      no key and no request off the runner). Dispatch with
 //      codex_rc_version=0.157.1 to read it on the version the app machine
-//      checks run.
+//      checks run. Its first run (every leg) read: a line break kept in a
+//      plain write and in a paste, Enter submitting both lines; an emoji
+//      kept on Linux and macOS and dropped from a paste on Windows; one
+//      Ctrl+U clearing only the line the cursor is on. So it also checks
+//      the door leaving such a paste in the composer unsent, never part of
+//      it taken back, and the keys the take-back sends clearing three lines.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -68,9 +73,8 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
-import { submitToCodexComposer, PASTE_START, PASTE_END, type ComposerSubmitDeps } from '../../src/main/providers/codex/composer-submit'
-import type { SubmitTextResult } from '../../src/shared/types'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, type ScreenLine } from '../../src/shared/codex-screen'
+import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
@@ -446,9 +450,15 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     return false
   }
   /** Back to a ready, empty composer: the turn left to end, then Ctrl+U for anything left in the composer. */
+  /** An empty composer for the next case: Ctrl+U clears the line the
+   *  cursor is on, so a draft of several lines goes a line at a time. */
   async function clean(): Promise<void> {
     if (await readyEmpty(8_000)) return
-    write(String.fromCharCode(0x15))
+    for (let i = 0; i < 6; i++) {
+      write(TAKE_BACK_KEY)
+      if (await readyEmpty(2_500)) return
+      write(TAKE_BACK_JOIN_KEY)
+    }
     await readyEmpty(15_000)
   }
   /** A turn for `run` and what the stand-in read of it, then the reply let finish. */
@@ -460,7 +470,10 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }
 
   beforeAll(async () => {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-f6-'))
+    // The real path: on macOS the temp folder is under /var, a link to
+    // /private/var, and 0.157.1 asks to trust a folder the config names by
+    // the other spelling (the first run's macOS leg).
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-f6-')))
     const dirs: Record<string, string> = {}
     for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
     standIn = createModelStandIn({ onEvent: (e) => { events.push(e) } })
@@ -512,7 +525,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
         return true
       }
       if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
-      if (/trust the contents|allow Codex to work in this folder|Do you trust/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
+      if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
       if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
       if (await readyEmpty(1_000)) { started = true; break }
     }
@@ -571,7 +584,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   }, F6_CASE_MS)
 
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  async function door(text: string): Promise<SubmitTextResult> {
+  async function door(text: string): Promise<ComposerSubmitResult> {
     const deps: ComposerSubmitDeps = {
       readScreen: () => screen(),
       readTitle: () => title,
@@ -625,7 +638,42 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const text = `p11 probe ${run} party ${PARTY}${LF}second line`
     const result = await door(text)
     const got = await turnText(run, result.delivered ? F6_TURN_MS : 3_000)
-    record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter: codexComposerDraft(screen(), null) })
+    await settled()
+    const composerAfter = codexComposerDraft(screen(), null)
+    record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter })
+    // Sent with its emoji where the composer keeps it; where it drops it
+    // (Windows), left in the composer, the rest whole, and never sent: no
+    // part of it taken back.
+    if (result.delivered) {
+      expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
+    } else {
+      expect(result).toEqual({ delivered: false, reason: 'refused-text', left: true })
+      expect(got).toBeNull()
+      expect(composerAfter, PROVE_RED ? WRONG : 'the composer holds the text less its emoji').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text.replace(/\s+/g, ''))
+    }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-takeback-1'
+    const text = `p11 probe ${run} one${LF}two${LF}three`
+    write(`${PASTE_START}${text}${PASTE_END}`)
+    await sleep(2_000)
+    await settled()
+    const drafts: Array<string | null> = [codexComposerDraft(screen(), null)]
+    for (const keys of [[TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]]) {
+      for (const k of keys) { write(k); await sleep(400) }
+      await sleep(600)
+      await settled()
+      drafts.push(codexComposerDraft(screen(), null))
+    }
+    const got = await turnText(run, 3_000)
+    record({ case: 'e: take-back keys on three lines', drafts, turn: got })
+    expect(drafts[0]).toBe(text.replace(/\s+/g, ''))
+    expect(drafts[drafts.length - 1], PROVE_RED ? WRONG : 'the composer is empty').toBe(PROVE_RED ? WRONG : '')
+    expect(got).toBeNull()
     await clean()
   }, F6_CASE_MS)
 })

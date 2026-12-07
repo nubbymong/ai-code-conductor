@@ -35,7 +35,9 @@
 //  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
 //    primitive `paste`, so a two-line text (an Announce) reaches it and is
 //    answered as the primitive answers, sent; red on b522f332f, whose door
-//    handed no `paste`.
+//    handed no `paste`. A paste the composer kept less its emoji (F6, on
+//    Windows), left there by the primitive (`left`), is answered typed and
+//    not sent, and nothing is typed again.
 //  - The log names a prompt by its length only.
 //  - Before the PTY manager registers its ports the door throws.
 //
@@ -464,6 +466,17 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       await vi.advanceTimersByTimeAsync(1_000)
       expect(h.submits).toEqual([{ sessionId: id, text, readyWaitMs: 5000, paste: true }])
       expect(await answer).toEqual({ outcome: 'sent' })
+      expect(datas(run)).toEqual([])
+    })
+
+    it('#538: a paste the primitive left in the composer less its emoji (left): answered typed, not sent, and nothing typed again', async () => {
+      const id = fresh('cxl')
+      const run = startRun(id)
+      codex.add(id)
+      h.submitAnswer = { delivered: false, reason: 'refused-text', left: true }
+      const answer = input.submitPrompt(id, `Ship it ${String.fromCodePoint(0x1f389)}\nThanks all`, 'send')
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await answer).toEqual({ outcome: 'typed', reason: 'refused-text' })
       expect(datas(run)).toEqual([])
     })
 

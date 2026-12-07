@@ -145,6 +145,11 @@ const ANY_FOOTER_RE = footerRe(null)
  *  binaries of 0.153.4 and 0.155.1 word them. */
 const BLOCKING_RE = [
   /Do you trust the contents of this directory/i,
+  // 2.1.3-beta.31 (the F6 check's CI run on macOS, Codex 0.157.1): the trust
+  // prompt as 0.157.1 words it ("Folder access", "Trust this folder? Codex can
+  // read, edit, and run files here", "1. Trust and continue", "2. Quit",
+  // "enter continue · esc quit").
+  /Trust this folder\?/i,
   /Press enter to continue/i,
   /Press enter to confirm or esc to go back/i,
   /Would you like to run the following command/i,

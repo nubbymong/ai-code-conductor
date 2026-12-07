@@ -68,8 +68,14 @@ export const SUBMIT_CLEAR_VERIFY_MS = 2_000
 export const COMPOSER_ROW_MARGIN = 4
 
 const ENTER = String.fromCharCode(13)
-/** Ctrl+U: the only take-back key (PB9). */
+/** Ctrl+U: the only take-back key (PB9). It clears the composer's line the
+ *  cursor is on, to its start (F6, 2.1.3-beta.31: a two-line draft kept its
+ *  first line after one Ctrl+U), so a draft of several lines is taken back a
+ *  line at a time, with TAKE_BACK_JOIN_KEY between (step 6). */
 export const TAKE_BACK_KEY = String.fromCharCode(0x15)
+/** Backspace (DEL, as a terminal sends it): between two Ctrl+U of a
+ *  take-back, it joins the line the cursor is on to the one before. */
+export const TAKE_BACK_JOIN_KEY = String.fromCharCode(0x7f)
 
 /** How long Codex may still be taking a write in, by its length in code
  *  points (PB9: 0.25 s at 200, 0.62 s at 1,000, 0.88 s at 2,000, 1.48 s at
@@ -252,6 +258,13 @@ function readyState({ lines, title }: Shot, models: readonly string[] | null): R
   return read.screen === 'ready' && read.text === '' ? 'ready' : 'waiting'
 }
 
+/** The submit primitive's answer. 2.1.3-beta.31 (aicc_planning#538, F6): a
+ *  bracketed paste whose characters outside the BMP the composer dropped (on
+ *  Windows, Codex 0.153.4 to 0.157.1) is left in the composer, the rest of
+ *  its text whole, and never submitted: `refused-text` with `left`. Its
+ *  caller tells the user to check it and press Enter, and types nothing. */
+export type ComposerSubmitResult = SubmitTextResult | { delivered: false; reason: 'refused-text'; left: true }
+
 const notDelivered = (reason: SubmitNotDeliveredReason): SubmitTextResult => ({ delivered: false, reason })
 
 /** Codex's paste placeholder as codexComposerDraft reads it (spaces dropped). */
@@ -320,9 +333,15 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    (PB9, not reproduced) is unknown; the phase record carries it. A caller
  *    that sets `takeBack: false` (the clipboard paste, ADR-032 decision 6)
  *    gets the same answer at once, with no Ctrl+U and no further key.
+ *    2.1.3-beta.31 (#538): a paste of several lines is taken back a line at
+ *    a time (Ctrl+U, then Backspace and Ctrl+U for each line before it), each
+ *    next key only once the last one's change is read and while the composer
+ *    still holds nothing but a part of the text. A paste whose characters
+ *    outside the BMP the composer dropped, the rest of it shown whole, is
+ *    left there unsent: `refused-text` with `left` (ComposerSubmitResult).
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
  */
-export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<SubmitTextResult> {
+export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
   const models = deps.models ?? null
   const log = (msg: string): void => { try { deps.log?.(msg) } catch { /* a log line never breaks the rule */ } }
   // 2.1.3-beta.31 (#538): with `paste`, a text holding a line break, a tab
@@ -463,25 +482,65 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // submission's own text. The user typed beside it, or what it holds cannot
   // be read: nothing taken back, and their text stays as they left it.
   const draft = codexComposerDraft(before.lines, models)
-  const own = paste ? [body, codexPromptKeeps(body).text, written.split(String.fromCharCode(27)).join('')] : [body]
+  // 2.1.3-beta.31 (#538, F6): Codex on Windows drops each character outside
+  // the BMP from a bracketed paste (0.153.4, 0.155.1 and 0.157.1 alike; on
+  // Linux and macOS it keeps them). A composer showing the rest of the text
+  // whole holds what the user wrote less those characters: it is left there,
+  // unsent, for the user to check and send, and the answer says so.
+  const kept = paste ? codexPromptKeeps(body) : { text: body, removed: 0 }
+  if (kept.removed > 0 && draft !== null) {
+    const keptDraft = folded ? `[PastedContent${codePoints - kept.removed}chars]` : kept.text.replace(/\s+/g, '')
+    if (draft === keptDraft) {
+      log(`the composer dropped ${kept.removed} character(s) outside the BMP from the paste; the rest is left there, unsent`)
+      return { delivered: false, reason: 'refused-text', left: true }
+    }
+  }
+  const own = paste ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
   if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
     log(draft === null
       ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
       : 'the text was not confirmed and the composer holds more than it typed; nothing taken back')
     return notDelivered(reason)
   }
-  deps.write(TAKE_BACK_KEY)
-  const clearUntil = deps.now() + SUBMIT_CLEAR_VERIFY_MS
-  for (;;) {
-    await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-    if (!deps.live()) return notDelivered('session-gone')
-    const screen = await read()
-    // Ready is ready AND empty (readyState).
-    if (readyState(screen, models) === 'ready') break
-    if (deps.now() >= clearUntil) {
-      log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
-      break
+  // 2.1.3-beta.31 (#538, F6): Ctrl+U clears the line the cursor is on, so a
+  // paste of several lines is taken back a line at a time: Ctrl+U, then, while
+  // the composer still holds a part of the text and the last key's change was
+  // read, Backspace (the line break before the cursor) and Ctrl+U again. A
+  // folded paste is one placeholder, cleared by one Ctrl+U.
+  const rounds = paste && !folded ? body.split('\n').length : 1
+  let held = draft
+  let cleared = false
+  for (let round = 0; round < rounds && !cleared; round++) {
+    const more = round + 1 < rounds
+    if (round > 0) {
+      deps.write(TAKE_BACK_JOIN_KEY)
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return notDelivered('session-gone')
     }
+    deps.write(TAKE_BACK_KEY)
+    const clearUntil = deps.now() + SUBMIT_CLEAR_VERIFY_MS
+    let next: string | null = held
+    for (;;) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return notDelivered('session-gone')
+      const screen = await read()
+      // Ready is ready AND empty (readyState).
+      const state = readyState(screen, models)
+      if (state === 'ready') { cleared = true; break }
+      if (state === 'blocked') {
+        log('a prompt came up as the text was taken back; no further key sent')
+        return notDelivered(reason)
+      }
+      next = screen.lines ? codexComposerDraft(screen.lines, models) : null
+      if (more && next !== null && next !== held) break
+      if (deps.now() >= clearUntil) break
+    }
+    if (cleared || !more) break
+    // Another line only while the last key changed the composer and what it
+    // holds is still nothing but a part of this submission's own text.
+    if (next === null || next === held || next === '' || !holdsOnlyOwnText(next, own, folded)) break
+    held = next
   }
+  if (!cleared) log('the text was taken back (Ctrl+U) but the cleared composer was not seen in time')
   return notDelivered(reason)
 }

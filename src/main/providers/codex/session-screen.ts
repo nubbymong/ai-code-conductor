@@ -64,7 +64,7 @@ import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
 import {
   submitToCodexComposer,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
-  type ComposerSubmitDeps, type ComposerSubmitOptions,
+  type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
 import { logInfo, logWarn } from '../../debug-logger'
 
@@ -394,8 +394,8 @@ const readFrom = (screen: ScreenReader): string => {
  * ends meanwhile. Never rejects. One log line per submission says what came
  * of it and where the rule read the screen (B2: the holder's, or the pane).
  */
-export function submitCodexText(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<SubmitTextResult> {
-  return onRun<SubmitTextResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
+export function submitCodexText(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
+  return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await submitToCodexComposer(text, deps, opts)
       logInfo(`[codex-submit] ${sessionId}: ${result.delivered ? 'delivered' : `not delivered (${result.reason})`}, ${[...text].length} code points; ${readFrom(screen)}`)

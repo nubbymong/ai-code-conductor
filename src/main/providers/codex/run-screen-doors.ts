@@ -14,7 +14,7 @@ import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from
 import type { PromptButtonResult, SubmitTextResult } from '../../../shared/types'
 import { codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
-import type { ComposerSubmitOptions } from './composer-submit'
+import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
  *  main reads the session's screen, the submit primitive, and (ADR-032) the
@@ -22,7 +22,7 @@ import type { ComposerSubmitOptions } from './composer-submit'
  *  options (2.1.3-beta.31: `paste` among them, which only the prompt door
  *  sets), a superset of the run screen's. */
 export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has'>> & Pick<SessionRunScreen, 'submitClipboard'> & {
-  submit(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<SubmitTextResult>
+  submit(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult>
 }
 
 /** The door members, over `base`. */
@@ -68,6 +68,10 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
       const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, paste: true })
       if (result.delivered) return { outcome: 'sent' }
       if (result.reason !== 'refused-text') return { outcome: 'not-sent', reason: result.reason }
+      // 2.1.3-beta.31 (#538, F6): the composer dropped characters outside the
+      // BMP from the paste and holds the rest of it, unsent: typed, for the
+      // user to check and send; nothing is typed again.
+      if ('left' in result && result.left) return { outcome: 'typed', reason: 'refused-text' }
       if (!typing.live()) return { outcome: 'not-sent', reason: 'session-gone' }
       const data = `${typing.leave}${text}`
       typing.write(data)
