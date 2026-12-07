@@ -8,23 +8,36 @@
 // to tab"; the Throwaway tick with its day. The "..." in its head keeps the
 // rare actions the ledger line's menu had. A change here shows on the line
 // at once (the page applies it before main answers: onEdited).
+//
+// Everything the open line held stays (the owner's rule: a redesign moves an
+// ability, it never drops one): the accounts linked with it, why it cannot run
+// code reviews, a change's answer (a refusal names the tabs holding the
+// account, each with Go to), Check sign-in's answer until the account's record
+// moves on, how other machines sign in to it, and the two slots the setup
+// token (#500) and Lend (#443) fill. The identity editor (its group, and the
+// accounts linked to it with Unlink and Link another account) opens from the
+// "Linked with" row; the name and colour are edited in place.
 import React, { useEffect, useRef, useState } from 'react'
 import type { AccountUsagePoint } from '../../../../shared/account-types'
+import type { AccountLifecycle, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
 import { relAgo } from '../../../../shared/usage-labels'
 import {
-  canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, providerView,
+  canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, identityOf, providerView,
 } from '../../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../../provider-names'
 import { DateField } from '../../DateField'
 import { RightBar, RightBarSection } from '../../RightBar'
+import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
+import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
+import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
 import { RowMenu, type MenuItem } from '../../ui/RowMenu'
 import { SignInDot } from '../AccountLine'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
-import { signInCellOf, signInNowLine, webCellOf, type LedgerItem } from '../ledger'
+import { otherMachinesLine, signInCellOf, signInNowLine, webCellOf, type LedgerItem } from '../ledger'
 import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab } from '../model'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
@@ -42,7 +55,29 @@ export interface LineEdit {
 /** The throwaway warning: the app cannot read the day. */
 export const THROWAWAY_WARNING = 'The app cannot detect the day this account drops to the free plan. Enter it here.'
 
-interface Message { text: string; tone: 'danger' | 'muted'; sessions?: readonly HoldingTab[]; more?: number; detail?: string }
+/** A change's answer, shown in the section whose control made it. */
+export interface LineMessage {
+  text: string
+  /** A refusal or failure (red), or a quiet answer (a check's result). */
+  tone: 'danger' | 'muted'
+  where: 'account' | 'sign-in'
+  /** A change refused while tabs use the account: each, with Go to. */
+  sessions?: readonly HoldingTab[]
+  /** What else holds it that this window cannot name. */
+  more?: number
+  /** Main's own words, said after the tabs. */
+  detail?: string
+  /** Check sign-in's answer, and the account's record when it landed: the
+   *  note goes once the record moves on from it. */
+  checked?: { answer: KnownAuthState; authState: KnownAuthState; operationalState: OperationalState; lifecycle: AccountLifecycle }
+}
+
+/** Slots, so the setup token (#500) and Lend (#443) only add: a row in the
+ *  Sign-in section, and a control beside its "Other machines" sentence. */
+export interface AccountDetailsSlots {
+  tokenRow?: (item: LedgerItem) => React.ReactNode
+  otherMachinesControl?: (item: LedgerItem) => React.ReactNode
+}
 
 /** The weekly window's readings over the last 8 days, as a curve, each
  *  reset marked with a tick. */
@@ -87,18 +122,22 @@ function Switch({ on, onChange, disabled, label, testId }: { on: boolean; onChan
   )
 }
 
-function MessageLine({ message, onGoTo }: { message: Message; onGoTo: (sessionId: string) => void }) {
+/** A change's answer. A refusal for the tabs that use the account names
+ *  each, with Go to, and "and N more" for what this window cannot name. */
+function MessageLine({ message, onGoTo }: { message: LineMessage; onGoTo: (sessionId: string) => void }) {
+  const colour = message.tone === 'danger' ? TONE_COLOUR.danger : MUTED
   return (
-    <div className="flex flex-col gap-1 text-[12px] leading-5" style={{ color: message.tone === 'danger' ? TONE_COLOUR.danger : MUTED }} role="status" data-testid="accounts-bar-message">
-      <span>{message.text}</span>
+    <div
+      role={message.tone === 'danger' ? 'alert' : 'status'}
+      className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 py-1 text-[12px] leading-5"
+      data-testid="accounts-row-message"
+    >
+      <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-text">{noBreakHyphens(message.text)}</span>
       {message.sessions?.map((s) => (
-        <span key={s.id} className="flex items-center gap-2 min-w-0" style={{ color: 'var(--text-secondary)' }}>
-          <span className="truncate min-w-0">{s.title}</span>
-          <LineButton onClick={() => onGoTo(s.id)} testId="accounts-bar-message-go">Go to</LineButton>
-        </span>
+        <LineButton key={s.id} onClick={() => onGoTo(s.id)} testId={`accounts-go-to-${s.id}`}>{`Go to ${s.title}`}</LineButton>
       ))}
-      {!!message.more && <span>{`and ${message.more} more`}</span>}
-      {message.detail && <span>{message.detail}</span>}
+      {!!message.more && <span style={{ color: colour }} data-testid="accounts-row-message-more">{`and ${message.more} more`}</span>}
+      {message.detail && <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-detail">{noBreakHyphens(message.detail)}</span>}
     </div>
   )
 }
@@ -115,9 +154,10 @@ export interface AccountDetailsProps {
   onEdited: (key: string, edit: LineEdit | undefined) => void
   /** Changes each time Rename is chosen from the line's menu: the name field takes focus, its text selected. */
   focusName?: number
+  slots?: AccountDetailsSlots
 }
 
-export function AccountDetails({ item, data, now, theme, actions, nameOf, onClose, onEdited, focusName }: AccountDetailsProps) {
+export function AccountDetails({ item, data, now, theme, actions, nameOf, onClose, onEdited, focusName, slots }: AccountDetailsProps) {
   const key = item.account
   const snapshot = data.accounts
   const profile = item.source === 'profile'
@@ -130,41 +170,90 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusName) { nameRef.current?.focus(); nameRef.current?.select() } }, [focusName])
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<Message | null>(null)
+  const [message, setMessage] = useState<LineMessage | null>(null)
   const [ack, setAck] = useState<ExternalAck | null>(null)
+  const [editing, setEditing] = useState(false)
+  const anchor = useRef<HTMLSpanElement>(null)
+  // The account as it is drawn now: an answer that lands later reads its
+  // record as it is then, not as it was when its button was pressed.
+  const itemNow = useRef(item)
+  itemNow.current = item
 
   // Another account opened in the same bar: its own name, no old message.
-  useEffect(() => { setName(item.name); committed.current = item.name; setMessage(null) }, [item.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setName(item.name); committed.current = item.name; setMessage(null); setEditing(false) }, [item.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A name that changes elsewhere (main's answer, another window) while the
+  // field is not being edited.
+  useEffect(() => { if (document.activeElement !== nameRef.current) { setName(item.name); committed.current = item.name } }, [item.name])
 
-  const show = (r: ActionResult, verb?: string) => {
-    if (r.ok) { setMessage(r.note ? { text: r.note, tone: 'muted' } : null); return }
+  // Check sign-in's answer goes once the account's record moves on from it,
+  // as its Settings row's did: a block, a lifecycle change, or a sign-in state
+  // that changes to anything but the answer. The answer can land before the
+  // record that holds it, so the record catching up to the answer keeps it.
+  const authNow = item.registry?.lastKnownAuthState
+  const opNow = item.registry?.operationalState
+  const lifeNow = item.registry?.lifecycle
+  useEffect(() => {
+    setMessage((m) => {
+      const c = m?.checked
+      if (!m || !c) return m
+      if (opNow !== c.operationalState || lifeNow !== c.lifecycle) return null
+      if (authNow === c.authState) return m
+      return authNow === c.answer ? { ...m, checked: { ...c, authState: authNow } } : null
+    })
+  }, [authNow, opNow, lifeNow])
+
+  /** Show a change's answer, in the section whose control made it. A refusal
+   *  for the tabs holding the account names each, with Go to, and how many
+   *  more hold it; main's own words stay beside them when they say more. */
+  const show = (r: ActionResult, where: LineMessage['where'], verb?: string) => {
+    if (r.ok) {
+      const reg = itemNow.current.registry
+      const checked = r.checked && reg
+        ? { checked: { answer: r.checked, authState: reg.lastKnownAuthState, operationalState: reg.operationalState, lifecycle: reg.lifecycle } }
+        : {}
+      setMessage(r.note ? { text: r.note, tone: 'muted', where, ...checked } : null)
+      return
+    }
     if (verb && r.sessions?.length) {
-      setMessage({ text: `${item.name} can’t be ${verb} while these use it:`, tone: 'danger', sessions: r.sessions, ...(r.more ? { more: r.more } : {}), ...(r.messageToo ? { detail: r.message } : {}) })
-    } else setMessage({ text: r.message, tone: 'danger' })
+      setMessage({ text: `${item.name} can’t be ${verb} while these use it:`, tone: 'danger', where, sessions: r.sessions, ...(r.more ? { more: r.more } : {}), ...(r.messageToo ? { detail: r.message } : {}) })
+    } else setMessage({ text: r.message, tone: 'danger', where })
   }
-  const run = (verb?: string) => (op: () => Promise<ActionResult>) => {
+  const run = (where: LineMessage['where'], verb?: string) => (op: () => Promise<ActionResult>) => {
     setBusy(true)
     setMessage(null)
-    void op().then((r) => show(r, verb), () => show({ ok: false, message: 'That did not work; try again.' })).finally(() => setBusy(false))
+    void op().then((r) => show(r, where, verb), () => show({ ok: false, message: 'That did not work; try again.' }, where)).finally(() => setBusy(false))
   }
   /** A name, colour or throwaway change: on the line at once, undone when refused. */
   const edit = (patch: LineEdit, op: () => Promise<string | null>) => {
     onEdited(item.key, patch)
     setMessage(null)
     void op().then(
-      (why) => { if (why) { onEdited(item.key, undefined); setMessage({ text: why, tone: 'danger' }) } },
-      () => { onEdited(item.key, undefined); setMessage({ text: 'That did not work; try again.', tone: 'danger' }) },
+      (why) => { if (why) { onEdited(item.key, undefined); setMessage({ text: why, tone: 'danger', where: 'account' }) } },
+      () => { onEdited(item.key, undefined); setMessage({ text: 'That did not work; try again.', tone: 'danger', where: 'account' }) },
     )
   }
 
+  // A registry account is named through its identity: until it has one there
+  // is nothing to rename (and it is never renamed as a profile). A Claude
+  // Code profile is renamed as its mirrored account, or as itself until that
+  // account has an identity (the actions decide which).
+  const identity = item.registry ? identityOf(snapshot, item.registry) : undefined
+  const editable = profile || !!identity
+  // A colour is the identity's, or, for a profile with no identity yet, keyed
+  // by its email: a profile whose setup did not finish is named, never coloured.
+  const colourable = editable && (!profile || !!identity || !!item.profile?.accountEmail)
+  // The identity editor: a registry account's, or a profile's mirrored one
+  // once it has an identity.
+  const identityEditable = !!item.registry && (!profile || !!identity)
   const commitName = () => {
+    if (!editable) return
     const next = name.trim()
     if (!next || next === committed.current.trim()) { if (!next) setName(committed.current); return }
     committed.current = next
     edit({ name: next }, () => actions.rename(key, next))
   }
   const pickColour = (k: IdentityColorKey) => {
-    if (k === item.colourKey) return
+    if (!colourable || k === item.colourKey) return
     edit({ colourKey: k }, () => actions.recolour(key, k))
   }
   const setThrowaway = (on: boolean, until?: string) => {
@@ -174,7 +263,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
   const active = item.active
   const canMakeActive = profile ? !active : !!item.registry && canOfferMakeActive(item.registry)
   const canMakeInactive = profile ? active && !item.primary : !!item.registry && canOfferMakeInactive(snapshot, item.registry)
-  const setActive = (next: boolean) => run(next ? undefined : 'made inactive')(() => actions.setActive(key, next))
+  const setActive = (next: boolean) => run('account', next ? undefined : 'made inactive')(() => actions.setActive(key, next))
 
   // The rare actions: what the ledger line's "..." had (LedgerRow.tsx:219-260).
   const items: MenuItem[] = []
@@ -182,7 +271,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
     if (!parked && state !== 'sign-in' && state !== 'off') {
       items.push({ key: 'sign-in-now', label: 'Sign in again now', detail: signInNowLine(item.auth?.refreshTokenExpiresAt, now), onSelect: () => actions.signInAgain(key) })
     }
-    if (item.registry && canOfferMakeReviewer(snapshot, item.registry)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run()(() => actions.makeReviewer(key)) })
+    if (item.registry && canOfferMakeReviewer(snapshot, item.registry)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run('account')(() => actions.makeReviewer(key)) })
     if (!item.primary) {
       items.push({
         key: 'remove',
@@ -190,38 +279,46 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
         separated: items.length > 0,
         onSelect: () => {
           if (!window.confirm('Remove this account from AI Code Conductor? Your Claude login is not affected.')) return
-          run('removed')(() => actions.remove(key))
+          run('account', 'removed')(() => actions.remove(key))
         },
       })
     }
   } else if (item.registry) {
     const a = item.registry
-    if (a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => run()(() => actions.makeDefault(key)) })
-    if (canOfferMakeReviewer(snapshot, a)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run()(() => actions.makeReviewer(key)) })
+    if (a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => run('account')(() => actions.makeDefault(key)) })
+    if (canOfferMakeReviewer(snapshot, a)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run('account')(() => actions.makeReviewer(key)) })
     const signOutOffered = a.lastKnownAuthState !== 'signed-out' && !!providerView(snapshot, a.providerId)?.logout.enabled
-    if (signOutOffered && !a.external) items.push({ key: 'sign-out', label: `Sign out of ${providerName}`, onSelect: () => run()(() => actions.signOut(key)) })
+    if (signOutOffered && !a.external) items.push({ key: 'sign-out', label: `Sign out of ${providerName}`, onSelect: () => run('sign-in')(() => actions.signOut(key)) })
     if (canOfferArchive(a)) {
-      items.push({ key: 'archive', label: 'Archive', separated: items.length > 0, onSelect: () => { if (a.external) setAck('archive'); else run('archived')(() => actions.remove(key)) } })
+      items.push({ key: 'archive', label: 'Archive', separated: items.length > 0, onSelect: () => { if (a.external) setAck('archive'); else run('account', 'archived')(() => actions.remove(key)) } })
     }
     if (signOutOffered && a.external) items.push({ key: 'sign-out', label: `Sign ${providerName} out on this computer...`, separated: items.length > 0, onSelect: () => setAck('logout') })
   }
   const confirmAck = () => {
     const kind = ack
     setAck(null)
-    if (kind === 'logout') run()(() => actions.signOut(key, true))
-    else if (kind === 'archive') run('archived')(() => actions.remove(key, true))
+    if (kind === 'logout') run('sign-in')(() => actions.signOut(key, true))
+    else if (kind === 'archive') run('account', 'archived')(() => actions.remove(key, true))
   }
 
   const ackProvider = item.registry ? providerView(snapshot, item.providerId) : undefined
   const signIn = signInCellOf(item, now, nameOf)
   const web = webCellOf(item, data, now)
   const layerProps: SignInLayersProps = {
-    item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => actions.signInAgain(k), run: run(),
+    item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => { setMessage(null); actions.signInAgain(k) }, run: run('sign-in'),
   }
   const lastAt = lastReadingAt(item)
   const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain, ...(parked && canMakeActive ? { onMakeActive: () => setActive(true), makeActiveBusy: busy } : {}) }
   const email = item.email || item.profile?.accountEmail || null
   const chip = resolveIdentityColor(item.colourKey, theme)
+  // The identity editor's button: its group, and the accounts linked to it.
+  const identityButton = (
+    <span ref={anchor} className="inline-flex ml-auto shrink-0">
+      <LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity">Group and links</LineButton>
+    </span>
+  )
+  // Checking a sign-in leaves a note only while the account is usable.
+  const shown = message?.checked && item.registry?.operationalState === 'blocked' ? null : message
 
   return (
     <RightBar
@@ -233,7 +330,12 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
       testId="accounts-bar"
     >
       <RightBarSection testId="accounts-bar-account">
-        <label className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
+        {!editable && (
+          <FormRow label="Name" testId="accounts-bar-name-row">
+            <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }} data-testid="accounts-bar-name-text">{item.name}</span>
+          </FormRow>
+        )}
+        {editable && <label className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
           <span className="text-[11px]" style={{ color: MUTED }}>Name</span>
           <input
             ref={nameRef}
@@ -246,8 +348,8 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
             style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
             data-testid="accounts-bar-name"
           />
-        </label>
-        <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center mt-2`}>
+        </label>}
+        {colourable && <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center mt-2`}>
           <span className="text-[11px]" style={{ color: MUTED }}>Colour</span>
           <div className="flex flex-wrap gap-2.5 py-1" role="group" aria-label="Colour">
             {IDENTITY_COLOR_KEYS.map((k) => {
@@ -269,11 +371,11 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
               )
             })}
           </div>
-        </div>
+        </div>}
         <div className="flex flex-col mt-1">
           {email && <FormRow label="Email" testId="accounts-bar-email"><span className="truncate min-w-0">{email}</span></FormRow>}
           {item.plan && <FormRow label="Plan" testId="accounts-bar-plan"><PlanPill>{item.plan}</PlanPill></FormRow>}
-          {item.roles.length > 0 && <FormRow label="Roles" testId="accounts-bar-roles"><span>{item.roles.join(' · ')}</span></FormRow>}
+          {item.roles.length > 0 && <FormRow label="Roles" testId="accounts-bar-roles"><span data-testid="accounts-roles">{item.roles.join(' · ')}</span></FormRow>}
           <FormRow label="Active" testId="accounts-bar-active-row">
             <Switch
               on={active}
@@ -284,9 +386,30 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
             />
             <span style={{ color: MUTED }}>{item.primary ? 'Primary account, always active.' : active ? 'Active' : 'Inactive'}</span>
           </FormRow>
-          {item.reviews && <FormRow label="Reviews" testId="accounts-bar-reviews"><span style={{ color: MUTED }}>{item.reviews}</span></FormRow>}
+          {item.linked.length === 0 && identityEditable && (
+            <FormRow label="Links" testId="accounts-identity-row">
+              <span style={{ color: MUTED }}>None</span>
+              {identityButton}
+            </FormRow>
+          )}
+          {item.linked.length > 0 && (
+            <FormRow label="Linked with" testId="accounts-linked-row">
+              {item.linked.map((l, i) => (
+                <span key={`${l.providerId}-${i}`} className="inline-flex items-center gap-1.5 min-w-0" data-testid="accounts-linked">
+                  <ProviderMark providerId={l.providerId} size={12} mono title={l.providerName} />
+                  <span className="truncate" title={`Linked with ${l.providerName}: ${l.label}`}>{`${l.providerName}: ${l.label}`}</span>
+                </span>
+              ))}
+              {identityEditable && identityButton}
+            </FormRow>
+          )}
+          {item.reviews && (
+            <FormRow label="Reviews" testId="accounts-reviews-row">
+              <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-reviews">{noBreakHyphens(item.reviews)}</span>
+            </FormRow>
+          )}
         </div>
-        {message && <div className="mt-2"><MessageLine message={message} onGoTo={actions.goToSession} /></div>}
+        {shown?.where === 'account' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
 
       <RightBarSection heading="Usage" aside={lastAt !== null ? `Last reading ${relAgo(lastAt, now)}` : undefined} testId="accounts-bar-usage">
@@ -308,7 +431,13 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
         <div className="flex flex-col min-w-0" data-testid="accounts-layers">
           <CliLayer {...layerProps} />
           <WebLayer {...layerProps} />
+          {slots?.tokenRow?.(item)}
+          <FormRow label="Other machines" testId="accounts-other-machines">
+            <span className="min-w-0" style={{ color: MUTED }}>{noBreakHyphens(otherMachinesLine(providerName))}</span>
+            {slots?.otherMachinesControl?.(item)}
+          </FormRow>
         </div>
+        {shown?.where === 'sign-in' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
 
       <RightBarSection heading="Running" count={item.sessions.length} testId="accounts-bar-running">
@@ -346,6 +475,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
           </div>
         )}
       </RightBarSection>
+      {editing && identityEditable && (
+        <IdentityEditor anchor={anchor} account={item.registry ?? null} snapshot={snapshot} onClose={() => setEditing(false)} testId={`accounts-identity-${item.key}`} />
+      )}
       {ack && ackProvider && <ExternalAckDialog kind={ack} provider={ackProvider} snapshot={snapshot} onConfirm={confirmAck} onCancel={() => setAck(null)} />}
     </RightBar>
   )

@@ -40,7 +40,7 @@ import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
+import { AccountIsolationChanges, AccountIsolationNotice } from '../settings/AccountIsolationNotice'
 import { ACCOUNT_GUTTER, COLUMNS_ROW_PX, LEDGER_INSET, LINE_PX, LINE_TRACKS } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 import { AccountLine } from './AccountLine'
@@ -48,7 +48,7 @@ import { Contexts } from './Contexts'
 import { contextShows, contextView, newViewId, tileStats } from './dashboard'
 import { LineMenu, type LineMenuItem } from './LineMenu'
 import { Overview } from './Overview'
-import { AccountDetails, type LineEdit } from './bar/AccountDetails'
+import { AccountDetails, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
 
@@ -182,9 +182,11 @@ export interface AccountsPageProps {
   theme?: 'dark' | 'light'
   /** The account whose details the bar opens on (tests, a link from another page). */
   initialOpen?: string
+  /** Slots for later stages: the setup token (#500) and Lend (#443). */
+  slots?: AccountDetailsSlots
 }
 
-export function AccountsPage({ data: input, actions, onClose, theme = 'dark', initialOpen }: AccountsPageProps) {
+export function AccountsPage({ data: input, actions, onClose, theme = 'dark', initialOpen, slots }: AccountsPageProps) {
   const onScreen = useSurfaceOnScreen()
   const counting = Object.values(input.profiles.usage).some((u) => typeof u.rateLimitedUntil === 'number' && u.rateLimitedUntil > Date.now())
   useRenderEvery(onScreen ? (counting ? COUNTDOWN_TICK_MS : AGE_TICK_MS) : null)
@@ -228,9 +230,17 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   // The context, saved as it changes; shown at once.
   const views = data.views ?? []
-  const [context, setContextState] = useState<AccountContext>(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
+  const [chosenContext, setContextState] = useState<AccountContext>(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
   const savedContext = JSON.stringify(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
   useEffect(() => { setContextState(JSON.parse(savedContext) as AccountContext) }, [savedContext])
+  // The overview: one tile per provider the page has on.
+  const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])
+  const tileProviders = PROVIDER_IDS.filter((p) => (p === PROFILES_PROVIDER ? data.profiles.on : registryOn.has(p)))
+  // A saved provider that is not on now: every line shows, and the choice is
+  // kept for when it is back.
+  const context: AccountContext = chosenContext.providerId && !tileProviders.includes(chosenContext.providerId)
+    ? (({ providerId: _p, ...rest }) => rest)(chosenContext)
+    : chosenContext
   const setContext = (next: AccountContext) => {
     const clean: AccountContext = { kind: next.kind }
     if (next.kind === 'view' && next.viewId) clean.viewId = next.viewId
@@ -240,12 +250,25 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     actions.setContext(clean)
   }
 
-  // The bar.
-  const [bar, setBar] = useState<Bar | null>(() => (initialOpen ? { mode: 'details', key: initialOpen } : null))
+  // The bar. Undefined: nobody has chosen yet, so a single account's details
+  // open by themselves, even when the list arrives after the first drawing
+  // (as its line did on the ledger); once the user opens or closes anything,
+  // their choice stands.
+  const [chosenBar, setBar] = useState<Bar | null | undefined>(() => (initialOpen ? { mode: 'details', key: initialOpen } : undefined))
+  const soleKey = items.length === 1 ? items[0].key : null
+  const bar: Bar | null = chosenBar !== undefined ? chosenBar : soleKey ? { mode: 'details', key: soleKey } : null
   const [draft, setDraft] = useState<readonly AccountViewRule[] | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const onDraft = useCallback((rules: readonly AccountViewRule[]) => setDraft(rules), [])
   const closeBar = () => { setBar(null); setDraft(null) }
   const openDetails = (key: string) => { setDraft(null); setBar({ mode: 'details', key }) }
+  // The bar closes on its close button or Escape (RightBar), after any menu,
+  // editor or dialog in it has taken its own Escape; the focus goes back to
+  // the line whose details it held.
+  const closeDetails = (key: string) => {
+    closeBar()
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-testid="accounts-row"][data-account-key="${key}"]`)?.focus())
+  }
   const editing = bar?.mode === 'view' && draft ? { rules: [...draft] } : null
 
   // What the context shows.
@@ -282,9 +305,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     return top.length ? { ...b, entries: [...top, ...b.entries.filter((e) => !fresh.includes(e.key))] } : b
   })
 
-  // The overview: one tile per provider the page has on.
-  const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])
-  const tileProviders = PROVIDER_IDS.filter((p) => (p === PROFILES_PROVIDER ? data.profiles.on : registryOn.has(p)))
   const tiles = useMemo(() => tileProviders.map((p) => tileStats(items, p)), [items, tileProviders])
   const canAdd: ProviderId[] = [
     ...(data.profiles.on && data.platform !== 'darwin' ? [PROFILES_PROVIDER] : []),
@@ -352,7 +372,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const barNode = bar === null ? null
     : bar.mode === 'details'
       ? (shownItem
-        ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onClose={closeBar} onEdited={onEdited} focusName={bar.focusName} />
+        ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onClose={() => closeDetails(shownItem.key)} onEdited={onEdited} focusName={bar.focusName} slots={slots} />
         : null)
       : bar.mode === 'add'
         ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onClose={closeBar} />
@@ -367,9 +387,15 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const lineOf = (e: UsageGridEntry) => {
     const item = byKey.get(e.key)
     if (!item) return null
+    // Under a profile's line, whatever its last managed launch could not
+    // confirm for that account (a refused or unchecked launch; nothing when
+    // all is well, so the line keeps its one shape).
+    const isolation = item.source === 'profile' && data.profiles.on
+      ? <div className={`${ACCOUNT_GUTTER} [&:not(:empty)]:pb-3`} data-testid="accounts-isolation"><AccountIsolationNotice profileId={item.account.id} /></div>
+      : null
     return (
+      <React.Fragment key={item.key}>
       <AccountLine
-        key={item.key}
         item={item}
         now={now}
         today={today}
@@ -380,6 +406,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
       />
+      {isolation}
+      </React.Fragment>
     )
   }
   const shownView = contextView(context, views)
@@ -388,7 +416,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   return (
     <PageFrame title="Accounts" context={pageContext} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions} scrollable={false}>
       <div className="flex-1 flex min-h-0" data-testid="accounts-page">
-        <div className="flex-1 min-w-0 overflow-y-auto" data-testid="accounts-scroll">
+        <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto" data-testid="accounts-scroll">
           <div className="px-6 pt-3 pb-8 min-w-0 flex flex-col gap-3" data-testid="accounts-body">
             {!data.profiles.on && (
               <p className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
@@ -483,7 +511,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         {barNode && (
           <div
             className="flex shrink-0 min-h-0"
-            onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeBar() } }}
             data-testid="accounts-bar-host"
             data-mode={bar?.mode}
           >

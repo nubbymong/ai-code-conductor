@@ -430,7 +430,7 @@ export type LineFigure =
   | { kind: 'figure'; used: number; approx: boolean; rag: RagState; label: string }
   | { kind: 'inactive' }
   | { kind: 'pending' }
-  | { kind: 'none'; text: string }
+  | { kind: 'none'; text: string; why?: string; unavailable?: boolean }
 
 /** The account-wide windows of an account's current reading, or null when it has none to show. */
 export function readingBuckets(item: LedgerItem): readonly UsageBucket[] | null {
@@ -446,7 +446,7 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   const buckets = readingBuckets(item)
   if (!buckets) {
     if (state === 'pending' || (reading && !(item.row ?? item.view))) return { kind: 'pending' }
-    return { kind: 'none', text: 'No reading' }
+    return noFigure(item)
   }
   let worst: UsageBucket | null = null
   for (const b of shownBuckets(buckets, now, false)) if (!worst || usedNow(b, now) > usedNow(worst, now)) worst = b
@@ -456,16 +456,34 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   return { kind: 'figure', used, approx, rag: ragFor(used), label: worst.label }
 }
 
+/** A line with no figure says why in a word or two; the dot's tooltip is
+ *  the sentence the details say. */
+function noFigure(item: LedgerItem): LineFigure {
+  if (item.source === 'profile') {
+    const row = item.row
+    if (row?.status === 'ok') return { kind: 'none', text: 'No limits', why: 'No usage limits reported.' }
+    if (row?.status === 'waiting') return { kind: 'none', text: 'Waiting', why: `${WAITING_FIRST_LINE}.` }
+    if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) return { kind: 'none', text: 'No reading', why: row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE }
+    if (row?.status === 'error' && row.detail) return { kind: 'none', text: 'Unavailable', why: `Couldn’t load usage (${row.detail}).`, unavailable: true }
+    return { kind: 'none', text: 'Unavailable', why: UNAVAILABLE_LINE, unavailable: true }
+  }
+  const view = item.view
+  if (view?.status === 'no-session-yet') return { kind: 'none', text: 'No session', why: NO_SESSION_YET_LINE }
+  if (view?.status === 'per-token') return { kind: 'none', text: 'Per token', why: PER_TOKEN_LINE }
+  if (view?.status === 'ok') return { kind: 'none', text: 'No limits', why: 'No usage limits reported.' }
+  return { kind: 'none', text: 'Unavailable', why: UNAVAILABLE_LINE, unavailable: true }
+}
+
 /** The line's figure track: the dot and its words. */
 export function LineFigureCell({ figure }: { figure: LineFigure }) {
   if (figure.kind === 'inactive') {
     return <span className="text-[12px] leading-5 truncate" style={{ color: MUTED }} data-testid="accounts-line-inactive">Inactive</span>
   }
-  if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-line-pending"><PendingDot /></span>
+  if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-meters-pending"><PendingDot /></span>
   if (figure.kind === 'none') {
     return (
-      <span className="flex items-center gap-2 min-w-0" data-testid="accounts-line-none">
-        <NoReadingDot title={figure.text} label={figure.text} />
+      <span className="flex items-center gap-2 min-w-0" data-testid={figure.unavailable ? 'accounts-unavailable' : 'accounts-line-none'} title={figure.why}>
+        <NoReadingDot title={figure.why ?? figure.text} label={figure.text} />
         <span className="text-[12px] leading-5 truncate" style={{ color: MUTED }}>{figure.text}</span>
       </span>
     )

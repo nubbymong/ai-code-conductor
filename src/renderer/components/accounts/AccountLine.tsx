@@ -91,9 +91,9 @@ export function AccountLine({ item, now, today, theme, reading, selected, nameOf
       onContextMenu={(e) => { e.preventDefault(); onMenu(item.key, { x: e.clientX, y: e.clientY }) }}
       className={`grid ${LINE_TRACKS} items-center gap-x-3 -mx-3 px-3 cursor-pointer focus-ring transition-colors hover:bg-[var(--surface-raised)]`}
       style={{ height: LINE_PX, borderBottom: `1px solid ${ROW_RULE}`, background: selected ? 'var(--surface-overlay)' : undefined }}
-      data-testid="accounts-line"
-      data-account={item.key}
-      data-band-state={item.entry.state}
+      data-testid="accounts-row"
+      data-account-key={item.key}
+      data-state={item.entry.state}
       data-selected={selected ? 'true' : 'false'}
       data-colour={item.colourKey}
     >
