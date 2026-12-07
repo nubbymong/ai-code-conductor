@@ -1,0 +1,197 @@
+// 2.1.3-beta.31 release copy (plan v4 section 6, lane L11: the user-facing
+// surface sweep). The changelog guard checks only that CHANGELOG.md is in
+// sync, so this pins what the beta's entry and the surfaces beside it must
+// say, and must not say:
+//   - the entry is the top one: the Accounts dashboard, saved views and
+//     throwaway accounts (planning #534); Announce and the neutral command row
+//     (#538, #539); canvas decisions never dropped (#536); Switch Account's
+//     question (#533); reordering the sidebar (#542); drive paths on a
+//     Windows machine (#543); channels in extra arguments (#544 part 1);
+//   - its warnings say which tabs get a canvas decision at the end of the
+//     turn, that image paste is changed and not fixed, and carry beta.30's
+//     standing warnings forward;
+//   - package.json is bumped at the cut (lane L12), so until then the version
+//     may still be the one before.
+// beta30-release-copy.test.ts keeps what beta.30's own entry said.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { trainingSteps } from '../../../src/renderer/training-steps'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\s+/g, ' ')
+const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
+const tipBody = (id: string): string => flat(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body)
+const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
+
+const entry = changelog.find((e) => e.version === '2.1.3-beta.31')!
+const previous = changelog.find((e) => e.version === '2.1.3-beta.30')!
+const lines = entry.changes.map((c) => c.description)
+const warnings = entry.warnings ?? []
+const everything = [entry.highlights ?? '', ...warnings, ...lines].join('\n')
+const line = (has: string): string => {
+  const found = lines.filter((l) => l.includes(has))
+  expect(found, has).toHaveLength(1)
+  return found[0]
+}
+
+describe('the 2.1.3-beta.31 changelog entry', () => {
+  it('is the top entry, dated, with highlights and warnings, above beta.30', () => {
+    expect(changelog[0]).toBe(entry)
+    expect(changelog.filter((e) => e.version === '2.1.3-beta.31')).toHaveLength(1)
+    expect(changelog[1]).toBe(previous)
+    expect(entry.date).toBe('2026-12-07')
+    expect(entry.highlights).toContain('The Accounts page is now a dashboard')
+    expect(entry.highlights).toContain('Announce sends one message to every open session, canvas decisions are never dropped and say why they wait')
+    expect(entry.highlights).toContain('a session\'s folder can be a drive path')
+    for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
+  })
+
+  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
+    // Lane L11 writes the entry; lane L12's cut bumps package.json, and then
+    // only 2.1.3-beta.31 is right here. Tighten this at the cut.
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
+    const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
+    expect(['2.1.3-beta.30', '2.1.3-beta.31']).toContain(pkg.version)
+    expect(lock.version).toBe(pkg.version)
+    expect(lock.packages[''].version).toBe(pkg.version)
+  })
+
+  it('warns which tabs get a canvas decision at the end of the turn, and that none is dropped', () => {
+    const w = warnings[0]
+    expect(w).toContain('reaches the agent at the end of its turn only in a Claude Code tab the session helper holds.')
+    expect(w).toContain('a Claude Code tab on this computer that the session helper does not hold, a tab on the usual SSH path')
+    expect(w).toContain('until you restart that session once')
+    expect(w).toContain('in this version that does not change it')
+    expect(w).toContain('No decision is dropped any more')
+    expect(warnings[1]).toContain('What held four canvas decisions at Claude Code\'s prompt on 6 December is not known yet.')
+  })
+
+  it('warns about the account question, and that image paste is changed, not fixed', () => {
+    expect(everything).toContain('Switch Account now asks first whether to carry the conversation or start a new one')
+    expect(everything).toContain('Exit Claude Code, picked when the question opens, ends the session.')
+    expect(everything).toContain('is changed in this version, not fixed')
+    expect(everything).not.toMatch(/image paste[^.]* is fixed|fixed image paste|image paste now works/i)
+    expect(line('Image paste into a Claude Code tab the session helper holds')).toContain('This is a change, not a fix')
+  })
+
+  it('carries beta.30\'s standing warnings forward and ends with the go-back line', () => {
+    const was = previous.warnings ?? []
+    for (const i of [0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(warnings, was[i].slice(0, 60)).toContain(was[i])
+    // Where beta.30's preview was tried is beta.30's own record.
+    expect(warnings).not.toContain(was[2])
+    // The not-tried list loses the one clause the New Session dialog's drive
+    // path and the Add fix now cover; the rest is beta.30's words.
+    const notTried = warnings.find((x) => x.startsWith('Not tried by the app'))!
+    expect(notTried).not.toContain('adding a Windows machine from a session config saved in the app')
+    expect(notTried).toContain('a domain account, written')
+    expect(warnings[warnings.length - 1]).toMatch(/^To go back to 2\.1\.3-beta\.30, download its installer/)
+  })
+
+  it('has a line for each change the beta makes', () => {
+    expect(line('The Accounts page is now a dashboard.')).toContain('Available (Not in use before)')
+    expect(line('Saved views on the Accounts page.')).toContain('Expires within')
+    expect(line('Throwaway accounts:')).toContain('From 7 days out its line counts the days left, and on the day it says Free plan.')
+    expect(line('Announce, the megaphone')).toContain('Send announcement to')
+    expect(line('Canvas decisions are never dropped.')).toContain('canvas_inbox')
+    expect(line('Switch Account on a Claude Code tab')).toContain('Carry this conversation, or Start a new conversation')
+    expect(line('Drag a session card')).toContain('Alt+Up and Alt+Down')
+    expect(line('--channels')).toContain('load only channels you trust')
+    expect(line('look the same on Claude Code and')).toContain('Permissions and Model pills moved to its status strip')
+    expect(line('can now be a drive path')).toContain('add the machine on the Machines page, then change the folder')
+    expect(line('there is no reading yet')).toContain('instead of saying it waits for the status line')
+    expect(line('whose SSH shell is cmd.exe')).toContain('although ssh had connected')
+    // Lane L14 named the swatches of the details, Add account and the
+    // identity editor; the session dialog's swatches and the Settings add
+    // dialog's are not changed, so the line names where it holds.
+    expect(line('A colour swatch for an account')).toContain('In an account\'s details, in Add account on the Accounts page and in its Group and links editor, each colour now says its own name.')
+  })
+
+  it('is plain ASCII, with no em dash', () => {
+    expect(everything).not.toMatch(/[^\x20-\x7e\n]/)
+  })
+})
+
+describe('the Feature Guide says what beta.31 changed', () => {
+  it('the Accounts page is a dashboard, with no open line, sort or most-room line left', () => {
+    const a = section('accounts')
+    expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) is a dashboard of every Claude Code and')
+    expect(a).toContain('Right-click a line, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Not a throwaway.')
+    expect(a).toContain('A throwaway account is one that drops to the free plan on a day you set')
+    expect(a).toContain('Press a view that is showing again to change it')
+    for (const gone of ['Click a line to open it', 'Sort the lines', 'Not in use (', 'The line above them names the free account', 'Each line\'s menu', 'with Edit, which opens its editor']) {
+      expect(knowledge, gone).not.toContain(gone)
+    }
+    expect(knowledge).not.toMatch(/open line|line's menu/)
+  })
+
+  it('canvas decisions: never dropped, where each tab gets one, and the gateway note that changes nothing', () => {
+    expect(section('canvas-review-model')).toContain('A decision is never dropped.')
+    const k = section('known-issues')
+    expect(k).toContain('Only a Claude Code tab the session helper holds, on this computer (on Windows) or on another machine, gets that line at the end of the agent\'s turn.')
+    expect(k).toContain('in this release that does not change it, and the decision still goes in at the idle prompt.')
+    expect(k).toContain('turn on Remote sessions through the session helper (Settings, General, under Terminal; a preview) and add the machine on the Machines page.')
+    expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
+    expect(k).toContain('In a Claude Code tab the session helper holds, this was changed in this release, not fixed')
+  })
+
+  it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
+    const s = section('sessions')
+    expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
+    expect(s).toContain('a session\'s Permissions and Model pills are on its status strip, not on the command bar.')
+    expect(s).not.toContain('is typed and left in')
+    expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
+    expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
+    expect(section('machines')).not.toContain('a drive path and a backslash are refused for now')
+  })
+
+  it('the command bar no longer keeps the note for a prompt left unsent', () => {
+    const bar = read('src/renderer/components/CommandBar.tsx')
+    expect(bar).not.toContain('PROMPT_TYPED_REFUSED')
+    expect(bar).not.toContain('so it was left in the prompt. Check it, then press Enter.')
+  })
+})
+
+describe('the tips, the cards, the user guide and README', () => {
+  it('new tips for Announce, saved views, throwaway accounts, reordering, drive paths and the account question', () => {
+    expect(tipBody('tip.announce')).toContain('**Send announcement to**')
+    expect(tipBody('tip.accounts-saved-views')).toContain('**New view**')
+    expect(tipBody('tip.accounts-throwaway')).toContain('**Mark as throwaway**')
+    expect(tipBody('tip.sidebar-reorder')).toContain('**Alt+Up** or **Alt+Down**')
+    expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
+    expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
+    expect(tipBody('tip.switch-account-carry')).toContain('**Carry this conversation**')
+    expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a line**')
+    for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
+      expect(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.shortText.length, id).toBeLessThan(60)
+    }
+    const all = TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)).join('\n')
+    expect(all).not.toMatch(/open line|Not in use\*\*|Resets soonest|a drive path is not taken yet/)
+  })
+
+  it('the Accounts, Multiple Accounts, Tips and Machines cards', () => {
+    expect(card('accounts')).toContain('**Available** (free to start on, most room first)')
+    expect(card('accounts')).not.toContain('Most room now')
+    expect(card('multi-account')).toContain('is a dashboard of every account')
+    expect(card('tips')).toContain('**Announce**')
+    expect(card('tips')).toContain('Alt+Up / Alt+Down')
+    expect(card('machines')).toContain('**Carry this conversation** or **Start a new conversation**')
+  })
+
+  it('the user guide and README', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('### Announce, and the order of the sidebar')
+    expect(g).toContain('### Canvas decisions')
+    expect(g).toContain('**The Accounts page** (Accounts on the left rail) is a dashboard.')
+    expect(g).toContain('| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` |')
+    expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)
+    const r = read('README.md')
+    expect(r).toContain('is a dashboard of every Claude Code and')
+    expect(r).toContain('Remove, or Archive once the account is inactive.')
+  })
+})

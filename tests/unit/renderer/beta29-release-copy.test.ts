@@ -282,7 +282,10 @@ describe('the 2.1.3-beta.29 release cut', () => {
     // 2.1.3-beta.29 when it shipped; from the 2.1.3-beta.30 cut, beta30-release-copy.test.ts pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(pkg.version).toBe(changelog[0].version)
+    // 2.1.3-beta.31 (lane L11): the beta.31 entry is written before the cut
+    // bumps package.json, so the version is pinned by
+    // beta31-release-copy.test.ts; here only the two files still agree.
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })
