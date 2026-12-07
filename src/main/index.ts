@@ -37,7 +37,7 @@ import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-setting
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'
@@ -74,7 +74,9 @@ import { registerNotesHandlers } from './ipc/notes-handlers'
 import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { registerAccountsHandlers } from './ipc/accounts-handlers'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -578,6 +580,15 @@ if (!gotTheLock) {
     } catch (err) {
       logError('[main] accounts service start failed:', err)
     }
+    // 2.1.3-beta.31 (#534): the record of the sessions the app started and
+    // the account each runs on (session-accounts.ts), before any window can
+    // save its tabs. Nothing is read until something asks.
+    initSessionAccounts({
+      file: () => join(getConfigDir(), SESSION_ACCOUNTS_FILE),
+      primaryProfileId: () => getPrimaryProfileId(),
+      profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
 
     // Probe the Claude CLI version once, in the background. The managed-launch
     // preflight needs it to say which side of the verified floor the user is
@@ -857,6 +868,8 @@ if (!gotTheLock) {
       if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
     } catch { /* start-up goes on without the verbose baseline */ }
     registerAccountProfilesHandlers(getWindow)
+    // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
+    registerAccountsHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
     // does anything, so the user's original login is always recoverable.
     try { backupRealClaudeOnce() } catch (e) { logInfo(`[backup] snapshot skipped: ${e}`) }

@@ -19,6 +19,7 @@ import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHold
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
 import { bundledHelperPath, helperRootDir } from './install'
+import { noteSavedSessions } from '../session-accounts'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 /** The settings (Settings, General, Terminal): each off unless saved as true. */
@@ -228,6 +229,7 @@ export function applySessionHelperSettings(): void {
  *  runs on), for the Machines page. */
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
+  noteSavedSessions(state)
 }
 
 /**
