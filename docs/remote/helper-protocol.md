@@ -1697,12 +1697,12 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, or a sudo ask past the four open (from 2.1.3-beta.26) |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
 | `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, and on Linux `wayland` if wanted (from 2.1.3-beta.25) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
@@ -1721,6 +1721,9 @@ the last column of section 8's table):
 | `sudo.answer` | `sudo.passed` `{re}` | from 2.1.3-beta.26, `sudo`: `{id, ask, secret?}` from the app's connection the ask was passed to; `secret` (1 to 1024 bytes, no NUL, CR or LF) answers it, none declines it; an ask not open there, `not-found` |
 | `screen.read` | `screen.rows` `{re, cols, rows, cursor, modes, title?, cut, lines}` | `{id}`; only on a connection that acked `screen`, attached or not, and never from a relay (`unknown-type`); `title` only on a connection that acked `title` too; before a launch, or while the session is ending, `not-found` (screen reads, below) |
 | `screen.tail` | `screen.lines` `{re, cut, lines}` | `{id, count}`, `count` from 1 to 200; as `screen.read` (screen reads, below) |
+| `inbox.put` | `inbox.state` `{re, items}` | from 2.1.3-beta.31, `inbox` (the session's inbox, below): `{id, key, line}`; only the attached connection that acked `inbox` beside `local`, else `not-connected`; only in a session whose launch asked for the inbox, else `bad-field`; a new key into a full inbox, `busy` |
+| `inbox.take` | `inbox.took` `{re, items}` | from 2.1.3-beta.31, `inbox`: `{id, keys}`, 1 to 32 keys; as `inbox.put` |
+| `inbox.list` | `inbox.state` `{re, items}` | from 2.1.3-beta.31, `inbox`: `{id}`; as `inbox.put` |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
@@ -2850,3 +2853,49 @@ next attach. A wrong-role message (a `sudo.ask` from the app's connection, a
 `tests/unit/remote-helper/pty-manager-route.test.ts` and
 `tests/unit/main/session-helper-connection-sudo.test.ts`, and a run on a real
 sudo in `tests/live/remote-sudo.live.ts` (CI's `remote-helper-e2e` job).
+
+**The session's inbox (capability `inbox`, from 2.1.3-beta.31, planning
+#536).** A session's canvas decisions can wait in its holder until the agent
+has them, so none is lost while the app cannot type at the prompt. A decision
+is in one place at a time: with the holder from the app's put until the app
+takes it back, and only the place that has it delivers it. The holder keeps
+the items in memory for the session's life: at most 32, each a key, one line,
+a state and an offer count. It only keeps and passes them on: it runs, opens
+and writes nothing for one. Step L13.2 of the beta.31 plan builds the store
+and its frames; no holder offers `inbox` before the hand-over (step L13.3),
+so until then no connection acks it and each frame below is a type the
+connection does not allow (`unknown-type` and a close).
+
+- **The launch member.** `term.launch` may carry `inbox`, `true` alone, on
+  every system; any other value, or the member twice, is `bad-field`. The app
+  sends it only in a Claude Code launch, and only to a holder that offers
+  `inbox`: a holder from before refuses the member `bad-field`.
+- **Who sends the frames.** Only a connection that acked `inbox` beside
+  `local`, while it is the connection attached to the terminal (else
+  `not-connected`), and only in a session whose launch asked for the inbox
+  (else `bad-field`). Each frame has exactly its fields, each once; its id is
+  even, as every request's.
+- **An item.** `key`: an ASCII letter or digit, then up to 127 more of those,
+  `:`, `_` or `-` (`^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$`), one per decision:
+  the canvas id and the review id, or the canvas id, the version id and its
+  verdict, joined by `:`. `line`: 1 to 400 characters (code points), none a
+  control character; a longer one is `too-large`, any other break of the rule
+  `bad-field`. `state`: `held` (it waits), `offered` (a hook reply that
+  carries it is open) or `handed` (a hook mode said it printed it; kept until
+  the app takes it or the session ends, so a put after an attach cannot make
+  it held again). `offers`: how many times it was offered, 0 to 3.
+- **`inbox.put`** `{id, key, line}` keeps the line under the key, held. A key
+  the holder has, in any state, is left as it is. A new key while 32 items
+  are kept is `busy`, and the connection stays. The reply is `inbox.state`.
+- **`inbox.take`** `{id, keys}`, 1 to 32 keys, none twice: a held or a handed
+  item goes; an offered one is left as it is. The reply is `inbox.took`
+  `{re, items}`, one `{key, was}` per key named, in that order, `was` being
+  `held`, `offered`, `handed` or `none`.
+- **`inbox.list`** `{id}`: the reply is `inbox.state`.
+- **`inbox.state`** `{re?, items}`: the whole list, each item's
+  `{key, state, offers}` in the order the items were put, never a line.
+
+Code: `helper/src/inbox.rs`, `helper/src/serve.rs`; tests: the store's own in
+`helper/src/inbox.rs`, the launch member in `helper/src/request.rs`, and
+`helper/tests/hooks.rs`; the app's side of the shapes:
+`src/main/session-helper/protocol.ts`.

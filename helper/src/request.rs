@@ -21,7 +21,10 @@
 //! (`pty::merge_env`), since a Windows host has no login shell to build one.
 //! With it, and only with it, `pathFirst`: 1 to `MAX_PATH_FIRST` absolute
 //! folders, each with no `;`, `"` or NUL, put in that order in front of the
-//! holder's own Path.
+//! holder's own Path. From 2.1.3-beta.31 (planning #536, plan step L13.2) a
+//! `term.launch` may carry `inbox`, `true` alone, on every system: the
+//! session keeps the canvas decisions the app gives it (`inbox.rs`), and a
+//! put for a session whose launch did not ask is `bad-field`.
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -149,6 +152,9 @@ pub struct Launch {
     /// it, holding the folders to put in front of its Path (empty: none).
     /// None: `env` is the whole environment, as before.
     pub own_env: Option<Vec<String>>,
+    /// The launch asked for the session's inbox (`inbox`, from
+    /// 2.1.3-beta.31; `inbox.rs`).
+    pub inbox: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -199,7 +205,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -380,7 +386,13 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         None => false,
     };
     let own_env = parse_own_env(v, re)?;
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env })
+    // `inbox` (from 2.1.3-beta.31): `true` alone, on every system.
+    let inbox = match v.get("inbox") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return refuse(CODE_BAD_FIELD, re, "inbox must be true, or left out"),
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030
@@ -891,6 +903,25 @@ mod tests {
             assert_eq!(code(&launch_with(&p, &format!("\"wayland\":{bad}"))), CODE_BAD_FIELD, "wayland {bad}");
         }
         assert_eq!(code(&launch_with(&p, "\"wayland\":true,\"wayland\":true")), CODE_BAD_FIELD, "given twice");
+    }
+
+    /// `inbox` (2.1.3-beta.31, planning #536): a launch asks for the
+    /// session's inbox with `true` and nothing else, on every system; an
+    /// attach may not carry it.
+    #[test]
+    fn the_inbox_is_asked_for_with_true_on_every_system() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let asked = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.inbox,
+            other => panic!("{other:?}"),
+        };
+        assert!(!asked(&launch(&p, "{}")), "a launch without it asks for nothing");
+        assert!(asked(&launch_with(&p, "\"inbox\":true")));
+        for bad in ["false", "1", "\"true\"", "null", "{}", "[]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"inbox\":{bad}"))), CODE_BAD_FIELD, "inbox {bad}");
+        }
+        assert_eq!(code(&launch_with(&p, "\"inbox\":true,\"inbox\":true")), CODE_BAD_FIELD, "given twice");
+        assert_eq!(code("{\"t\":\"term.attach\",\"id\":6,\"from\":10,\"inbox\":true}"), CODE_BAD_FIELD, "a launch's field on an attach");
     }
 
     #[test]

@@ -370,14 +370,19 @@ fn launch(app: &mut App, cwd: &Folder) {
 /// Launch the fake CLI from `app`'s connection, declaring the hook kinds
 /// its session takes (`hookKinds`), or none.
 fn launch_declaring(app: &mut App, cwd: &Folder, kinds: Option<&[&str]>) {
+    let more = kinds.map(|kinds| vec![("hookKinds", Value::strs(kinds))]).unwrap_or_default();
+    let launched = launch_answer(app, cwd, more);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+}
+
+/// Launch the fake CLI from `app`'s connection with the launch members
+/// `more` besides the five every launch has: the answer.
+fn launch_answer(app: &mut App, cwd: &Folder, more: Vec<(&str, Value)>) -> Value {
     let id = app.id();
     let env = Value::Obj(launch_env().into_iter().map(|(k, v)| (k, Value::Str(v))).collect());
     let mut fields = vec![("argv", Value::strs(&[FAKE])), ("cwd", Value::Str(cwd.arg())), ("env", env), ("cols", Value::uint(120)), ("rows", Value::uint(30))];
-    if let Some(kinds) = kinds {
-        fields.push(("hookKinds", Value::strs(kinds)));
-    }
-    let launched = app.call(msg("term.launch", id, fields));
-    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    fields.extend(more);
+    app.call(msg("term.launch", id, fields))
 }
 
 /// Attach `app` from offset 0. Nothing may come before the reply.
@@ -1202,5 +1207,47 @@ fn a_hook_run_turned_away_at_the_door_tries_again_and_its_event_is_taken() {
     let event = app.events(1).remove(0);
     assert_eq!((num(&event, "seq"), event.get("kind").and_then(Value::as_str)), (Some(1), Some("Stop")), "{}", event.to_json());
     drop(idle);
+    end(&held.0);
+}
+
+/// The session's inbox (2.1.3-beta.31, plan step L13.2): a launch asks for
+/// it with `true` alone. No holder offers `inbox` before the hand-over (step
+/// L13.3), so no connection acks it, and each of its frames is a type the
+/// connection does not allow: `unknown-type`, and the connection closes.
+#[test]
+fn a_launch_asks_for_the_inbox_and_a_connection_that_did_not_ack_it_sends_none_of_its_frames() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-inbox");
+    let work = Folder::new("work-inbox");
+    let sid = "hooks-inbox-01";
+    let held = Held(hold(&store_dir, sid));
+    let mut app = App::connect(&held.0, &ACK_CAPS);
+    assert!(!app.client.hello.caps.iter().any(|c| c == "inbox"), "{:?}", app.client.hello.caps);
+    for bad in [Value::uint(1), Value::Bool(false), Value::str("true"), Value::Null] {
+        let refused = launch_answer(&mut app, &work, vec![("inbox", bad.clone())]);
+        assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "inbox {}: {}", bad.to_json(), refused.to_json());
+    }
+    let launched = launch_answer(&mut app, &work, vec![("inbox", Value::Bool(true))]);
+    assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
+    attach(&mut app);
+    app.wait_text("FAKE-CLI READY");
+
+    let frames = [
+        msg("inbox.put", 100, vec![("key", Value::str("c1:R1")), ("line", Value::str("Review R1"))]),
+        msg("inbox.take", 100, vec![("keys", Value::strs(&["c1:R1"]))]),
+        msg("inbox.list", 100, vec![]),
+    ];
+    for frame in frames {
+        let mut other = App::connect(&held.0, &ACK_CAPS);
+        other.client.send(frame.clone()).expect("send");
+        let refused = other.next(WAIT).expect("an answer");
+        assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("unknown-type")), "{}: {}", frame.to_json(), refused.to_json());
+        assert!(other.closed(), "the holder kept a connection that sent {}", frame.to_json());
+    }
+    // The attached app itself, which did not ack `inbox` either.
+    app.client.send(msg("inbox.list", 200, vec![])).expect("send");
+    let refused = app.next(WAIT).expect("an answer");
+    assert_eq!(refused.get("code").and_then(Value::as_str), Some("unknown-type"), "{}", refused.to_json());
+    assert!(app.closed(), "the holder kept the app after an inbox frame it did not ack");
     end(&held.0);
 }

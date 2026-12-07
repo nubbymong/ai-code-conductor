@@ -179,7 +179,9 @@
 //! marked it sent to that connection and been let go. The data-control
 //! socket's slot (`Serve::wayland`) is taken alone, never with another lock
 //! held; the socket's own lock (`wayland::Endpoint`) is taken alone, or
-//! after the slot.
+//! after the slot. The session's inbox (`Serve::inbox`, from 2.1.3-beta.31)
+//! comes last of all, after the screen's, and nothing is written to a
+//! connection while it is held.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -201,6 +203,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// The session's canvas decisions (2.1.3-beta.31, planning #536): kept in
+/// `inbox.rs`, beside this file, and read by the serve loop.
+#[path = "inbox.rs"]
+pub mod inbox;
 
 /// The capability that allows hook events.
 pub const HOOKS_CAP: &str = "hooks";
@@ -249,6 +256,11 @@ pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
 /// the terminal when that one acked it beside `local` (the app's), and
 /// `sudo.answer` from that one back.
 pub const SUDO_CAP: &str = sudo::CAP;
+/// The capability that keeps the session's canvas decisions (from
+/// 2.1.3-beta.31, planning #536; `inbox.rs`): acked beside `local` by the
+/// app's connection, which alone may send the inbox frames, and by the hook
+/// mode beside `hooks`.
+pub const INBOX_CAP: &str = inbox::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -454,6 +466,10 @@ struct Conn {
     /// planning #488): while it is attached to the terminal it is passed the
     /// session's sudo asks, and it answers them.
     sudo: AtomicBool,
+    /// Set once its `hello.ack` named `inbox` beside `local` (2.1.3-beta.31,
+    /// planning #536): while it is attached to the terminal of a session
+    /// whose launch asked for the inbox, it may send the inbox frames.
+    inbox: AtomicBool,
 }
 
 impl Conn {
@@ -561,6 +577,9 @@ struct State {
     /// The hook kinds the session takes, as its launch declared them
     /// (`hookKinds`), from the moment a launch is taken; None: the nine.
     hook_kinds: Option<Vec<String>>,
+    /// The session's launch asked for its inbox (`inbox`, from
+    /// 2.1.3-beta.31), from the moment the launch is taken.
+    inbox: bool,
 }
 
 /// A stream read that must finish by `until`: each read waits only for what
@@ -822,6 +841,10 @@ struct Serve {
     /// The sudo asks passed to the app and not answered yet (2.1.3-beta.26,
     /// planning #488; `sudo.rs`). Taken alone, never with another lock held.
     sudo_asks: Mutex<SudoAsks>,
+    /// The session's canvas decisions (2.1.3-beta.31, planning #536;
+    /// `inbox.rs`): the last lock of all, never held while anything is
+    /// written to a connection.
+    inbox: Mutex<inbox::Inbox>,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -1020,6 +1043,8 @@ struct Asked {
     title: bool,
     paste: bool,
     sudo: bool,
+    /// `inbox` (from 2.1.3-beta.31): the session's canvas decisions.
+    inbox: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1055,7 +1080,16 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
         return bad(request::CODE_BAD_FIELD, "caps must hold core");
     }
     let allowed = Allowed { local: seen.contains(&"local"), hooks: seen.contains(&HOOKS_CAP), mcp: seen.contains(&MCP_CAP), screen: seen.contains(&SCREEN_CAP), status: seen.contains(&STATUS_CAP) };
-    Ok((allowed, Asked { away: allowed.mcp && seen.contains(&AWAY_CAP), title: allowed.screen && seen.contains(&TITLE_CAP), paste: seen.contains(&PASTE_CAP), sudo: seen.contains(&SUDO_CAP) }))
+    Ok((
+        allowed,
+        Asked {
+            away: allowed.mcp && seen.contains(&AWAY_CAP),
+            title: allowed.screen && seen.contains(&TITLE_CAP),
+            paste: seen.contains(&PASTE_CAP),
+            sudo: seen.contains(&SUDO_CAP),
+            inbox: seen.contains(&INBOX_CAP),
+        },
+    ))
 }
 
 impl Serve {
@@ -1172,6 +1206,44 @@ impl Serve {
         } else if hooks.to.as_ref().map_or(false, |(c, g)| c.id == conn.id && *g == gen) {
             hooks.to = None;
         }
+    }
+
+    /// One of the app's inbox frames (2.1.3-beta.31, planning #536;
+    /// `inbox.rs`), from `conn`, which acked `inbox` beside `local`: taken
+    /// only while it is the connection attached to the terminal
+    /// (`not-connected` otherwise), and only in a session whose launch asked
+    /// for the inbox (`bad-field` otherwise). A put of a new key into a full
+    /// inbox is `busy`. The answer is written once the inbox's lock is let go.
+    fn inbox_app(&self, conn: &Conn, frame: inbox::AppFrame) -> Result<(), Refusal> {
+        let re = Some(frame.id());
+        let asked = {
+            let st = lock(&self.state);
+            if st.attached.as_ref().map(|a| a.id) != Some(conn.id) {
+                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string() });
+            }
+            st.inbox
+        };
+        if !asked {
+            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string() });
+        }
+        let answer = {
+            let mut items = lock(&self.inbox);
+            match frame {
+                inbox::AppFrame::Put { id, key, line } => {
+                    if items.put(&key, &line).is_err() {
+                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
+                    }
+                    inbox::state_message(Some(id), &items)
+                }
+                inbox::AppFrame::Take { id, keys } => {
+                    let took = items.take(&keys);
+                    inbox::took_message(id, &took)
+                }
+                inbox::AppFrame::List { id } => inbox::state_message(Some(id), &items),
+            }
+        };
+        let _ = conn.send_json(answer);
+        Ok(())
     }
 
     /// `conn` takes no more hook events; they wait for the next attach.
@@ -1967,6 +2039,7 @@ impl Serve {
             away: AtomicBool::new(false),
             title: AtomicBool::new(false),
             sudo: AtomicBool::new(false),
+            inbox: AtomicBool::new(false),
         });
         let admitted = {
             let mut st = lock(&self.state);
@@ -2140,6 +2213,9 @@ impl Serve {
                     // `sudo` beside `local` (an app's) answers the session's
                     // sudo asks; `sudo` alone (the asker mode's) asks.
                     conn.sudo.store(asked.sudo && allowed.local, Ordering::SeqCst);
+                    // `inbox` beside `local`: the inbox frames, while it is
+                    // the attached connection (`inbox_app`).
+                    conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
                     (allowed, asked.paste, asked.sudo && !allowed.local)
                 }
                 Err(r) => {
@@ -2254,6 +2330,20 @@ impl Serve {
                         if let Err(r) = taken {
                             let _ = conn.refuse(&r);
                             if over_budget(&mut refusals) {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    // The session's canvas decisions (`inbox`, 2.1.3-beta.31):
+                    // the app's `inbox.put`, `inbox.take` and `inbox.list` are
+                    // read here, only on a connection that acked `inbox`
+                    // beside `local`. Otherwise each is a type the connection
+                    // does not allow, below.
+                    if conn.inbox.load(Ordering::SeqCst) && t.map_or(false, inbox::is_app_type) {
+                        if let Err(r) = inbox::parse_app(&v).and_then(|frame| self.inbox_app(conn, frame)) {
+                            let _ = conn.refuse(&r);
+                            if counts_toward_budget(&r) && over_budget(&mut refusals) {
                                 return;
                             }
                         }
@@ -2458,6 +2548,7 @@ impl Serve {
             // From here a hook event is read against what this launch
             // declared, before its program can send one.
             st.hook_kinds = l.hook_kinds.clone();
+            st.inbox = l.inbox;
         }
         // A launch that asked for the data-control socket: the socket made and
         // served first, and the two variables in the program's environment.
@@ -2511,6 +2602,7 @@ impl Serve {
                     let mut st = lock(&self.state);
                     st.launching = false;
                     st.hook_kinds = None;
+                    st.inbox = false;
                 }
                 let _ = conn.send_error(Some(l.id), frame::CODE_IO, &format!("could not start the program: {e}"));
             }
@@ -2907,6 +2999,7 @@ pub fn run(opts: Options) -> io::Result<()> {
             enders: Vec::new(),
             ended: None,
             hook_kinds: None,
+            inbox: false,
         }),
         hooks: Mutex::new(Hooks { queue: HookQueue::new(), to: None }),
         hook_wake: Condvar::new(),
@@ -2925,6 +3018,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         wayland: Mutex::new(None),
         sudo_asks: Mutex::new(SudoAsks { last: 0, open: Vec::new() }),
+        inbox: Mutex::new(inbox::Inbox::new()),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -3046,7 +3140,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -3066,7 +3160,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -3088,7 +3182,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -3391,8 +3485,8 @@ mod tests {
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -3411,7 +3505,7 @@ mod tests {
             assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
             assert_eq!(HOLDER_CAPS.len(), 12);
             assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -3438,7 +3532,7 @@ mod tests {
             assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
             assert_eq!(HOLDER_CAPS.len(), 12);
             assert_eq!(CLIPBOARD_CAP, "clipboard");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
         }
         #[cfg(not(windows))]
         {
@@ -3460,11 +3554,25 @@ mod tests {
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&SUDO_CAP));
+        }
+    }
+
+    /// `inbox` (2.1.3-beta.31, planning #536): the store and its frames come
+    /// first (step L13.2) and the hand-over offers the capability (step
+    /// L13.3). Until then a holder does not offer it, so an ack that names it
+    /// is refused, and no helper mode acks it.
+    #[test]
+    fn inbox_is_not_offered_before_the_hand_over_and_an_ack_of_it_is_refused() {
+        assert_eq!(INBOX_CAP, "inbox");
+        assert!(!HOLDER_CAPS.contains(&INBOX_CAP));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"inbox\"]}"), Err(request::CODE_BAD_FIELD));
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&INBOX_CAP));
         }
     }
 
