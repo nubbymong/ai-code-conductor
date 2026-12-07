@@ -42,18 +42,23 @@
  *      for the added machine in the spawn door's sentence, and Save is held.
  *      (Numbered E13, not E10: E10 and E11 name other checks of these jobs,
  *      the password check and the scrollback reading.)
- *   E15 (2.1.3-beta.31, planning #536, lane L7's reproduction row; after E5)
- *      A canvas decision filed for a Claude Code tab through the session
- *      helper, as the canvas files one (a render, then the approval's marker
- *      line, which names its canvas). The fake CLI draws no Claude Code
- *      prompt box, so the app's typing holds the line: its "held:" line names
- *      the rule the holder's screen reading held it by, as a word and row
- *      counts, never a row's text (RC1's reading). The decision part, the
- *      line reaching the agent, is expected to FAIL until the session
- *      helper's inbox (lane L13.3) can hand it in a hook reply: with no inbox
- *      and no prompt box nothing delivers it. Closed, the tab's decision is
- *      kept as not reached (ENDED, session-gone), the notice lists it with
- *      Send again, and Dismiss removes it (RC2).
+ *   E15 (2.1.3-beta.31, planning #536, lane L7; after E5) NOT the planned
+ *      RC1 reproduction row, and RC1's trigger is not reproduced here. The
+ *      plan's row (a local tab the session helper holds, restarted 8 times,
+ *      an image paste, then a canvas decision at Claude Code's own prompt)
+ *      needs a fake CLI that draws Claude Code's prompt box and runs its Stop
+ *      hook. The fake CLI (helper/src/bin/aicc-fake-cli.rs, lane L13's file)
+ *      does neither, so that row is not built (lane L7 fix round 1). What E15
+ *      checks: a canvas decision filed for a Claude Code tab through the
+ *      session helper on the added machine, as the canvas files one (a
+ *      render, then the approval's marker line, which names its canvas), is
+ *      held by the app's typing, and its "held:" line names the rule the
+ *      holder's screen reading held it by, as a word and row counts, never a
+ *      row's text (RC1's logging). On the fake CLI that rule can only be a
+ *      screen with no Claude Code prompt box. There is no delivery part:
+ *      nothing on the fake CLI can take the decision. Closed, the tab's
+ *      decision is kept as not reached (ENDED, session-gone), the notices
+ *      list it, and Dismiss removes it (RC2).
  *   E14 (lane L10's fix round, Windows; after E9, with the machine E7
  *      removed) The rest of that path, the steps the dialog's own sentence
  *      (D25) names: the dialog-made config, edited, says to add the machine
@@ -1075,7 +1080,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await closeTab(page, POST.label, false)
   })
 
-  // E15 (2.1.3-beta.31, planning #536, lane L7): the reproduction row. See the header.
+  // E15 (2.1.3-beta.31, planning #536, lane L7): NOT the planned reproduction row. See the header for
+  // what it checks and what it does not.
   test('E15: a canvas decision for a Claude Code tab through the session helper is held, and the holder\'s screen reading says why, as a word and row counts, never screen text', async () => {
     test.setTimeout(180_000)
     const page = pageOf()
@@ -1114,18 +1120,6 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // Never a row's text: the fake CLI's own words are not in it.
     expect(held).not.toContain('FAKE-CLI')
     expect(held).not.toContain('echo:')
-  })
-
-  // The decision part of the row. EXPECTED TO FAIL until lane L13.3: the session helper's inbox, which
-  // hands a decision in its reply to the agent's Stop, is not merged, and the app types a decision only
-  // at Claude Code's ready, empty prompt, which the fake CLI never draws. It fails at its one step, the
-  // wait for the line at the agent (the fake CLI echoes what reaches it).
-  test('E15: the decision reaches the agent through the session helper (expected to fail until lane L13.3)', async () => {
-    test.fail(true, 'lane L13.3 (the session helper\'s inbox) is not merged: nothing hands the decision to the fake CLI, which draws no prompt box for the app to type it at')
-    test.setTimeout(90_000)
-    const page = pageOf()
-    note('E15-decision', 'expected to fail until lane L13.3: the wait for the line at the agent')
-    await shows(page, run.e15Tab!, `echo: ${run.e15Line!}`, 'E15-decision', 45_000)
   })
 
   test('E15: closed, the tab\'s decision is kept as not reached, listed with Send again, and Dismiss removes it', async () => {
