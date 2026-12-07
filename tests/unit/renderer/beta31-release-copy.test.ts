@@ -67,7 +67,13 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     expect(w).toContain('reaches the agent at the end of its turn only in a Claude Code tab the session helper holds.')
     expect(w).toContain('a Claude Code tab on this computer that the session helper does not hold, a tab on the usual SSH path')
     expect(w).toContain('until you restart that session once')
-    expect(w).toContain('in this version that does not change it')
+    // Fix round 1: a held tab started with the gateway off reads gateway-off
+    // (its hooks never switched to its holder), and restarting it with the
+    // gateway on does get the decision at the end of the turn; only for any
+    // other tab on this computer does the note's advice change nothing.
+    expect(w).toContain('a tab the session helper holds that started while the HTTP Hooks Gateway was off, until you turn it on and restart the tab.')
+    expect(w).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this version.')
+    expect(w).not.toContain('in this version that does not change it')
     expect(w).toContain('No decision is dropped any more')
     expect(warnings[1]).toContain('What held four canvas decisions at Claude Code\'s prompt on 6 December is not known yet.')
   })
@@ -102,6 +108,9 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     expect(line('Switch Account on a Claude Code tab')).toContain('Carry this conversation, or Start a new conversation')
     expect(line('Drag a session card')).toContain('Alt+Up and Alt+Down')
     expect(line('--channels')).toContain('load only channels you trust')
+    // Fix round 1: a refused family names the app's control only where the
+    // app has one (CLAUDE_REFUSED_FAMILIES' optional `app`).
+    expect(line('--channels')).toContain('a refused argument says what the option does and, where the app has its own control for it, names that control.')
     expect(line('look the same on Claude Code and')).toContain('Permissions and Model pills moved to its status strip')
     expect(line('can now be a drive path')).toContain('add the machine on the Machines page, then change the folder')
     expect(line('there is no reading yet')).toContain('instead of saying it waits for the status line')
