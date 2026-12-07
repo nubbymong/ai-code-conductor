@@ -213,3 +213,52 @@ describe('a Claude Code Restart carries on with its conversation', () => {
     expect(lastResume(id)).toBe('none')
   })
 })
+
+// 2.1.3-beta.31, planning #533 (plan D32): a Switch Account's "Start a new
+// conversation" is a Restart whose spawn carries `freshConversation: true`.
+// It resumes nothing, whatever the Restart's kill kept or a restored tab
+// persisted; only `true` does that, and the kept target is still spent.
+describe('a Restart that starts a new conversation resumes none (planning #533)', () => {
+  it('[host] a held session: the target the Restart\'s kill read is not resumed, and is spent', () => {
+    const id = newId()
+    const first = claude(id)
+    onConversation(id)
+    killPty(id, { reason: 'restart' })
+    first.exit()
+    const second = claude(id, { freshConversation: true })
+    expect(lastResume(id)).toBe('none')
+    // Spent, not left for a later start of the tab.
+    killPty(id)
+    second.exit()
+    claude(id)
+    expect(lastResume(id)).toBe('none')
+  })
+
+  it('[host] a plain session: the binder\'s live bind is not resumed either', () => {
+    const id = newId()
+    const first = claude(id)
+    onConversation(id)
+    killPty(id, { reason: 'restart' })
+    claude(id, { freshConversation: true })
+    first.exit()
+    expect(lastResume(id)).toBe('none')
+  })
+
+  it('[host] a restored tab\'s persisted target is not resumed', () => {
+    const id = newId()
+    onConversation(id)
+    h.bound.delete(id)
+    claude(id, { resume: { uuid: UUID, cwd: project }, freshConversation: true })
+    expect(lastResume(id)).toBe('none')
+  })
+
+  it('[host] only true counts: false (or no option) carries on with the conversation as before', () => {
+    const id = newId()
+    const first = claude(id)
+    onConversation(id)
+    killPty(id, { reason: 'restart' })
+    first.exit()
+    claude(id, { freshConversation: false })
+    expect(lastResume(id)).toBe(UUID)
+  })
+})

@@ -317,3 +317,31 @@ describe("the test's own log folder", () => {
     expect(getLogDir()).toBe(path.join(TEST_DATA, 'debug'))
   })
 })
+
+// 2.1.3-beta.31, planning #533 (plan D32): the spawn option
+// `freshConversation` (the main side of PR #651) at this CLI's local pick:
+// it resumes none, neither the kept conversation nor a persisted one, and
+// only `true` does that.
+describe('a spawn that starts a new conversation resumes none (planning #533)', () => {
+  it('the kept conversation is not resumed after a Restart\'s kill', () => {
+    start()
+    claim(ID, '/p/demo')
+    killPty(SID)
+    start({ freshConversation: true })
+    expect(h.built[1].resume).toBeUndefined()
+    expect(lastTelemetry().resumeId).toBeUndefined()
+  })
+
+  it('a restored tab\'s persisted conversation is not resumed', () => {
+    start({ resume: { uuid: ID, cwd: '/p/demo' }, freshConversation: true })
+    expect(h.built[0].resume).toBeUndefined()
+  })
+
+  it('only true counts: false resumes the kept conversation as before', () => {
+    start()
+    claim(ID, '/p/demo')
+    killPty(SID)
+    start({ freshConversation: false })
+    expect(h.built[1].resume).toEqual({ uuid: ID, cwd: '/p/demo' })
+  })
+})

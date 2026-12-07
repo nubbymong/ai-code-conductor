@@ -409,6 +409,10 @@ export const spawnOptionsSchema = z.object({
   // Task 9: per-config logging opt-out (DEFAULT-TRUE; only false disables).
   loggingEnabled: z.boolean().optional(),
   useResumePicker: z.boolean().optional(),
+  // planning #533 (plan D32): start a new conversation, resuming none. main
+  // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
+  // can only remove a resume, never add one.
+  freshConversation: z.boolean().optional(),
   legacyVersion: z.object({
     enabled: z.boolean(),
     version: z.string(),
@@ -997,6 +1001,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     isAsk?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
+    /** planning #533 (plan D32): start a new conversation; resume none. */
+    freshConversation?: boolean
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
     // Widened to string — the Zod schema's charset guard is the real contract.
@@ -1423,8 +1429,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // its previous process has ended (carryForRespawn). Only when the
         // launch resumes the kept conversation (pty-manager's rule): one
         // that names its own (a restored tab) or opens the picker has none
-        // to carry.
-        if (!options?.resume && !options?.useResumePicker) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
+        // to carry. planning #533 (plan D32): nor does one that starts a new
+        // conversation (freshConversation): nothing is copied into the
+        // other account.
+        if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
         if (carry?.fresh) resolvedOptions = { ...resolvedOptions, codexLaunch: { ...resolvedOptions!.codexLaunch!, freshConversation: true } }
         // P3.10 round 4 (P1): a local launch waits, bounded, for the hook
         // folders (prepared asynchronously; a no-op while ready), so a tab
