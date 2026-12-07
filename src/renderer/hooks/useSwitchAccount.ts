@@ -116,6 +116,26 @@ export function claudeSwitchBackTarget(session: Pick<Session, 'id' | 'profileId'
   return { from: s.from }
 }
 
+/** planning #533 (L5.4): Switch Account of helper tab `session` to `to`
+ *  (utils/helperSwitch.ts switchHelperTabAccount), noting where the tab came
+ *  from when the switch carries the conversation of a Claude Code tab, so the
+ *  end note can offer Switch back. Every route that switches such a tab with
+ *  its conversation goes through here: the direct switch, and the
+ *  not-signed-in notice's two ways on (the switch after a sign-in there, and
+ *  "Use this account"), so the offer does not depend on the route. Noted only
+ *  once the switch is under way (`switching`: not the notice, not nothing). */
+export function switchHelperTabNoted(
+  session: Session,
+  to: string | undefined,
+  restart: Parameters<typeof switchHelperTabAccount>[2],
+  opts: Parameters<typeof switchHelperTabAccount>[3] = {},
+): ReturnType<typeof switchHelperTabAccount> {
+  const from = session.profileId
+  const went = switchHelperTabAccount(session, to, restart, opts)
+  if (went === 'switching' && opts.carry !== false && opts.newConversation !== true && isClaudeCodeTab(session)) switchedFrom.set(session.id, { from, to })
+  return went
+}
+
 /** A closed tab's record goes with it (SwitchAccountTabHost, as it unmounts). */
 export function forgetClaudeSwitchBack(sessionId: string): void {
   switchedFrom.delete(sessionId)
@@ -234,7 +254,7 @@ export function useSwitchAccount(
         const run = (carry: boolean): void => {
           // The tab as it is now (the question may have been open a while).
           const live = useSessionStore.getState().getSession(sessionId) ?? session
-          if (switchHelperTabAccount(live, newProfileId, restart, carry ? {} : { carry: false, newConversation: true }) === 'switching' && carry) switchedFrom.set(sessionId, { from, to: newProfileId })
+          switchHelperTabNoted(live, newProfileId, restart, carry ? {} : { carry: false, newConversation: true })
         }
         // A tab through the helper that started: its next start carries on
         // with the conversation it is on there (or the newest in its

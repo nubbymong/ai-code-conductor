@@ -41,7 +41,9 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 
 const { default: HostSignInNotice, hostNoticeText } = await import('../../../src/renderer/components/HostSignInNotice')
 const { NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT } = await import('../../../src/shared/host-accounts')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClaudeSwitchBack, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -101,6 +103,8 @@ beforeEach(() => {
   restartSpy.mockClear()
   resetHostAccountsStore()
   useSwitchChoiceStore.getState().clear()
+  // planning #533 (L5.4): where a tab was switched from is noted per tab id; none carries over between cases.
+  for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClaudeSwitchBack(id)
   notify = null
   endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
   ;(window as any).electronAPI = {
@@ -785,5 +789,130 @@ describe('an account whose folder there is another computer\'s', () => {
     expect(byTest('host-signin-here')).toBeNull()
     expect(byTest('host-signin-use-other')).not.toBeNull()
     expect(byTest('host-signin-cancel')).not.toBeNull()
+  })
+})
+
+// planning #533 (L5.4), the review's MINOR: a Switch Account that goes through
+// the not-signed-in notice notes where the tab came from when it carries the
+// conversation, as the direct switch does, so Claude Code ending at its
+// account question offers Switch back on either route. Its two ways on are
+// the switch after a sign-in there (HostRunner) and "Use this account".
+describe('Switch back after a carried switch that went through the notice (L5.4)', () => {
+  const row = (text: string, dim = false) => ({ text, typed: dim ? '' : text })
+  // Claude Code's prompt, as its rows come off the screen.
+  const PROMPT = [
+    row('\u2500'.repeat(80)),
+    row(' This session belongs to another account'),
+    row(''),
+    row(' Started as    work-at-example'),
+    row(' Logged in as  home-at-example'),
+    row(''),
+    row(' \u276f Exit Claude Code'),
+    row('   Change login', true),
+    row('   Copy to home-at-example and continue', true),
+    row(''),
+    row(' Enter to confirm \u00b7 Esc to exit'),
+  ]
+  const kept2 = tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })
+  const live = () => useSessionStore.getState().getSession('tab-2')
+  let unregister: () => void = () => {}
+  beforeEach(() => { unregister = registerScreenReader('tab-2', () => PROMPT) })
+  afterEach(() => unregister())
+
+  /** The tab, its notice host and its end-note host, asked to switch to `to` and answered. */
+  async function switchThroughNotice(to: string, answer: 'carry' | 'new'): Promise<void> {
+    useSessionStore.setState({ sessions: [kept2], activeSessionId: 'tab-2' })
+    let fn: ((id: string, p: string | undefined) => void) | null = null
+    await mount(<><HostSignInNotice /><SwitchHarness session={kept2} onReady={(f) => { fn = f }} /><SwitchAccountTabHost sessionId="tab-2" shown /></>)
+    await act(async () => { fn!('tab-2', to) })
+    await act(async () => { answerSwitchChoice(answer) })
+    await settle()
+    expect(dialog()).not.toBeNull()
+  }
+  /** The sign-in the notice asked for ends signed in there: the waiting tab goes on. */
+  async function signInThere(profileId: string): Promise<void> {
+    await click(byTest('host-signin-here'))
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await push({ kind: 'sign-in-ended', sessionId: signIn, did: DID, profileId, state: 'signed-in-here' })
+  }
+  /** Claude Code ends with its prompt on the screen. */
+  async function endAtPrompt(): Promise<void> {
+    await act(async () => { useSessionStore.getState().updateSession('tab-2', { ptyExited: true }) })
+    await settle()
+  }
+
+  it('carry, sign in there, end at the prompt: the end note offers Switch back to the account it came from, and it goes', async () => {
+    await switchThroughNotice('p2', 'carry')
+    await signInThere('p2')
+    expect(endTab).toHaveBeenCalledWith('tab-2', DID)
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
+    expect(live()?.profileId).toBe('p2')
+    expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
+    await endAtPrompt()
+    expect(byTest('claude-account-prompt-end')?.textContent).toContain('Switch back to Work')
+    expect(byTest('claude-account-prompt-switch-back')).not.toBeNull()
+    restartSpy.mockClear()
+    await click(byTest('claude-account-prompt-switch-back'))
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1', carryConversation: true })
+    expect(live()?.profileId).toBe('p1')
+  })
+
+  it('carry, Use this account: the end note offers Switch back there too', async () => {
+    useAccountProfilesStore.setState({ profiles: [...useAccountProfilesStore.getState().profiles, { id: 'p3', name: 'Spare', accountEmail: '', active: true } as never] })
+    const there = { ...read('signed-in-here', 'not-signed-in'), accounts: [...read('signed-in-here', 'not-signed-in').accounts, { profileId: 'p3', state: 'signed-in-here' as never, facts: null, folder: true }] }
+    ;(window as any).electronAPI.machines.remote.accounts.mockResolvedValue({ machines: [there] })
+    useHostAccountsStore.getState().setAccounts({ machines: [there] })
+    await switchThroughNotice('p2', 'carry')
+    await click(byTest('host-signin-use-other'))
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p3', carryConversation: true })
+    expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
+    await endAtPrompt()
+    expect(byTest('claude-account-prompt-end')?.textContent).toContain('Switch back to Work')
+    expect(byTest('claude-account-prompt-switch-back')).not.toBeNull()
+  })
+
+  it('a new conversation is no carried switch: nothing is noted, and the end note offers no Switch back', async () => {
+    await switchThroughNotice('p2', 'new')
+    await signInThere('p2')
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', sshReachedClaudeRunning: false }, { freshConversation: true })
+    expect(claudeSwitchBackTarget(live())).toBeNull()
+    await endAtPrompt()
+    expect(byTest('claude-account-prompt-end')).not.toBeNull()
+    expect(byTest('claude-account-prompt-switch-back')).toBeNull()
+  })
+
+  it('the notice itself notes nothing: Cancel, and a tab that is on that account some other way has no Switch back', async () => {
+    await switchThroughNotice('p2', 'carry')
+    await click(byTest('host-signin-cancel'))
+    expect(restartSpy).not.toHaveBeenCalled()
+    expect(claudeSwitchBackTarget({ ...live()!, profileId: 'p2' })).toBeNull()
+  })
+
+  it('a start that carries nothing (a refused launch\'s other account on a new tab) notes nothing', async () => {
+    await mount(<HostSignInNotice />)
+    await push(refused('tab-1', 'not-signed-in'))
+    await click(byTest('host-signin-use-other'))
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1' })
+    expect(claudeSwitchBackTarget(useSessionStore.getState().getSession('tab-1'))).toBeNull()
+  })
+
+  it('a new conversation asked for outright (carry left at its default) notes nothing either', async () => {
+    useSessionStore.setState({ sessions: [kept2] })
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await mount(<></>)
+    expect(switchHelperTabNoted(kept2, 'p2', restartSpy, { newConversation: true })).toBe('switching')
+    await settle()
+    expect(claudeSwitchBackTarget({ ...kept2, profileId: 'p2' })).toBeNull()
+  })
+
+  it('a tab that is not a Claude Code tab notes nothing', async () => {
+    const terminal = { ...kept2, shellOnly: true }
+    useSessionStore.setState({ sessions: [terminal] })
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await mount(<></>)
+    expect(switchHelperTabNoted(terminal, 'p2', restartSpy, {})).toBe('switching')
+    await settle()
+    expect(claudeSwitchBackTarget({ ...terminal, profileId: 'p2' })).toBeNull()
   })
 })

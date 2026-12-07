@@ -34,7 +34,7 @@ import { hostAccountsOf } from '../stores/hostAccountsStore'
 import { hostSignInWords, registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import type { ProviderId } from '../../shared/types'
-import { switchHelperTabAccount } from '../utils/helperSwitch'
+import { switchHelperTabNoted } from '../hooks/useSwitchAccount'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton,
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, useDialogEscape,
@@ -185,8 +185,10 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
     // Round 1 (MINOR-3): it carries the conversation when the notice does (a
     // switch, a refused start that carried it, a kept tab); a new tab starts
     // a new one. The switch drops any wait the tab had. planning #533: a
-    // switch answered "Start a new conversation" starts a new one there.
-    switchHelperTabAccount(session, other, restart, notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
+    // switch answered "Start a new conversation" starts a new one there. One
+    // that carries it notes where the tab came from, as the direct switch does
+    // (planning #533, L5.4: Switch back at the end note).
+    switchHelperTabNoted(session, other, restart,notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
   }
   // Round 2 (R2-1): Adopt the account's folder there (and, when the machine
   // says every such folder may be this computer's own, all of them): the
@@ -281,8 +283,9 @@ function HostRunner({ run }: { run: HostRun }) {
       const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
       restart(run.carry ? { ...pin, carryConversation: true } : pin)
     } else {
-      // planning #533: a switch answered "Start a new conversation" starts a new one.
-      switchHelperTabAccount(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
+      // planning #533: a switch answered "Start a new conversation" starts a new
+      // one; one that carries it notes where the tab came from (L5.4, Switch back).
+      switchHelperTabNoted(session, run.profileId, restart,run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
     }
   })
   return null
