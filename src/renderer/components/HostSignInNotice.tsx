@@ -281,7 +281,9 @@ function HostRunner({ run }: { run: HostRun }) {
       // 2.1.3-beta.25 phase 4: the account as the tab's kind names it (a Codex session's providerAccountId).
       if (sessionHostAccountId(session) !== run.profileId) return
       const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
-      restart(run.carry ? { ...pin, carryConversation: true } : pin)
+      // planning #533: a start that asked for a new conversation and was refused asks for it again.
+      if (run.newConversation === true) restart({ ...pin, sshReachedClaudeRunning: false }, { freshConversation: true })
+      else restart(run.carry ? { ...pin, carryConversation: true } : pin)
     } else {
       // planning #533: a switch answered "Start a new conversation" starts a new
       // one; one that carries it notes where the tab came from (L5.4, Switch back).

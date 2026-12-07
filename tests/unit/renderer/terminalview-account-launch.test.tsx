@@ -220,6 +220,7 @@ const { snapshot, provider, account } = await import('./accounts-snapshot-harnes
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { markFreshConversation, takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
+const { noteStartCarried, startedFresh } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
@@ -1651,7 +1652,7 @@ describe('a launch its Restart marked to start a new conversation', () => {
   const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
   const claudeTab = (over: Record<string, unknown> = {}) => ({ id: 's-1', label: 'api-server', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: '', ...over })
   const targets = () => H.updates.filter((u) => 'resumeUuid' in u.patch).map((u) => u.patch.resumeUuid)
-  afterEach(() => { takeFreshConversation('s-1') })
+  afterEach(() => { takeFreshConversation('s-1'); noteStartCarried('s-1', false) })
 
   it('sends freshConversation and no resume; the restored target goes, and a refusal does not put it back; the mark is spent', async () => {
     markFreshConversation('s-1')
@@ -1679,6 +1680,33 @@ describe('a launch its Restart marked to start a new conversation', () => {
     await restartTo(claudeTab(), 'c')
     expect(spawn).toHaveBeenCalledTimes(3)
     expect('freshConversation' in spawn.mock.calls[2][1]).toBe(false)
+  })
+
+  // planning #533 (L5.2): a start through the session helper that asked for a new
+  // conversation is noted as one (stores/hostAccountsStore), so the notice for
+  // a start main then refuses for its account carries none and keeps the ask
+  // (tests/unit/renderer/host-signin-notice.test.tsx).
+  it('an SSH start that asks for a new conversation is noted as one; the next start that does not ask clears it', async () => {
+    const SSH_BOX = { host: 'build-box', port: 22, username: 'dev', remotePath: '~' }
+    const mountSshTab = (key: string) => {
+      H.sessionState.sessions = [claudeTab({ sessionType: 'ssh', sshConfig: SSH_BOX })]
+      act(() => {
+        root.render(React.createElement(TerminalView as any, { key, sessionId: 's-1', cwd: '~', isActive: true, provider: 'claude', ssh: SSH_BOX }))
+      })
+    }
+    markFreshConversation('s-1')
+    mountSshTab('fresh-ssh-a')
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1].freshConversation).toBe(true)
+    expect(startedFresh('s-1')).toBe(true)
+    await act(async () => { settles[0].resolve(undefined) })
+    H.spawned.delete('s-1')
+    mountSshTab('fresh-ssh-b')
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    expect('freshConversation' in spawn.mock.calls[1][1]).toBe(false)
+    expect(startedFresh('s-1')).toBe(false)
   })
 
   it('unmarked, a restored tab resumes its target and sends no freshConversation', async () => {

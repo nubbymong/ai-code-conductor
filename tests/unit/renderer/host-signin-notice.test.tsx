@@ -47,7 +47,7 @@ const { registerScreenReader } = await import('../../../src/renderer/components/
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
-const { useHostAccountsStore, resetHostAccountsStore, pruneHostWaits, noteStartCarried, startCarried, SIGN_IN_WAIT_MS, SIGN_IN_END_GRACE_MS } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useHostAccountsStore, resetHostAccountsStore, pruneHostWaits, noteStartCarried, startCarried, startedFresh, SIGN_IN_WAIT_MS, SIGN_IN_END_GRACE_MS } = await import('../../../src/renderer/stores/hostAccountsStore')
 
 const DID = 'a'.repeat(32)
 const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', kind: 'rocky' as const, os: 'Rocky Linux 9.5', arch: 'x86-64', reachable: true, inUse: 0 }
@@ -914,5 +914,68 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
     expect(switchHelperTabNoted(terminal, 'p2', restartSpy, {})).toBe('switching')
     await settle()
     expect(claudeSwitchBackTarget({ ...terminal, profileId: 'p2' })).toBeNull()
+  })
+})
+
+// planning #533 (L5.2), the review's open point 3: a start that asked for a new
+// conversation (TerminalView notes it) and that main then refuses for its
+// account (the account is not signed in there) opens a notice whose ways on
+// start a new conversation again: not the carry a kept tab's notice always had.
+describe('a refused start that asked for a new conversation (L5.2)', () => {
+  const kept3 = tab({ id: 'tab-3', profileId: 'p2', remoteVia: 'helper', remoteDid: DID })
+  const refusedFor = (sessionId: string): HostAccountNotice => ({
+    kind: 'launch-refused', sessionId,
+    refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', signedInThere: ['p1'], text: 'Personal is not signed in on Rocky, so this tab started nothing.' },
+  })
+
+  it('a kept tab\'s refused start that carried on keeps carrying it (as before); one that asked for a new conversation carries none and keeps the ask', async () => {
+    useSessionStore.setState({ sessions: [kept3] })
+    await mount(<HostSignInNotice />)
+    noteStartCarried('tab-3', false)
+    await push(refusedFor('tab-3'))
+    expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'launch', carry: true })
+    expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
+    await click(byTest('host-signin-cancel'))
+    noteStartCarried('tab-3', false, true)
+    expect(startedFresh('tab-3')).toBe(true)
+    await push(refusedFor('tab-3'))
+    const notice = useHostAccountsStore.getState().notices[0]
+    expect(notice).toMatchObject({ kind: 'launch', newConversation: true })
+    expect(notice.carry).toBeUndefined()
+  })
+
+  it('Sign in on the machine, then: the tab starts again as a new conversation, with no reconnect', async () => {
+    useSessionStore.setState({ sessions: [kept3] })
+    await mount(<HostSignInNotice />)
+    noteStartCarried('tab-3', false, true)
+    await push(refusedFor('tab-3'))
+    await click(byTest('host-signin-here'))
+    expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-3', mode: 'restart', newConversation: true })
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
+    await push({ kind: 'sign-in-ended', sessionId: signIn, did: DID, profileId: 'p2', state: 'signed-in-here' })
+    expect(restartSpy).toHaveBeenCalledTimes(1)
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', sshReachedClaudeRunning: false }, { freshConversation: true })
+  })
+
+  it('Use this account: the tab starts on it as a new conversation too, and notes no Switch back', async () => {
+    useSessionStore.setState({ sessions: [kept3] })
+    await mount(<HostSignInNotice />)
+    noteStartCarried('tab-3', false, true)
+    await push(refusedFor('tab-3'))
+    await click(byTest('host-signin-use-other'))
+    expect(endTab).toHaveBeenCalledWith('tab-3', DID)
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1', sshReachedClaudeRunning: false }, { freshConversation: true })
+    expect(claudeSwitchBackTarget(useSessionStore.getState().getSession('tab-3'))).toBeNull()
+  })
+
+  it('a start that did not ask, noted after one that did, no longer keeps the ask', async () => {
+    useSessionStore.setState({ sessions: [kept3] })
+    await mount(<HostSignInNotice />)
+    noteStartCarried('tab-3', false, true)
+    noteStartCarried('tab-3', false)
+    expect(startedFresh('tab-3')).toBe(false)
+    await push(refusedFor('tab-3'))
+    expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'launch', carry: true })
+    expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
   })
 })

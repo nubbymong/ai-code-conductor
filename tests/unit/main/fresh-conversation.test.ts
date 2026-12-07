@@ -9,10 +9,18 @@
 // picks are driven for real in pty-held-restart-resume.test.ts (Claude Code)
 // and in the other local CLI's resume-launch test; the session helper's
 // launch on another machine in claude-remote-resume.test.ts.
+//
+// The review's open point 3: a start that asks for a new conversation but is
+// refused at the door (its provider is off, another copy of its config runs)
+// never reaches a pick, so the door lets go of what each keeper holds for the
+// tab FIRST (dropResumeAtFreshStart, registered by each keeper). The registry
+// is pinned here; the door's order in pty-spawn-provider-off.test.ts; each
+// keeper's own drop in pty-held-restart-resume.test.ts and
+// claude-remote-resume.test.ts.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { resumeUnlessFresh, startsFresh } from '../../../src/main/fresh-conversation'
+import { dropResumeAtFreshStart, onFreshStart, resumeUnlessFresh, startsFresh } from '../../../src/main/fresh-conversation'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 
 const ROOT = path.join(__dirname, '..', '..', '..')
@@ -55,6 +63,29 @@ describe('resumeUnlessFresh', () => {
     expect(resumeUnlessFresh(narrowed, narrowed.resume)).toBeUndefined()
     expect(startsFresh(narrowed)).toBe(true)
     expect(startsFresh({ resume: target })).toBe(false)
+  })
+})
+
+describe('dropResumeAtFreshStart (the first step of the door)', () => {
+  it('tells every registered keeper, with the tab and the request, for freshConversation === true only', () => {
+    const seen: Array<[string, object]> = []
+    onFreshStart((id, o) => { seen.push([id, o]) })
+    const asked = { freshConversation: true, cwd: 'C:/w' }
+    dropResumeAtFreshStart('tab-a', asked)
+    expect(seen).toEqual([['tab-a', asked]])
+    seen.length = 0
+    for (const o of [{ freshConversation: false }, {}, { freshConversation: 'true' }, { freshConversation: 1 }, { freshConversation: {} }, undefined, null]) {
+      dropResumeAtFreshStart('tab-a', o as never)
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('a keeper that throws leaves the others told and the door going on', () => {
+    const seen: string[] = []
+    onFreshStart(() => { throw new Error('this keeper could not drop') })
+    onFreshStart((id) => { seen.push(id) })
+    expect(() => dropResumeAtFreshStart('tab-b', { freshConversation: true })).not.toThrow()
+    expect(seen).toContain('tab-b')
   })
 })
 
@@ -113,6 +144,35 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
     expect(helper).toMatch(/const resumes = !fresh && \(marked \|\| route\.noReattach === true\s*\?/)
     expect(helper).toContain('const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined')
     expect(helper).not.toMatch(/conversations\.get\(sessionId\) : undefined/)
+  })
+
+  // The review's open point 3: each keeper registers its drop, and the door runs them FIRST.
+  it('each keeper of a conversation registers its drop: the target the terminal manager captured, the one a Restart kept, the conversation the session helper kept', () => {
+    expect(mgr).toContain('function clearLastResumeTarget(sessionId: string): void { lastResumeTarget.delete(sessionId) }')
+    expect(mgr).toMatch(/onFreshStart\(clearLastResumeTarget\)/)
+    expect(code('src/main/restart-resume-target.ts')).toContain('onFreshStart((sessionId) => { keptByRestart.delete(sessionId) })')
+    const helper = code('src/main/remote-helper/index.ts')
+    expect(helper).toMatch(/onFreshStart\(\(sessionId, options\) => \{\s*conversations\.delete\(sessionId\)\s*if \(\(options as \{ readonly ssh\?: unknown \}\)\.ssh\) freshAsked\.add\(sessionId\)\s*\}\)/)
+  })
+
+  it('the door tells them first: after the schema, before the provider rule, the one-at-a-time rule and every other refusal', () => {
+    const at = (s: string): number => {
+      const i = handlers.indexOf(s)
+      expect(i, s).toBeGreaterThan(-1)
+      return i
+    }
+    expect(handlers.match(/dropResumeAtFreshStart\(/g)).toHaveLength(1)
+    const drop = at('dropResumeAtFreshStart(sessionId, options)')
+    expect(at('spawnOptionsSchema.parse(')).toBeLessThan(drop)
+    expect(drop).toBeLessThan(at('providerLaunchRefusal(launchProvider)'))
+    expect(drop).toBeLessThan(at('claimConfigLaunch(sessionId, options,'))
+  })
+
+  it('a tab that asked and has no conversation of its own yet asks again at the session helper, until a hook event names one', () => {
+    const helper = code('src/main/remote-helper/index.ts')
+    expect(helper).toContain('if (freshAsked.has(sessionId) && !startsFresh(options)) options = { ...options, freshConversation: true } as RemoteSpawnOptions')
+    expect(helper).toMatch(/conversations\.set\(appPtyId, \{ id, cwd \}\)\s*freshAsked\.delete\(appPtyId\)/)
+    expect(helper).toMatch(/if \(restart\) return[\s\S]*freshAsked\.delete\(sessionId\)/)
   })
 
   it('the door: a spawn that starts a new conversation carries nothing into the other account first', () => {

@@ -108,6 +108,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
+const { dropResumeAtFreshStart } = await import('../../../src/main/fresh-conversation')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 
@@ -250,6 +251,52 @@ describe('a Restart that starts a new conversation resumes none (planning #533)'
     h.bound.delete(id)
     claude(id, { resume: { uuid: UUID, cwd: project }, freshConversation: true })
     expect(lastResume(id)).toBe('none')
+  })
+
+  // planning #533 (L5.2, the review's open point 3): main's spawn door lets go of
+  // what it keeps for a tab that asks for a new conversation BEFORE it can
+  // refuse the start (its provider is off, another copy of its config runs).
+  // A refused start never reaches spawnPty, so without that step the target the
+  // Restart's kill read would wait for the tab's next start.
+  it('[host] a start that asks for a new conversation and is refused at the door: the target the Restart\'s kill read is let go of, so the start after it resumes none', () => {
+    const id = newId()
+    const first = claude(id)
+    onConversation(id)
+    killPty(id, { reason: 'restart' })
+    first.exit()
+    // The door's step; the start is then refused, so spawnPty never runs for it.
+    dropResumeAtFreshStart(id, { freshConversation: true })
+    claude(id)
+    expect(lastResume(id)).toBe('none')
+  })
+
+  // What the door's step adds for a local tab is a start that follows with no kill
+  // between: a Restart's own kill already spends what an earlier Restart's kill kept,
+  // and the binder's bind ended with the old run, so a plain Restart after a refused
+  // ask starts a new conversation with or without it.
+  it('[host] a plain Restart after a refused ask: its own kill spends what the earlier kill kept, so it resumes none', () => {
+    const id = newId()
+    const first = claude(id)
+    onConversation(id)
+    killPty(id, { reason: 'restart' })
+    first.exit()
+    // The refused start never reached spawnPty. The user's plain Restart: its kill, then its spawn.
+    killPty(id, { reason: 'restart' })
+    claude(id)
+    expect(lastResume(id)).toBe('none')
+  })
+
+  it('[host] the door lets go only for true: a false, a missing or a wrong-typed option leaves the target for the next start', () => {
+    for (const asked of [{ freshConversation: false }, {}, { freshConversation: 'true' }, undefined, null]) {
+      const id = newId()
+      const first = claude(id)
+      onConversation(id)
+      killPty(id, { reason: 'restart' })
+      first.exit()
+      dropResumeAtFreshStart(id, asked as never)
+      claude(id)
+      expect(lastResume(id), JSON.stringify(asked)).toBe(UUID)
+    }
   })
 
   it('[host] only true counts: false (or no option) carries on with the conversation as before', () => {

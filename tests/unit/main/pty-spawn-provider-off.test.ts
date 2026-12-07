@@ -441,3 +441,49 @@ describe('pty:kill says whether it is a Restart\'s kill (P3.16a round 2, Q5)', (
     }
   })
 })
+
+// planning #533 (L5.2; plan D32; the review's open point 3): a start that asks
+// for a new conversation (the spawn option `freshConversation: true`, from a
+// Switch Account's "Start a new conversation") makes the door tell every place
+// that keeps a conversation for the tab to let go of it, FIRST, before the
+// provider rule (or any other refusal) can refuse the start. A refused start
+// then leaves nothing for a later plain Restart to carry on with. Driven
+// through the real door and the real registry (src/main/fresh-conversation.ts);
+// the keepers' own drops are proven in pty-held-restart-resume.test.ts (the
+// terminal manager's) and claude-remote-resume.test.ts (the session helper's).
+describe('pty:spawn lets go of the tab\'s conversation before it can refuse a start that asks for a new one', () => {
+  const told: string[] = []
+  it('registered keepers are told by a refused start: the provider is off, and nothing started', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart((id) => { told.push(id) })
+    told.length = 0
+    set('off')
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: true })).resolves.toEqual(CLAUDE_OFF)
+    expect(told).toEqual([SID])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  it('and by one that goes ahead', async () => {
+    told.length = 0
+    expect(await spawn({}, SID, { cwd: 'C:/w', freshConversation: true })).toBeUndefined()
+    expect(told).toEqual([SID])
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  it('a plain start, or one whose option is false, tells nobody, refused or not', async () => {
+    told.length = 0
+    for (const state of ['off', 'on'] as const) {
+      set(state)
+      await spawn({}, SID, { cwd: 'C:/w' })
+      await spawn({}, SID, { cwd: 'C:/w', freshConversation: false })
+    }
+    expect(told).toEqual([])
+  })
+
+  it('an option of another type is refused by the schema before anything is told', async () => {
+    told.length = 0
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: 'true' })).rejects.toThrow(/Invalid parameters/)
+    expect(told).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+})

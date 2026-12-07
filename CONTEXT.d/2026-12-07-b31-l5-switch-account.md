@@ -48,10 +48,49 @@ to L5.5, with the main side of open PR #651 (plan D32), then one review round.
   account removed or marked inactive since, and not, on a helper tab, to the machine's own
   sign-in. On an SSH tab "Start a new conversation" also lets go of the reconnect latch, so the
   usual SSH path starts its CLI with no `--continue` (`buildSshClaudeFlags` and the tmux line's
-  fresh pane both key on `ssh.reconnect`) and a helper tab resumes none.
+  fresh pane both key on `ssh.reconnect`) and a helper tab resumes none. Where the tab came from
+  is noted by every route that switches a Claude Code tab with its conversation, not only the
+  direct one: the not-signed-in notice's two ways on (the switch after a sign-in there, and "Use
+  this account") go through the same recorder, `switchHelperTabNoted` in `useSwitchAccount.ts`
+  (a Claude Code tab, the conversation carried, the switch under way), so Switch back is offered
+  on either route.
 - L5.5: the pending usage meter no longer says it waits for the status line; it says there is
   no reading yet. The minimal mode's pending dot (`usage-dots.tsx`) and the account pill's
   tooltip (`MultiAccountStatusline.tsx`) use the same words.
+
+### A start that asks for a new conversation and is refused
+
+The terminal view spends the one-shot mark before the launch is answered, so a start that main
+then refuses (its provider is off, another copy of its config runs, its account is not signed in
+on its machine) used the ask up without starting anything. Closed, by one rule: the user asked
+not to carry that conversation on, so nothing main or the app keeps may carry it on later. It
+can only remove a resume, never add one.
+
+- The spawn door's first step (`dropResumeAtFreshStart`, `src/main/fresh-conversation.ts`,
+  called in `pty-handlers.ts` once the options passed their schema and BEFORE the provider rule,
+  the one-at-a-time rule or any other refusal) tells each keeper of a conversation to let go of
+  the tab's. Each keeper registers its own drop (`onFreshStart`), so the registry imports none of
+  them: the terminal manager's self-captured target (`pty-manager.ts`), the target a Restart's
+  kill kept (`restart-resume-target.ts`), and the session helper's kept conversation
+  (`remote-helper/index.ts`). Only `freshConversation === true` counts.
+- A tab through the session helper also remembers that it asked (`freshAsked`) until a hook event
+  of the tab names a conversation (the new one) or the tab is closed. Its starts in between
+  begin a new conversation, as the asked one would have: otherwise a plain Restart after a
+  refused ask launches `--continue`, the newest conversation in its folder, which is the one the
+  user chose not to carry on. Only a tab on another machine keeps the mark.
+- A refused start that asked for it opens the not-signed-in notice with `carry` off and
+  `newConversation` on (`hostAccountsStore.ts`: TerminalView notes each SSH start as fresh or
+  not), where a kept tab's notice used to carry the conversation again. Its ways on (the
+  sign-in there, "Use this account") start a new conversation, with no reconnect latch
+  (`HostSignInNotice.tsx`), and note no Switch back.
+- A local Claude Code tab needed little: its next Restart's kill already drops what the last
+  one kept and the binder's bind ended with the old run, so a plain Restart after a refused ask
+  already started a new conversation (pinned in `pty-held-restart-resume.test.ts`). The door's
+  step covers a start that follows with no kill between.
+- A cancelled launch confirm cannot spend the mark: the only confirm before a spawn is the
+  launch question of a local tab on the other CLI, and a new conversation is asked for only by
+  a Claude Code tab (the Switch Account question and the account prompt's end note). Nothing was changed
+  there.
 
 ### Files outside the lane's first list
 
@@ -61,6 +100,8 @@ in its own commit, at the lines the review named: `src/renderer/components/Termi
 (in no lane's list), `src/main/remote-helper/index.ts` (L10, merged; L4, moved to beta.32),
 `src/renderer/stores/hostAccountsStore.ts` and `src/renderer/components/HostSignInNotice.tsx`
 (L4), `src/renderer/components/usage-dots.tsx` and `MultiAccountStatusline.tsx` (L14, merged).
+The recheck's two findings (Switch back on the notice's route; the refused ask) touch the same
+files, and `src/main/restart-resume-target.ts` (in no lane's list) for its one registration.
 
 ### PR #651
 
@@ -85,5 +126,9 @@ Betas skip the adversarial pass (owner rule, 2026-11-15); these are for #320's r
 PTY argv construction: `freshConversation` may only drop `--resume` (locally) or the resume of a
 helper tab's launch on its machine (`resumes`, the kept conversation), never add an argument or
 a target, and the door refuses anything but a boolean. IPC: one optional boolean on the spawn
-schema, no new channel. The prompt reader reads screen text only and never writes to the PTY;
+schema, no new channel; the door's first step (`dropResumeAtFreshStart`) runs only after the
+schema check, only for `true`, and only deletes what main keeps for that session id (the
+captured target, the Restart's kept target, the helper's kept conversation and its mark), so a
+caller can make a tab forget its own conversation and nothing else; a keeper that throws is
+swallowed and the start goes on as before. The prompt reader reads screen text only and never writes to the PTY;
 the names it shows are stripped of direction and control characters.

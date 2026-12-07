@@ -37,7 +37,7 @@ import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service
 import { getCodexLogBinder } from './logging/codex-log-binder'
 import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume, resumableTarget } from './restart-resume-target'
-import { resumeUnlessFresh } from './fresh-conversation'
+import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
 import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
 import { forgetSessionName } from './logging/session-name-sidecar'
@@ -1240,9 +1240,8 @@ function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } |
   return lastResumeTarget.get(sessionId)
 }
 
-function clearLastResumeTarget(sessionId: string): void {
-  lastResumeTarget.delete(sessionId)
-}
+function clearLastResumeTarget(sessionId: string): void { lastResumeTarget.delete(sessionId) }
+onFreshStart(clearLastResumeTarget) // planning #533: a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to

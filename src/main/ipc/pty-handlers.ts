@@ -63,6 +63,7 @@ import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
 import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
+import { dropResumeAtFreshStart } from '../fresh-conversation'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
@@ -1052,6 +1053,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     } catch (err) {
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }
+    // planning #533 (L5.2; plan D32): a start that asks for a new conversation
+    // lets go of the conversation the tab was on HERE, before the provider rule,
+    // the one-at-a-time rule or anything else can refuse it, so a refused start
+    // leaves nothing for a later plain Restart to carry on with. It only ever
+    // removes what main keeps for the tab (fresh-conversation.ts).
+    dropResumeAtFreshStart(sessionId, options)
     // P3.8 round 1 (J2): a Codex session starts on an effort its model runs.
     // A saved config launched from the list skips the dialog that drops one
     // it cannot run, so the launch drops it too: the model's own default then

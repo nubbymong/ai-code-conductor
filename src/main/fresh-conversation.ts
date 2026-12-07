@@ -23,3 +23,41 @@ export function resumeUnlessFresh<T>(options: object | null | undefined, target:
 export function startsFresh(options: object | null | undefined): boolean {
   return !!options && (options as { readonly freshConversation?: unknown }).freshConversation === true
 }
+
+/** What a place that keeps a conversation the tab's next start would resume
+ *  lets go of (`options`: the spawn that asked for a new conversation). */
+type FreshStartDrop = (sessionId: string, options: object) => void
+
+const drops = new Set<FreshStartDrop>()
+
+/**
+ * Registers what a place that keeps a conversation for a tab's next start
+ * lets go of when the tab asks for a new one (dropResumeAtFreshStart). Each
+ * keeper registers its own, so this module needs none of them (they import
+ * it): the terminal manager's self-captured target, the target a Restart's
+ * kill kept, and the session helper's kept conversation. A registration only
+ * ever removes what its keeper holds.
+ */
+export function onFreshStart(drop: FreshStartDrop): void {
+  drops.add(drop)
+}
+
+/**
+ * The spawn door's first step for a start that asks for a new conversation
+ * (pty:spawn, once the options passed their schema, BEFORE the provider rule
+ * or any other refusal): the conversation the tab was on is let go of there
+ * and then, so a start that main then refuses (its provider is off, another
+ * copy of its config runs) leaves nothing for a later plain Restart to carry
+ * on with: the user asked not to carry that conversation on. Only `true`
+ * counts (startsFresh). It can only remove a resume, never add one.
+ */
+export function dropResumeAtFreshStart(sessionId: string, options: object | null | undefined): void {
+  if (!options || !startsFresh(options)) return
+  for (const drop of drops) {
+    try {
+      drop(sessionId, options)
+    } catch {
+      // A drop that fails leaves its target where it was: the start itself still goes on, as it did.
+    }
+  }
+}

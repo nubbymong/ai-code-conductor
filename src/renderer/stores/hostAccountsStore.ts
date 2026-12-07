@@ -171,11 +171,22 @@ let pruneTimer: ReturnType<typeof setTimeout> | null = null
 /** The tabs whose last start carried their conversation (round 1, MINOR-3;
  *  TerminalView notes each SSH start), by session id. */
 const carriedStarts = new Set<string>()
+/** planning #533 (L5.2): the tabs whose last SSH start asked for a new
+ *  conversation (TerminalView notes each start), by session id: a start main
+ *  then refuses for its account is not the conversation's to carry on. */
+const freshStarts = new Set<string>()
 
 /** TerminalView, at each SSH start: whether it carried the conversation. */
-export function noteStartCarried(sessionId: string, carried: boolean): void {
+export function noteStartCarried(sessionId: string, carried: boolean, fresh = false): void {
   if (carried) carriedStarts.add(sessionId)
   else carriedStarts.delete(sessionId)
+  if (fresh) freshStarts.add(sessionId)
+  else freshStarts.delete(sessionId)
+}
+
+/** planning #533 (L5.2): the tab's last start asked for a new conversation. */
+export function startedFresh(sessionId: string): boolean {
+  return freshStarts.has(sessionId)
 }
 
 /** The tab's last start carried its conversation (a refused one's retry carries it again). */
@@ -316,6 +327,7 @@ export function resetHostAccountsStore(): void {
   loading = null
   if (pruneTimer) { clearTimeout(pruneTimer); pruneTimer = null }
   carriedStarts.clear()
+  freshStarts.clear()
   useHostAccountsStore.setState({ ...INITIAL })
 }
 
@@ -328,7 +340,7 @@ export function hostAccountsOf(s: Pick<HostAccountsStore, 'byProvider'>, provide
 /** The notice a launch refusal asks (frame 2), or null: a refusal for a
  *  machine whose accounts could not be read says so in its tab and asks
  *  nothing here (its choices would not hold: nothing is known there). */
-export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?: string, more: Pick<HostNotice, 'carry' | 'elsewhere' | 'adoptable'> = {}): HostNotice | null {
+export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?: string, more: Pick<HostNotice, 'carry' | 'newConversation' | 'elsewhere' | 'adoptable'> = {}): HostNotice | null {
   // Round 2 (R2-1): main names the folder as another install's that may be
   // this computer's own; its folder there is another's either way. Round 3
   // (R3-1): one rule with the cards: not when the machine's read says not
@@ -348,6 +360,8 @@ export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?:
     ...(r.identity ? { identity: r.identity } : {}),
     signedInThere: r.signedInThere.filter((id) => id !== r.profileId),
     ...(more.carry ? { carry: true } : {}),
+    // planning #533: a refused start that asked for a new conversation keeps that ask for the notice's ways on.
+    ...(more.newConversation ? { newConversation: true } : {}),
     ...(more.elsewhere || adoptable ? { elsewhere: true } : {}),
     ...(adoptable ? { adoptable: true } : {}),
   }
@@ -368,8 +382,12 @@ export function handleHostAccountNotice(n: HostAccountNotice): void {
     const kept = s.remoteVia === 'helper' && s.sshConfig?.detachable !== false
     // 2.1.3-beta.25 phase 4: the read of the tab's own provider's accounts there.
     const acc = hostAccountsOf(store, n.refusal?.provider, n.refusal?.did ?? '')
+    // planning #533 (L5.2): a start that asked for a new conversation and was refused
+    // carries none on the notice's ways on, a kept tab included: they start it new again.
+    const fresh = startedFresh(n.sessionId)
     const notice = noticeOfRefusal(n.sessionId, n.refusal, m ? machineLabel(m) : undefined, {
-      carry: startCarried(n.sessionId) || kept,
+      carry: !fresh && (startCarried(n.sessionId) || kept),
+      ...(fresh ? { newConversation: true } : {}),
       elsewhere: hostElsewhere(acc, n.refusal?.profileId ?? ''),
       // Round 3 (R3-1): the machine's read decides as the cards decide.
       ...(acc?.readAt != null && acc?.mayBeEarlierInstall !== true ? { adoptable: false } : {}),

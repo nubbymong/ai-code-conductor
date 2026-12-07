@@ -1386,7 +1386,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // Round 1 (MINOR-3): what this start carried is noted, so a start
             // main refuses for its account carries it again on the notice's
             // ways on (stores/hostAccountsStore).
-            if (ssh) noteStartCarried(sessionId, carry)
+            if (ssh) noteStartCarried(sessionId, carry, freshConversation)
             const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning || carry } : ssh
             // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
             // main runs the CLI's own sign-in for its account on that machine.
