@@ -137,6 +137,7 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       data-testid="config-row"
+      data-config-id={config.id}
     >
       {/* Select mode: the tick box sits FAR LEFT, ahead of every identity mark.
           A running one-at-a-time config gets a muted LOCK in its place instead

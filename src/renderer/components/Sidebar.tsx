@@ -5,7 +5,6 @@ import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
 import { commandSecretKey } from '../../shared/command-secret'
-import { reorderLoose } from '../utils/reorderLoose'
 import { reorderWithinScope, scopeIndex, dropPlaceAt, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -308,22 +307,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // the id, so it would collide with a running tile. Over ALL sessions (the Ask
   // session included): "is this id taken?" is not a per-view question.
   const liveSessionIds = useMemo(() => allSessions.map((s) => s.id), [allSessions])
-  const [dragConfigId, setDragConfigId] = useState<string | null>(null)
+  // planning #542: the config row being dragged, and the list (scope key) it
+  // was picked up from. A drop counts only inside that same list.
+  const [configDrag, setConfigDrag] = useState<{ id: string; scope: string } | null>(null)
   const [dragOverConfigId, setDragOverConfigId] = useState<string | null>(null)
-  // The LOOSE configs: in no group and no section (a stale id pointing at a
-  // group or section that no longer exists counts as loose, which is also how
-  // they render). Over ALL configs, not the search-filtered view, so a drag
-  // means the same thing whatever the search box holds. These are the only
-  // rows drag-to-reorder applies to; see reorderLoose.
-  const looseConfigIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const c of configs) {
-      const grouped = !!c.groupId && groups.some((g) => g.id === c.groupId)
-      const sectioned = !!c.sectionId && sections.some((s) => s.id === c.sectionId)
-      if (!grouped && !sectioned) ids.add(c.id)
-    }
-    return ids
-  }, [configs, groups, sections])
   // planning #542: the session card being dragged, and the list (scope key) it
   // was picked up from. A drop counts only inside that same list.
   const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
@@ -713,30 +700,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setShowNewSectionInput(false)
   }
 
-  // DnD handlers for config reordering
-  const handleConfigDragStart = (e: React.DragEvent, configId: string) => {
-    setDragConfigId(configId)
-    e.dataTransfer.effectAllowed = 'move'
-  }
-  const handleConfigDragOver = (e: React.DragEvent, configId: string) => {
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setDragOverConfigId(configId)
-  }
-  const handleConfigDrop = (e: React.DragEvent, targetConfigId: string) => {
-    e.preventDefault()
-    // Only among the loose configs — see reorderLoose for why a drag between
-    // grouped rows changed nothing visible, or the wrong thing.
-    const reordered = dragConfigId ? reorderLoose(configs, looseConfigIds, dragConfigId, targetConfigId) : null
-    if (reordered) reorderConfigs(reordered)
-    setDragConfigId(null)
-    setDragOverConfigId(null)
-  }
-  const handleConfigDragEnd = () => {
-    setDragConfigId(null)
-    setDragOverConfigId(null)
-  }
-
   // Multi-select session handlers
   const handleSessionClick = (sessionId: string, e: React.MouseEvent) => {
     if (e.ctrlKey || e.metaKey) {
@@ -812,6 +775,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // neither a rule nor the word "Ungrouped" to explain itself.
   const showUngroupedConfigsHeader =
     unsectionedUngroupedConfigs.length > 0 && (sectionData.length > 0 || unsectionedGroups.length > 0)
+
+  // planning #542: each list the Saved tab draws is one drag scope, built from
+  // the same values the list below renders: a config's scope is the list it is
+  // drawn in, so a config whose group id names a removed group moves with the
+  // loose configs, where it is drawn. While the search box filters, a scope
+  // holds the rows it shows, and a row the search hides keeps its index.
+  const configScopes = scopeIndex([
+    ...sectionData.flatMap(({ section, groups: sectionGroups, looseConfigs }) => [
+      ...sectionGroups.map(({ group, configs: groupConfigs }) => [`group:${group.id}`, groupConfigs.map((c) => c.id)] as const),
+      [`section:${section.id}`, looseConfigs.map((c) => c.id)] as const,
+    ]),
+    ...unsectionedGroups.map(({ group, configs: groupConfigs }) => [`group:${group.id}`, groupConfigs.map((c) => c.id)] as const),
+    ['loose', unsectionedUngroupedConfigs.map((c) => c.id)] as const,
+  ])
 
   // Session organization mirrors config hierarchy
   const getSessionGroup = (session: Session): string | undefined => {
@@ -906,13 +883,58 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     )
   }
 
+  // DnD handlers for config reordering (planning #542): a config row moves
+  // inside the list it is drawn in only (a group, a section's loose list, the
+  // loose list), as a session card does. The flat array is still the one
+  // source of order; only the slots the dragged row's list holds are permuted,
+  // so no other group's order can change (reorderWithinScope).
+  /** Where a drop of the dragged config on `targetId` would land, or null when
+   *  it would move nothing: another list, the row itself, or where it already
+   *  is. */
+  const configDropAt = (e: React.DragEvent, targetId: string): DropPlace | null => {
+    if (!configDrag || configScopes.keyOf.get(targetId) !== configDrag.scope) return null
+    const place = dropPlaceAt(e.clientY, e.currentTarget.getBoundingClientRect())
+    const scopeIds = configScopes.idsOf.get(configDrag.scope)
+    return reorderWithinScope(useConfigStore.getState().configs, scopeIds, configDrag.id, targetId, place) ? place : null
+  }
+  const handleConfigDragStart = (e: React.DragEvent, configId: string) => {
+    const scope = configScopes.keyOf.get(configId)
+    if (!scope) { e.preventDefault(); return }
+    setConfigDrag({ id: configId, scope })
+    e.dataTransfer.effectAllowed = 'move'
+  }
+  const handleConfigDragOver = (e: React.DragEvent, configId: string) => {
+    if (!configDropAt(e, configId)) {
+      if (dragOverConfigId === configId) setDragOverConfigId(null)
+      return
+    }
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDragOverConfigId(configId)
+  }
+  const handleConfigDrop = (e: React.DragEvent, targetConfigId: string) => {
+    e.preventDefault()
+    const place = configDropAt(e, targetConfigId)
+    // From the store's live array at the moment of the drop, never this
+    // render's copy.
+    const reordered = configDrag && place
+      ? reorderWithinScope(useConfigStore.getState().configs, configScopes.idsOf.get(configDrag.scope), configDrag.id, targetConfigId, place)
+      : null
+    if (reordered) reorderConfigs(reordered)
+    setConfigDrag(null)
+    setDragOverConfigId(null)
+  }
+  const handleConfigDragEnd = () => {
+    setConfigDrag(null)
+    setDragOverConfigId(null)
+  }
+
   // Helper to render a config row with DnD props
   const renderConfigRow = (config: TerminalConfig) => {
-    // Drag-to-reorder is for the loose list only — the one place the flat
-    // array order is the visible order. Rows inside a group or section are
-    // neither drag sources nor drop targets, so a stray drag over them shows
-    // no drop affordance and does nothing.
-    const loose = looseConfigIds.has(config.id)
+    // Every row drawn in a list is a drag source; it is a drop target only for
+    // a row of its own list (configDropAt), so a stray drag over another list
+    // shows no drop affordance and does nothing.
+    const scoped = configScopes.keyOf.has(config.id)
     const runningCount = runningCounts.get(config.id) ?? 0
     return (
       <ConfigRow
@@ -934,12 +956,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             onViewChange('sessions')
           }
         } : undefined}
-        draggable={loose}
-        onDragStart={loose ? (e) => handleConfigDragStart(e, config.id) : undefined}
-        onDragOver={loose ? (e) => handleConfigDragOver(e, config.id) : undefined}
-        onDrop={loose ? (e) => handleConfigDrop(e, config.id) : undefined}
+        draggable={scoped}
+        onDragStart={scoped ? (e) => handleConfigDragStart(e, config.id) : undefined}
+        onDragOver={scoped ? (e) => handleConfigDragOver(e, config.id) : undefined}
+        onDrop={scoped ? (e) => handleConfigDrop(e, config.id) : undefined}
         onDragEnd={handleConfigDragEnd}
-        isDragOver={loose && dragOverConfigId === config.id}
+        isDragOver={dragOverConfigId === config.id}
         selectMode={selectMode}
         selected={selectedConfigIds.has(config.id)}
         onToggleSelected={() => toggleConfigSelected(config.id)}

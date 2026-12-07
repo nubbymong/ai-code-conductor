@@ -132,6 +132,11 @@ interface ConfigState {
   moveConfigToSection: (configId: string, sectionId: string | undefined) => void
   togglePinned: (configId: string) => void
   duplicateConfig: (configId: string) => TerminalConfig | undefined
+  /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down,
+   *  planning #542). Only a reorder: `reordered` must hold exactly the configs
+   *  the store holds, each once, or nothing changes, so an order built from an
+   *  older list can neither drop nor repeat a config. Each config keeps the
+   *  store's own (newest) record; only the order is taken from `reordered`. */
   reorderConfigs: (reordered: TerminalConfig[]) => void
 }
 
@@ -275,9 +280,19 @@ export const useConfigStore = create<ConfigState>((set) => ({
     }),
 
   reorderConfigs: (reordered) =>
-    set(() => {
-      saveConfigNow('configs', reordered)
-      return { configs: reordered }
+    set((state) => {
+      if (reordered.length !== state.configs.length) return state
+      const current = new Map(state.configs.map((c) => [c.id, c]))
+      const configs: TerminalConfig[] = []
+      for (const r of reordered) {
+        const c = current.get(r.id)
+        if (!c) return state
+        current.delete(r.id)
+        configs.push(c)
+      }
+      if (configs.every((c, i) => c === state.configs[i])) return state
+      saveConfigNow('configs', configs)
+      return { configs }
     }),
 
   duplicateConfig: (configId) => {

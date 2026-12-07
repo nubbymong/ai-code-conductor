@@ -164,3 +164,100 @@ describe('Sidebar drag to reorder: the Running tab (planning #542)', () => {
     expect(dragAndDrop('t1', 'l1', TOP).defaultPrevented).toBe(false)
   })
 })
+
+describe('Sidebar drag to reorder: the Saved tab (planning #542)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    saveConfigNow.mockClear()
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
+      sections: [],
+      configs: [
+        cfg('c1', { groupId: 'home', label: 'alpha one' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home', label: 'beta' }),
+        cfg('l1'), cfg('c3', { groupId: 'home', label: 'alpha three' }), cfg('l2'),
+      ],
+    })
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+
+  const render = () => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+  }
+  const row = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-config-id="${id}"]`)!
+  const drawn = () => Array.from(container.querySelectorAll('[data-testid="saved-tab"] [data-config-id]')).map((el) => el.getAttribute('data-config-id'))
+  const stored = () => useConfigStore.getState().configs.map((c) => c.id)
+  const dragAndDrop = (from: string, to: string, y = TOP) => {
+    fire(row(from), 'dragstart')
+    const over = fire(row(to), 'dragover', y)
+    fire(row(to), 'drop', y)
+    fire(row(from), 'dragend')
+    return over
+  }
+  const savedOrders = () => saveConfigNow.mock.calls.filter((c: any[]) => c[0] === 'configs').map((c: any[]) => (c[1] as Array<{ id: string }>).map((x) => x.id))
+
+  it('every row in a group is draggable now, not only the loose ones', () => {
+    render()
+    for (const id of ['c1', 'c2', 'c3', 'cw', 'l1', 'l2']) expect(row(id).getAttribute('draggable'), id).toBe('true')
+  })
+
+  it('a drag inside a group reorders it through reorderConfigs, and saves; every other config keeps its index', () => {
+    render()
+    expect(drawn()).toEqual(['c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
+    expect(dragAndDrop('c3', 'c1', TOP).defaultPrevented).toBe(true)
+    expect(stored()).toEqual(['c3', 'cw', 'c1', 'l1', 'c2', 'l2'])
+    expect(drawn()).toEqual(['c3', 'c1', 'c2', 'cw', 'l1', 'l2'])
+    expect(savedOrders()).toEqual([['c3', 'cw', 'c1', 'l1', 'c2', 'l2']])
+  })
+
+  it('a drag across groups does nothing, saves nothing, and the drop is not offered', () => {
+    render()
+    expect(dragAndDrop('c1', 'cw', TOP).defaultPrevented).toBe(false)
+    expect(dragAndDrop('c2', 'l1', BOTTOM).defaultPrevented).toBe(false)
+    expect(dragAndDrop('l1', 'c3', TOP).defaultPrevented).toBe(false)
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'l1', 'c3', 'l2'])
+    expect(savedOrders()).toEqual([])
+  })
+
+  it('the loose list still reorders, and the grouped configs keep their indices', () => {
+    render()
+    expect(dragAndDrop('l2', 'l1', TOP).defaultPrevented).toBe(true)
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'l2', 'c3', 'l1'])
+  })
+
+  it('a section\'s loose list is a list of its own', () => {
+    useConfigStore.setState({
+      sections: [{ id: 'sec', name: 'Sec' }],
+      configs: [...useConfigStore.getState().configs, cfg('s1', { sectionId: 'sec' }), cfg('s2', { sectionId: 'sec' })],
+    })
+    render()
+    expect(drawn()).toEqual(['s1', 's2', 'c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
+    expect(dragAndDrop('s2', 's1', TOP).defaultPrevented).toBe(true)
+    expect(drawn()).toEqual(['s2', 's1', 'c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
+    expect(dragAndDrop('s1', 'l1', TOP).defaultPrevented).toBe(false)
+  })
+
+  it('a stale group id: a config whose group was removed is drawn loose and moves with the loose configs', () => {
+    useConfigStore.setState({ configs: [...useConfigStore.getState().configs, cfg('x', { groupId: 'gone' })] })
+    render()
+    expect(drawn()).toEqual(['c1', 'c2', 'c3', 'cw', 'l1', 'l2', 'x'])
+    expect(dragAndDrop('x', 'c1', TOP).defaultPrevented).toBe(false)
+    expect(dragAndDrop('x', 'l1', TOP).defaultPrevented).toBe(true)
+    expect(stored()).toEqual(['c1', 'cw', 'c2', 'x', 'c3', 'l1', 'l2'])
+  })
+
+  it('while the search box filters, the rows it hides keep their indices', () => {
+    render()
+    const input = container.querySelector('[data-testid="saved-tab"] input[placeholder="Search configs..."]') as HTMLInputElement
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'alpha')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(drawn()).toEqual(['c1', 'c3'])
+    expect(dragAndDrop('c3', 'c1', TOP).defaultPrevented).toBe(true)
+    // c2 (hidden, in the same group) stays at index 2.
+    expect(stored()).toEqual(['c3', 'cw', 'c2', 'l1', 'c1', 'l2'])
+  })
+})
