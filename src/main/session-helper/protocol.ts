@@ -328,12 +328,14 @@ export function chooseProto(app: readonly number[], helper: readonly number[]): 
  *  `screen` when it reads the screen and `title`, beside `screen` only, when
  *  its screen reads take the title, `status` when it takes the status line,
  *  `paste` when it sends the session's pictures, `sudo` when it answers the
- *  session's sudo asks (each only ever when the hello offered it). */
-export function helloAck(hooks = false, mcp = false, screen = false, title = false, status = false, paste = false, sudo = false): { t: 'hello.ack'; proto: number; caps: string[] } {
+ *  session's sudo asks, `inbox` (2.1.3-beta.31) when it keeps the session's
+ *  canvas decisions with its holder (each only ever when the hello offered
+ *  it). */
+export function helloAck(hooks = false, mcp = false, screen = false, title = false, status = false, paste = false, sudo = false, inbox = false): { t: 'hello.ack'; proto: number; caps: string[] } {
   return {
     t: 'hello.ack',
     proto: PROTO_VERSION,
-    caps: [...LOCAL_CAPS, ...(hooks ? [HOOKS_CAP] : []), ...(mcp ? [MCP_CAP] : []), ...(screen ? [SCREEN_CAP] : []), ...(screen && title ? [TITLE_CAP] : []), ...(status ? [STATUS_CAP] : []), ...(paste ? [PASTE_CAP] : []), ...(sudo ? [SUDO_CAP] : [])],
+    caps: [...LOCAL_CAPS, ...(hooks ? [HOOKS_CAP] : []), ...(mcp ? [MCP_CAP] : []), ...(screen ? [SCREEN_CAP] : []), ...(screen && title ? [TITLE_CAP] : []), ...(status ? [STATUS_CAP] : []), ...(paste ? [PASTE_CAP] : []), ...(sudo ? [SUDO_CAP] : []), ...(inbox ? [INBOX_CAP] : [])],
   }
 }
 
@@ -550,11 +552,11 @@ export interface HookEventFrame {
   /** How many events the holder dropped just before this one. */
   lost?: number
   /** 2.1.3-beta.31 (planning #536, plan step L13.4, fact F12): three numbers
-   *  a holder adds to an event only on a connection that acked INBOX_CAP. Not
-   *  read yet: readEventFrame refuses an event that carries any of them until
-   *  the app takes them (lane L6), and no connection the app makes acks
-   *  `inbox` before then. `spent`: the milliseconds its hook mode had used
-   *  when it sent the event, its tries at the holder's door included. */
+   *  a holder adds to an event only on a connection that acked INBOX_CAP.
+   *  readEventFrame takes them only for such a connection (its `counts`),
+   *  and refuses an event that carries any of them on any other. `spent`:
+   *  the milliseconds its hook mode had used when it sent the event, its
+   *  tries at the holder's door included. */
   spent?: number
   /** With `spent`: the milliseconds the event waited in the holder's queue. */
   held?: number
@@ -564,6 +566,9 @@ export interface HookEventFrame {
 }
 
 const EVENT_FIELDS = new Set(['t', 'seq', 'kind', 'payload', 'lost'])
+/** 2.1.3-beta.31: the three numbers of an event on a connection that acked
+ *  INBOX_CAP (HookEventFrame `spent`, `held`, `refused`). */
+const EVENT_COUNTS = ['spent', 'held', 'refused'] as const
 
 /**
  * An `event` message from a holder, read strictly: exactly its fields, `seq`
@@ -573,26 +578,34 @@ const EVENT_FIELDS = new Set(['t', 'seq', 'kind', 'payload', 'lost'])
  * HOOK_EVENT_JSON_MAX. Null otherwise. `kinds` (2.1.3-beta.18): the kinds the
  * session takes, the `hookKinds` its launch declared, as its holder takes
  * them; the nine (HELPER_HOOK_KINDS) for a session whose launch declared none.
+ * `counts` (2.1.3-beta.31): the connection acked INBOX_CAP, so `spent`,
+ * `held` and `refused` may ride the event, each a whole number when given; on
+ * any other connection an event that carries one of them is refused. An
+ * event with none of them (an older holder's) reads as before either way.
  */
-export function readEventFrame(m: unknown, size: number, kinds: readonly string[] = HELPER_HOOK_KINDS): HookEventFrame | null {
+export function readEventFrame(m: unknown, size: number, kinds: readonly string[] = HELPER_HOOK_KINDS, counts = false): HookEventFrame | null {
   if (!isObject(m) || m.t !== 'event' || !isWhole(size) || size > HOOK_EVENT_JSON_MAX) return null
-  for (const k of Object.keys(m)) if (!EVENT_FIELDS.has(k)) return null
+  for (const k of Object.keys(m)) if (!EVENT_FIELDS.has(k) && !(counts && (EVENT_COUNTS as readonly string[]).includes(k))) return null
   if (!isWhole(m.seq) || m.seq < 1) return null
   if (typeof m.kind !== 'string' || !kinds.includes(m.kind)) return null
   const payload = m.payload
   if (!isObject(payload) || payload.hook_event_name !== m.kind) return null
   if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > HOOK_PAYLOAD_MAX) return null
   if (m.lost !== undefined && !isWhole(m.lost)) return null
-  return { seq: m.seq, kind: m.kind, payload, ...(m.lost !== undefined ? { lost: m.lost } : {}) }
+  for (const k of EVENT_COUNTS) if (m[k] !== undefined && !isWhole(m[k])) return null
+  const read: HookEventFrame = { seq: m.seq, kind: m.kind, payload, ...(m.lost !== undefined ? { lost: m.lost } : {}) }
+  for (const k of EVENT_COUNTS) if (m[k] !== undefined) read[k] = m[k] as number
+  return read
 }
 
 // ── the session's canvas decisions (capability `inbox`, 2.1.3-beta.31) ────────
 //
 // Planning #536; plan section 3.4 (D6 one owner per decision, D15 at least
 // once, D17 the hook pump). The shapes the app (lane L6) and the helper (lane
-// L13, steps L13.2 to L13.4) build to. Types and bounds only: no holder offers
-// `inbox` yet, no connection the app makes acks it, and nothing here is read
-// or sent. docs/remote/helper-protocol.md takes the section with step L13.2.
+// L13, steps L13.2 to L13.4) build to. docs/remote/helper-protocol.md takes
+// the section with step L13.2. Lane L6 reads them (readInboxStateFrame,
+// readInboxTookFrame, below) and sends them (connection.ts inboxPut,
+// inboxTake, inboxList) on a connection that acked INBOX_CAP only.
 
 /** A holder that keeps a session's canvas decisions and hands them to the
  *  agent in its hook mode's reply to the main agent's Stop or prompt (step
@@ -704,6 +717,65 @@ export interface HookTakenFrame {
 export interface InboxPrintedFrame {
   t: 'inbox.printed'
   keys: string[]
+}
+
+/** The most an `inbox.state` or `inbox.took` from a holder may be, in bytes:
+ *  INBOX_ITEMS_MAX items of a key at its longest and a state, with room. */
+export const INBOX_FRAME_MAX = 16 * 1024
+
+const INBOX_STATE_FIELDS = new Set(['t', 're', 'items'])
+const INBOX_ITEM_FIELDS = new Set(['key', 'state', 'offers'])
+const INBOX_TOOK_FIELDS = new Set(['t', 're', 'items'])
+const INBOX_TOOK_ITEM_FIELDS = new Set(['key', 'was'])
+
+/**
+ * An `inbox.state` from a holder, read strictly: exactly its fields, `re` a
+ * whole number when given, at most INBOX_ITEMS_MAX items, each exactly a key
+ * of INBOX_KEY_RE (no key twice), one of INBOX_STATES, and an offer count
+ * from 0 to INBOX_OFFERS_MAX; the message (`size` bytes as it came) within
+ * INBOX_FRAME_MAX. Null otherwise.
+ */
+export function readInboxStateFrame(m: unknown, size: number): InboxStateFrame | null {
+  if (!isObject(m) || m.t !== 'inbox.state' || !isWhole(size) || size > INBOX_FRAME_MAX) return null
+  for (const k of Object.keys(m)) if (!INBOX_STATE_FIELDS.has(k)) return null
+  if (m.re !== undefined && !isWhole(m.re)) return null
+  if (!Array.isArray(m.items) || m.items.length > INBOX_ITEMS_MAX) return null
+  const items: InboxStateItem[] = []
+  const seen = new Set<string>()
+  for (const i of m.items) {
+    if (!isObject(i)) return null
+    for (const k of Object.keys(i)) if (!INBOX_ITEM_FIELDS.has(k)) return null
+    if (typeof i.key !== 'string' || !INBOX_KEY_RE.test(i.key) || seen.has(i.key)) return null
+    if (typeof i.state !== 'string' || !(INBOX_STATES as readonly string[]).includes(i.state)) return null
+    if (!isWhole(i.offers) || i.offers > INBOX_OFFERS_MAX) return null
+    seen.add(i.key)
+    items.push({ key: i.key, state: i.state as InboxState, offers: i.offers })
+  }
+  return { t: 'inbox.state', ...(m.re !== undefined ? { re: m.re as number } : {}), items }
+}
+
+/**
+ * An `inbox.took` from a holder, the answer to a take of `keys`, read
+ * strictly: exactly its fields, `re` a whole number, one entry for each key
+ * the take named and no other, each exactly a key and one of INBOX_TOOK; the
+ * message within INBOX_FRAME_MAX. Null otherwise.
+ */
+export function readInboxTookFrame(m: unknown, size: number, keys: readonly string[]): InboxTookFrame | null {
+  if (!isObject(m) || m.t !== 'inbox.took' || !isWhole(size) || size > INBOX_FRAME_MAX) return null
+  for (const k of Object.keys(m)) if (!INBOX_TOOK_FIELDS.has(k)) return null
+  if (!isWhole(m.re) || !Array.isArray(m.items) || m.items.length !== new Set(keys).size) return null
+  const asked = new Set(keys)
+  const seen = new Set<string>()
+  const items: Array<{ key: string; was: InboxTook }> = []
+  for (const i of m.items) {
+    if (!isObject(i)) return null
+    for (const k of Object.keys(i)) if (!INBOX_TOOK_ITEM_FIELDS.has(k)) return null
+    if (typeof i.key !== 'string' || !asked.has(i.key) || seen.has(i.key)) return null
+    if (typeof i.was !== 'string' || !(INBOX_TOOK as readonly string[]).includes(i.was)) return null
+    seen.add(i.key)
+    items.push({ key: i.key, was: i.was as InboxTook })
+  }
+  return { t: 'inbox.took', re: m.re as number, items }
 }
 
 // ── tool streams (section 15, capability `mcp`) ───────────────────────────────

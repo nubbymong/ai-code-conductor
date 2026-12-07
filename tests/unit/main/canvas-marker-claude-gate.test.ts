@@ -334,7 +334,10 @@ const READY_FOOTER_ONE_COLUMN_IN: S.Row[] = (() => {
 })()
 
 describe('a Claude Code marker that is not typed is told to its canvas as not sent', () => {
-  it('held past the bound on a screen the reader does not recognise: told once, and never typed later', async () => {
+  // 2.1.3-beta.31 (aicc_planning#536, plan D9): a marker held past the bound
+  // is never dropped. Its canvas is told once why it is still held, and it is
+  // typed, once, when the prompt reads ready and empty.
+  it('held past the bound on a screen the reader does not recognise: told once, still held, and typed once the prompt reads ready', async () => {
     screen = READY_FOOTER_ONE_COLUMN_IN
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS - 5_000)
@@ -342,23 +345,24 @@ describe('a Claude Code marker that is not typed is told to its canvas as not se
     await vi.advanceTimersByTimeAsync(10_000)
     expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER, reason: 'busy-timeout' }])
     expect(typedMarkers()).toEqual([])
-    // The prompt reads ready later: the line is not typed after the canvas
-    // was told it was not sent.
+    // The prompt reads ready later: the line is typed then, once.
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([])
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
     expect(told).toHaveLength(1)
   })
 
-  it('held past the bound behind a question: told once, never typed over it, and not typed once it is answered', async () => {
+  it('held past the bound behind a question: told once, never typed over it, and typed once it is answered', async () => {
     screen = S.TOOL_QUESTION
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
     expect(told.map((u) => [u.canvasId, u.line, u.reason])).toEqual([[CANVAS_A, MARKER, 'busy-timeout']])
     expect(typedMarkers()).toEqual([])
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(typedMarkers()).toEqual([])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(typedMarkers()).toEqual([])
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
     expect(told).toHaveLength(1)
   })
 
@@ -440,7 +444,7 @@ describe('a marker behind a line just typed waits for the turn that line started
     expect(told).toEqual([])
   })
 
-  it('no Stop ever comes: the second is told once, after the queue\'s fallback and then its own hold, and never typed', async () => {
+  it('no Stop ever comes: the second is told once, after the queue\'s fallback and then its own hold, and typed once the prompt reads ready', async () => {
     await firstTypedThenBusy()
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + typing.CLAUDE_MARKER_HOLD_MS - 5_000)
     expect(told).toEqual([])
@@ -449,7 +453,7 @@ describe('a marker behind a line just typed waits for the turn that line started
     expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER_2, reason: 'busy-timeout' }])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(typedMarkers()).toEqual([`${MARKER}\r`, `${MARKER_2}\r`])
     expect(told).toHaveLength(1)
   })
 
@@ -607,7 +611,7 @@ describe('a verdict waiting at the prompt when a turn begins waits for that turn
     expect(told).toEqual([])
   })
 
-  it('with no turn event nothing goes back: held at the prompt while the turn runs, and told once when its hold passes', async () => {
+  it('with no turn event nothing goes back: held at the prompt while the turn runs, told once when its hold passes, and typed once the prompt reads ready', async () => {
     screen = S.TYPED
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(10_000)
@@ -616,7 +620,7 @@ describe('a verdict waiting at the prompt when a turn begins waits for that turn
     expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER, reason: 'busy-timeout' }])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([])
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
     expect(told).toHaveLength(1)
   })
 })

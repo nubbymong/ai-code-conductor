@@ -16,10 +16,12 @@
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
-import { claudePromptImages } from '../../../shared/claude-screen'
-import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter } from '../../canvas/claude-marker-typing'
+import { claudePromptImages, readClaudeScreen } from '../../../shared/claude-screen'
+import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
+import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
 import { randomId } from '../../../shared/id'
+import { readsHookReplyBy } from '../../canvas/decision-inbox'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -110,6 +112,12 @@ async function sendClaudePrompt(text: string, opts: { enterDelayMs: number }, ty
  * once the Enter went, and the note is sent rather than left typed at the
  * prompt there. While such a let-go waits, the chain does not tell the
  * canvas the note was not sent (`stillGoes`): its Enter's own answer does.
+ *
+ * 2.1.3-beta.31 (aicc_planning#536, plan D14): on a tab whose holder's
+ * screen the door hands (`typing.heldScreen`), the prompt is read there, not
+ * on the renderer's view, which may be hidden behind the canvas pane: a
+ * probe reads it, and a type reads it again and types the line only while it
+ * still reads Claude Code's ready, empty prompt (holderMarkerReader).
  */
 function holdClaudeMarker(sessionId: string, line: string, canvasId: string | undefined, typing: RunScreenTyping): void {
   const owed = typing.owedWrite
@@ -126,7 +134,56 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
         typing.write(`${typing.leave}\r`)
         return true
       }
-  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter)
+  const reader = typing.heldScreen ? holderMarkerReader(line, typing, enter !== undefined) : undefined
+  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter, reader)
+}
+
+/** Why Claude Code's prompt on a holder's screen does not read ready and
+ *  empty, in one word, or null when it does (shared/claude-screen.ts, the
+ *  reading the renderer's view gets). Throws when the screen cannot be read. */
+async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<string | null> {
+  const r = readClaudeScreen((await read()).lines)
+  if (r.screen !== 'ready') return r.screen
+  return r.text === '' ? null : 'text at the prompt'
+}
+
+/**
+ * 2.1.3-beta.31 (plan D14): a marker's reading of its prompt on the tab's
+ * holder's screen (`typing.heldScreen`), answered as the renderer answers
+ * (canvas/claude-marker-typing.ts). The type reads the screen again and
+ * types the line, through the door's write port and only into the run the
+ * door was asked for, only while it still reads ready and empty; then its
+ * Enter as its own write PROMPT_ENTER_DELAY_MS after the line's last slice
+ * went, unless the chain types that Enter itself (`enterApart`, a tab whose
+ * Enter is owed to its session). A screen that cannot be read answers no
+ * answer (not ready).
+ */
+export function holderMarkerReader(line: string, typing: RunScreenTyping, enterApart: boolean): ClaudeMarkerReader {
+  const read = typing.heldScreen
+  const answer = (ok: boolean, reason?: string): ClaudeMarkerAnswer => ({ requestId: 'held-screen', ok, ...(reason !== undefined ? { reason } : {}) })
+  const notReady = async (): Promise<string | null | undefined> => {
+    if (!read || !typing.live()) return undefined
+    try { return await holderNotReady(read) } catch { return undefined }
+  }
+  return {
+    probe: async () => {
+      const why = await notReady()
+      return why === undefined ? null : answer(why === null, why ?? undefined)
+    },
+    type: async () => {
+      const why = await notReady()
+      if (why === undefined) return null
+      if (why !== null) return answer(false, why)
+      const data = `${typing.leave}${line}`
+      typing.write(data)
+      if (!enterApart) {
+        await typing.settled(data, PROMPT_ENTER_DELAY_MS)
+        if (!typing.live()) return answer(false, 'session gone')
+        typing.write(`${typing.leave}\r`)
+      }
+      return answer(true)
+    },
+  }
 }
 
 // The saved image's path as a bracketed paste (2.1.3-beta.16 X1.2), the
@@ -237,3 +294,9 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
   // link was back.
   heldEnterWaitMs: PROMPT_ENTER_DELAY_MS,
 }
+
+// 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code reads a hook's
+// reply (a Stop's `decision: block`, a prompt's added context), so its
+// sessions' canvas decisions may be kept with their holder or carried in the
+// gateway's reply (canvas/decision-inbox.ts readsHookReply).
+readsHookReplyBy(CLAUDE_RUN_SCREEN)

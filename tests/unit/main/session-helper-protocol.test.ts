@@ -12,6 +12,7 @@ import {
   HOOK_EVENT_JSON_MAX,
   HOOK_PAYLOAD_MAX,
   INBOX_CAP,
+  INBOX_FRAME_MAX,
   INBOX_ITEMS_MAX,
   INBOX_KEY_RE,
   INBOX_LINE_MAX,
@@ -40,6 +41,8 @@ import {
   parseSelfTestResult,
   parseVersionLine,
   readEventFrame,
+  readInboxStateFrame,
+  readInboxTookFrame,
   readListing,
   readMcp,
   readMcpClose,
@@ -712,5 +715,69 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
       const m = { ...ok, ...extra }
       expect(readEventFrame(m, size(m)), JSON.stringify(extra)).toBeNull()
     }
+  })
+
+  // Lane L6 (2.1.3-beta.31): the app's side of the contract above.
+  it('L6: a connection that asks for it and is offered it acks inbox, last', () => {
+    expect(helloAck(true, false, false, false, false, false, false, true).caps).toEqual(['core', 'local', 'hooks', INBOX_CAP])
+    expect(helloAck(true, true, true, true, true, true, true, true).caps.at(-1)).toBe(INBOX_CAP)
+    expect(helloAck(true, true, true, true, true, true, true, false).caps).not.toContain(INBOX_CAP)
+  })
+
+  it("L6: an event's three numbers read on a connection that acked inbox (counts); an older holder's event, with none, reads as before", () => {
+    const ok = { t: 'event', seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    expect(readEventFrame(ok, size(ok), HELPER_HOOK_KINDS, true)).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } })
+    const all = { ...ok, lost: 1, spent: 1900, held: 40, refused: 2 }
+    expect(readEventFrame(all, size(all), HELPER_HOOK_KINDS, true)).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' }, lost: 1, spent: 1900, held: 40, refused: 2 })
+    for (const extra of [{ spent: -1 }, { held: 0.5 }, { refused: '1' }, { spent: null }, { other: 1 }]) {
+      const m = { ...ok, ...extra }
+      expect(readEventFrame(m, size(m), HELPER_HOOK_KINDS, true), JSON.stringify(extra)).toBeNull()
+    }
+  })
+
+  it("L6: the holder's list (inbox.state) reads strictly", () => {
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    const item = { key: 'c0:R1', state: 'held', offers: 0 }
+    const ok = { t: 'inbox.state', re: 5, items: [item, { key: 'c0:v2:approved', state: 'handed', offers: 3 }] }
+    expect(readInboxStateFrame(ok, size(ok))).toEqual(ok)
+    const pump = { t: 'inbox.state', items: [] }
+    expect(readInboxStateFrame(pump, size(pump))).toEqual(pump)
+    const max = { t: 'inbox.state', items: Array.from({ length: INBOX_ITEMS_MAX }, (_, i) => ({ key: `c0:R${i + 1}`, state: 'offered', offers: INBOX_OFFERS_MAX })) }
+    expect(readInboxStateFrame(max, size(max))?.items).toHaveLength(INBOX_ITEMS_MAX)
+    for (const bad of [
+      { ...ok, t: 'inbox.took' },
+      { ...ok, extra: 1 },
+      { ...ok, re: -1 },
+      { ...ok, items: [{ ...item, line: 'x' }] },
+      { ...ok, items: [{ ...item, key: 'a b' }] },
+      { ...ok, items: [{ ...item, state: 'none' }] },
+      { ...ok, items: [{ ...item, offers: INBOX_OFFERS_MAX + 1 }] },
+      { ...ok, items: [item, item] },
+      { ...ok, items: [...max.items, item] },
+      { ...ok, items: {} },
+    ]) expect(readInboxStateFrame(bad, size(bad)), JSON.stringify(bad).slice(0, 80)).toBeNull()
+    expect(readInboxStateFrame(ok, INBOX_FRAME_MAX + 1)).toBeNull()
+  })
+
+  it('L6: what a take found (inbox.took) reads strictly: one entry for each key asked, and no other', () => {
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    const keys = ['c0:R1', 'c0:R2']
+    const ok = { t: 'inbox.took', re: 7, items: [{ key: 'c0:R2', was: 'none' }, { key: 'c0:R1', was: 'handed' }] }
+    expect(readInboxTookFrame(ok, size(ok), keys)).toEqual(ok)
+    for (const was of INBOX_TOOK) {
+      const m = { t: 'inbox.took', re: 7, items: [{ key: 'c0:R1', was }] }
+      expect(readInboxTookFrame(m, size(m), ['c0:R1'])?.items[0].was).toBe(was)
+    }
+    for (const bad of [
+      { ...ok, re: undefined },
+      { ...ok, extra: 1 },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }, { key: 'c0:R1', was: 'handed' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }, { key: 'c0:R3', was: 'none' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'gone' }, { key: 'c0:R2', was: 'none' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'held', line: 'x' }, { key: 'c0:R2', was: 'none' }] },
+    ]) expect(readInboxTookFrame(bad, size(bad), keys), JSON.stringify(bad).slice(0, 80)).toBeNull()
+    expect(readInboxTookFrame(ok, INBOX_FRAME_MAX + 1, keys)).toBeNull()
   })
 })

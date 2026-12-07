@@ -34,6 +34,7 @@ vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({
 
 const { killPty } = await import('../../../src/main/pty-manager')
 const marker = await import('../../../src/main/canvas/canvas-marker-delivery')
+const record = await import('../../../src/main/canvas/decision-inbox')
 
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const OTHER = 'b1b2c3d4e5f6b1b2c3d4e5f6'
@@ -46,6 +47,7 @@ let emit: (sessionId: string, event: string) => void
 beforeEach(() => {
   written = []
   marker._resetCanvasMarkerQueueForTest()
+  record._resetDecisionInboxForTest()
   marker.startCanvasMarkerQueue({
     write: (_sessionId, line) => { written.push(line) },
     subscribe: (cb) => { emit = cb },
@@ -116,5 +118,29 @@ describe('cleanupSessionResources drops the session`s queued canvas markers', ()
     emit(SID, 'SessionStart')
     expect(written).toEqual([])
     expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: APPROVAL, reason: 'session-gone' }])
+  })
+
+  // 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 2): the same
+  // invariant with the app's decision record running, as it does at boot
+  // (index.ts starts it before the queue). The record keeps the decision,
+  // ENDED, for the user's Send again; nothing hands it to the new
+  // conversation. Mutant: the builder's SessionStart hand-again of every
+  // undelivered decision in the record (canvas-marker-delivery.ts).
+  it('with the decision record running: the marker is kept, ENDED, and still NOT written into the new conversation', () => {
+    const CANVAS = 'c1c2c3c4c5c6c7c8c9c0d1d2'
+    const inbox = record.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => true })
+    emit(SID, 'UserPromptSubmit')
+    expect(marker.deliverCanvasMarker(SID, APPROVAL, CANVAS)).toBe('queued')
+    const key = `${CANVAS}:v7:approved`
+    expect(inbox.get(SID, key)).toMatchObject({ state: 'waiting' })
+
+    killPty(SID)                              // Restart / switch-account teardown
+
+    expect(inbox.get(SID, key)).toMatchObject({ state: 'waiting', ended: true, reason: 'session-gone' })
+    emit(SID, 'SessionStart')                 // the new conversation's first hook
+    emit(SID, 'UserPromptSubmit')
+    emit(SID, 'Stop')
+    expect(written).toEqual([])
+    expect(inbox.claimHere(SID, key)).toBe('wait')
   })
 })

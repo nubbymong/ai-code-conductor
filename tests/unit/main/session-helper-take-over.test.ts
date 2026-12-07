@@ -50,6 +50,7 @@ import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
 import { LOST_EXIT_CODE, setHeldTerminalLostNotice, type HelperPty } from '../../../src/main/session-helper/helper-pty'
 import { FakeHelper, type FakeHolder } from './session-helper-fake-holder'
+import type { InboxHolderPort } from '../../../src/main/canvas/decision-inbox'
 
 const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const CWD = 'C:\\Users\\someone\\project'
@@ -402,6 +403,45 @@ describe('the next start after an update: a restored tab takes its kept session 
       expect(ptySpawn).not.toHaveBeenCalled()
     } finally {
       setHeldTerminalLostNotice(undefined)
+    }
+  })
+})
+
+// 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 1): the holder
+// takes the inbox frames from the connection attached to the terminal alone
+// (helper serve.rs inbox_app; the fake holder answers any other
+// `not-connected`). Mutant: attach the take-over's port at its connection's
+// open, before its term.attach is answered: its list is refused, and the
+// app's record took that for "keeps no decision" for the rest of the run.
+describe('the canvas decisions of a take-over (2.1.3-beta.31 fix round 1)', () => {
+  it('its port is attached once its term.attach is answered, marked adopted, and its list is answered; the launch of run 1 the same, not adopted', async () => {
+    const lists: Array<Promise<string>> = []
+    const ports: InboxHolderPort[] = []
+    hooks.inbox = {
+      attach: (_id, port) => {
+        ports.push(port)
+        lists.push(port.list().then(() => 'ok', (e: unknown) => String((e as { code?: unknown }).code ?? 'error')))
+      },
+      detach: () => {},
+      state: () => {},
+      noReply: () => {},
+    }
+    try {
+      helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'inbox']
+      const { hc } = await updated()
+      expect(hc.launch?.inbox).toBe(true)
+      await expect(Promise.all(lists)).resolves.toEqual(['ok'])
+      expect(ports[0].adopted).toBe(false)
+      await startedWith(makeManager())
+      const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
+      expect(taken).not.toBeNull()
+      await until(() => ports.length === 2, 'the port of the take-over')
+      await expect(Promise.all(lists)).resolves.toEqual(['ok', 'ok'])
+      expect(ports[1].adopted).toBe(true)
+      expect(hc.attached!.ackedCaps).toContain('inbox')
+      taken!.pty.kill()
+    } finally {
+      delete hooks.inbox
     }
   })
 })
