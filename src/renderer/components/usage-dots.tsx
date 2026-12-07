@@ -49,13 +49,16 @@ export const DOT_SIZE = 9
  * Minimal mode's counterpart to RateLimitBarPending: an account whose statusline
  * has not reported yet. Neutral and hollow, in none of the three traffic-light
  * hues, because any of them would be a claim about usage nobody has measured.
+ * planning #533 (L5.5): its words are RateLimitBarPending's. They claim no
+ * wait for the status line: the session's report can be held up by other
+ * things, such as Claude Code asking which account a conversation belongs to.
  */
 export function PendingDot() {
   return (
     <span
       role="img"
-      aria-label="waiting for the status line"
-      title="Waiting for the status line"
+      aria-label="no reading yet"
+      title="No reading yet; it shows once the session reports one"
       data-testid="account-usage-dot-pending"
       className="statusline-pending-track"
       style={{

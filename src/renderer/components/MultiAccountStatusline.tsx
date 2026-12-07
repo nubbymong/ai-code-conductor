@@ -627,8 +627,9 @@ function tooltip(
       if (g.word) { lines.push(USAGE_WORD_TIP[g.word]); continue }
     }
     // Usage track MP6 (as drawn): a pill still waiting for its first reading
-    // says so, a plain one too.
-    if (g.buckets.length === 0 && opts?.showPending) { lines.push('Waiting for the status line'); continue }
+    // says so, a plain one too. planning #533 (L5.5): in the meter's own words,
+    // which claim no wait for the status line (usage-dots.tsx PendingDot).
+    if (g.buckets.length === 0 && opts?.showPending) { lines.push('No reading yet; it shows once the session reports one'); continue }
     for (const b of g.buckets) {
       if (bucketPastReset(b, now)) { lines.push(pastLine(b)); continue }
       // In minimal mode the dots carry a BAND, not a figure, so the exact number
