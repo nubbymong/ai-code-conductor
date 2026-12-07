@@ -37,6 +37,12 @@
  * note, by `oneOffBroadcastBlocker`, the rule below without its Global line.
  * The button's own option does not change.
  *
+ * aicc_planning#538 (2.1.3-beta.31): Announce sends a message written on the
+ * spot, not a saved button, by the same chooser, send path and note
+ * (`announcementText`, `ANNOUNCE_MAX_CODE_POINTS`). Its gate is "is there an
+ * open agent session" (`broadcastTargets`), not "is this tab an agent", so it
+ * works from a terminal-only tab too.
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
@@ -216,17 +222,40 @@ export interface BroadcastTally {
   /** Nothing typed because the same text had just gone to it (main drops a
    *  repeat within 300 ms). */
   repeats: number
+  /** aicc_planning#538 (plan D24): of those `sent`, the sessions whose prompt
+   *  could not take some of the text's characters (an emoji, say) and was
+   *  sent the rest without them. */
+  leftOut: number
+  /** The most characters one of those sessions left out. */
+  leftOutChars: number
 }
 
 const BUSY_OR_ENDED: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen', 'session-gone'])
 
+/**
+ * aicc_planning#538 (2.1.3-beta.31, plan D24): how many characters a session
+ * was sent the text without, because its prompt could not take them (an
+ * emoji, say), from main's answer; 0 for none. Main's prompt door counts them
+ * on a sent answer (`leftOut`) for a harness whose prompt drops them; the
+ * shared answer type names no count, so it is read here, and anything but a
+ * whole positive number is none.
+ */
+export function leftOutOf(result: PromptButtonResult): number {
+  if (!result || typeof result !== 'object' || result.outcome !== 'sent' || !('leftOut' in result)) return 0
+  const n = (result as { leftOut?: unknown }).leftOut
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0
+}
+
 /** Count each session's answer. An answer the bar cannot read counts as the
  *  session gone, as a single press reads a failed bridge. */
 export function tallyBroadcast(results: readonly PromptButtonResult[]): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0 }
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0 }
   for (const r of results) {
-    if (r && r.outcome === 'sent') t.sent += 1
-    else if (r && r.outcome === 'typed') t.typed += 1
+    if (r && r.outcome === 'sent') {
+      t.sent += 1
+      const n = leftOutOf(r)
+      if (n > 0) { t.leftOut += 1; t.leftOutChars = Math.max(t.leftOutChars, n) }
+    } else if (r && r.outcome === 'typed') t.typed += 1
     else if (r && r.outcome === 'dropped') t.repeats += 1
     else if (r && r.outcome === 'not-sent' && !BUSY_OR_ENDED.has(r.reason)) t.refused += 1
     else t.busyOrEnded += 1
@@ -235,11 +264,16 @@ export function tallyBroadcast(results: readonly PromptButtonResult[]): Broadcas
 }
 
 const sessions = (n: number) => `${n} session${n === 1 ? '' : 's'}`
+/** "1 character", "3 characters". */
+export const characters = (n: number) => `${n} character${n === 1 ? '' : 's'}`
 
 /**
  * The one note the pressed tab shows (#399 Q3), e.g. "Sent to 5 of 7
  * sessions (2 busy or ended)." Null when there is nothing to say: every
  * session dropped the press as a repeat, as a single press says nothing then.
+ * aicc_planning#538 (plan D24): a session sent the text without characters
+ * its prompt could not take is named in it too, e.g. "Sent to 2 of 2
+ * sessions (1 sent without 1 character it could not take)."
  */
 export function broadcastNote(t: BroadcastTally): string | null {
   if (t.total === 0) return 'No open agent session to send to.'
@@ -248,10 +282,60 @@ export function broadcastNote(t: BroadcastTally): string | null {
     ? `Sent to ${t.sent} and typed into ${t.typed}`
     : t.typed > 0 ? `Typed into ${t.typed}` : `Sent to ${t.sent}`
   const why: string[] = []
+  if (t.leftOut) why.push(`${t.leftOut} sent without ${characters(t.leftOutChars)} ${t.leftOut === 1 ? 'it' : 'they'} could not take`)
   if (t.busyOrEnded) why.push(`${t.busyOrEnded} busy or ended`)
   if (t.refused) why.push(`${t.refused} could not take it`)
   if (t.repeats) why.push(`${t.repeats} already sent`)
   return `${done} of ${sessions(t.total)}${why.length ? ` (${why.join(', ')})` : ''}.`
+}
+
+/**
+ * aicc_planning#538 (2.1.3-beta.31, change 4 and its open point 11): how the
+ * pressed tab draws a note. 'ok' for a clean send, every session reached
+ * ("Sent to 3 of 3 sessions.", or "Typed into 3 of 3 sessions." under "Type it
+ * only"): a neutral tone with a tick. 'warn' for anything else, a session
+ * missed or no session at all, in the warning tone every other bar note has.
+ */
+export function noteTone(note: string): 'ok' | 'warn' {
+  const m = /^(?:Sent to|Typed into) (\d+) of (\d+) sessions?\.$/.exec(note)
+  return m && m[1] === m[2] ? 'ok' : 'warn'
+}
+
+/**
+ * aicc_planning#538 (change 2): the most an announcement holds, in code
+ * points: the most main's prompt door (src/main/session-input/index.ts)
+ * takes for one press of any agent session, which a unit test keeps equal
+ * to this, so no session refuses one for its length.
+ */
+export const ANNOUNCE_MAX_CODE_POINTS = 8000
+
+/** `text` cut to ANNOUNCE_MAX_CODE_POINTS code points (a pair of UTF-16
+ *  units that makes one character is never split). */
+export function capAnnouncement(text: string): string {
+  const points = [...text]
+  return points.length <= ANNOUNCE_MAX_CODE_POINTS ? text : points.slice(0, ANNOUNCE_MAX_CODE_POINTS).join('')
+}
+
+/** Whether a UTF-16 unit is a control character an announcement never
+ *  carries: C0 but the line feed and the tab, DEL, and C1. */
+function droppedControl(c: number): boolean {
+  return (c < 0x20 && c !== 0x0a && c !== 0x09) || (c >= 0x7f && c <= 0x9f)
+}
+
+/** What an announcement sends: the draft within the cap, its line breaks as
+ *  line feeds (a CRLF or a lone CR becomes one), every other control
+ *  character dropped (plan section 7, A11: the escape character with them,
+ *  so no sequence inside a message can reach a terminal as keys, in any
+ *  harness), and its leading and trailing blank lines and its trailing spaces
+ *  dropped (a last Enter's line break is not a line of the message, nor is a
+ *  first one; the first line's own indent stays); null while there is nothing
+ *  but white space, when it cannot be sent. */
+export function announcementText(draft: string): string | null {
+  const lines = capAnnouncement(draft).replace(/\r\n?/g, '\n')
+  let clean = ''
+  for (let i = 0; i < lines.length; i++) if (!droppedControl(lines.charCodeAt(i))) clean += lines[i]
+  const text = clean.replace(/^(?:[^\S\n]*\n)+/, '').replace(/\s+$/, '')
+  return text.trim() === '' ? null : text
 }
 
 /** Main's prompt path for one session, as the preload exposes it. */

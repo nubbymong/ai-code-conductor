@@ -189,3 +189,21 @@ export const STRIP_TAIL_CLASS = 'flex items-center gap-2 min-w-0 shrink-[1000] e
  */
 export const RATE_LIMIT_RESET_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0'
 export const RATE_LIMIT_RESET_CLASS = 'min-w-0 truncate tabular-nums'
+
+/**
+ * 2.1.3-beta.31 (aicc_planning#538 change 8): the controls at the strip's
+ * right end, and the notes of the Permissions and Model pills, which moved
+ * here from the command row. Each such note sits after its pill, in a wrap
+ * whose one column is `minmax(0, max-content)` (as a meter's reset text,
+ * above), so the controls' minimum is their pills and buttons alone. The
+ * controls may shrink a thousand times as much as the telemetry
+ * (`shrink-[1000]`, as the helper tab's note may): as the strip tightens, a
+ * pill's note gives way first, cut to an ellipsis, its words kept in its own
+ * title and in its pill's; only then does the telemetry. With no such note
+ * the controls' minimum is their whole width, so they never shrink.
+ */
+export const STRIP_CONTROLS_CLASS = 'flex items-center gap-1 shrink-[1000]'
+/** A control's pill (Mode, Model, Compact, Restart; UAT R2 Task 4). */
+export const STRIP_CONTROL_PILL_CLASS = 'px-2 py-0.5 rounded-md text-xs transition-colors duration-150 focus-ring whitespace-nowrap'
+export const STRIP_PILL_NOTE_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0'
+export const STRIP_PILL_NOTE_CLASS = 'min-w-0 truncate text-[10px]'

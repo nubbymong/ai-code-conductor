@@ -14,11 +14,27 @@ import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from
 import type { PromptButtonResult, SubmitTextResult } from '../../../shared/types'
 import { codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
+import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
  *  main reads the session's screen, the submit primitive, and (ADR-032) the
- *  clipboard paste rule. */
-export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has' | 'submit'>> & Pick<SessionRunScreen, 'submitClipboard'>
+ *  clipboard paste rule. The submit primitive takes the Codex package's own
+ *  options (2.1.3-beta.31: `paste` among them, which only the prompt door
+ *  sets), a superset of the run screen's. */
+export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has'>> & Pick<SessionRunScreen, 'submitClipboard'> & {
+  submit(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult>
+}
+
+/** 2.1.3-beta.31 (aicc_planning#538, plan D24): a prompt sent without the
+ *  characters the composer dropped, and how many (`leftOut`). The shared
+ *  answer type (PromptButtonResult, src/shared/types.ts) names no count; the
+ *  answer carries it whole over IPC, and the command bar reads it
+ *  (src/renderer/lib/commandBroadcast.ts, leftOutOf). */
+export type PromptSentLeftOut = Extract<PromptButtonResult, { outcome: 'sent' }> & { leftOut: number }
+
+function sentLeftOut(leftOut: number): PromptSentLeftOut {
+  return { outcome: 'sent', leftOut }
+}
 
 /** The door members, over `base`. */
 export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard'>> {
@@ -48,21 +64,26 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  and Ask Conductor use it, waiting for the ready, empty composer; its
      *  answer is the answer. A text over the door's `maxCodePoints` is not
      *  handed to it: nothing is typed, and the answer is not sent
-     *  (`refused-text`). A text it refuses before typing (a control
-     *  character, a line break, a character Codex's composer drops) is typed
-     *  with no Enter, as a press always left it on Codex, for the user to
-     *  check and send, and the answer says so. */
-    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+     *  (`refused-text`). 2.1.3-beta.31 (aicc_planning#538 change 4): a text
+     *  with a line break, a tab or a character outside the BMP is handed with
+     *  `paste`, so the primitive writes it as one bracketed paste and sends
+     *  Enter once the composer shows it, as for any text: a written message,
+     *  an Announce above all, is sent in a Codex session as in a Claude Code
+     *  one. Where the composer drops its characters outside the BMP (an
+     *  emoji, on Windows), it is sent without them, and the answer is sent
+     *  with their count (`leftOut`, plan D24). A text it still refuses
+     *  before typing (another control character, the escape character among
+     *  them, or a lone surrogate) is not typed at all, and the answer is not
+     *  sent (`refused-text`): written raw, a paste-end sequence inside it
+     *  would reach the session as keys (plan section 7, A11). */
+    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
-      const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs })
-      if (result.delivered) return { outcome: 'sent' }
-      if (result.reason !== 'refused-text') return { outcome: 'not-sent', reason: result.reason }
-      if (!typing.live()) return { outcome: 'not-sent', reason: 'session-gone' }
-      const data = `${typing.leave}${text}`
-      typing.write(data)
-      await typing.settled(data, opts.enterDelayMs)
-      return { outcome: 'typed', reason: 'refused-text' }
+      const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, paste: true })
+      // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
+      // composer dropped, and the answer counts them, so the bar says so.
+      if (result.delivered) return 'leftOut' in result && result.leftOut > 0 ? sentLeftOut(result.leftOut) : { outcome: 'sent' }
+      return { outcome: 'not-sent', reason: result.reason }
     },
     /** An Agent Canvas marker (WP2 PR 4, P4.1): the submit primitive, which
      *  types it only at Codex's ready, empty composer, waiting within the

@@ -44,6 +44,7 @@ vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccoun
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { STRIP_CONTROLS_CLASS } = await import('../../../src/renderer/components/session-strip-layout')
 
 let container: HTMLDivElement
 let root: Root
@@ -238,8 +239,14 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     for (const c of ['min-w-[3ch]', 'truncate', 'shrink-[1000]']) expect(n.classList.contains(c), c).toBe(true)
     expect(n.classList.contains('shrink-0')).toBe(false)
     expect(n.getAttribute('title')).toMatch(/^Not available: this machine uses its own sign-in\./)
-    // Nothing else beside the row takes the space it needs: every other child of the strip's row is shrink-0.
-    for (const el of [...n.parentElement!.children]) if (el !== middle && el !== n) expect((el as HTMLElement).classList.contains('shrink-0') || el.getAttribute('aria-hidden') === 'true', (el as HTMLElement).className).toBe(true)
+    // Nothing else beside the row takes the space it needs: every other child of the strip's row is shrink-0,
+    // but the controls (2.1.3-beta.31, aicc_planning#538 change 8), whose minimum is their pills and
+    // buttons: they give way only by a Codex pill's note, which is cut to nothing first.
+    for (const el of [...n.parentElement!.children]) {
+      if (el === middle || el === n) continue
+      if (el.getAttribute('data-testid') === 'strip-controls') { expect((el as HTMLElement).className).toBe(STRIP_CONTROLS_CLASS); continue }
+      expect((el as HTMLElement).classList.contains('shrink-0') || el.getAttribute('aria-hidden') === 'true', (el as HTMLElement).className).toBe(true)
+    }
   })
 
   /**

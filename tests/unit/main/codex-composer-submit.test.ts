@@ -14,10 +14,27 @@
 // caller's readyBy and stillWanted stopping a submission before it types.
 // Each case of the last two blocks was seen red on 8bbd33ad, but the two
 // marked "green on 8bbd33ad too"; 8bbd33ad has no codexComposerDraft.
+// 2.1.3-beta.31 (aicc_planning#538 change 4), the last block: the `paste`
+// option, a text with line breaks, a tab or an emoji written as ONE
+// bracketed paste and confirmed on the composer's rows (the simulated
+// composer draws each line on a row of its own, as Codex does) or by its
+// placeholder; the escape character still refused, so no paste end rides
+// inside a text. Seen red on b522f332f (no `paste`: every such text was
+// refused untyped), the refusal cases of the block above green there too.
+// Its F6 cases (the CI run of the real CLI on three systems): Ctrl+U clears
+// the line the cursor is on, to its start (on Windows a two-line draft kept
+// its first line after one), so a take-back of several lines goes a line at
+// a time (fix round 1: a line of nothing but white space, which the
+// reading cannot see cleared, is passed after one read; red on 2da16e413,
+// which stopped there); Codex on Windows drops an emoji from a bracketed
+// paste, and (plan D24) the rest, shown whole, is sent without it and the
+// answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
+// 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
 import { describe, it, expect } from 'vitest'
 import {
-  submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY,
-  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, type ComposerSubmitDeps,
+  submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
+  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
+  type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, type ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -32,7 +49,7 @@ const WORDS = 'alpha beta gamma delta epsilon zeta theta kappa lambda canvas rev
 const ascii = (n: number): string => WORDS.repeat(Math.ceil(n / WORDS.length) + 1).slice(0, n).replace(/ $/, 'x')
 
 /** `offer`: Codex 0.157.1's offer of a newer model, as the remote paste check's CI run drew it (2.1.3-beta.25). */
-type Prompt = 'approval' | 'sandbox' | 'trust' | 'offer' | null
+type Prompt = 'approval' | 'sandbox' | 'trust' | 'trust157' | 'offer' | null
 
 interface SimOptions {
   cols?: number
@@ -56,6 +73,22 @@ interface SimOptions {
   promptOnWriteMs?: number
   /** The user types this beside the first write, as it is drawn. */
   drawnWith?: string
+  /** A bracketed paste drops every character outside the BMP (PB3, PB4 on
+   *  0.153.4 and 0.155.1). */
+  pasteDropsAstral?: boolean
+  /** A bracketed paste is not taken as one: its marks arrive as keys, and
+   *  Codex types the printable part of them ("[200~" and "[201~"). */
+  pasteNotTaken?: boolean
+  /** Ctrl+U at the start of a line also takes the line break before it (as
+   *  an Emacs-style kill may); by default it does nothing there. */
+  ctrlUJoins?: boolean
+  /** A turn shows from the first text written on: the text is drawn, but
+   *  never confirmed while it runs (fix round 1, a take-back of a drawn
+   *  text). */
+  busyFromWrite?: boolean
+  /** With busyFromWrite: the turn ends as the first take-back key arrives, so
+   *  the composer reads ready once it is empty (fix round 2). */
+  busyEndsAtCtrlU?: boolean
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -79,16 +112,23 @@ function sim(opts: SimOptions = {}) {
     }
   }
   const promptNow = (): Prompt => (opts.prompt && t >= opts.prompt.from && t < opts.prompt.to ? opts.prompt.kind : null)
-  const busy = (): boolean => (opts.busyUntil ?? 0) > t
+  let firstWriteAt: number | null = null
+  let ctrlUSeen = false
+  const busy = (): boolean => (opts.busyUntil ?? 0) > t || (!!opts.busyFromWrite && firstWriteAt !== null && t >= firstWriteAt && !(opts.busyEndsAtCtrlU && ctrlUSeen))
 
   const composerRows = (): ScreenLine[] => {
     const n = [...composer].length
     if (composer === '') return [{ text: `${P} Ask Codex to do anything`, typed: P }]
     if (n > 1000) return [plain(`${P} [Pasted Content ${n - (opts.foldShortBy ?? 0)} chars]`)]
     const width = Math.max(4, (opts.wrapCols ?? cols) - 2)
+    // Each line of the text starts a row of its own (#538); a long one wraps.
     const chunks: string[] = []
-    for (let i = 0; i < composer.length; i += width) chunks.push(composer.slice(i, i + width))
-    const lines = chunks.map((c, i) => plain(i === 0 ? `${P} ${c}` : `  ${c.replace(/^ +/, '')}`))
+    for (const line of composer.split('\n')) {
+      if (line === '') { chunks.push(''); continue }
+      for (let i = 0; i < line.length; i += width) chunks.push(line.slice(i, i + width))
+    }
+    // A tab reads as spaces on a terminal's screen.
+    const lines = chunks.map((c, i) => plain(i === 0 ? `${P} ${c}` : `  ${c.replace(/\t/g, '    ').replace(/^ +/, '')}`))
     const max = rows - 4
     if (lines.length <= max) return lines
     const shown = lines.slice(lines.length - max)
@@ -105,6 +145,8 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'approval') return [...head, plain('  Allow the conductor MCP server to run tool "canvas_render"?'), plain(`  ${P} 1. Allow`), plain('  enter to submit | esc to cancel')]
     if (kind === 'sandbox') return [...head, plain('  Set up the Codex agent sandbox to protect your files and control network access.'), plain(`${P} 1. Set up default sandbox (requires Administrator permissions)`), plain('  Press enter to confirm or esc to go back')]
     if (kind === 'trust') return [...head, plain('  Do you trust the contents of this directory?'), plain(`${P} 1. Yes, continue`), plain('  Press enter to continue')]
+    // As the F6 check's CI run on macOS drew 0.157.1's (2.1.3-beta.31).
+    if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...composerRows(), footer]
   }
@@ -121,9 +163,28 @@ function sim(opts: SimOptions = {}) {
         composer = ''
         return
       }
-      if (data === TAKE_BACK_KEY) { pending = null; composer = ''; return }
+      if (data === TAKE_BACK_KEY) {
+        // F6: the line the cursor (at the end) is on, to its start; a folded
+        // paste is one placeholder, cleared whole.
+        ctrlUSeen = true
+        pending = null
+        if ([...composer].length > 1000) { composer = ''; return }
+        const bol = composer.lastIndexOf('\n') + 1
+        if (bol < composer.length) composer = composer.slice(0, bol)
+        else if (bol > 0 && opts.ctrlUJoins) composer = composer.slice(0, bol - 1)
+        return
+      }
+      if (data === TAKE_BACK_JOIN_KEY) { composer = [...composer].slice(0, -1).join(''); return }
       if (data === CTRL_C) { if (composer === '') quit = true; return }
-      pending = { text: data, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...data].length) }
+      let text = data
+      if (firstWriteAt === null) firstWriteAt = t
+      if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END)) {
+        text = opts.pasteNotTaken
+          ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
+          : data.slice(PASTE_START.length, -PASTE_END.length)
+        if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
+      }
+      pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
       if (opts.promptOnWrite) opts.prompt = { kind: opts.promptOnWrite, from: t, to: t + (opts.promptOnWriteMs ?? Number.POSITIVE_INFINITY) }
     },
     live: () => alive && !quit,
@@ -605,5 +666,268 @@ describe('a caller\'s bound from its call, and its say before typing (PR #746 re
     expect(r).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
     expect(s.submitted).toEqual([MARKER])
+  })
+})
+
+describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an emoji, as one bracketed paste', () => {
+  const LF = String.fromCharCode(10)
+  const CRLF = String.fromCharCode(13, 10)
+  const TAB = String.fromCharCode(9)
+  const ESC = String.fromCharCode(27)
+  const PARTY = String.fromCodePoint(0x1f389)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+  const TWO_SHORT = `Stand-up in five minutes.${LF}Bring the release notes.`
+
+  it('a two-line announcement under 64 characters: one bracketed paste, then Enter as its own write once the composer shows both lines', async () => {
+    expect(TWO_SHORT.length).toBeLessThan(64)
+    const s = sim()
+    const r = await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), ENTER])
+    expect(s.submitted).toEqual([TWO_SHORT])
+    noCtrlC(s.writes)
+  })
+
+  it('a two-line announcement over 256 characters: the same, its lines wrapped over several rows', async () => {
+    const text = `${ascii(180)}${LF}${ascii(140)}`
+    expect(text.length).toBeGreaterThan(256)
+    const s = sim()
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('line breaks go as LF: a CRLF and a lone CR are written as LF, so no CR can act as Enter', async () => {
+    const s = sim()
+    const r = await submitToCodexComposer(`one${CRLF}two${String.fromCharCode(13)}three`, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes[0].data).toBe(paste(`one${LF}two${LF}three`))
+    expect(s.writes[0].data.includes(String.fromCharCode(13))).toBe(false)
+    expect(pasteBody(`a${CRLF}b`)).toBe(`a${LF}b`)
+  })
+
+  it('an empty line and a tab are kept, and confirmed on the composer rows', async () => {
+    const text = `Agenda:${LF}${LF}${TAB}one${LF}${TAB}two`
+    const s = sim()
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('an emoji the composer keeps is sent (F6: Linux and macOS)', async () => {
+    const text = `Ship it ${PARTY}${LF}Thanks all`
+    const kept = sim()
+    expect(await submitToCodexComposer(text, kept.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(kept.submitted).toEqual([text])
+  })
+
+  it.each([
+    ['a two-line text', `Ship it ${PARTY}${LF}Thanks all`, 1],
+    ['a one-line text', `Ship it ${PARTY} now ${PARTY}`, 2],
+    ['a folded text', `${ascii(600)} ${PARTY}${LF}${ascii(600)}`, 1],
+  ])('plan D24: %s whose emoji the composer drops (F6: Windows) is sent without it once the rest is shown whole, and the answer counts what was left out', async (_name, text, count) => {
+    const dropped = sim({ pasteDropsAstral: true, drawMs: () => 2_000 })
+    expect(await submitToCodexComposer(text, dropped.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true, leftOut: count })
+    expect(dropped.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(dropped.submitted).toEqual([text.split(PARTY).join('')])
+    noCtrlC(dropped.writes)
+  })
+
+  it('plan D24: a composer that keeps the emoji is answered sent with no count, even while it draws slowly', async () => {
+    const s = sim({ drawMs: () => 2_000 })
+    const text = `Ship it ${PARTY}${LF}Thanks all`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('plan D24: a text holding nothing but emoji, all dropped, is never sent empty: not delivered, no Enter', async () => {
+    const s = sim({ pasteDropsAstral: true })
+    expect(await submitToCodexComposer(`${PARTY}${PARTY}`, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data).includes(ENTER)).toBe(false)
+    expect(s.submitted).toEqual([])
+  })
+
+  it('a dropped emoji with the user\'s typing beside the rest is neither left as the app\'s nor taken back', async () => {
+    const text = `Ship it ${PARTY}${LF}Thanks all`
+    const s = sim({ pasteDropsAstral: true, drawnWith: ' mine' })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text)])
+    expect(s.composer).toBe(`Ship it ${LF}Thanks all mine`)
+  })
+
+  it.each([
+    ['Ctrl+U does nothing at the start of a line', false],
+    ['Ctrl+U at the start of a line takes the line break too', true],
+  ])('a paste of several lines not confirmed is taken back a line at a time (F6: one Ctrl+U left the first line), %s', async (_name, ctrlUJoins) => {
+    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+    const text = `one${LF}two${LF}three`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+  })
+
+  it.each([
+    ['Ctrl+U does nothing at the start of a line', false],
+    ['Ctrl+U at the start of a line takes the line break too', true],
+  ])('fix round 1: a paste with an empty line between two, not confirmed, is taken back whole (clearing the empty line shows no change), %s', async (_name, ctrlUJoins) => {
+    const s = sim({ pasteNotTaken: true, ctrlUJoins })
+    const text = `one${LF}${LF}three`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+    noCtrlC(s.writes)
+  })
+
+  it.each([
+    ['Ctrl+U does nothing at the start of a line', false],
+    ['Ctrl+U at the start of a line takes the line break too', true],
+  ])('fix round 1: a paste that ends in a line break, drawn but never confirmed (a turn shows), is taken back whole, %s', async (_name, ctrlUJoins) => {
+    const s = sim({ busyFromWrite: true, ctrlUJoins })
+    const text = `one${LF}two${LF}`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(3)
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+  })
+
+  describe('fix round 2 (the recheck): the take-back leaves no line break and no line behind', () => {
+    const EMPTY_LINES = `${LF}${LF}Hello`
+    const SPACE_LINES = `  ${LF}${TAB}${LF}Hello`
+    const sequence = (text: string, keys: string[]): string[] => [paste(text), ...keys]
+
+    it.each([
+      ['a turn on screen the whole time (the composer reads empty, never ready)', { busyFromWrite: true }],
+      ['a turn that ends as the take-back starts (the composer reads ready once it is empty)', { busyFromWrite: true, busyEndsAtCtrlU: true }],
+      ['the paste not taken (its marks typed first)', { pasteNotTaken: true }],
+    ])('a paste that begins with blank lines, not confirmed, is taken back whole, the blank lines too: %s', async (_name, opts) => {
+      for (const ctrlUJoins of [false, true]) {
+        for (const text of [EMPTY_LINES, SPACE_LINES]) {
+          const s = sim({ ...opts, ctrlUJoins })
+          expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+          expect(s.writes.map((w) => w.data), JSON.stringify({ text, ctrlUJoins })).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
+          expect(s.composer, JSON.stringify({ text, ctrlUJoins })).toBe('')
+          expect(s.submitted).toEqual([])
+          noCtrlC(s.writes)
+        }
+      }
+    })
+
+    it('a composer read empty while a line above still shows something is not keyed past: nothing more is sent', async () => {
+      // From the first Ctrl+U on, the screen shows the composer empty, as a
+      // composer that had hidden the first line would.
+      const s = sim({ busyFromWrite: true })
+      const empty = [plain('  Tip: New Build faster with Codex.'), { text: `${P} Ask Codex to do anything`, typed: P }, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
+      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.some((w) => w.data === TAKE_BACK_KEY) ? empty : s.deps.readScreen()) }
+      const text = `one${LF}two`
+      await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY]))
+    })
+
+    it.each([
+      ['its last line', `Hi${LF}${PARTY}`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
+      ['a line between two', `Hi${LF}${PARTY}${LF}there`, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]],
+    ])('a line of nothing but emoji, dropped by the composer (Windows), is passed after one read: %s', async (_name, text, keys) => {
+      const s = sim({ pasteDropsAstral: true, busyFromWrite: true })
+      expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, keys))
+      expect(s.composer).toBe('')
+      expect(s.submitted).toEqual([])
+    })
+
+    it('the same text on a composer that keeps its emoji (Linux, macOS) is taken back whole too: keys are taken in order, so passing the emoji line after one read is safe either way', async () => {
+      const text = `Hi${LF}${PARTY}`
+      const s = sim({ busyFromWrite: true })
+      expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+      expect(s.writes.map((w) => w.data)).toEqual(sequence(text, [TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]))
+      expect(s.composer).toBe('')
+    })
+  })
+
+  it('a paste the session does not take as one (its marks typed) is never confirmed, never sent, and taken back whole', async () => {
+    const s = sim({ pasteNotTaken: true })
+    expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(TWO_SHORT), TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.submitted).toEqual([])
+  })
+
+  it('a take-back stops at a line the user typed into meanwhile: no further key, their text kept', async () => {
+    const s = sim({ pasteNotTaken: true })
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => {
+        s.deps.write(data)
+        // The user types on the first line once the app's first Ctrl+U is in.
+        if (data === TAKE_BACK_KEY && !typedBeside) {
+          typedBeside = true
+          s.deps.write(TAKE_BACK_JOIN_KEY)
+          s.deps.write(' mine')
+          s.advanceTo(s.now + 1_000)
+        }
+      },
+    }
+    let typedBeside = false
+    await submitToCodexComposer(TWO_SHORT, deps, { readyWaitMs: 10_000, paste: true })
+    expect(s.writes.map((w) => w.data).filter((d) => d === TAKE_BACK_KEY)).toHaveLength(1)
+    expect(s.composer).toBe('[200~Stand-up in five minutes. mine')
+  })
+
+  it('a folded paste not confirmed is one placeholder, cleared by one Ctrl+U', async () => {
+    const text = `${ascii(600)}${LF}${ascii(600)}`
+    const s = sim({ foldShortBy: 1 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+  })
+
+  it('0.157.1\'s trust prompt ("Trust this folder?") is a prompt on screen: nothing is typed', async () => {
+    const s = sim({ prompt: { kind: 'trust157', from: 0, to: Number.POSITIVE_INFINITY } })
+    expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 2_000, paste: true })).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('an announcement of 8,000 code points with line breaks: folded into the placeholder, confirmed by its count, then sent', async () => {
+    const text = Array.from({ length: 80 }, () => ascii(99)).join(LF)
+    expect([...text].length).toBe(8_000 - 1)
+    const s = sim({ drawMs: () => 2_850 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('a multi-line text taller than the composer is refused untyped (too-tall), each line counted as a row', async () => {
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i}`).join(LF)
+    expect(estimateComposerRows(text, 80)).toBe(31)
+    expect(estimateComposerRows(`a${LF}b${LF}c`, 80)).toBe(4)
+    const s = sim({ cols: 80, rows: 24 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'too-tall' })
+    expect(s.writes).toEqual([])
+  })
+
+  it.each([
+    ['the paste end sequence', `Review${ESC}[201~${LF}rm -rf .`],
+    ['an escape', `Review${ESC}[2J${LF}more`],
+    ['a DEL', `Review${String.fromCharCode(127)}${LF}more`],
+    ['a C1 control', `Review${String.fromCharCode(0x9b)}${LF}more`],
+    ['a lone surrogate', `Review ${String.fromCharCode(0xd83d)}${LF}more`],
+    ['a backspace', `Review${String.fromCharCode(8)}${LF}more`],
+  ])('with paste, still refuses a text holding %s, typing nothing', async (_name, text) => {
+    expect(submitTextRefusal(text, { paste: true })).toBe('refused-text')
+    const s = sim()
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 1_000, paste: true })).toEqual({ delivered: false, reason: 'refused-text' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('without paste nothing changes: a line break is still refused untyped, and a plain text still goes as one plain write', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(TWO_SHORT, s.deps, { readyWaitMs: 1_000 })).toEqual({ delivered: false, reason: 'refused-text' })
+    expect(s.writes).toEqual([])
+    const p = sim()
+    expect(await submitToCodexComposer(MARKER, p.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(p.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(needsBracketedPaste(MARKER)).toBe(false)
+    expect(needsBracketedPaste(TWO_SHORT)).toBe(true)
+    expect(needsBracketedPaste(`a ${PARTY}`)).toBe(true)
   })
 })

@@ -430,9 +430,10 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  *   package's submit primitive, as canvas
  *   notes and Ask Conductor use it, with PROMPT_CODEX_READY_WAIT_MS to wait
  *   for the ready, empty composer; its answer is the answer. A text it refuses
- *   before typing is typed with no Enter, and the answer says so. A text over
- *   PROMPT_CODEX_MAX_CODE_POINTS is not handed to it: nothing is typed, and
- *   the answer is not sent (`refused-text`).
+ *   before typing (since 2.1.3-beta.31, a control character other than a line
+ *   break or a tab) is not typed at all, and the answer is not sent
+ *   (`refused-text`). A text over PROMPT_CODEX_MAX_CODE_POINTS is not handed
+ *   to it: nothing is typed, and the answer is not sent (`refused-text`).
  * - A session whose provider has no prompt member (or no provider): nothing
  *   is typed, in either mode, and the answer is not sent (`session-gone`).
  *

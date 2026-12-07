@@ -12,12 +12,17 @@
  * two panes are on the same machine and the "this PC" badge would be a lie
  * there: no cluster carries a machine badge on any session type. The cluster
  * tooltip names the host.
+ *
+ * 2.1.3-beta.31 (aicc_planning#538 change 5): the agent cluster has no mark
+ * at all; its buttons' own titles name the host ("sent to the agent on
+ * <host>"). Red on b522f332f, which drew an agent mark.
  */
 import React from 'react'
 import { describe, it, expect, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { TargetMark } from '../../../src/renderer/components/command-bar/chips'
+import { chipTitle } from '../../../src/renderer/components/command-bar/layout'
 import { sessionCapabilities } from '../../../src/renderer/lib/session-capabilities'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -48,13 +53,13 @@ afterEach(() => {
 })
 
 describe('TargetMark machine badge (harmonise-remote Phase 3)', () => {
-  it('shows NO badge on the agent cluster on SSH (the "remote" side label is dropped)', () => {
+  it('draws no mark and no badge for the agent cluster on SSH; a prompt button\'s own title names the host (#538 change 5)', () => {
     const caps = sessionCapabilities(ssh())
     render(<TargetMark kind="agent" caps={caps} />)
     expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
-    // The host stays reachable: the cluster tooltip still names it.
-    const mark = host!.querySelector('[data-testid="command-cluster-agent"]')
-    expect(mark!.getAttribute('title')).toContain('192.0.2.201')
+    expect(host!.querySelector('[data-testid="command-cluster-agent"]')).toBeNull()
+    expect(host!.innerHTML).toBe('')
+    expect(chipTitle({ id: 'p', label: 'Review', prompt: 'x', scope: 'global' }, caps)).toContain('sent to the agent on 192.0.2.201')
   })
 
   it('shows NO badge on the main-shell cluster, nor (#86) "this PC" on the partner cluster on SSH: its tooltip names the host', () => {

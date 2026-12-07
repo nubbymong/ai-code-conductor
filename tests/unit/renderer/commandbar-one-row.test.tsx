@@ -182,7 +182,7 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(order).toEqual(['command-add', 'command-band-core', 'command-band-global', 'command-band-config'])
   })
 
-  it('each band is a toolbar named for its scope with ONE tab stop: the first chip is tabbable, the rest are not', async () => {
+  it('each band is a toolbar named for its scope with ONE tab stop: Announce in the Global band, the first chip in the Session band', async () => {
     await render()
     const global = byTestId('command-band-global')!
     const session = byTestId('command-band-config')!
@@ -192,7 +192,10 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(session.getAttribute('aria-label')).toBe('Session commands')
     const globalChips = allByTestId('command-chip', global)
     expect(globalChips.length).toBe(3)
-    expect(globalChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])
+    // aicc_planning#538 (fix round 1): Announce, the Global band's first
+    // child, is its one stop; the band's arrow keys reach the chips.
+    expect(byTestId('command-announce', global)!.tabIndex).toBe(0)
+    expect(globalChips.map((c) => c.tabIndex)).toEqual([-1, -1, -1])
     const sessionChips = allByTestId('command-chip', session)
     expect(sessionChips.length).toBe(3)
     expect(sessionChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])
@@ -388,22 +391,18 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
 })
 
 describe('the words come from the session, not from a hard-coded "Claude" (D2, D4)', () => {
-  it('a Codex session keeps its two pills, says Codex on the agent mark and the chip, and has Logs live, as a Claude session does', async () => {
+  // 2.1.3-beta.31 (aicc_planning#538 changes 5, 7 and 8): a Codex session's
+  // row is a Claude Code session's: its pills are on the status strip, the
+  // agent cluster has no mark, and a prompt's title names no harness.
+  it('a Codex session draws no pills on the row and no agent mark, its chip names no harness, and Logs is live, as a Claude session\'s', async () => {
     SESSIONS = [{ ...BASE_SESSION, provider: 'codex', codexOptions: { permissionsPreset: 'standard', model: 'gpt-5.5' } }]
     await render()
     const row = byTestId('command-row')!
-    // P3.8 round 1 (row 41): on a live session the model pill opens Codex's
-    // own picker (a button); the permissions pill stays a select.
-    expect(row.querySelectorAll('select')).toHaveLength(1)
-    expect(byTestId('codex-model-pill', row)).not.toBeNull()
-    const agentMarks = allByTestId('command-cluster-agent')
-    expect(agentMarks.length).toBeGreaterThan(0)
-    for (const m of agentMarks) {
-      expect(m.getAttribute('title')).toBe('These run in Codex')
-      expect(m.getAttribute('title')).not.toContain('Claude')
-    }
-    expect(chipById('g1')?.title).toContain('runs in the Codex terminal')
-    expect(chipById('g1')?.title).not.toContain('Claude')
+    expect(row.querySelectorAll('select')).toHaveLength(0)
+    expect(byTestId('codex-model-pill', row)).toBeNull()
+    expect(allByTestId('command-cluster-agent')).toHaveLength(0)
+    expect(chipById('g1')?.title).toContain('sent to the agent')
+    expect(chipById('g1')?.title).not.toMatch(/claude|codex/i)
     // P3.12 (d86fd80f, row 31): a local Codex session's conversation is
     // indexed as a Claude session's is, so Logs is live on a Codex tab: not
     // dimmed, no reason in its tooltip (it used to be dimmed as not indexed).
@@ -423,7 +422,7 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
     expect(partnerMark).not.toBeNull()
     expect(byTestId('command-machine-badge', partnerMark!)).toBeNull()
     expect(partnerMark!.getAttribute('title')).toBe('These run in the partner shell on box')
-    expect(byTestId('command-cluster-agent', session)?.getAttribute('title')).toBe('These run in Claude on box')
+    expect(byTestId('command-cluster-agent', session)).toBeNull()
     const partner = byTestId('partner-toggle')!
     expect(byTestId('command-machine-badge', partner)).toBeNull()
     expect(partner.getAttribute('title')).not.toContain('this PC')
