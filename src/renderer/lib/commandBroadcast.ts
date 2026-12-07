@@ -316,12 +316,24 @@ export function capAnnouncement(text: string): string {
   return points.length <= ANNOUNCE_MAX_CODE_POINTS ? text : points.slice(0, ANNOUNCE_MAX_CODE_POINTS).join('')
 }
 
-/** What an announcement sends: the draft with its trailing blank lines and
- *  spaces dropped (a last Enter's line break is not a line of the message),
- *  within the cap; null while there is nothing but white space, when it
- *  cannot be sent. */
+/** Whether a UTF-16 unit is a control character an announcement never
+ *  carries: C0 but the line feed and the tab, DEL, and C1. */
+function droppedControl(c: number): boolean {
+  return (c < 0x20 && c !== 0x0a && c !== 0x09) || (c >= 0x7f && c <= 0x9f)
+}
+
+/** What an announcement sends: the draft within the cap, its line breaks as
+ *  line feeds (a CRLF or a lone CR becomes one), every other control
+ *  character dropped (plan section 7, A11: the escape character with them,
+ *  so no sequence inside a message can reach a terminal as keys, in any
+ *  harness), and its trailing blank lines and spaces dropped (a last Enter's
+ *  line break is not a line of the message); null while there is nothing
+ *  but white space, when it cannot be sent. */
 export function announcementText(draft: string): string | null {
-  const text = capAnnouncement(draft).replace(/\s+$/, '')
+  const lines = capAnnouncement(draft).replace(/\r\n?/g, '\n')
+  let clean = ''
+  for (let i = 0; i < lines.length; i++) if (!droppedControl(lines.charCodeAt(i))) clean += lines[i]
+  const text = clean.replace(/\s+$/, '')
   return text.trim() === '' ? null : text
 }
 

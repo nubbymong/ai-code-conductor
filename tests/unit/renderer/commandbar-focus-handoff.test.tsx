@@ -171,7 +171,7 @@ describe('a prompt button is typed by main (#333)', () => {
     ['busy-timeout', 'The prompt was not sent: Codex was still working, and its prompt did not come free in time.'],
     ['prompt-on-screen', 'The prompt was not sent: Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.'],
     ['session-gone', 'The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.'],
-    ['refused-text', 'The prompt was not sent: it is empty, or too long for the app to type in one press.'],
+    ['refused-text', 'The prompt was not sent: it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.'],
   ])('not sent (%s): the bar\'s note says why', async (reason, words) => {
     SUBMIT_ANSWER = { outcome: 'not-sent', reason }
     COMMANDS = [PROMPT]
@@ -190,11 +190,11 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).not.toMatch(/claude|codex/i)
   })
 
-  it('typed but not sent on Codex: the note says it was left in the prompt', async () => {
+  it('typed but not sent: the note says it was left in the prompt, naming no harness', async () => {
     SUBMIT_ANSWER = { outcome: 'typed', reason: 'refused-text' }
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was typed but not sent: it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.')
+    expect(note()).toBe('The prompt was typed but not sent: it was left in the prompt. Check it, then press Enter.')
   })
 
   it('a bridge that fails: the note says not sent, and nothing is written raw', async () => {

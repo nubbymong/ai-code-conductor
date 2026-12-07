@@ -14,12 +14,14 @@
  * aicc_planning#538 (2.1.3-beta.31, plan D24, fix round 1): a session sent
  * the text without characters its prompt could not take (main's `leftOut`
  * on a sent answer) is counted, and the note names it; red on 2da16e413,
- * whose tally had no such count.
+ * whose tally had no such count. Plan section 7, A11: an announcement's
+ * text carries no control character but the line feed and the tab (a CRLF
+ * or a lone CR becomes a line feed); red on 2da16e413, which sent them.
  */
 import { describe, it, expect, vi } from 'vitest'
 import {
   broadcastTargets, isBroadcastTarget, broadcastBlocker, isBroadcastButton,
-  tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf,
+  tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
   type BroadcastSession, type BroadcastChoiceSession,
 } from '../../../src/renderer/lib/commandBroadcast'
 import type { PromptButtonResult } from '../../../src/shared/types'
@@ -162,6 +164,22 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
 
   it('a press every session dropped as a repeat says nothing, as a single press does', () => {
     expect(broadcastNote({ total: 2, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 2 })).toBeNull()
+  })
+})
+
+describe('aicc_planning#538, plan section 7 A11: what an announcement sends', () => {
+  const ESC = String.fromCharCode(27)
+  it('line breaks as line feeds; every other control character dropped, the escape character with them; the tab kept', () => {
+    const draft = `one\r\ntwo\rthree ${ESC}[201~${String.fromCharCode(7)} four${String.fromCharCode(127)}${String.fromCharCode(0x9b)}\tfive${String.fromCharCode(0)}`
+    expect(announcementText(draft)).toBe('one\ntwo\nthree [201~ four\tfive')
+  })
+  it('trailing blank lines and spaces are not sent; nothing but white space and controls is nothing to send', () => {
+    expect(announcementText('Stand-up at ten.\n\n  ')).toBe('Stand-up at ten.')
+    expect(announcementText(`${ESC}\r\n \t`)).toBeNull()
+  })
+  it('an emoji is kept whole', () => {
+    const party = String.fromCodePoint(0x1f389)
+    expect(announcementText(`Ship it ${party}`)).toBe(`Ship it ${party}`)
   })
 })
 

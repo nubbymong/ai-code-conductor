@@ -22,14 +22,16 @@
 //  - A press types only into the terminal process the session had when it was
 //    pressed: one replaced before the Enter gets no Enter, and neither does the
 //    new one; a press that waited behind another while the session restarted
-//    types nothing (Codex's refused-text fallback included). A session with no
+//    types nothing. A session with no
 //    terminal process takes nothing.
 //  - A press while a local launch line is pending (writePty holds the writes
 //    and replays them on a 300 ms timer set at the start, as pty-manager's
 //    releaseLaunchHold does): the Enter comes after the held text's last slice.
 //  - Send, a Codex session: the Codex run screen's submit with a 5 s ready
 //    wait, its answer back, and no raw write; a text the primitive refuses
-//    before typing is typed with no Enter and answered as typed, not sent; a
+//    before typing is not typed at all and is answered not sent (since
+//    2.1.3-beta.31, plan section 7 A11: written raw, a paste end inside it
+//    would reach the session as keys; red on 2da16e413, which typed it); a
 //    text over 8,000 code points never reaches it, nothing is typed, and it is
 //    answered not sent (refused-text). The count is code points, not units.
 //  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
@@ -486,16 +488,18 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       expect(portWrites.filter((w) => w.sessionId === id)).toEqual([])
     })
 
-    it('a text the primitive refuses before typing: typed with no Enter, and answered as typed, not sent', async () => {
+    it('plan section 7, A11: a text the primitive refuses before typing (a paste end inside it) is not typed at all, and is answered not sent', async () => {
       const id = fresh('cxr')
       const run = startRun(id)
       codex.add(id)
       h.submitAnswer = { delivered: false, reason: 'refused-text' }
-      const answer = input.submitPrompt(id, 'line one\nline two', 'send')
+      const text = `Review${String.fromCharCode(27)}[201~\nsecond line as keys`
+      const answer = input.submitPrompt(id, text, 'send')
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(datas(run)).toEqual(['line one\nline two'])
-      expect(datas(run).join('')).not.toContain('\r')
-      expect(await answer).toEqual({ outcome: 'typed', reason: 'refused-text' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'refused-text' })
+      expect(h.submits.map((s) => s.text)).toEqual([text])
+      expect(datas(run)).toEqual([])
+      expect(portWrites.filter((w) => w.sessionId === id)).toEqual([])
     })
 
     it('a refused text that waited behind another submission while the session restarted: nothing typed into the new run', async () => {
@@ -511,7 +515,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const next = startRun(id)
       release()
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await first).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
+      expect(await first).toEqual({ outcome: 'not-sent', reason: 'refused-text' })
       expect(await second).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
       expect(datas(next)).toEqual([])
       // The second never reached the primitive: its run had gone.

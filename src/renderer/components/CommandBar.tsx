@@ -71,19 +71,20 @@ const PARTNER_NOTE_MS = 6000
  *  prompt-on-screen, too-tall, not-drawn) keep Ask Conductor's words
  *  (askConductor.ts), with "the session" where those name the Ask tab.
  *  `refused-text` here is main refusing the message itself (empty, over the
- *  channel's cap, or on Codex over PROMPT_CODEX_MAX_CODE_POINTS): the submit
- *  primitive's own refused-text comes back as typed, not sent
- *  (PROMPT_TYPED_REFUSED). `session-gone` is any session's. */
+ *  channel's cap, on Codex over PROMPT_CODEX_MAX_CODE_POINTS, or, since
+ *  2.1.3-beta.31, holding a control character the submit primitive does not
+ *  type: plan section 7, A11). `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
   'prompt-on-screen': 'Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.',
   'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the prompt shorter.',
   'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the session.',
-  'refused-text': 'it is empty, or too long for the app to type in one press.',
+  'refused-text': 'it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.',
   'session-gone': 'the session was not running, or it ended or restarted before it could be sent.',
 }
-/** A Codex text its prompt cannot take, typed for the user to check and send. */
-const PROMPT_TYPED_REFUSED = 'it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.'
+/** A text main typed and left unsent, for the user to check and send (the
+ *  answer type allows it; since 2.1.3-beta.31 no prompt door gives it). */
+const PROMPT_TYPED_REFUSED = 'it was left in the prompt. Check it, then press Enter.'
 
 /** How long the bar says why a prompt button's prompt was not sent. */
 const PROMPT_NOTE_MS = 6000

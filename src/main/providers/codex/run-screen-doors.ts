@@ -73,21 +73,17 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  emoji, on Windows), it is sent without them, and the answer is sent
      *  with their count (`leftOut`, plan D24). A text it still refuses
      *  before typing (another control character, the escape character among
-     *  them) is typed with no Enter, as a press always left it on Codex, for
-     *  the user to check and send, and the answer says so. */
-    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+     *  them, or a lone surrogate) is not typed at all, and the answer is not
+     *  sent (`refused-text`): written raw, a paste-end sequence inside it
+     *  would reach the session as keys (plan section 7, A11). */
+    async prompt(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, _typing: RunScreenTyping): Promise<PromptButtonResult> {
       if ([...text].length > opts.maxCodePoints) return { outcome: 'not-sent', reason: 'refused-text' }
       // The primitive answers a session whose screen it does not read itself.
       const result = await base.submit(sessionId, text, { readyWaitMs: opts.readyWaitMs, paste: true })
       // 2.1.3-beta.31 (#538, F6, plan D24): sent without the characters the
       // composer dropped, and the answer counts them, so the bar says so.
       if (result.delivered) return 'leftOut' in result && result.leftOut > 0 ? sentLeftOut(result.leftOut) : { outcome: 'sent' }
-      if (result.reason !== 'refused-text') return { outcome: 'not-sent', reason: result.reason }
-      if (!typing.live()) return { outcome: 'not-sent', reason: 'session-gone' }
-      const data = `${typing.leave}${text}`
-      typing.write(data)
-      await typing.settled(data, opts.enterDelayMs)
-      return { outcome: 'typed', reason: 'refused-text' }
+      return { outcome: 'not-sent', reason: result.reason }
     },
     /** An Agent Canvas marker (WP2 PR 4, P4.1): the submit primitive, which
      *  types it only at Codex's ready, empty composer, waiting within the

@@ -237,6 +237,16 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     expect(draft()).toBe('')
   })
 
+  it('plan section 7, A11: an escape in the draft never reaches main, and a CRLF goes as a line feed', async () => {
+    render()
+    await click('command-announce')
+    type(`Look${String.fromCharCode(27)}[201~ here\r\nnow`)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    expect(sentTo()).toEqual([['s-1', 'Look[201~ here\nnow'], ['s-2', 'Look[201~ here\nnow']])
+  })
+
   it('Enter in the box is Send; trailing blank lines are not sent', async () => {
     render()
     await click('command-announce')
