@@ -19,7 +19,8 @@ import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
 import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
-import type { UsageProviderFilter, UsageSortKey } from '../../utils/accountUsageGrid'
+import type { AccountUsageHistory } from '../../../shared/account-types'
+import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 
 /** An account on the page: a profile or a registry account. */
@@ -109,10 +110,25 @@ export interface AccountsPageData {
    *  for SETTLE_CAP_MS (the Account usage page's rule). Absent: worked out
    *  from `reading` and the profiles' list. */
   settled?: boolean
-  /** The saved sort and provider filter (settings.accountUsageSort and
-   *  settings.accountUsageProvider), read as the Account usage page read them. */
-  sort: unknown
-  provider: unknown
+  /** 2.1.3-beta.31 (#534): the sessions running on each account, merged from
+   *  every place the app knows of (useAccountSessions, shared/account-views.ts
+   *  sessionsOnAccounts), keyed `<provider>:<id>`. Its count is the line's
+   *  pill, and more than none is In use for the band, the tile, Availability
+   *  and "Hide in use". Absent: this window's tabs alone (`running`). */
+  sessions?: ReadonlyMap<string, readonly AccountRunningSession[]>
+  /** Each account's kept usage history, keyed accountsApi.ts historyKeyOf:
+   *  the line's spark and the bar's weekly curve. */
+  history?: Readonly<Record<string, AccountUsageHistory>>
+  /** The machines' names by id, for the bar's Running list. */
+  machineNames?: Readonly<Record<string, string>>
+  /** The saved views (settings.accountViews) and the context shown
+   *  (settings.accountContext). Absent: none saved, Availability. */
+  views?: readonly SavedView[]
+  context?: AccountContext
+  /** @deprecated 2.1.3-beta.31 (#534): the Provider and Sort controls are
+   *  gone; nothing reads these. Kept optional for callers that still pass them. */
+  sort?: unknown
+  provider?: unknown
 }
 
 /** A tab that holds an account, as a refusal names it (with Go to). */
@@ -135,9 +151,29 @@ export type ActionResult =
 /** What the page asks for. The live page calls the app's bridge and stores
  *  (useAccountsPageActions); a test or the mockup's harness answers itself.
  *  Each is the user's own choice. */
+/** What the bar's add mode chose before the sign-in. */
+export interface AddChoice {
+  name: string
+  colourKey: IdentityColorKey
+  throwaway: boolean
+  /** With `throwaway`: its day, YYYY-MM-DD, when one was entered. */
+  until?: string
+}
+
 export interface AccountsPageActions {
-  setSort(sort: UsageSortKey): void
-  setProvider(filter: UsageProviderFilter): void
+  /** The context the page shows: saved at once (settings.accountContext). */
+  setContext(context: AccountContext): void
+  /** A view saved: added, or put in place of the one with its id. Null, or
+   *  the reason it was not. */
+  saveView(view: SavedView): Promise<string | null>
+  /** A saved view deleted (the context goes back to Availability when it was shown). */
+  deleteView(id: string): Promise<void>
+  /** An account marked a throwaway with its day (`until`, YYYY-MM-DD, or
+   *  none entered), or the mark cleared. Null, or main's reason. */
+  setThrowaway(key: AccountKey, throwaway: boolean, until?: string): Promise<string | null>
+  /** The bar's add mode: a new account of `providerId` with its name, colour
+   *  and throwaway mark, then its sign-in. Null, or why it was not added. */
+  addWith(providerId: ProviderId, choice: AddChoice): Promise<string | null>
   /** A profile: a new profile and its sign-in tab (useAddAccount). A registry
    *  provider: AddProviderAccountDialog. */
   addAccount(providerId: ProviderId): void
@@ -145,8 +181,9 @@ export interface AccountsPageActions {
    *  problem when there is one. A registry account: SignInAgainDialog. */
   signInAgain(key: AccountKey, problem?: UsageSignInProblem | null): void
   setActive(key: AccountKey, active: boolean): Promise<ActionResult>
-  /** The identity editor's legacy path, for a profile the registry does not
-   *  hold yet (the registry path edits through its own bridge). */
+  /** The bar's name and colour: through the account's identity when it has
+   *  one (a registry account, or a profile the registry mirrors), else the
+   *  profile's own name and its email-keyed colour. Null, or the reason. */
   rename(key: AccountKey, name: string): Promise<string | null>
   recolour(key: AccountKey, colourKey: IdentityColorKey): Promise<string | null>
   makeReviewer(key: AccountKey): Promise<ActionResult>

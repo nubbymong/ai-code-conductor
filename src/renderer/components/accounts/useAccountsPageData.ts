@@ -37,6 +37,8 @@ import {
 } from '../../stores/providerAccountsStore'
 import { sessionProviderAccount } from '../../utils/accountChip'
 import { PROFILES_PROVIDER } from './ledger'
+import { accountContextOf, accountViewsOf } from '../../../shared/account-views'
+import { useAccountSessions, type AccountTab } from './useAccountSessions'
 import type { AccountKey, AccountsPageData, WebSignInRun } from './model'
 
 /** The registry provider whose usage main streams to the page (Codex's). */
@@ -109,8 +111,10 @@ export function useAccountsPageData(): AccountsPageSource {
   const claudeOff = useClaudeOff()
   // Codex has lines only once it is answered on.
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const savedSort = useSettingsStore((s) => s.settings.accountUsageSort)
-  const savedProvider = useSettingsStore((s) => s.settings.accountUsageProvider)
+  const savedViews = useSettingsStore((s) => s.settings.accountViews)
+  const savedContext = useSettingsStore((s) => s.settings.accountContext)
+  const accountViews = useMemo(() => accountViewsOf(savedViews), [savedViews])
+  const context = useMemo(() => accountContextOf(savedContext, accountViews), [savedContext, accountViews])
   const colourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
   const signInOpenTarget = useSettingsStore((s) => s.settings.signInOpenTarget)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
@@ -415,13 +419,16 @@ export function useAccountsPageData(): AccountsPageSource {
     return () => clearTimeout(t)
   }, [settled, usage, views])
 
-  // The tabs running on each account now, by title.
-  const running = useMemo(() => {
+  // The tabs running on each account now: by title, and (2.1.3-beta.31,
+  // #534) as the merge's tab source, with their ids.
+  const { running, tabs } = useMemo(() => {
     const out: Record<string, string[]> = {}
+    const list: AccountTab[] = []
     const primaryId = (profiles ?? []).find((p) => p.isPrimary)?.id
     for (const p of profiles ?? []) {
-      const titles = claudeSessionsOnProfile(sessions, p.id, primaryId).map(sessionTitle)
-      if (titles.length) out[`${PROFILES_PROVIDER}:${p.id}`] = titles
+      const on = claudeSessionsOnProfile(sessions, p.id, primaryId)
+      if (on.length) out[`${PROFILES_PROVIDER}:${p.id}`] = on.map(sessionTitle)
+      for (const s of on) list.push({ sessionId: s.id, providerId: PROFILES_PROVIDER, accountId: p.id, title: sessionTitle(s) })
     }
     const registry = new Set(managedListProviders(snapshot).map((p) => p.providerId))
     for (const s of sessions) {
@@ -430,9 +437,11 @@ export function useAccountsPageData(): AccountsPageSource {
       if (!a || !registry.has(a.providerId)) continue
       const key = `${a.providerId}:${a.id}`
       ;(out[key] ??= []).push(sessionTitle(s))
+      list.push({ sessionId: s.id, providerId: a.providerId, accountId: a.id, title: sessionTitle(s) })
     }
-    return out
+    return { running: out, tabs: list }
   }, [profiles, sessions, snapshot])
+  const merged = useAccountSessions(tabs)
 
   const refreshWeb = useCallback(async (key: AccountKey) => {
     if (key.source === 'profile') await readProfileWeb(key.id)
@@ -469,8 +478,11 @@ export function useAccountsPageData(): AccountsPageSource {
     running,
     reading: (!claudeOff && streaming) || codexStreaming,
     settled: settled || stalled,
-    sort: savedSort,
-    provider: savedProvider,
+    sessions: merged.sessions,
+    history: merged.history,
+    machineNames: merged.machineNames,
+    views: accountViews,
+    context,
   }
   return { data, refreshProfile, refreshWeb, reload, trackWebSignIn, clearWebSignIn }
 }

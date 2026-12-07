@@ -1,0 +1,160 @@
+// The right bar's add mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
+// point 7), in place of the page's Add account dialog: the provider, a name
+// pre-filled with a default ("Claude Code 10", shared/account-types.ts
+// defaultAccountName) and selected so typing replaces it, a colour
+// pre-picked from those no account uses (the used ones step back and say who
+// has them), the Throwaway tick with its day, then the sign-in. The new
+// account joins the top of Available.
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { defaultAccountName } from '../../../../shared/account-types'
+import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
+import { swatchWords } from '../../../../shared/identity-hue-names'
+import type { ProviderId } from '../../../../shared/providers'
+import { PROVIDER_NAMES } from '../../../provider-names'
+import { DateField } from '../../DateField'
+import { RightBar, RightBarSection } from '../../RightBar'
+import { firstUnusedColour } from '../dashboard'
+import { FORM_LABEL_TRACK } from '../layout'
+import type { LedgerItem } from '../ledger'
+import type { AddChoice } from '../model'
+import { MUTED } from '../usage-parts'
+import { THROWAWAY_WARNING } from './AccountDetails'
+
+export interface AddAccountProps {
+  /** The providers an account can be added for, in the overview's order. */
+  providers: readonly ProviderId[]
+  /** The provider first chosen (the pressed tile's, else the first). */
+  initialProvider?: ProviderId
+  /** Every account on the page: the names a default steps past, the colours in use. */
+  items: readonly LedgerItem[]
+  now: number
+  theme: 'dark' | 'light'
+  onAdd: (providerId: ProviderId, choice: AddChoice) => Promise<string | null>
+  onClose: () => void
+}
+
+export function AddAccount({ providers, initialProvider, items, now, theme, onAdd, onClose }: AddAccountProps) {
+  const [providerId, setProviderId] = useState<ProviderId | undefined>(initialProvider && providers.includes(initialProvider) ? initialProvider : providers[0])
+  const providerName = providerId ? (PROVIDER_NAMES[providerId] ?? providerId) : ''
+  const suggested = useMemo(
+    () => (providerId ? defaultAccountName(providerName, items.filter((i) => i.providerId === providerId).map((i) => i.name)) : ''),
+    [items, providerId, providerName],
+  )
+  const usedBy = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const i of items) m.set(i.colourKey, [...(m.get(i.colourKey) ?? []), i.name])
+    return m
+  }, [items])
+  const [name, setName] = useState(suggested)
+  const [colourKey, setColourKey] = useState<IdentityColorKey>(() => firstUnusedColour(new Set(usedBy.keys())))
+  const [throwaway, setThrowaway] = useState(false)
+  const [until, setUntil] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+
+  // Another provider: its own default, selected so typing replaces it.
+  useEffect(() => { setName(suggested) }, [suggested])
+  useLayoutEffect(() => { nameRef.current?.focus(); nameRef.current?.select() }, [providerId])
+
+  const signIn = () => {
+    if (!providerId || busy) return
+    setBusy(true)
+    setError(null)
+    const choice: AddChoice = { name: name.trim() || suggested, colourKey, throwaway, ...(throwaway && until ? { until } : {}) }
+    void onAdd(providerId, choice)
+      .then((why) => { if (why) setError(why) }, () => setError('The account was not added. Try again.'))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <RightBar mode="add" title="Add account" accent={resolveIdentityColor(colourKey, theme)} onClose={onClose} testId="accounts-bar">
+      <RightBarSection testId="accounts-add">
+        <div className="flex flex-col gap-2.5">
+          {providers.length > 1 && (
+            <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
+              <span className="text-[11px]" style={{ color: MUTED }}>Provider</span>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Provider">
+                {providers.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    role="radio"
+                    aria-checked={p === providerId}
+                    onClick={() => setProviderId(p)}
+                    className="h-7 px-2.5 rounded-[7px] border text-[12px] focus-ring"
+                    style={{ borderColor: p === providerId ? 'var(--brand)' : 'var(--border-subtle)', color: p === providerId ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+                    data-testid={`accounts-add-provider-${p}`}
+                  >
+                    {PROVIDER_NAMES[p] ?? p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <label className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
+            <span className="text-[11px]" style={{ color: MUTED }}>Name</span>
+            <input
+              ref={nameRef}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); signIn() } }}
+              maxLength={120}
+              className="w-full h-7 px-2 rounded-[6px] border text-[12.5px] focus-ring-strong"
+              style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              data-testid="accounts-add-name"
+            />
+          </label>
+          <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
+            <span className="text-[11px]" style={{ color: MUTED }}>Colour</span>
+            <div className="flex flex-wrap gap-2.5 py-1" role="group" aria-label="Colour">
+              {IDENTITY_COLOR_KEYS.map((k) => {
+                const hex = resolveIdentityColor(k, theme)
+                const current = k === colourKey
+                const users = usedBy.get(k) ?? []
+                const words = swatchWords(k, { current, usedBy: users })
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={current}
+                    aria-label={words.label}
+                    title={words.title}
+                    onClick={() => setColourKey(k)}
+                    className="w-4 h-4 rounded-full focus-ring-strong-outset"
+                    style={{ backgroundColor: hex, opacity: users.length && !current ? 0.4 : 1, boxShadow: current ? `0 0 0 2px var(--surface-panel), 0 0 0 4px ${hex}` : undefined }}
+                    data-testid={`accounts-add-colour-${k}`}
+                    data-used={users.length ? 'true' : 'false'}
+                  />
+                )
+              })}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>
+            <input type="checkbox" checked={throwaway} onChange={(e) => setThrowaway(e.target.checked)} data-testid="accounts-add-throwaway" />
+            Throwaway: it drops to the free plan on a day
+          </label>
+          {throwaway && (
+            <div className="flex flex-col gap-1.5">
+              <DateField value={until} onChange={setUntil} label="The date it drops to the free plan" now={() => new Date(now)} testId="accounts-add-throwaway-date" />
+              <p className="text-[11px] leading-4" style={{ color: 'var(--status-warning)' }}>{THROWAWAY_WARNING}</p>
+            </div>
+          )}
+          {error && <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-add-error">{error}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={signIn}
+              disabled={!providerId || busy}
+              className="h-8 px-3 rounded-[7px] text-[12.5px] font-medium focus-ring disabled:opacity-40"
+              style={{ background: 'var(--brand)', color: 'var(--surface-stage)' }}
+              data-testid="accounts-add-sign-in"
+            >
+              {busy ? 'Adding...' : 'Sign in'}
+            </button>
+          </div>
+        </div>
+      </RightBarSection>
+    </RightBar>
+  )
+}

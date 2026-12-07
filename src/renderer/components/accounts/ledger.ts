@@ -7,7 +7,8 @@
 // day steps are describeAuthWindow's own, applied to all three sign-in layers.
 import { describeAuthWindow, type ProfileAuthInfo } from '../../../shared/account-auth'
 import { accountPlanLabel } from '../../../shared/account-plan'
-import { isAccountActive, type AccountProfile } from '../../../shared/account-types'
+import { isAccountActive, type AccountDashboardFields, type AccountProfile, type AccountUsageHistory } from '../../../shared/account-types'
+import type { AccountRunningSession, AccountViewSubject } from '../../../shared/account-views'
 import { resolveAccountColourKey } from '../../../shared/account-chip-color'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { AccountWebSession, CodexWebSessionView } from '../../../shared/account-web-session'
@@ -23,6 +24,7 @@ import {
 } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
+import { historyKeyOf } from './accountsApi'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
  *  Claude Code's. Every other provider's accounts are the registry's. */
@@ -138,6 +140,25 @@ export interface LedgerItem {
   setupIncomplete: boolean
   /** Titles of the tabs running on it now. */
   running: readonly string[]
+  /** 2.1.3-beta.31 (#534): the sessions running on it, merged from every
+   *  place the app knows of (AccountsPageData.sessions): the pill's count,
+   *  the bar's Running list. `entry.inUse` is true when there is one. */
+  sessions: readonly AccountRunningSession[]
+  /** The reading's own "a session is open on it" (usageRowInUse,
+   *  accountViewInUse), before the merge: figuresAreEstimate reads this, so
+   *  an account whose only session has no tab here keeps its figures and
+   *  does not wait for a session's reading. */
+  readingInUse: boolean
+  /** It may be picked for sessions (isAccountActive; a registry account's
+   *  lifecycle `active`). */
+  active: boolean
+  throwaway: boolean
+  /** With `throwaway`: its day, YYYY-MM-DD, when one was entered. */
+  throwawayUntil?: string
+  /** Its kept usage history: the spark and the bar's weekly curve. */
+  history?: AccountUsageHistory
+  /** What a saved view's rules ask of it. */
+  subject: AccountViewSubject
   /** It may be made inactive or active from the page: false for the primary. */
   primary: boolean
   /** Its registry record (a Claude Code profile's mirror, or the Codex account). */
@@ -191,7 +212,7 @@ function claudeName(friendly: string | undefined, email: string | null, plain: s
  *  profiles in the order they were added, then each Codex account, usable
  *  ones first): the order ties keep once the bands sort them. */
 export function ledgerItems(d: AccountsPageData): LedgerItem[] {
-  const out: LedgerItem[] = []
+  const out: BaseItem[] = []
   const snapshot = d.accounts
   const loading = !!d.reading
   if (d.profiles.on) {
@@ -268,7 +289,48 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
       })
     }
   }
-  return out
+  return out.map((it) => withDashboard(it, d))
+}
+
+/** The pieces a line has as the list sees it before the merge: the rest is
+ *  added by withDashboard. */
+type BaseItem = Omit<LedgerItem, 'sessions' | 'readingInUse' | 'active' | 'throwaway' | 'throwawayUntil' | 'history' | 'subject'>
+
+/** This window's tabs on an account, as sessions, for a page given no merged
+ *  count (the Machines page's account rows). */
+function tabSessions(it: BaseItem): AccountRunningSession[] {
+  return it.running.map((title, i) => ({ key: `${it.key}#${i}`, sessionId: null, providerId: it.providerId, accountId: it.account.id, title, from: 'tab' }))
+}
+
+/** A line's dashboard facts (#534): its merged sessions (In use when it has
+ *  one), its active state, its throwaway mark, its history, and what a view
+ *  asks of it. */
+function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
+  const sessions = d.sessions ? (d.sessions.get(it.key) ?? []) : tabSessions(it)
+  const marks: AccountDashboardFields | undefined = it.source === 'profile' ? it.profile : (it.registry as (AccountView & AccountDashboardFields) | undefined)
+  const throwaway = marks?.throwaway === true
+  const throwawayUntil = throwaway && typeof marks?.throwawayUntil === 'string' ? marks.throwawayUntil : undefined
+  const active = it.source === 'profile' ? (it.profile ? isAccountActive(it.profile) : true) : it.registry?.lifecycle === 'active'
+  const inUse = it.entry.inUse || sessions.length > 0
+  const entry = inUse === it.entry.inUse ? it.entry : { ...it.entry, inUse }
+  return {
+    ...it,
+    entry,
+    sessions,
+    readingInUse: it.entry.inUse,
+    active,
+    throwaway,
+    ...(throwawayUntil ? { throwawayUntil } : {}),
+    history: d.history?.[historyKeyOf(it.source, it.account.id)],
+    subject: {
+      providerId: it.providerId,
+      inUse,
+      weeklyLeft: entry.weeklyUsed === null ? null : 100 - entry.weeklyUsed,
+      throwaway,
+      ...(throwawayUntil ? { throwawayUntil } : {}),
+      active,
+    },
+  }
 }
 
 /** A Claude Code profile's name as other lines name it (a duplicate's
@@ -374,4 +436,17 @@ export function leftoversLine(snapshot: AccountsSnapshot | null): string | null 
   if (!parts.length) return null
   const lead = parts.join(', ')
   return `${lead.charAt(0).toUpperCase()}${lead.slice(1)}.`
+}
+
+/** A line's sign-in today, as its dot and the bar's Sign-in row say it
+ *  (#534): the profile's own cell, or the registry account's state. */
+export function signInCellOf(item: LedgerItem, now: number, nameOf: (profileId: string) => string | undefined): CellText {
+  if (item.source === 'profile') return claudeSignInCell(item.auth, item.row, now, nameOf)
+  return item.registry ? codexSignInCell(item.registry, item.entry.state === 'sign-in') : { text: 'Not read yet', tone: 'muted' }
+}
+
+/** A line's web session, as the bar's Web session row says it (#534). */
+export function webCellOf(item: LedgerItem, d: Pick<AccountsPageData, 'profiles' | 'registry'>, now: number): CellText {
+  if (item.source === 'profile') return claudeWebCell(d.profiles.web[item.account.id], (d.profiles.webUnread ?? []).includes(item.account.id), now)
+  return codexWebCell(d.registry.web[item.account.id], now)
 }

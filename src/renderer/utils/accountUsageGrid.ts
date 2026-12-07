@@ -1,8 +1,11 @@
 // The Account usage page as a grid (nubbymong/aicc_planning#445, the approved
 // mockup v1; regrouped by #510, read as used by #507, projected by #509): each
-// card's state and the figures it is sorted by, which group it falls in, which
-// free account has the most room, the summary's counts, and the rule that the
-// order only changes once the readings have settled. Pure: no React, no IPC,
+// card's state and the figures it is ordered by, which group it falls in, which
+// available account has the most room, the counts, and the rule that the
+// order only changes once the readings have settled. 2.1.3-beta.31 (#534):
+// the Accounts dashboard has no Sort or Provider control (contexts and the
+// overview's tiles take their place), so the order within a group is always
+// the room order, and the group "Not in use" is "Available". Pure: no React, no IPC,
 // no store. The Accounts page (accounts/ledger.ts) builds an entry per line with
 // `usageRowEntry` (a Claude Code profile's reading) or `accountViewEntry` (a
 // registry account's provider-neutral view) and draws what `arrangeCards`
@@ -15,51 +18,7 @@
 // window is measured by its weekly one, never pushed down for lacking one.
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { AccountView, ProviderAccountUsageView, ProviderId } from '../../shared/providers'
-import { isProviderId } from '../../shared/providers/ids'
 import { bucketPastReset, isModelBucket } from '../../shared/usage-labels'
-
-// --- Sort and filter, kept per viewer in the saved settings ---
-
-/** What the cards are sorted by: the room left in the tightest window the
- *  account reports (its 5h window, else its weekly one), the week, name, or
- *  the soonest reset still to come (planning #518; the owner, 4 Dec 2026:
- *  "Yes then you have a good numeric people can ordeer by if they wish").
- *  The saved keys are kept as they were ('5h' is the room sort). */
-export type UsageSortKey = '5h' | 'weekly' | 'name' | 'reset'
-export const USAGE_SORT_KEYS: readonly UsageSortKey[] = ['5h', 'weekly', 'name', 'reset']
-export const USAGE_SORT_LABEL: Readonly<Record<UsageSortKey, string>> = Object.freeze({
-  '5h': 'Room',
-  weekly: 'Weekly',
-  name: 'Name',
-  reset: 'Resets soonest',
-})
-export const DEFAULT_USAGE_SORT: UsageSortKey = '5h'
-
-/** A saved sort, read: anything that is not one of the keys is the default. */
-export function resolveUsageSort(value: unknown): UsageSortKey {
-  return (USAGE_SORT_KEYS as readonly unknown[]).includes(value) ? (value as UsageSortKey) : DEFAULT_USAGE_SORT
-}
-
-/** Which provider's cards show: every one, or one provider's. */
-export type UsageProviderFilter = 'all' | ProviderId
-
-/** A saved filter, read against the providers the page shows. A provider the
- *  page does not show now (switched off), or a page that shows one provider
- *  only (it draws no filter then), is All. The saved value itself is left as
- *  it is, so turning the provider back on brings the choice back. */
-export function resolveUsageProviderFilter(value: unknown, shown: readonly ProviderId[]): UsageProviderFilter {
-  return shown.length > 1 && isProviderId(value) && shown.includes(value) ? value : 'all'
-}
-
-/** Whether a filter shows a provider's cards. */
-export function filterShows(filter: UsageProviderFilter, providerId: ProviderId): boolean {
-  return filter === 'all' || filter === providerId
-}
-
-/** The entries a filter keeps, in their order. */
-export function filterEntries<T extends { providerId: ProviderId }>(entries: readonly T[], filter: UsageProviderFilter): T[] {
-  return entries.filter((e) => filterShows(filter, e.providerId))
-}
 
 // --- A card's state ---
 
@@ -207,7 +166,7 @@ export interface UsageGridEntry {
   /** Unique across providers: `<provider>:<id>`. */
   key: string
   providerId: ProviderId
-  /** The name the card leads with (sorting by name reads it). */
+  /** The name the card leads with. */
   name: string
   state: UsageCardState
   /** A session is open on the account now (In use), whatever its state. */
@@ -220,11 +179,10 @@ export interface UsageGridEntry {
   /** When an `out` card's window comes back (ISO); null otherwise or unknown. */
   backAt: string | null
   /** When the soonest of its account-wide windows still to come resets (ms;
-   *  a used-up one's, when it is back: soonestResetWindow), for the Resets
-   *  soonest sort. A time, not a countdown, so the page's clock ticking
-   *  never changes an entry (the sort moves lines only when the readings
-   *  do). Null when none is ahead, or when the line shows no meters (to sign
-   *  in, parked, off, nothing read). */
+   *  a used-up one's, when it is back: soonestResetWindow). A time, not a
+   *  countdown, so the page's clock ticking never changes an entry. Null when
+   *  none is ahead, or when the line shows no figures (to sign in, inactive,
+   *  off, nothing read). */
   nextReset: number | null
 }
 
@@ -273,22 +231,15 @@ export function accountViewEntry(
 
 // --- Sorting, groups and the most room ---
 
-/** The window a sort measures room by: the week for Weekly, else the tightest
- *  window the account reports (a sort by name, or by the soonest reset, keeps
- *  that for the summary and the bold meter). */
-export function roomWindow(sort: UsageSortKey): 'tightest' | 'weekly' {
-  return sort === 'weekly' ? 'weekly' : 'tightest'
+/** The share used of the window room is measured by: the 5h window when the
+ *  reading reports one, else the weekly one. */
+export function roomUsed(e: Pick<UsageGridEntry, 'fiveHourUsed' | 'weeklyUsed'>): number | null {
+  return e.fiveHourUsed ?? e.weeklyUsed
 }
 
-/** The share used of the window a sort measures room by: for the room sort,
- *  the 5h window when the reading reports one, else the weekly one. */
-export function roomUsed(e: Pick<UsageGridEntry, 'fiveHourUsed' | 'weeklyUsed'>, room: 'tightest' | 'weekly'): number | null {
-  return room === 'weekly' ? e.weeklyUsed : (e.fiveHourUsed ?? e.weeklyUsed)
-}
-
-/** The other window, the tie-break: the week after the tightest, the tightest after the week. */
-function otherUsed(e: UsageGridEntry, room: 'tightest' | 'weekly'): number | null {
-  return room === 'weekly' ? (e.fiveHourUsed ?? null) : (e.fiveHourUsed === null ? null : e.weeklyUsed)
+/** The other window, the tie-break: the week after the 5h window. */
+function otherUsed(e: UsageGridEntry): number | null {
+  return e.fiveHourUsed === null ? null : e.weeklyUsed
 }
 
 /** Less used first (more room); no figure after every figure. */
@@ -299,40 +250,21 @@ function byRoom(a: number | null, b: number | null): number {
   return a - b
 }
 
-/** Sooner first; no time after every time. */
-function bySoonest(a: number | null, b: number | null): number {
-  if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
-  return a - b
-}
-
-const NAMES = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
-
 /**
- * The entries in a sort's order. By room: the usable first, then out, to sign
- * in and parked; within a rank, the least used of the sorted window (the most
- * room), then the least of the other. By name: A to Z, ignoring case. By the
- * soonest reset: the earliest still to come of each line's account-wide
- * windows first (a used-up one by when it is back), lines with none last,
- * ties by name. Ties left after that keep the order the entries came in
- * (the list's own order), always.
+ * The entries in the room order: the usable first, then out, to sign in and
+ * parked; within a rank, the least used of the tightest window the account
+ * reports (the most room), then the least of the week. Ties left after that
+ * keep the order the entries came in (the list's own order), always.
  */
-export function sortEntries(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry[] {
-  const indexed = entries.map((e, i) => ({ e, i }))
-  if (sort === 'name') {
-    indexed.sort((x, y) => NAMES.compare(x.e.name, y.e.name) || x.i - y.i)
-  } else if (sort === 'reset') {
-    indexed.sort((x, y) => bySoonest(x.e.nextReset, y.e.nextReset) || NAMES.compare(x.e.name, y.e.name) || x.i - y.i)
-  } else {
-    const room = roomWindow(sort)
-    indexed.sort((x, y) =>
+export function sortEntries(entries: readonly UsageGridEntry[]): UsageGridEntry[] {
+  return entries
+    .map((e, i) => ({ e, i }))
+    .sort((x, y) =>
       stateRank(x.e.state) - stateRank(y.e.state)
-      || byRoom(roomUsed(x.e, room), roomUsed(y.e, room))
-      || byRoom(otherUsed(x.e, room), otherUsed(y.e, room))
+      || byRoom(roomUsed(x.e), roomUsed(y.e))
+      || byRoom(otherUsed(x.e), otherUsed(y.e))
       || x.i - y.i)
-  }
-  return indexed.map((x) => x.e)
+    .map((x) => x.e)
 }
 
 /** The page's groups (#510), in their order. */
@@ -346,17 +278,19 @@ export interface UsageBand {
   entries: UsageGridEntry[]
 }
 
+/** 2.1.3-beta.31 (#534): "Not in use" is "Available", as the Availability
+ *  context and the overview's "N available now" say it. */
 export const BAND_TITLE: Readonly<Record<UsageBandId, string>> = Object.freeze({
   'in-use': 'In use',
-  free: 'Not in use',
+  free: 'Available',
   not: 'Not usable now',
 })
 
 /**
  * Which group a card falls in: In use (a session is open on it now, even
- * when it is used up: it is what is running), Not in use (free to start a
- * session on), or Not usable now (out until a reset, signed out, parked, or
- * its provider off).
+ * when it is used up: it is what is running), Available (free to start a
+ * session on), or Not usable now (out until a reset, signed out, inactive,
+ * or its provider off).
  */
 export function bandOf(e: Pick<UsageGridEntry, 'state' | 'inUse'>): UsageBandId {
   if (e.state === 'parked' || e.state === 'off' || e.state === 'sign-in') return 'not'
@@ -366,51 +300,35 @@ export function bandOf(e: Pick<UsageGridEntry, 'state' | 'inUse'>): UsageBandId 
 }
 
 /** A group's note: one short line, in used words, never naming a window. */
-export function bandNote(id: UsageBandId, sort: UsageSortKey): string {
-  if (id === 'in-use') return 'a session is open on it now'
-  if (id === 'free') return sort === 'name' ? 'free to start on, A to Z' : sort === 'reset' ? 'free to start on, soonest reset first' : 'free to start on, most room first'
-  return 'out until a reset, signed out or parked'
+export function bandNote(id: UsageBandId): string {
+  if (id === 'in-use') return 'a session is running on it now'
+  if (id === 'free') return 'free to start on, most room first'
+  return 'out until a reset, signed out or inactive'
 }
 
-/** Sorted entries in their groups, in the sort's order within each. An empty
+/** Sorted entries in their groups, in their order within each. An empty
  *  group is left out. */
-export function bandEntries(sorted: readonly UsageGridEntry[], sort: UsageSortKey): UsageBand[] {
+export function bandEntries(sorted: readonly UsageGridEntry[]): UsageBand[] {
   if (sorted.length === 0) return []
   const groups: Record<UsageBandId, UsageGridEntry[]> = { 'in-use': [], free: [], not: [] }
   for (const e of sorted) groups[bandOf(e)].push(e)
   const out: UsageBand[] = []
   for (const id of ['in-use', 'free', 'not'] as const) {
-    if (groups[id].length) out.push({ id, title: BAND_TITLE[id], note: bandNote(id, sort), entries: groups[id] })
+    if (groups[id].length) out.push({ id, title: BAND_TITLE[id], note: bandNote(id), entries: groups[id] })
   }
   return out
 }
 
-/** The free account with the most room for a sort's window: the first, in a
- *  sort by it, that is ready, not in use, and has a figure for it. A sort by
- *  name or by the soonest reset measures room as Room does. */
-export function mostRoom(entries: readonly UsageGridEntry[], sort: UsageSortKey): UsageGridEntry | null {
-  const by: UsageSortKey = sort === 'weekly' ? 'weekly' : '5h'
-  const room = roomWindow(by)
-  return sortEntries(entries, by).find((e) => e.state === 'ready' && bandOf(e) === 'free' && roomUsed(e, room) !== null) ?? null
-}
-
-/** The summary line's details after the name: ", 9% of 5h and 36% of the
- *  week used." (the sorted window first; a window the account does not
- *  report is not named). `approx`: the account's line marks its figures as
- *  an estimate, and so does the summary: ", ~0% of 5h and ~18% of the week
- *  used." (nubbymong/aicc_planning#517). */
-export function mostRoomDetail(best: UsageGridEntry, sort: UsageSortKey, approx = false): string {
-  const mark = approx ? '~' : ''
-  const h = best.fiveHourUsed !== null ? `${mark}${best.fiveHourUsed}% of 5h` : null
-  const w = best.weeklyUsed !== null ? `${mark}${best.weeklyUsed}% of the week` : null
-  const parts = (roomWindow(sort) === 'weekly' ? [w, h] : [h, w]).filter((p): p is string => p !== null)
-  return `, ${parts.join(' and ')} used.`
+/** The available account with the most room: the first, in the room order,
+ *  that is ready, not in use, and has a figure. */
+export function mostRoom(entries: readonly UsageGridEntry[]): UsageGridEntry | null {
+  return sortEntries(entries).find((e) => e.state === 'ready' && bandOf(e) === 'free' && roomUsed(e) !== null) ?? null
 }
 
 export interface UsageCounts {
   /** A session open on it (In use), used up or not. */
   inUse: number
-  /** Free to start on (Not in use). */
+  /** Free to start on (Available). */
   free: number
   /** Out until a reset, not in use. */
   out: number
@@ -420,7 +338,7 @@ export interface UsageCounts {
   parked: number
 }
 
-/** The summary's counts. */
+/** The counts by group. */
 export function countStates(entries: readonly UsageGridEntry[]): UsageCounts {
   const c: UsageCounts = { inUse: 0, free: 0, out: 0, firstBack: null, signIn: 0, parked: 0 }
   for (const e of entries) {
@@ -438,7 +356,7 @@ export function countStates(entries: readonly UsageGridEntry[]): UsageCounts {
   return c
 }
 
-// --- Settle, then sort ---
+// --- Settle, then order ---
 
 export interface UsageArrangement {
   /** The groups in order, each with its cards in order. Empty before the
@@ -447,29 +365,28 @@ export interface UsageArrangement {
   /** Cards with no place yet, after the groups in the list's own order: every
    *  card before the first settle, and one that appeared during a load. */
   unplaced: UsageGridEntry[]
-  /** The free card with the most room; null before the first settle or with none. */
+  /** The available card with the most room; null before the first settle or with none. */
   best: UsageGridEntry | null
 }
 
 /**
  * Where each card goes. The cards are placed by `basis`, the entries as they
  * stood when the readings last settled, never by the readings arriving now:
- * while a load runs every card keeps its place (its meters fill in where it
- * is), and the sort is applied once the load has settled and the page passes
+ * while a load runs every card keeps its place (its figures fill in where it
+ * is), and the order is applied once the load has settled and the page passes
  * the settled entries as the new basis. With no basis yet (the first load),
- * every card is drawn at once in the list's own order. A sort or filter
- * chosen during a load applies at once, to the basis's figures. The page
- * filters both lists the same way before it calls this.
+ * every card is drawn at once in the list's own order. The page applies its
+ * context to both lists the same way before it calls this.
  */
-export function arrangeCards(live: readonly UsageGridEntry[], basis: readonly UsageGridEntry[] | null, sort: UsageSortKey): UsageArrangement {
+export function arrangeCards(live: readonly UsageGridEntry[], basis: readonly UsageGridEntry[] | null): UsageArrangement {
   if (!basis) return { bands: [], unplaced: [...live], best: null }
   const liveKeys = new Set(live.map((e) => e.key))
   const placed = basis.filter((e) => liveKeys.has(e.key))
   const placedKeys = new Set(placed.map((e) => e.key))
   return {
-    bands: bandEntries(sortEntries(placed, sort), sort),
+    bands: bandEntries(sortEntries(placed)),
     unplaced: live.filter((e) => !placedKeys.has(e.key)),
-    best: mostRoom(placed, sort),
+    best: mostRoom(placed),
   }
 }
 
