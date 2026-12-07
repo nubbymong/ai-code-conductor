@@ -45,12 +45,15 @@
  *   E14 (lane L10's fix round, Windows; after E9, with the machine E7
  *      removed) The rest of that path, the steps the dialog's own sentence
  *      (D25) names: the dialog-made config, edited, says to add the machine
- *      first for its drive path; it is saved with ~; the machine is added
- *      from it on the Machines page (the first question for a Linux machine
- *      or a Mac, since the config names no Remote OS, then the question asked
- *      again for Windows) and checked; the folder is changed back to the
+ *      first for its drive path; it is saved with ~; the machine is added on
+ *      the Machines page and checked; the folder is changed back to the
  *      drive path, which the dialog now takes; its tab starts there through
- *      the session helper. The machine is removed again after.
+ *      the session helper. The machine is removed again after. It is added
+ *      from the KEY config, as E1 adds it: this job's app carries the Windows
+ *      row's files alone, and Add from a config that names no Remote OS asks
+ *      first for a Linux machine or a Mac, which needs a Linux row's file
+ *      (every package carries every row). That Add, asked again for Windows,
+ *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -852,47 +855,6 @@ function dialogConfig(): { id?: string; sshConfig?: Record<string, unknown> } | 
   }
 }
 
-/**
- * E14 (lane L10's fix round): Add from saved config `configId`, which names no Remote OS, on a Windows
- * machine, as a user does: the first question is for a Linux machine or a Mac; Install finds the machine
- * is Windows, sends nothing, and the question is asked again for its own files (machines.ts askAgain);
- * Install again adds it. Its device id.
- */
-async function addMachineAskedAgain(page: Page, configId: string, what: string): Promise<string> {
-  // Leave the page and come back, so its Add list is a read made after the config's last save.
-  await openPage(page, 'insights')
-  await openPage(page, 'machines')
-  const section = page.locator('[data-testid="remote-machines"]')
-  await expect(section, 'the Machines page has no other-machines section').toBeVisible({ timeout: 20_000 })
-  const before = await page.locator('[data-testid="remote-machine"]').count()
-  const select = section.getByLabel('Saved SSH config to add')
-  const option = select.locator(`option[value="${configId}"]`)
-  await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
-  const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)
-  if (!addable) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
-  await select.selectOption(configId)
-  await page.locator('[data-testid="remote-add"]').click()
-  const consent = page.locator('[data-testid="remote-consent"]')
-  await expect(consent, `${what}: the question before the install did not come`).toBeVisible({ timeout: 60_000 })
-  note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
-  const again = consent.locator('[data-testid="remote-consent-again"]')
-  expect(await again.count(), `${what}: the first question was already the one asked again`).toBe(0)
-  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
-  // The machine turned out to be Windows: nothing was sent, and the question is asked again, for its own files.
-  await expect(again, `${what}: the question was not asked again for a Windows machine`).toBeVisible({ timeout: 120_000 })
-  note(`${what}-asked-again`, { again: await again.innerText(), question: (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()) })
-  expect(await page.locator('[data-testid="remote-machine"]').count(), `${what}: a machine was added before the question was asked again`).toBe(before)
-  await watchNotice(page)
-  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
-  const said = await nextNotice(page, `${what}: Add`)
-  note(`${what}-add`, said)
-  expect(said.ok, `${what}: Add said: ${said.text}`).toBe(true)
-  await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(before + 1, { timeout: 30_000 })
-  const did = await page.locator('[data-testid="remote-machine"]').last().getAttribute('data-did')
-  if (!did || !/^[A-Za-z0-9_-]{8,}$/.test(did)) throw new Error(`${what}: the new card names no device id (${did})`)
-  return did
-}
-
 /** The session holders of the machine `did` running on this runner: a `hold` of its store (E4 reads one live, so E7's "none left" is a read that can find one). */
 const heldOf = (did: string) => {
   const store = IS_WIN ? `\\aicc\\${did}\\store` : `.aicc/${did}/store`
@@ -912,7 +874,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13; E9 on the windows-x64 entry only)', () => {
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
   test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 
@@ -1254,11 +1216,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await closeTab(page, USUAL.label, false)
     })
 
-    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added from it (asked again for Windows), then its folder is changed to the drive path and its tab starts there through the session helper (planning #543)', async () => {
+    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper (planning #543)', async () => {
       test.setTimeout(480_000)
       const page = pageOf()
-      const configId = dialogConfig()?.id
-      if (!configId) throw new Error('E14: the config E13 made in the New Session dialog is not saved')
+      if (!dialogConfig()?.id) throw new Error('E14: the config E13 made in the New Session dialog is not saved')
       const savedSsh = (): Record<string, unknown> | null => dialogConfig()?.sshConfig ?? null
       // The machine is not added now: the config's drive path gets the one sentence to add it first (D25), and Save is held.
       let edit = await editConfigDialog(page, DIALOG_LABEL)
@@ -1270,8 +1231,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await edit.save.click()
       await expect(edit.dialog).toHaveCount(0, { timeout: 10_000 })
       await expect.poll(() => savedSsh()?.remotePath, { timeout: 15_000 }).toBe('~')
-      // Add the machine there from that config, which names no Remote OS: asked again for Windows, then added and checked.
-      const did = await addMachineAskedAgain(page, configId, 'E14')
+      // Add the machine, from the KEY config as E1 does: this job's app carries the Windows row's
+      // files alone (ci.yml writes its manifest --only-present), and a config that names no Remote OS
+      // is first asked for a Linux machine or a Mac, which needs a Linux row's file; every package
+      // carries every row. That Add, asked again for Windows, runs in the Windows host live file
+      // (tests/live/remote-windows-host.live.ts, 4b) on both Windows legs.
+      const did = await addMachine(page, KEY.id, 'E14')
       await checkMachine(page, did, 'E14')
       note('E14-card', (await cardOf(page, did).innerText()).split('\n').filter((l) => l.trim()))
       expect(savedSsh()?.remoteOs, 'Add set a Remote OS on the config').toBeUndefined()

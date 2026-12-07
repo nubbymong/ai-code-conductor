@@ -95,7 +95,11 @@
  * and an apostrophe and still refuses &; with no machine added it is refused
  * at its colon; the dialog reads the machine's card the same way. The plan
  * names it for windows-arm64, where no app check runs; it costs nothing on
- * windows-x64 too.
+ * windows-x64 too. Lane L10's fix round adds 4b, on both legs: Add from a
+ * config made in that dialog, which names no Remote OS, as every package
+ * asks it (first for a Linux machine or a Mac, the bundle here carrying a
+ * Linux row whose file is not there, so nothing of it can be sent), asked
+ * again for Windows and added, the door row on that record, then Remove.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -112,7 +116,7 @@ import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, t
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import type { BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
 import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
@@ -449,6 +453,46 @@ async function removeOn(r: Round): Promise<void> {
   expect(r.machines.list()).toEqual([])
   await untilHost(`${r.name}'s device folder to go`, () => existsThere(r.a, dev), (v) => v === 'none')
   expect(processesWith(r.m.did)).toEqual([])
+}
+
+/**
+ * 2.1.3-beta.31 (lane L10's fix round, planning #543): Add as a user makes it, from a config made in
+ * the New Session dialog, which names no Remote OS. Every package carries every row, so its first
+ * question is for a Linux machine or a Mac (machines.ts prepare, windows-probe.ts firstProbe): the
+ * bundle here carries a Linux row beside the leg's Windows one, a stand-in whose file is not there
+ * (nothing of it can be sent: a file is read only to install it). The machine is found to be
+ * Windows, nothing is installed, and the question is asked again with the Windows files; that
+ * answer adds it, a Windows record as E1's.
+ */
+async function addAskedAgainOn(name: string, a: Account, shell: ShellId): Promise<Round> {
+  useKey(a)
+  const store = memoryStore()
+  const linuxRow = HOST_HELPER_ROWS.find((row) => row.id === 'linux-x64')!
+  const sha = createHash('sha256').update('a Linux row that is not sent').digest('hex')
+  const standIn: BundledHostHelper = { id: linuxRow.id, path: linuxRow.path, file: path.join(os.tmpdir(), `aicc-no-such-linux-helper-${sha.slice(0, 8)}`), version: helper.version, sha256: sha, size: 1, folder: `${helper.version}-${sha.slice(0, 12)}` }
+  expect(fs.existsSync(standIn.file)).toBe(false)
+  const machines = new RemoteMachines({ runner, store, bundled: async () => ({ ok: true, helpers: [standIn, helper] }), inUse: () => inUse, log })
+  const configs = [{ id: 'dialog', label: 'dialog host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remotePath: '~' } }]
+  const q = await machines.prepare(configs, 'dialog')
+  note(`${name}-consent`, q)
+  expect(q.ok, JSON.stringify(q)).toBe(true)
+  if (!q.ok) throw new Error('no question')
+  expect(q, 'the first question was for Windows').not.toHaveProperty('system')
+  const first = await machines.add(q.token)
+  note(`${name}-add-first`, first)
+  expect(first.ok).toBe(false)
+  expect(first.again, first.message).toBeDefined()
+  expect(first.again!.system).toBe('windows')
+  expect(machines.list(), 'a machine was added before the question was asked again').toEqual([])
+  const second = await machines.add(first.again!.token)
+  note(`${name}-add`, second)
+  expect(second.ok, second.message).toBe(true)
+  const [m] = machines.list()
+  note(`${name}-record`, m)
+  expect([m.flavour, m.os, m.arch, m.outerShell]).toEqual(['windows', 'Windows', LEG.arch, shell])
+  expect(m.helper.sha256).toBe(helper.sha256)
+  expect(m.check.ok, m.check.detail).toBe(true)
+  return { name, a, machines, store, m }
 }
 
 /**
@@ -1368,6 +1412,22 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           // A round that failed before its Remove: its machine goes anyway.
           if (r) await r.machines.remove(r.m.did).catch(() => undefined)
         })
+      })
+    }
+
+    // 2.1.3-beta.31 (lane L10's fix round, planning #543): Add from a config made in the New
+    // Session dialog, asked again for Windows, then the door row on that record, then Remove.
+    if (!X64_NODE_ROUND) {
+      describe('4b. Add from a config made in the New Session dialog, which names no Remote OS (planning #543)', () => {
+        beforeAll(() => { setDefaultShell(SHELLS.cmd.path) })
+        it('under cmd.exe: the first question is for a Linux machine or a Mac, the machine is found to be Windows with nothing installed, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+          const r = await addAskedAgainOn('dialog-cmd', account('standard'), 'cmd')
+          try {
+            doorRowOn(r)
+          } finally {
+            await removeOn(r)
+          }
+        }, 420_000)
       })
     }
 
