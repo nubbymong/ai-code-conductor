@@ -54,10 +54,12 @@ const epochs = new Map<string, number>()
 const closedEpochs = new Map<string, number>()
 
 /** Lane L12a: the sessions with no tab here that a push named and the front
- *  pages still read again for. True once the session's own read since that
- *  push answered with no ENDED decision of it; a read that failed says
- *  nothing, so it leaves the session waited for. */
-const closedWaiting = new Map<string, boolean>()
+ *  pages still read again for, each in one of two states. 'waiting': the push
+ *  named it and nothing says yet that no decision of it is left. 'none-left':
+ *  the session's own read since that push answered with no ENDED decision of
+ *  it. A read that failed says nothing, so it leaves the session 'waiting'. */
+type ClosedWait = 'waiting' | 'none-left'
+const closedWaiting = new Map<string, ClosedWait>()
 
 export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) => ({
   bySessionId: {},
@@ -98,7 +100,7 @@ export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) =>
       answered = false
     }
     if (epochs.get(sessionId) !== epoch) return
-    if (answered && closedWaiting.has(sessionId)) closedWaiting.set(sessionId, !list.some((n) => n.ended))
+    if (answered && closedWaiting.has(sessionId)) closedWaiting.set(sessionId, list.some((n) => n.ended) ? 'waiting' : 'none-left')
     set((s) => {
       const bySessionId = { ...s.bySessionId }
       if (list.length > 0) bySessionId[sessionId] = list
@@ -130,7 +132,7 @@ function rereadClosedLists(): void {
  *  decision of it (main reads it gone), or its own read since the push
  *  listed no ENDED decision of it (its last one dismissed, say). */
 function closedSettled(sessionId: string): boolean {
-  if (closedWaiting.get(sessionId) === true) return true
+  if (closedWaiting.get(sessionId) === 'none-left') return true
   const lists = Object.values(useCanvasDecisionNoticeStore.getState().closedByAsker)
   return lists.some((list) => list.some((n) => n.sessionId === sessionId))
 }
@@ -162,7 +164,7 @@ export function setupCanvasDecisionNoticeListener(): void {
       // decision dismissed): waited for from this push, so its own read
       // below says whether anything of it is left for a front page.
       const noTab = !useSessionStore.getState().sessions.some((x) => x.id === sessionId)
-      if (noTab) closedWaiting.set(sessionId, false)
+      if (noTab) closedWaiting.set(sessionId, 'waiting')
       void useCanvasDecisionNoticeStore.getState().refresh(sessionId)
       // The front pages that list closed tabs read now, and again at each of
       // CLOSED_REREAD_AT_MS while the run's exit may not yet have marked it
