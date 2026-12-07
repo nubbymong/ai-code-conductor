@@ -2901,10 +2901,11 @@ is in one place at a time: with the holder from the app's put until the app
 takes it back, and only the place that has it delivers it. The holder keeps
 the items in memory for the session's life: at most 32, each a key, one line,
 a state and an offer count. It only keeps and passes them on: it runs, opens
-and writes nothing for one. Step L13.2 of the beta.31 plan builds the store
+and writes nothing for one. Step L13.2 of the beta.31 plan built the store
 and its frames, step L13.3 the hand-over, which offers `inbox`, last in
 the hello, and step L13.4 the numbers an event carries to a connection that
-acked it (hook events, above). A connection that does not ack it beside `local` (an app or a hook mode from
+acked it (hook events, above). Why one place at a time, and why the hook
+pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
 before, or one that acks `inbox` without `local`) sees no change: each inbox frame is a type it does not allow
 (`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
 

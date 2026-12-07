@@ -690,8 +690,18 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   and a transcript path from one passes `sanitiseTranscriptPath` before it is
   used, in the app-side change that sends hooks through the helper (ADR-030
   slice S12). The hook mode reads untrusted input on its standard input, keeps
-  at most 4 MiB of it, and never prints or exits other than 0, so nothing it
-  reads reaches the CLI's conversation through it.
+  at most 4 MiB of it, and never exits other than 0; nothing it reads there
+  is printed, so nothing it reads reaches the CLI's conversation through it.
+  From 2.1.3-beta.31 (the session's inbox, capability `inbox`, ADR-033) it
+  prints one thing: for the main agent's `Stop` or prompt only, the
+  session's canvas decisions the holder offered it, which Claude Code adds to
+  the conversation. That text comes only from lines the app put, and the
+  holder takes a put only from the connection attached to the session's
+  terminal that acked `inbox` beside `local`, which can type into the
+  session anyway. Each line is at most 400 characters with no control
+  character, and the hook mode builds the object with the helper's own JSON
+  writer (`helper/src/hook.rs`, `helper/src/inbox.rs`). Owed to the
+  adversarial round before stable (#320).
 - **Tool streams through a holder (capability `mcp`, from 2.1.3-beta.10).**
   The relay (`aicc-helper mcp`, protocol 15, "Tool streams") carries a
   session's tool calls between its CLI and the connection attached to the
