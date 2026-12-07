@@ -183,6 +183,7 @@ import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
+import { recordedAccountId } from '../session-accounts'
 
 export interface ExecResult {
   code: number | null
@@ -2897,7 +2898,7 @@ export class SessionHelperManager implements MachinesSource {
       // an id of another provider's accounts names nothing there. A report
       // has neither: no tab shows it.
       const saved = run === null ? this.savedTabAccounts.get(r.label) : undefined
-      const accountId = saved?.providerAccountId ?? saved?.profileId
+      const accountId = saved?.providerAccountId ?? saved?.profileId ?? (run === null ? recordedAccountId(r.label, provider) : undefined)
       return {
         id: r.session,
         kind: provider,

@@ -31,6 +31,7 @@ import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } fro
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
 import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import { keptSessionAccount, noteMachineListing } from '../session-accounts'
 
 /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
  *  `m`'s execs name (host-scripts.ts ScriptHost), as its Check's execs name
@@ -86,19 +87,30 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
 
 /** A listed session, as the machine's card shows it. The holder's label is
  *  the app session id it was started for (scripts.ts holderLabel), when it
- *  is one. */
-export function keptView(r: HolderRecord): RemoteKeptSession {
+ *  is one. 2.1.3-beta.31 (#534): with the machine's `did`, the account it
+ *  runs on and its tab's title, from the app's own record of the sessions it
+ *  started there (session-accounts.ts), when the record holds it. */
+export function keptView(r: HolderRecord, did?: string): RemoteKeptSession {
   const label = r.label
+  const appSessionId = LABEL_RE.test(label) && label !== 'tab' ? label : null
+  const known = did ? keptSessionAccount(did, appSessionId) : undefined
   return {
     sid: r.session,
-    appSessionId: LABEL_RE.test(label) && label !== 'tab' ? label : null,
+    appSessionId,
     untilEnded: untilEnded(r),
     attached: r.attached,
     running: r.child === 'running',
+    ...(known ? { accountId: known.accountId, ...(known.title ? { title: known.title } : {}) } : {}),
   }
 }
 
-/** One machine's card answer from its listing. */
+/** One machine's card answer from its listing. A listing that came back
+ *  also tells the record which sessions the machine still holds
+ *  (session-accounts.ts noteMachineListing); one that did not removes
+ *  nothing. */
 export function machineSessions(did: string, l: KeptListing): RemoteMachineSessions {
-  return l.ok ? { did, ok: true, sessions: l.sessions.map(keptView) } : { did, ok: false, why: l.why }
+  if (!l.ok) return { did, ok: false, why: l.why }
+  const sessions = l.sessions.map((r) => keptView(r, did))
+  noteMachineListing(did, sessions.map((k) => k.appSessionId))
+  return { did, ok: true, sessions }
 }
