@@ -18,7 +18,7 @@ import { verdictOutcomeOf, type CanvasLibraryRow, type CanvasLibraryTab, type Li
 import { CanvasLibrary } from './CanvasLibrary'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
 import { DismissButton } from './ui/DismissButton'
-import { CanvasDecisionNotices } from './CanvasDecisionNotices'
+import { CanvasDecisionNotices, ClosedTabDecisionNotices } from './CanvasDecisionNotices'
 import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { resumeWarningText } from '../../shared/canvas-decision-notice'
 import heroUrl from '../assets/aicc-agent-canvas.svg'
@@ -366,6 +366,9 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
       {/* 2.1.3-beta.31 (planning #536, RC2): a decision that has not reached
           the agent, with why, Send again and Copy. */}
       <CanvasDecisionNotices sessionId={sessionId} />
+      {/* Fix round 1 (planning #536): a closed tab's decision on this
+          project's canvases, with Copy and Dismiss. */}
+      <ClosedTabDecisionNotices sessionId={sessionId} />
 
       {/* The stage. `canvas-stage` makes this a container query root so the
           page answers to the PANE's width, not the window's. */}

@@ -498,6 +498,10 @@ describe('the enumeration cannot rot', () => {
     IPC.CANVAS_DECISION_NOTICES,
     IPC.CANVAS_DECISION_SEND_AGAIN,
     IPC.CANVAS_DECISION_DISMISS,
+    // Fix round 1 (planning #536): closed tabs' ENDED decisions on the
+    // canvases this session's Library shows. A read; it names no canvas and
+    // changes nothing (the front page's Dismiss is CANVAS_DECISION_DISMISS).
+    IPC.CANVAS_CLOSED_DECISION_NOTICES,
     // main -> renderer pushes. Not an ingress at all: nothing outside main can
     // invoke one.
     IPC.CANVAS_DECISION_NOTICES_CHANGED,

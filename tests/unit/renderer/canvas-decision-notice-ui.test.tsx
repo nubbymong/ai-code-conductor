@@ -12,6 +12,10 @@
 // waits (gateway-off's words, S25); one offered has Copy and no Send again;
 // the tab's mark is in the danger colour only when one did not get through;
 // a Dismiss main refuses (one on its way it could not claim) says so.
+// A closed tab (fix round 1, review MAJOR 3): its ENDED decision shows on the
+// front page of the project's other tabs with Copy, and Dismiss after Copy by
+// that tab's session id; no Send again; a session with a tab here is not
+// shown as closed.
 // Mutants this must catch: Send again missing for an ENDED decision; Dismiss
 // offered before Copy, or not calling main's remove; the front page without
 // the notice; the tab without the mark; Resume running at once with a canvas
@@ -50,6 +54,7 @@ const KEY = `${CANVAS}:v3:approved`
 const noticesMock = vi.fn(async (_a: { sessionId: string }) => [] as unknown)
 const sendAgainMock = vi.fn(async (_a: { sessionId: string; key: string }) => ({ sent: true }))
 const dismissDecisionMock = vi.fn(async (_a: { sessionId: string; key: string }) => ({ dismissed: true }))
+const closedMock = vi.fn(async (_a: { sessionId: string }) => [] as unknown)
 let pushed: ((e: { sessionId: string }) => void) | null = null
 const libraryListMock = vi.fn(async () => ({ rows: [] as CanvasLibraryRow[], truncated: false }))
 const listResumablesMock = vi.fn(async () => [] as ResumableRow[])
@@ -70,6 +75,7 @@ const writeText = vi.fn(async (_t: string) => {})
     decisionNotices: noticesMock,
     decisionSendAgain: sendAgainMock,
     decisionDismiss: dismissDecisionMock,
+    closedDecisionNotices: closedMock,
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => { pushed = cb; return () => {} },
   },
 }
@@ -104,8 +110,9 @@ function passGuard(): void {
 beforeEach(() => {
   _resetCanvasDecisionNoticesForTest()
   pushed = null
-  for (const m of [noticesMock, sendAgainMock, dismissDecisionMock, libraryListMock, listResumablesMock, resumeMock, writeText]) m.mockClear()
+  for (const m of [noticesMock, sendAgainMock, dismissDecisionMock, closedMock, libraryListMock, listResumablesMock, resumeMock, writeText]) m.mockClear()
   noticesMock.mockResolvedValue([])
+  closedMock.mockResolvedValue([])
   libraryListMock.mockResolvedValue({ rows: [], truncated: false })
   listResumablesMock.mockResolvedValue([])
   useCanvasStore.getState().reset()
@@ -189,6 +196,37 @@ describe('the notice on the Agent Canvas front page', () => {
   it('nothing listed: no notice', async () => {
     await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
     expect(testid('canvas-decision-notices')).toBeNull()
+  })
+})
+
+describe("a closed tab's decision on the front page", () => {
+  const closed = { ...ended, sessionId: 'closed-session' }
+
+  it("its line and why, Copy, then Dismiss by the closed tab's session id; never Send again", async () => {
+    closedMock.mockResolvedValue([closed])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(closedMock).toHaveBeenCalledWith({ sessionId: SID })
+    expect(testid('canvas-closed-decision-notice-text')!.textContent).toContain(`A closed tab's agent did not get "${LINE}": its tab was closed before it got there.`)
+    const row = testid('canvas-closed-decision-notice')!
+    expect(row.querySelector('[data-testid="canvas-decision-notice-send-again"]')).toBeNull()
+    expect(testid('canvas-closed-decision-notice-dismiss')).toBeNull()
+    await click(testid('canvas-closed-decision-notice-copy'))
+    expect(writeText).toHaveBeenCalledWith(LINE)
+    await click(testid('canvas-closed-decision-notice-dismiss'))
+    expect(dismissDecisionMock).toHaveBeenCalledWith({ sessionId: 'closed-session', key: KEY })
+    // The push for that session (no tab here) reads the closed list again.
+    closedMock.mockResolvedValue([])
+    await act(async () => { pushed!({ sessionId: 'closed-session' }) })
+    await settle()
+    expect(testid('canvas-closed-decision-notice')).toBeNull()
+  })
+
+  it('a session with a tab here is not shown as closed', async () => {
+    useSessionStore.setState({ sessions: [{ id: 'closed-session', label: 'Docs', workingDirectory: '/y', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 0, sessionType: 'local' }] as never })
+    closedMock.mockResolvedValue([closed])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(closedMock).toHaveBeenCalled()
+    expect(testid('canvas-closed-decision-notice')).toBeNull()
   })
 })
 

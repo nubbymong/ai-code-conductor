@@ -26,10 +26,19 @@
  * the holder's), offered, failed, or ENDED. It leaves the list when it
  * reaches the agent. Both actions act only on a listed decision of that
  * session; any other key is refused.
+ *
+ * A closed tab (fix round 1, review MAJOR 3; plan section 3.4, "If that tab
+ * has ended, the canvas says so and offers Copy"): its ENDED decisions have no
+ * tab and no canvas pane of their own, so the canvas front page of the
+ * project's other tabs lists them (closedTabDecisionNoticesFor), with Copy and
+ * Dismiss after Copy (an ENDED one leaves the record at once), and no Send
+ * again: no session of that conversation runs any more. ENDED items are kept
+ * with no end (decision-inbox.ts), so without this they would stay in the
+ * record, unseen, for good.
  */
 import { decisionInbox, isDelivered, type DecisionInboxRecordItem } from './decision-inbox'
 import { sendDecisionAgain } from './canvas-marker-delivery'
-import { DECISION_NOTICES_MAX, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
+import { DECISION_NOTICES_MAX, type CanvasDecisionNotice, type ClosedTabDecisionNotice } from '../../shared/canvas-decision-notice'
 
 function undelivered(sessionId: string): DecisionInboxRecordItem[] {
   const inbox = decisionInbox()
@@ -79,4 +88,28 @@ export async function dismissDecisionNotice(sessionId: string, key: string): Pro
   }
   inbox.remove(sessionId, key)
   return true
+}
+
+/**
+ * The ENDED decisions of tabs that are closed, for the canvas front page of
+ * `askingSessionId`'s tab: of sessions other than the asker that run no more
+ * (`isSessionLive`: the PTY registry, the canvas Library's oracle), on a
+ * canvas the asker's Library shows (`canvasVisible`: this project, under the
+ * Library's own privacy rule), oldest first.
+ */
+export function closedTabDecisionNoticesFor(
+  askingSessionId: string,
+  isSessionLive: (sessionId: string) => boolean,
+  canvasVisible: (canvasId: string) => boolean,
+): ClosedTabDecisionNotice[] {
+  const inbox = decisionInbox()
+  if (!inbox) return []
+  const out: ClosedTabDecisionNotice[] = []
+  for (const i of inbox.all()) {
+    if (out.length >= DECISION_NOTICES_MAX) break
+    if (i.sessionId === askingSessionId || i.ended !== true || isDelivered(i.state) || !i.canvasId) continue
+    if (isSessionLive(i.sessionId) || !canvasVisible(i.canvasId)) continue
+    out.push({ ...noticeOf(i), sessionId: i.sessionId })
+  }
+  return out
 }

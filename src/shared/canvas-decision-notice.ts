@@ -43,6 +43,22 @@ export interface CanvasDecisionNotice {
 /** Most notices one session lists (its inbox keeps at most 32 items). */
 export const DECISION_NOTICES_MAX = 32
 
+/**
+ * Fix round 1 (review MAJOR 3; plan section 3.4, "If that tab has ended, the
+ * canvas says so and offers Copy"): an ENDED decision of a tab that is closed
+ * (its session runs no more), on a canvas of this project. It has no tab and
+ * no canvas pane of its own, so the canvas front page of the project's other
+ * tabs shows it, with Copy and Dismiss after Copy, and no Send again: no
+ * session of its conversation runs any more.
+ */
+export interface ClosedTabDecisionNotice extends CanvasDecisionNotice {
+  /** The closed tab's session id: Dismiss names it (canvas:decisionDismiss). */
+  sessionId: string
+}
+
+/** As the canvas channels' session id (ipc/canvas-handlers.ts sessionIdSchema). */
+const SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/
+
 /** As the record's key pattern (INBOX_KEY_RE), restated: shared code reads no
  *  main module. */
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
@@ -69,6 +85,21 @@ export function parseDecisionNotices(raw: unknown): CanvasDecisionNotice[] {
     if (typeof n.reason === 'string' && REASON_RE.test(n.reason)) notice.reason = n.reason
     if (typeof n.canvasId === 'string' && CANVAS_RE.test(n.canvasId)) notice.canvasId = n.canvasId
     out.push(notice)
+  }
+  return out
+}
+
+/** The closed tabs' notices as main sends them, checked: each an ENDED one
+ *  with its session id; anything else is not shown. */
+export function parseClosedTabDecisionNotices(raw: unknown): ClosedTabDecisionNotice[] {
+  if (!Array.isArray(raw)) return []
+  const out: ClosedTabDecisionNotice[] = []
+  for (const r of raw.slice(0, DECISION_NOTICES_MAX)) {
+    const sessionId = (r as { sessionId?: unknown } | null)?.sessionId
+    if (typeof sessionId !== 'string' || !SESSION_RE.test(sessionId)) continue
+    const [n] = parseDecisionNotices([r])
+    if (!n || !n.ended) continue
+    out.push({ key: n.key, line: n.line, ended: true, ...(n.reason ? { reason: n.reason } : {}), ...(n.canvasId ? { canvasId: n.canvasId } : {}), sessionId })
   }
   return out
 }
@@ -168,6 +199,14 @@ export function decisionNoticeText(n: CanvasDecisionNotice): string {
     ? ' Send again gives it to the session running in this tab now, once its prompt is ready.'
     : ''
   return `The agent has not got "${n.line}"${yet}: ${why}.${tail}`
+}
+
+/** The sentence for a closed tab's decision (ClosedTabDecisionNotice). */
+export function closedTabNoticeText(n: Pick<ClosedTabDecisionNotice, 'line' | 'reason'>): string {
+  const why = n.reason === 'app-restarted'
+    ? DECISION_REASON_WORDS['app-restarted']
+    : 'its tab was closed before it got there'
+  return `A closed tab's agent did not get "${n.line}": ${why}. Copy it to give it to an agent yourself; Dismiss once you have it.`
 }
 
 /** The tab's mark: how many, in words for its tooltip; `failed` when any of

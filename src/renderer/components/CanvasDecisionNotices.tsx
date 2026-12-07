@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react'
-import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { useCanvasDecisionNotices, useClosedTabDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import {
+  closedTabNoticeText,
   decisionNoticeFailed,
   decisionNoticeSendable,
   decisionNoticeText,
   decisionTabMarkText,
   type CanvasDecisionNotice,
+  type ClosedTabDecisionNotice,
 } from '../../shared/canvas-decision-notice'
 
 /**
@@ -135,6 +137,80 @@ export function CanvasDecisionNotices({ sessionId }: { sessionId: string }) {
     <div className="flex-none flex flex-col" role="status" data-testid="canvas-decision-notices">
       {notices.map((n) => (
         <NoticeRow key={n.key} sessionId={sessionId} notice={n} />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Fix round 1 (review MAJOR 3; plan section 3.4, "If that tab has ended, the
+ * canvas says so and offers Copy"): a closed tab's decision that never reached
+ * its agent, on the canvas front page of this project's other tabs. Copy, and
+ * Dismiss once it is copied (it leaves the app's record); no Send again: no
+ * session of that conversation runs any more, and this tab's agent is another
+ * conversation.
+ */
+function ClosedNoticeRow({ notice }: { notice: ClosedTabDecisionNotice }) {
+  const [copied, setCopied] = useState(false)
+  const [kept, setKept] = useState(false)
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(notice.line)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }, [notice.line])
+
+  const dismiss = useCallback(async () => {
+    try {
+      const res = await window.electronAPI.canvas.decisionDismiss({ sessionId: notice.sessionId, key: notice.key })
+      setKept(res?.dismissed !== true)
+    } catch {
+      setKept(true)
+    }
+  }, [notice.sessionId, notice.key])
+
+  return (
+    <div className="flex items-center gap-2.5 px-3.5 py-1.5 text-[12px]" style={strip} data-testid="canvas-closed-decision-notice">
+      <span className="min-w-0 flex-1" style={{ color: 'var(--text-primary)' }} data-testid="canvas-closed-decision-notice-text">
+        {closedTabNoticeText(notice)}
+        {kept && <span data-testid="canvas-closed-decision-notice-kept"> It could not be dismissed now.</span>}
+      </span>
+      <button
+        className={action}
+        style={{ color: 'var(--brand)' }}
+        onClick={() => void copy()}
+        data-testid="canvas-closed-decision-notice-copy"
+        title="Copy the line, to paste into a session yourself"
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+      {copied && (
+        <button
+          className={action}
+          style={{ color: 'var(--text-secondary)' }}
+          onClick={() => void dismiss()}
+          data-testid="canvas-closed-decision-notice-dismiss"
+          title="You have the line: the app forgets this decision"
+        >
+          Dismiss
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Closed tabs' decisions not reached, for this session's canvas front page;
+ *  nothing when there are none. */
+export function ClosedTabDecisionNotices({ sessionId }: { sessionId: string }) {
+  const notices = useClosedTabDecisionNotices(sessionId)
+  if (notices.length === 0) return null
+  return (
+    <div className="flex-none flex flex-col" role="status" data-testid="canvas-closed-decision-notices">
+      {notices.map((n) => (
+        <ClosedNoticeRow key={`${n.sessionId}/${n.key}`} notice={n} />
       ))}
     </div>
   )

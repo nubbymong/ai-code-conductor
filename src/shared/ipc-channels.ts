@@ -618,6 +618,7 @@ export const IPC = {
   CANVAS_DECISION_SEND_AGAIN: 'canvas:decisionSendAgain', // renderer -> main: { sessionId, key } -> { sent }: a listed decision handed to the typing again (a claim, typed once the prompt reads ready)
   CANVAS_DECISION_DISMISS: 'canvas:decisionDismiss',   // renderer -> main: { sessionId, key } -> { dismissed }: a listed decision leaves the record (offered only after Copy)
   CANVAS_DECISION_NOTICES_CHANGED: 'canvas:decisionNoticesChanged', // push: main -> renderer: { sessionId } after a change of that session's decisions
+  CANVAS_CLOSED_DECISION_NOTICES: 'canvas:closedDecisionNotices', // renderer -> main: { sessionId } -> ClosedTabDecisionNotice[]: closed tabs' ENDED decisions on this project's canvases (the front page's Copy and Dismiss); the app window's main frame only
   CANVAS_CLAUDE_MARKER_ANSWER: 'canvas:claudeMarkerAnswer', // renderer -> main: ClaudeMarkerAnswer, the reply to one claudeMarkerAsk; the app window's main frame only
   CANVAS_SESSION_GUIDANCE: 'canvas:sessionGuidance',  // renderer -> main (WP2 PR 4, P4.1): { sessionId } -> CanvasSessionGuidance | null; whether that session's launch carried the canvas and vision skills' guidance with the tools, for the canvas page's one line. A pure read of the launch record
   CANVAS_VERSION_REOPEN: 'canvas:versionReopen',       // renderer -> main: C1 reopen a version for review (later ready versions -> withdrawn); wakes no round

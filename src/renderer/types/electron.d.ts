@@ -658,6 +658,9 @@ export interface ElectronAPI {
     decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
     decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
+    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+     *  project's canvases (checked by parseClosedTabDecisionNotices). */
+    closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void

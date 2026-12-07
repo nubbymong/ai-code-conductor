@@ -48,6 +48,8 @@ describe('canvas IPC channels', () => {
     expect(IPC.CANVAS_DECISION_SEND_AGAIN).toBe('canvas:decisionSendAgain')
     expect(IPC.CANVAS_DECISION_DISMISS).toBe('canvas:decisionDismiss')
     expect(IPC.CANVAS_DECISION_NOTICES_CHANGED).toBe('canvas:decisionNoticesChanged')
+    // Fix round 1: closed tabs' ENDED decisions, for the canvas front page.
+    expect(IPC.CANVAS_CLOSED_DECISION_NOTICES).toBe('canvas:closedDecisionNotices')
   })
 
   it('no longer carries the channels the settled machine removed', () => {

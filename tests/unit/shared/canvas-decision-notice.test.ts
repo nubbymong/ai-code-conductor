@@ -19,7 +19,9 @@ import {
   decisionNoticeFailed,
   decisionNoticeSendable,
   decisionNoticeText,
+  closedTabNoticeText,
   decisionTabMarkText,
+  parseClosedTabDecisionNotices,
   parseDecisionNotices,
   resumeWarningText,
 } from '../../../src/shared/canvas-decision-notice'
@@ -47,6 +49,21 @@ describe('what main sends, checked', () => {
       { key: KEY, line: LINE, ended: false },
     ])
     expect(parseDecisionNotices({ key: KEY })).toEqual([])
+  })
+})
+
+describe("a closed tab's notices, checked", () => {
+  it('keeps an ENDED one with a well-formed session id; drops one not ENDED or with a bad id', () => {
+    const ok = { key: KEY, line: LINE, reason: 'session-gone', ended: true, sessionId: 'tab-2' }
+    expect(parseClosedTabDecisionNotices([ok, { ...ok, ended: false }, { ...ok, sessionId: '../x' }, { ...ok, sessionId: 7 }, null]))
+      .toEqual([{ key: KEY, line: LINE, reason: 'session-gone', ended: true, sessionId: 'tab-2' }])
+    expect(parseClosedTabDecisionNotices('x')).toEqual([])
+  })
+
+  it('says the tab was closed, or the app closed, and what Copy and Dismiss are for', () => {
+    expect(closedTabNoticeText({ line: LINE, reason: 'session-gone' }))
+      .toBe(`A closed tab's agent did not get "${LINE}": its tab was closed before it got there. Copy it to give it to an agent yourself; Dismiss once you have it.`)
+    expect(closedTabNoticeText({ line: LINE, reason: 'app-restarted' })).toContain('the app closed, or was updated, before it got there.')
   })
 })
 

@@ -9,6 +9,10 @@
 // (its first caller of remove()), claiming one on its way first, after which
 // a claim answers "done" and nothing types it. Neither acts on another
 // session's, nor on a key the notice does not list.
+// A closed tab (fix round 1, review MAJOR 3): its ENDED decisions are listed for
+// the front page of the project's other tabs (closedTabDecisionNoticesFor):
+// another session's, not running, on a canvas the asker's Library shows; and
+// Dismiss removes one at once.
 // Mutants this must catch: ENDED items left out of the list; a waiting
 // (gateway-off) decision left out; Send again for one offered; Dismiss that
 // does not remove, or that removes one a claim holds without claiming it;
@@ -19,7 +23,7 @@ const sendAgain = vi.hoisted(() => vi.fn((_sid: string, _key: string) => true))
 vi.mock('../../../src/main/canvas/canvas-marker-delivery', () => ({ sendDecisionAgain: sendAgain }))
 
 const { startDecisionInbox, decisionInbox, _resetDecisionInboxForTest } = await import('../../../src/main/canvas/decision-inbox')
-const { decisionNoticesFor, sendDecisionNoticeAgain, dismissDecisionNotice } = await import('../../../src/main/canvas/decision-notices')
+const { decisionNoticesFor, sendDecisionNoticeAgain, dismissDecisionNotice, closedTabDecisionNoticesFor } = await import('../../../src/main/canvas/decision-notices')
 const { reviewMarkerLineFor, approvalMarkerLineFor } = await import('../../../src/shared/canvas-marker-line')
 
 const SID = 'tab-one'
@@ -167,5 +171,33 @@ describe('Dismiss after Copy', () => {
     await expect(dismissDecisionNotice(OTHER, a)).resolves.toBe(false)
     await expect(dismissDecisionNotice(SID, `${CANVAS}:R9`)).resolves.toBe(false)
     expect(inbox().get(SID, a)).toBeDefined()
+  })
+})
+
+describe("a closed tab's decisions, for the front page of the project's other tabs", () => {
+  const OTHER_CANVAS = 'fedcba9876543210fedcba98'
+  const visible = (id: string) => id === CANVAS
+
+  it('another session that runs no more: its ENDED decision on a canvas the asker sees is listed, with its session id', async () => {
+    const a = inbox().file(OTHER, APPROVAL, CANVAS, undefined, { versionId: 'v3', verdict: 'approved' }).key
+    inbox().sessionEnded(OTHER)
+    expect(closedTabDecisionNoticesFor(SID, () => false, visible)).toEqual([
+      { key: a, line: APPROVAL, reason: 'session-gone', ended: true, canvasId: CANVAS, sessionId: OTHER },
+    ])
+    // Dismiss, after Copy, by that session's id: it leaves the record.
+    await expect(dismissDecisionNotice(OTHER, a)).resolves.toBe(true)
+    expect(closedTabDecisionNoticesFor(SID, () => false, visible)).toEqual([])
+  })
+
+  it("not listed: the asker's own, one whose session still runs, one not ENDED, one on a canvas the asker does not see", () => {
+    inbox().file(SID, APPROVAL, CANVAS, undefined, { versionId: 'v3', verdict: 'approved' })
+    inbox().sessionEnded(SID)
+    inbox().file(OTHER, REVIEW, CANVAS, undefined, { reviewId: 'R3' })
+    expect(closedTabDecisionNoticesFor(SID, () => false, visible)).toEqual([])
+    inbox().sessionEnded(OTHER)
+    expect(closedTabDecisionNoticesFor(SID, (s) => s === OTHER, visible)).toEqual([])
+    inbox().file('tab-three', reviewMarkerLineFor('R1', 1, OTHER_CANVAS), OTHER_CANVAS, undefined, { reviewId: 'R1' })
+    inbox().sessionEnded('tab-three')
+    expect(closedTabDecisionNoticesFor(SID, () => false, visible).map((n) => n.sessionId)).toEqual([OTHER])
   })
 })

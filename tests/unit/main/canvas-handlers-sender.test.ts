@@ -75,6 +75,7 @@ vi.mock('../../../src/main/canvas/canvas-store', () => ({
   getCanvasStateForSession: h.rec('getCanvasStateForSession', () => h.state),
   isSameCanvasProject: h.rec('isSameCanvasProject', () => true),
   listAllCanvases: h.rec('listAllCanvases', () => []),
+  listCanvasesForLibrary: h.rec('listCanvasesForLibrary', () => []),
   onCanvasChanged: h.rec('onCanvasChanged', () => () => {}),
   renderVersion: h.rec('renderVersion', () => ({ canvasId: h.state.canvasId, versionId: 'v1' })),
   reopenVersionForReview: h.rec('reopenVersionForReview', () => ({ state: h.state, withdrawn: [] })),
@@ -109,6 +110,7 @@ vi.mock('../../../src/main/canvas/decision-notices', () => ({
   decisionNoticesFor: h.rec('decisionNoticesFor', () => []),
   sendDecisionNoticeAgain: h.rec('sendDecisionNoticeAgain', () => true),
   dismissDecisionNotice: h.rec('dismissDecisionNotice', () => true),
+  closedTabDecisionNoticesFor: h.rec('closedTabDecisionNoticesFor', () => []),
 }))
 vi.mock('../../../src/main/canvas/canvas-review-store', () => ({
   MAX_SKETCH_PNG_BYTES: 4 * 1024 * 1024,
@@ -247,6 +249,7 @@ const ROWS: Record<string, Row> = {
   [IPC.CANVAS_DECISION_NOTICES]: { args: { sessionId: SID }, refused: [] },
   [IPC.CANVAS_DECISION_SEND_AGAIN]: { args: { sessionId: SID, key: `${CID}:R1` }, refused: { sent: false } },
   [IPC.CANVAS_DECISION_DISMISS]: { args: { sessionId: SID, key: `${CID}:R1` }, refused: { dismissed: false } },
+  [IPC.CANVAS_CLOSED_DECISION_NOTICES]: { args: { sessionId: SID }, refused: [] },
 }
 const CHANNELS = Object.keys(ROWS)
 

@@ -597,6 +597,9 @@ export interface ElectronAPI {
     decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
     decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
+    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+     *  project's canvases, for the canvas front page (Copy, Dismiss). */
+    closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void
@@ -1373,6 +1376,7 @@ const electronAPI: ElectronAPI = {
     decisionSendAgain: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_SEND_AGAIN, args),
     decisionDismiss: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_DISMISS, args),
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => onChannel(IPC.CANVAS_DECISION_NOTICES_CHANGED, cb),
+    closedDecisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_CLOSED_DECISION_NOTICES, args),
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => onChannel(IPC.CANVAS_CLAUDE_MARKER_ASK, cb),
     answerClaudeMarker: (answer: ClaudeMarkerAnswer) => ipcRenderer.send(IPC.CANVAS_CLAUDE_MARKER_ANSWER, answer),
     sessionGuidance: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_SESSION_GUIDANCE, args),

@@ -19,6 +19,7 @@ import {
   getCanvasStateForSession,
   isSameCanvasProject,
   listAllCanvases,
+  listCanvasesForLibrary,
   onCanvasChanged,
   renderVersion,
   reopenVersionForReview,
@@ -43,7 +44,7 @@ import {
 } from '../canvas/canvas-evidence'
 import { setCanvasFrameNavigatedSink } from '../canvas/ccc-ux-protocol'
 import { deliverCanvasMarker } from '../canvas/canvas-marker-delivery'
-import { decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain } from '../canvas/decision-notices'
+import { closedTabDecisionNoticesFor, decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain } from '../canvas/decision-notices'
 import { onDecisionInboxChanged } from '../canvas/decision-inbox'
 import { resolveClaudeMarkerAnswer, setClaudeMarkerSender } from '../canvas/claude-marker-typing'
 import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE, markerRefOf } from '../../shared/canvas-marker-line'
@@ -1541,6 +1542,23 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     if (!trusted(e)) return refused('decision notices read', [])
     const { sessionId } = getStateSchema.parse(args)
     return decisionNoticesFor(sessionId)
+  })
+
+  // Fix round 1 (review MAJOR 3; plan section 3.4, "If that tab has ended,
+  // the canvas says so and offers Copy"): the ENDED decisions of closed tabs,
+  // for the canvas front page of this project's other tabs. A read; the
+  // project and the liveness are main's own (the spawn record and the PTY
+  // registry, as the Library reads them), never the renderer's, and only a
+  // canvas this session's Library shows counts.
+  ipcMain.handle(IPC.CANVAS_CLOSED_DECISION_NOTICES, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('closed decision notices read', [])
+    const { sessionId } = getStateSchema.parse(args)
+    const isSessionLive = canvasLivenessQuery().isSessionLive
+    const projectCwd = canvasCwdForSession(sessionId)
+    const visible = new Set(
+      listCanvasesForLibrary({ askingSessionId: sessionId, ...(projectCwd ? { projectCwd } : {}), isSessionLive }).map((c) => c.state.canvasId),
+    )
+    return closedTabDecisionNoticesFor(sessionId, isSessionLive, (canvasId) => visible.has(canvasId))
   })
 
   ipcMain.handle(IPC.CANVAS_DECISION_SEND_AGAIN, async (e, args: unknown) => {

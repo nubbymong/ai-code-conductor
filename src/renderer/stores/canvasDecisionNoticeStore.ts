@@ -1,6 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
-import { parseDecisionNotices, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
+import { useSessionStore } from './sessionStore'
+import {
+  parseClosedTabDecisionNotices,
+  parseDecisionNotices,
+  type CanvasDecisionNotice,
+  type ClosedTabDecisionNotice,
+} from '../../shared/canvas-decision-notice'
 
 /**
  * 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): each
@@ -12,6 +18,10 @@ import { parseDecisionNotices, type CanvasDecisionNotice } from '../../shared/ca
  * Read lazily per session (the tab's mark and the canvas notice ask when they
  * mount), and the listener is set up once, early (App.tsx), and never torn
  * down; the readers also ask for it, so nothing depends on that order.
+ *
+ * Fix round 1 (review MAJOR 3): closed tabs' ENDED decisions too, per front
+ * page that asked (canvas:closedDecisionNotices, keyed by the asking
+ * session), read again after a change of a session that has no tab here.
  */
 
 interface DecisionNoticeState {
@@ -19,14 +29,40 @@ interface DecisionNoticeState {
   /** Sessions read at least once. */
   loaded: Record<string, true>
   refresh: (sessionId: string) => Promise<void>
+  /** Closed tabs' notices, by the session whose front page asked. */
+  closedByAsker: Record<string, ClosedTabDecisionNotice[]>
+  closedLoaded: Record<string, true>
+  refreshClosed: (askingSessionId: string) => Promise<void>
 }
 
 /** The latest read per session wins: an older answer arriving late is dropped. */
 const epochs = new Map<string, number>()
+const closedEpochs = new Map<string, number>()
 
 export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) => ({
   bySessionId: {},
   loaded: {},
+  closedByAsker: {},
+  closedLoaded: {},
+  refreshClosed: async (askingSessionId) => {
+    const read = window.electronAPI?.canvas?.closedDecisionNotices
+    if (typeof read !== 'function') return
+    const epoch = (closedEpochs.get(askingSessionId) ?? 0) + 1
+    closedEpochs.set(askingSessionId, epoch)
+    let list: ClosedTabDecisionNotice[]
+    try {
+      list = parseClosedTabDecisionNotices(await read({ sessionId: askingSessionId }))
+    } catch {
+      list = []
+    }
+    if (closedEpochs.get(askingSessionId) !== epoch) return
+    set((s) => {
+      const closedByAsker = { ...s.closedByAsker }
+      if (list.length > 0) closedByAsker[askingSessionId] = list
+      else delete closedByAsker[askingSessionId]
+      return { closedByAsker, closedLoaded: s.closedLoaded[askingSessionId] ? s.closedLoaded : { ...s.closedLoaded, [askingSessionId]: true } }
+    })
+  },
   refresh: async (sessionId) => {
     const read = window.electronAPI?.canvas?.decisionNotices
     if (typeof read !== 'function') return
@@ -60,12 +96,19 @@ export function setupCanvasDecisionNoticeListener(): void {
   subscribe((e) => {
     const sessionId = (e as { sessionId?: unknown } | null)?.sessionId
     if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 128) {
-      void useCanvasDecisionNoticeStore.getState().refresh(sessionId)
+      const store = useCanvasDecisionNoticeStore.getState()
+      void store.refresh(sessionId)
+      // A session with no tab here (one just closed, or a closed tab's
+      // decision dismissed): the front pages that list closed tabs read again.
+      if (!useSessionStore.getState().sessions.some((x) => x.id === sessionId)) {
+        for (const asker of Object.keys(store.closedLoaded)) void store.refreshClosed(asker)
+      }
     }
   })
 }
 
 const NONE: CanvasDecisionNotice[] = []
+const NONE_CLOSED: ClosedTabDecisionNotice[] = []
 
 /** A session's notices, read on first use. */
 export function useCanvasDecisionNotices(sessionId: string): CanvasDecisionNotice[] {
@@ -78,9 +121,29 @@ export function useCanvasDecisionNotices(sessionId: string): CanvasDecisionNotic
   return list
 }
 
+/** Closed tabs' notices for this session's front page, read on first use,
+ *  without the sessions that have a tab here (one restored and not yet
+ *  started reads as not running in main for a moment). */
+export function useClosedTabDecisionNotices(askingSessionId: string): ClosedTabDecisionNotice[] {
+  const list = useCanvasDecisionNoticeStore((s) => s.closedByAsker[askingSessionId] ?? NONE_CLOSED)
+  const loaded = useCanvasDecisionNoticeStore((s) => !!s.closedLoaded[askingSessionId])
+  const open = useSessionStore((s) => s.sessions.map((x) => x.id).join(','))
+  useEffect(() => {
+    setupCanvasDecisionNoticeListener()
+    if (!loaded) void useCanvasDecisionNoticeStore.getState().refreshClosed(askingSessionId)
+  }, [askingSessionId, loaded])
+  return useMemo(() => {
+    if (list.length === 0) return list
+    const tabs = new Set(open ? open.split(',') : [])
+    const shown = list.filter((n) => !tabs.has(n.sessionId))
+    return shown.length === list.length ? list : shown
+  }, [list, open])
+}
+
 /** Forget the listener and the reads. Tests only. */
 export function _resetCanvasDecisionNoticesForTest(): void {
   listening = false
   epochs.clear()
-  useCanvasDecisionNoticeStore.setState({ bySessionId: {}, loaded: {} })
+  closedEpochs.clear()
+  useCanvasDecisionNoticeStore.setState({ bySessionId: {}, loaded: {}, closedByAsker: {}, closedLoaded: {} })
 }
