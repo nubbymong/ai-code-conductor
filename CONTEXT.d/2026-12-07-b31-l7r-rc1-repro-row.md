@@ -90,9 +90,13 @@ Every finding of the independent review, fixed in new commits:
   a `resize` when its terminal's size changes.
 - The row records, after each restart and once at its end, the tab's size (rows its view shows,
   columns it last reported to main) beside the holder's (the fake CLI's own latest record) and
-  the columns main applied: RC1's candidate (b), numbers only. The tab's columns are the view's
-  last report to main, which lags a change by about a second, so the reading at the end is the
-  settled one.
+  the columns main applied (main keeps none for a held tab): RC1's candidate (b), numbers only.
+  The tab's columns are the view's last report to main, which comes about a second after a new
+  mount and which main does not keep before it: the first fix-round run read them as `?` right
+  after every restart (rows and the holder's size were there; at the end they were equal on both
+  legs read). So the reading after each restart waits up to 3 s for them, which spaces the
+  restarts by that much (a person restarting eight times in two minutes is slower still), and the
+  reading at the end is the settled one.
 - The decision during a turn records when it was filed and whether the turn was still running
   then (`filedMs`, `filedInTurn`); the turn is 15 s; the row is not green if the turn had ended
   first. "Typed at its prompt" now counts a line typed with other text beside it (told apart in
