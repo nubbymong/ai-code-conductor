@@ -422,6 +422,16 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     expect(offered()).toEqual(['accounts-line-menu-details', 'accounts-line-menu-throwaway'])
   })
 
+  it("an inactive account's details: its usage says it is not read, and the Active switch is the one control", async () => {
+    await draw(seed())
+    await click(one('accounts-context-all'))
+    await click(line(profileKey('t3ach')))
+    expect(one('accounts-parked')?.textContent).toBe('Inactive: not read.')
+    expect(one('accounts-make-active')).toBeNull()
+    expect(one('accounts-bar-active')?.getAttribute('aria-checked')).toBe('false')
+    expect((one('accounts-bar-active') as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('Make inactive moves the line to Not usable now, says Inactive, and drops the tile count by one', async () => {
     let s = seed()
     const actions = fakeActions({

@@ -336,7 +336,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
     item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => { setMessage(null); actions.signInAgain(k) }, run: run('sign-in'),
   }
   const lastAt = lastReadingAt(item)
-  const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain, ...(parked && canMakeActive ? { onMakeActive: () => setActive(true), makeActiveBusy: busy } : {}) }
+  const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain }
   const email = item.email || item.profile?.accountEmail || null
   // The identity editor's button: its group, and the accounts linked to it.
   const identityButton = (

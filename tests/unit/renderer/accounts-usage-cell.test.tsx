@@ -27,7 +27,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, shownBuckets, keptWindowAges, creditsCount, PARKED_SHORT_LINE, resetDayTime, resetText, resetTitle, type UsageCellProps,
+  UsageCell, usageMoreRows, shownBuckets, keptWindowAges, creditsCount, INACTIVE_USAGE_LINE, resetDayTime, resetText, resetTitle, type UsageCellProps,
   hoursToReset, lineFigure, LineFigureCell,
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
@@ -353,13 +353,11 @@ describe('titleWhenCut: a tooltip only while the text is cut', () => {
 })
 
 describe('in place of meters', () => {
-  it('a parked account: the short line and Make active, never a meter', () => {
-    const onMakeActive = vi.fn()
-    draw(props(itemOf(ownerSeed(), 'Teaching'), { onMakeActive }))
-    expect(one('accounts-parked')!.textContent).toBe(PARKED_SHORT_LINE)
+  it('an inactive account: one line saying it is not read, never a meter, and no Make active of its own (the Active switch is the control)', () => {
+    draw(props(itemOf(ownerSeed(), 'Teaching')))
+    expect(one('accounts-parked')!.textContent).toBe(INACTIVE_USAGE_LINE)
     expect(one('accounts-meters')).toBeNull()
-    act(() => one('accounts-make-active')!.click())
-    expect(onMakeActive).toHaveBeenCalledTimes(1)
+    expect(one('accounts-make-active')).toBeNull()
   })
 
   it('an account that must sign in again: the one button, with its problem, and how old its last reading is', () => {

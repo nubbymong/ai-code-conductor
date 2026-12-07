@@ -33,9 +33,10 @@ import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
 
-/** "Parked, not polled.": the Accounts page's short form, with its own Make
- *  active beside it (the action lives on this page now). */
-export const PARKED_SHORT_LINE = 'Parked, not polled.'
+/** An inactive account's usage in the details bar: it is not read. The bar's
+ *  Active switch, just above, is the one control that changes it (#534: the
+ *  v3 note's word is "Inactive"). */
+export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
 
 
 /** The window room is measured by: the tightest the reading reports (its 5h
@@ -254,10 +255,6 @@ export interface UsageCellProps {
   reading: boolean
   nameOf: (profileId: string) => string | undefined
   onSignInAgain: (key: AccountKey, problem?: UsageSignInProblem | null) => void
-  /** Make active, for a parked account (absent: not offered). */
-  onMakeActive?: () => void
-  /** A change of the account's active state is in flight: Make active waits. */
-  makeActiveBusy?: boolean
 }
 
 /** A note on the open part's Usage read row, and how it is drawn: `lead`
@@ -289,16 +286,12 @@ interface UsageParts {
 
 const NONE: Omit<UsageParts, 'body'> = { notes: [], approx: false, buckets: [], credits: null, source: null, signInNote: null }
 
-function makeActiveButton(p: UsageCellProps): React.ReactNode {
-  return p.onMakeActive ? <LineButton onClick={p.onMakeActive} disabled={p.makeActiveBusy} testId="accounts-make-active">Make active</LineButton> : null
-}
-
 /** A profile's usage (Claude Code's). */
 function profileParts(p: UsageCellProps): UsageParts {
   const { item, now, reading, nameOf, onSignInAgain } = p
   const { entry, row, auth } = item
   const state = entry.state
-  if (state === 'parked') return { ...NONE, body: <Instead action={makeActiveButton(p)} testId="accounts-parked">{PARKED_SHORT_LINE}</Instead> }
+  if (state === 'parked') return { ...NONE, body: <Instead testId="accounts-parked">{INACTIVE_USAGE_LINE}</Instead> }
   if (state === 'off') return { ...NONE, body: <Instead>Claude Code is off: nothing is read for this account.</Instead> }
   if (state === 'pending' || (reading && !row)) return { ...NONE, body: <MetersPending /> }
   if (state === 'sign-in' && row) {
@@ -356,7 +349,7 @@ function registryParts(p: UsageCellProps): UsageParts {
   const { item, now, reading, onSignInAgain } = p
   const { entry, view } = item
   const state = entry.state
-  if (state === 'parked') return { ...NONE, body: <Instead action={makeActiveButton(p)} testId="accounts-parked">{PARKED_SHORT_LINE}</Instead> }
+  if (state === 'parked') return { ...NONE, body: <Instead testId="accounts-parked">{INACTIVE_USAGE_LINE}</Instead> }
   if (state === 'pending' || (reading && !view)) return { ...NONE, body: <MetersPending /> }
   if (state === 'sign-in') {
     return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} lastAt={typeof view?.readingAt === 'number' ? view.readingAt : null} now={now} /> }
