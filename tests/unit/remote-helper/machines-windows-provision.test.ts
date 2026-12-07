@@ -169,7 +169,7 @@ const CMD_SH_STDERR = "The system cannot find the path specified.\r\n'return' is
  * so (the first line of CMD_SH_STDERR, which it said for the same /bin/sh before) and runs nothing
  * more; nothing reads the text. Its exit is cmd.exe's for a path it cannot find, which the live row
  * reads (`dialog-cmd-sh-probe`, tests/live/remote-windows-host.live.ts 4b); any exit but 255 is read
- * the same way here, so the pins run it as 1 and as 3.
+ * the same way here, and a 255 by lane L18's fallback, so the lane L19 pin runs it as 1, 3 and 255.
  */
 const CMD_SH_STDIN_STDERR = 'The system cannot find the path specified.\r\n'
 const CMD_PATH_NOT_FOUND = 1
@@ -513,11 +513,13 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
   })
 
   // 2.1.3-beta.31 (lane L19, planning #546): the sh probe goes as `/bin/sh -s <values>`, its text on
-  // standard input, so cmd.exe ends it at /bin/sh's path and runs none of its text (no 255, and none
-  // of the probe's words not recognized). The Windows probe follows as after any first probe that got
-  // no answer: not a first connection again, and the question is asked again in the same way.
-  it('lane L19: a Linux question and a Windows machine whose ssh shell is cmd.exe: the sh probe\'s text comes on standard input, cmd.exe ends it at /bin/sh with no 255, and the question is asked again; that answer adds it', async () => {
-    for (const shExit of [CMD_PATH_NOT_FOUND, 3]) {
+  // standard input, so cmd.exe ends it at /bin/sh's path and runs none of its text (none of the
+  // probe's words not recognized). Its exit is cmd.exe's for a path it cannot find (the live row reads
+  // it): any but 255, and the Windows probe follows as after any first probe that got no answer (not
+  // a first connection again); a 255 with that line alone, and it follows as lane L18 made it (the
+  // same sign-in). Either way the question is asked again in the same way, and that answer adds it.
+  it('lane L19: a Linux question and a Windows machine whose ssh shell is cmd.exe: the sh probe\'s text comes on standard input, cmd.exe ends it at /bin/sh, whatever its exit, and the question is asked again; that answer adds it', async () => {
+    for (const shExit of [CMD_PATH_NOT_FOUND, 3, 255]) {
       const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shExit }))
       const signIn = recordingSignIn()
       ssh.signIn = signIn
@@ -529,7 +531,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(done.ok).toBe(false)
       expect(done.message).toBe(askAgainText('render-box', 'Windows'))
       expect(done.again?.system).toBe('windows')
-      expect(signIn.leases, String(shExit)).toEqual([{ firstConnection: true }, {}])
+      expect(signIn.leases, String(shExit)).toEqual(shExit === 255 ? [{ firstConnection: true }, { firstConnection: true }] : [{ firstConnection: true }, {}])
       expect(m.list()).toEqual([])
       expect((await m.add(done.again!.token)).ok, String(shExit)).toBe(true)
       expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
