@@ -37,21 +37,11 @@ function differs(current: string | undefined, next: string | undefined): boolean
   return (current ?? undefined) !== (next ?? undefined)
 }
 
-/**
- * Switch helper tab `session` to account `nextId`. `restart` is the tab's
- * Restart (useRestartSession). `carry` (default on): the next start
- * continues the tab's conversation; off for a new tab whose first launch
- * started nothing (the notice's other account), which starts a new one.
- * Returns what it did: `notice` (the account is not signed in there: the
- * notice opened), `switching`, or `none` (nothing to do: the same account,
- * an account that is not active, or a switch in progress).
- */
-export function switchHelperTabAccount(
-  session: Session,
-  nextId: string | undefined,
-  restart: (overrides?: Partial<Session>) => boolean,
-  opts: { carry?: boolean } = {},
-): 'notice' | 'switching' | 'none' {
+/** Where a switch of helper tab `session` to `nextId` goes, read with no
+ *  side effect: nowhere (`none`: the same account, one that is not active,
+ *  or a switch in progress), the not-signed-in notice, the "Check first"
+ *  message (`not-read`), or the restart on it (`switch`). */
+function helperSwitchRoute(session: Session, nextId: string | undefined): 'none' | 'notice' | 'not-read' | 'switch' {
   // 2.1.3-beta.25 plan phase 4: a provider whose accounts sign in on machines
   // as registry accounts (Codex) switches its `providerAccountId`, to one of
   // its own accounts that is active, by that provider's read of the machine.
@@ -65,13 +55,54 @@ export function switchHelperTabAccount(
     if (!target || !isAccountActive(target)) return 'none'
   }
   const host = useHostAccountsStore.getState()
+  const machine = sessionMachine(session, host.machines)
+  const acc = machine ? hostAccountsOf(host, session.provider, machine.did) : undefined
+  const there = acc?.accounts.find((a) => a.profileId === nextId)
+  if (machine && acc && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) return 'notice'
+  // The saved mark counts on an SSH Persistent tab only (isHelperTab).
+  const kept = session.remoteVia === 'helper' && session.sshConfig?.detachable !== false
+  if (kept && !hostLaunchable(there?.state)) return 'not-read'
+  return 'switch'
+}
+
+/** planning #533 (L5.1): whether a switch of helper tab `session` to
+ *  `nextId` goes straight to the restart on it, with no side effect. A
+ *  Switch Account asks whether to carry the conversation only then: the
+ *  notice and the "Check first" message switch nothing yet. */
+export function helperSwitchMoves(session: Session, nextId: string | undefined): boolean {
+  return helperSwitchRoute(session, nextId) === 'switch'
+}
+
+/**
+ * Switch helper tab `session` to account `nextId`. `restart` is the tab's
+ * Restart (useRestartSession). `carry` (default on): the next start
+ * continues the tab's conversation; off for a new tab whose first launch
+ * started nothing (the notice's other account), which starts a new one.
+ * `newConversation` (planning #533, a Switch Account's "Start a new
+ * conversation", with `carry` off): the tab started, so its next start would
+ * reconnect to its conversation there; the restart lets go of that and asks
+ * for a new conversation outright (`freshConversation`).
+ * Returns what it did: `notice` (the account is not signed in there: the
+ * notice opened), `switching`, or `none` (nothing to do: the same account,
+ * an account that is not active, or a switch in progress).
+ */
+export function switchHelperTabAccount(
+  session: Session,
+  nextId: string | undefined,
+  restart: (overrides?: Partial<Session>, options?: { freshConversation?: boolean }) => boolean,
+  opts: { carry?: boolean; newConversation?: boolean } = {},
+): 'notice' | 'switching' | 'none' {
+  const route = helperSwitchRoute(session, nextId)
+  if (route === 'none' || !nextId) return 'none'
+  const registry = signsInByRegistry(session.provider) ? session.provider : undefined
+  const host = useHostAccountsStore.getState()
   // Round 1 (MAJOR-1): a switch is the tab's own next step; a wait it had for
   // a sign-in is over.
   host.dropWaits(session.id)
   const machine = sessionMachine(session, host.machines)
   const acc = machine ? hostAccountsOf(host, session.provider, machine.did) : undefined
   const there = acc?.accounts.find((a) => a.profileId === nextId)
-  if (machine && acc && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) {
+  if (route === 'notice' && machine && acc && (there?.state === 'not-signed-in' || there?.state === 'someone-else')) {
     host.openNotice({
       kind: 'switch',
       ...(registry ? { provider: registry } : {}),
@@ -93,7 +124,7 @@ export function switchHelperTabAccount(
   const kept = session.remoteVia === 'helper' && session.sshConfig?.detachable !== false
   // Round 1 (NIT-8): ending a kept session before anything is known of the
   // account there could leave the tab with nothing running; Check first.
-  if (kept && !hostLaunchable(there?.state)) {
+  if (route === 'not-read') {
     const where = machine ? machineLabel(machine) : 'its machine'
     host.showMessage({
       title: 'Switch account',
@@ -128,7 +159,11 @@ export function switchHelperTabAccount(
       if (registry) await persistSessionProviderAccount(sessionId, nextId)
       else void persistLastUsedAccount(sessionId, nextId)
       const pin = registry ? { providerAccountId: nextId } : { profileId: nextId }
-      restart(opts.carry === false ? pin : { ...pin, carryConversation: true })
+      // planning #533: a new conversation is not a reconnect either (as the
+      // SSH "Start new" does): the latch a run that reached its CLI set is
+      // let go, and the restart asks for a new conversation outright.
+      if (opts.newConversation === true) restart({ ...pin, sshReachedClaudeRunning: false }, { freshConversation: true })
+      else restart(opts.carry === false ? pin : { ...pin, carryConversation: true })
     } finally {
       switching.delete(sessionId)
     }

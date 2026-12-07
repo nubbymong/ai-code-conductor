@@ -41,7 +41,7 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 
 const { default: HostSignInNotice, hostNoticeText } = await import('../../../src/renderer/components/HostSignInNotice')
 const { NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT } = await import('../../../src/shared/host-accounts')
-const { useSwitchAccount } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -100,6 +100,7 @@ const refused = (sessionId: string, state: 'not-signed-in' | 'someone-else' | 'n
 beforeEach(() => {
   restartSpy.mockClear()
   resetHostAccountsStore()
+  useSwitchChoiceStore.getState().clear()
   notify = null
   endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
   ;(window as any).electronAPI = {
@@ -224,17 +225,24 @@ function SwitchHarness({ session, onReady }: { session: Session; onReady: (fn: (
 }
 
 describe('Switch Account on a tab through the session helper (frame 3)', () => {
-  async function switchTo(session: Session, profileId: string) {
+  /** planning #533 (L5.1): a switch that goes straight to the restart of a
+   *  tab that started asks first whether to carry its conversation. The
+   *  answer given here (`carry`, as every switch did before; `none` leaves
+   *  the question open). */
+  async function switchTo(session: Session, profileId: string, answer: 'carry' | 'new' | 'cancel' | 'none' = 'carry') {
     useSessionStore.setState({ sessions: [session] })
     let fn: ((id: string, p: string | undefined) => void) | null = null
     await mount(<><HostSignInNotice /><SwitchHarness session={session} onReady={(f) => { fn = f }} /></>)
     await act(async () => { fn!(session.id, profileId) })
+    if (answer !== 'none' && useSwitchChoiceStore.getState().request) await act(async () => { answerSwitchChoice(answer) })
     await settle()
   }
   const kept = tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })
 
   it('an account not signed in on that machine: the notice opens and nothing switches', async () => {
-    await switchTo(kept, 'p2')
+    await switchTo(kept, 'p2', 'none')
+    // planning #533: no question first: the notice switches nothing yet.
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
     expect(dialog()).not.toBeNull()
     expect(dialog()!.textContent).toContain('Switch account')
     expect(byTest('host-signin-question')?.textContent).toBe('Personal is not signed in on Rocky.')
@@ -252,6 +260,36 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     expect(endTab).toHaveBeenCalledWith('tab-2', DID)
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p2')
+  })
+
+  // planning #533 (L5.1, L5.2): the question comes before anything is ended.
+  it('a tab that started asks first: nothing is ended while it asks, and Cancel ends and moves nothing', async () => {
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await switchTo(kept, 'p2', 'none')
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
+    expect(endTab).not.toHaveBeenCalled()
+    expect(restartSpy).not.toHaveBeenCalled()
+    await act(async () => { answerSwitchChoice('cancel') })
+    await settle()
+    expect(endTab).not.toHaveBeenCalled()
+    expect(restartSpy).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().sessions[0].profileId).toBe('p1')
+  })
+
+  it('"Start a new conversation": the kept session is ended, then the tab starts on the account with no carry, no reconnect, and a fresh start', async () => {
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await switchTo({ ...kept, sshReachedClaudeRunning: true }, 'p2', 'new')
+    expect(endTab).toHaveBeenCalledWith('tab-2', DID)
+    expect(restartSpy).toHaveBeenCalledTimes(1)
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', sshReachedClaudeRunning: false }, { freshConversation: true })
+    expect(useSessionStore.getState().sessions[0].profileId).toBe('p2')
+  })
+
+  it('a tab whose launch started nothing is on no conversation there: it asks nothing', async () => {
+    useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
+    await switchTo({ ...kept, neverStarted: true }, 'p2', 'none')
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+    expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
   })
 
   it('a kept session that could not be ended: no switch; the tab starts again on its account, and the app says why', async () => {

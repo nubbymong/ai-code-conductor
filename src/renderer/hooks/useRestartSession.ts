@@ -23,6 +23,23 @@ export interface RestartOptions {
    *  others offer a plain "Restart" that carries on with the conversation
    *  the tab is on (main resumes it; P3.5). */
   pickConversation?: boolean
+  /** planning #533 (L5.2; plan D32): start a new conversation. The resume
+   *  picker is not marked, and the spawn that follows carries
+   *  `freshConversation` (takeFreshConversation), for which main drops every
+   *  resume target it would have used (src/main/fresh-conversation.ts). It
+   *  can only remove a resume. Over pickConversation when both are given. */
+  freshConversation?: boolean
+}
+
+/** Sessions whose next spawn starts a new conversation (planning #533): a
+ *  one-shot mark, as the resume picker's is, spent by the spawn. */
+const freshNext = new Set<string>()
+
+/** planning #533 (L5.2): whether the session's spawn starts a new
+ *  conversation, spending the mark a restart with `freshConversation` left.
+ *  The terminal view reads it at its spawn and passes the spawn option. */
+export function takeFreshConversation(sessionId: string): boolean {
+  return freshNext.delete(sessionId)
 }
 
 /** A tab whose launch started nothing is not its config's running copy, so
@@ -200,6 +217,11 @@ export function restartPartnerNow(session: Session, overrides?: Partial<Session>
  *  `ownViewOnly`). */
 export function restartSessionNow(session: Session, overrides?: Partial<Session>, options?: RestartOptions & { keepPartner?: boolean }): boolean {
   if (refuseRestart(session.id)) return false
+  // planning #533: a restart that starts a new conversation marks its spawn;
+  // any other lets go of a mark a torn-down view never spent.
+  const fresh = options?.freshConversation === true
+  if (fresh) freshNext.add(session.id)
+  else freshNext.delete(session.id)
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
   // Restart's kill (P3.16a round 2, Q5): main does not take the exit as the
   // session's end, so a Restart pressed in the partner view, whose main
@@ -215,7 +237,8 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // marked only when the pick was asked for outright (a Codex session's "Restart
   // and pick a conversation"): main then opens its CLI's own list there
   // (remote-helper/index.ts), never the conversation the tab was on.
-  const pick = options?.pickConversation ?? restartPicksConversation(session.provider)
+  // planning #533: a new conversation opens no picker either.
+  const pick = fresh ? false : options?.pickConversation ?? restartPicksConversation(session.provider)
   const marks = session.sessionType === 'local' || (session.sessionType === 'ssh' && options?.pickConversation === true)
   if (marks && !session.shellOnly && pick) {
     markSessionForResumePicker(session.id)
@@ -251,6 +274,8 @@ export function useRestartSession(
   const recover = useCallback(() => {
     if (!session) return
     if (refuseRestart(session.id)) return
+    // planning #533: a Recover carries on as it always has.
+    freshNext.delete(session.id)
     const partnerPtyId = session.id + '-partner'
     // Kill both main and partner PTYs (ignore errors -- process may already be
     // dead), as a Restart's kills (P3.16a round 2, Q5).

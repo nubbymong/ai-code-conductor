@@ -55,6 +55,7 @@ import CloseDialog from './components/CloseDialog'
 import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
 import SshReattachGoneNotice from './components/SshReattachGoneNotice'
+import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
@@ -1252,6 +1253,7 @@ export default function App() {
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
                       {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
+                      <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
                     </PaneFade>
                     {hasPartner && (
                       <PaneFade
