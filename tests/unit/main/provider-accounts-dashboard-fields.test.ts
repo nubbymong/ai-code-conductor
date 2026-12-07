@@ -214,4 +214,39 @@ describe("a registry account's readings", () => {
     expect(answer[0]).toMatchObject({ source: 'registry', id: A1, weekly: [{ percent: 10 }, { percent: 15 }] })
     expect(answer[0].days.reduce((n, d) => n + d.rise, 0)).toBe(5)
   })
+
+  it('a background read is counted, and so is a pass that read nothing because the reading was young enough', async () => {
+    const history = new UsageHistoryStore(() => join(dir, 'CONFIG', 'usage-history.json'))
+    _setUsageHistoryForTest(history)
+    const t0 = Date.now() - 3_600_000
+    const bg = vi.spyOn(AccountsService.prototype, 'backgroundUsageRead')
+    // The cached view the page would be shown: never a fresh read.
+    const view = vi.spyOn(AccountsService.prototype, 'readAccountUsage')
+    const svc = service()
+
+    bg.mockResolvedValueOnce('ok')
+    view.mockResolvedValueOnce({ ok: true, usage: { accountId: A1, buckets: [bucket(10)], readingAt: t0 } } as never)
+    expect(await svc.backgroundUsageRead(A1, 60_000)).toBe('ok')
+
+    // Nothing was read ('skipped': its latest session's reading is young enough), and the view holds a newer figure.
+    bg.mockResolvedValueOnce('skipped')
+    view.mockResolvedValueOnce({ ok: true, usage: { accountId: A1, buckets: [bucket(16)], readingAt: t0 + 30 * 60_000 } } as never)
+    expect(await svc.backgroundUsageRead(A1, 60_000)).toBe('skipped')
+
+    // The view is asked for as the page asks (no `read`: never a fresh read).
+    expect(view.mock.calls).toEqual([[{ accountId: A1 }], [{ accountId: A1 }]])
+
+    // A read that failed brings no new reading: the view is not asked for.
+    view.mockClear()
+    bg.mockResolvedValueOnce('transient')
+    expect(await svc.backgroundUsageRead(A1, 60_000)).toBe('transient')
+    bg.mockResolvedValueOnce('failed')
+    expect(await svc.backgroundUsageRead(A1, 60_000)).toBe('failed')
+    expect(view).not.toHaveBeenCalled()
+
+    const answer = history.answer()
+    expect(answer).toHaveLength(1)
+    expect(answer[0]).toMatchObject({ source: 'registry', id: A1, weekly: [{ percent: 10 }, { percent: 16 }] })
+    expect(answer[0].days.reduce((n, d) => n + d.rise, 0)).toBe(6)
+  })
 })

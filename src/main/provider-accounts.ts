@@ -475,8 +475,12 @@ export class DashboardAccountsService extends AccountsService {
 
   override async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
     const outcome = await super.backgroundUsageRead(accountId, freshMs)
-    if (outcome === 'ok') {
-      // What the read kept, as the page would be shown it: no read of its own.
+    if (outcome === 'ok' || outcome === 'skipped') {
+      // What the read kept, as the page would be shown it: no read of its own
+      // (readAccountUsage reads afresh only when told to). A pass that read
+      // nothing because its latest session's reading was young enough ('skipped')
+      // still shows that reading, and a reading the history has counted changes
+      // nothing: with the Accounts page closed, an account's use is still kept.
       try {
         const r = await super.readAccountUsage({ accountId })
         if (r.ok) noteRegistryReading(r.usage.accountId, r.usage.buckets, r.usage.readingAt)
