@@ -51,7 +51,15 @@
  *      form the rule takes (a full path, an agent defined in the session's
  *      config folder, a plugin folder of the run's own): the wrapper got the
  *      words last, and Claude Code shows its prompt, or a question of its own
- *      (recorded), never refuses the option or exits.
+ *      (recorded), never refuses the option or exits. Review fix round
+ *      (MAJOR), two facts measured: F13, under --setting-sources=project,
+ *      --strict-mcp-config and --restricted the prompt comes up, a turn
+ *      reaches the model and the app's own hooks still arrive (its settings
+ *      file carries them; these starts read the model stand-in's address and
+ *      key from the env file the login shell reads, as the user's settings
+ *      file is left out); F14, --mcp-config beside the app's own tool server
+ *      adds its servers (both are listed) rather than replacing it, recorded
+ *      as `f14`.
  *   4. Remove.
  *
  * What it cannot reach: a channel server that relays messages (a channel is
@@ -78,6 +86,7 @@ import type { HeldScreenRows, RunScreenTyping } from '../../src/main/providers/t
 import { readClaudeScreenWhy, type ScreenRow } from '../../src/shared/claude-screen'
 import { CLAUDE_ARG_TABLE, claudeExtraArgsProblem } from '../../src/shared/extra-args'
 import { hostActions, legOf } from './host-tools'
+import { newToolHostSeen, serveReviewTool, type ToolHostSeen } from './review-tool-host'
 import { checkTarget } from './never-hosts'
 import { makeWindowsBundle } from './windows-bundle'
 
@@ -108,6 +117,40 @@ const WARNING_TITLE = 'WARNING: Loading development channels'
 const WARNING_CONFIRM = 'I am using this for local development'
 /** What Claude Code prints for an option it does not know, or a value it refuses, before it exits. */
 const REFUSED_RE = /unknown option|error: option|invalid (?:value|argument)/i
+
+/** Fact F13 (review fix round, MAJOR): the options that narrow the settings
+ *  Claude Code reads, each with its own run of the model stand-in's. */
+const NARROWING_RUNS: Readonly<Record<string, string>> = { 'setting-sources': 'extra-args-11', 'strict-mcp-config': 'extra-args-12', restricted: 'extra-args-13' }
+/** Fact F14: the extra MCP config's one server, by its name. */
+const EXTRA_SERVER = 'aicc-e2e-extra'
+/** That server: newline-delimited JSON-RPC on its stdin and stdout, as an
+ *  MCP stdio server speaks; each method it is sent appended to the file its
+ *  first argument names; no tool listed. Run by Node. */
+const EXTRA_MCP_SERVER = [
+  "'use strict'",
+  "const fs = require('fs')",
+  'const log = process.argv[2]',
+  "const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')",
+  "let buf = ''",
+  "process.stdin.setEncoding('utf8')",
+  "process.stdin.on('data', (d) => {",
+  '  buf += d',
+  '  let i',
+  "  while ((i = buf.indexOf('\\n')) >= 0) {",
+  '    const line = buf.slice(0, i).trim()',
+  '    buf = buf.slice(i + 1)',
+  '    if (!line) continue',
+  '    let m',
+  '    try { m = JSON.parse(line) } catch { continue }',
+  "    if (m && typeof m.method === 'string') fs.appendFileSync(log, m.method + '\\n')",
+  '    if (!m || m.id === undefined) continue',
+  "    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'aicc-e2e-extra', version: '0.0.1' } } })",
+  "    else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [] } })",
+  "    else send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'not served here' } })",
+  '  }',
+  '})',
+  '',
+].join('\n')
 
 const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
@@ -193,12 +236,20 @@ function wrapperLines(): string[] {
   return sshRun(ACTIONS.readFile(inDir('argv.log'))).out.split('\n').map((l) => l.trim()).filter((l) => l !== '')
 }
 
-/** What the wrapper's line for a start shows of `words`: on a POSIX host each
- *  argument in brackets, so where one ends shows; on a Windows host the .cmd's
- *  %* (the line as handed, words joined by spaces) in brackets. */
-function wrapperShows(words: readonly string[]): string {
-  return WINDOWS ? ` ${words.join(' ')}]` : words.map((w) => `[${w}]`).join('')
+/** The arguments a wrapper's line for a start shows, in order. On a POSIX
+ *  host each argument in brackets, so where one ends shows. On a Windows
+ *  host the .cmd's %* in brackets: the line cmd.exe handed it, where the
+ *  helper's cmd.exe line double-quotes each argument (review fix round,
+ *  MAJOR: the words were matched bare, which that line never shows), so a
+ *  word is a double-quoted run or, should one come bare, a run without
+ *  spaces. */
+function wrapperArgs(line: string): string[] {
+  if (!WINDOWS) return [...line.matchAll(/\[([^\]]*)\]/g)].map((m) => m[1])
+  const inner = line.replace(/^\[/, '').replace(/\]$/, '')
+  return [...inner.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2])
 }
+/** The words a wrapper's line for a start ends with: as many as `words`. */
+const wrapperLast = (line: string, words: readonly string[]): string[] => wrapperArgs(line).slice(-words.length)
 
 /** A tab's drawn output: rows as Claude Code's screen reading takes them (a dim cell as a space in `typed`). */
 function drawnRows(term: Terminal): ScreenRow[] {
@@ -229,16 +280,33 @@ interface Started {
   readonly term: Terminal
 }
 
-/** No signal of the tab is read here. */
-const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
+/** The app's hook kinds each tab's events named, by its app id (fact F13). */
+const hookKinds: Record<string, string[]> = {}
+/** What each tab's app tool stream saw, by its app id (fact F14). */
+const toolHosts: Record<string, ToolHostSeen> = {}
+/** Review fix round (MAJOR, facts F13 and F14): the tab's hook events and
+ *  its tool stream are read, as the app reads them; its tool stream is
+ *  served one tool, as the app's tool server (named conductor) serves its
+ *  own (review-tool-host.ts). A tab launched without tools asks for none. */
+const signals: RemoteSignalDeps = {
+  toolsServed: () => true,
+  status: () => {},
+  event: (id, e) => { (hookKinds[id] ??= []).push(e.kind) },
+  serve: (id, _provider, link) => {
+    serveReviewTool(link, { name: 'aicc_e2e_ping', description: 'A tool of the extra arguments check: it answers pong.', run: async () => ({ text: 'pong', isError: false }) }, (toolHosts[id] ??= newToolHostSeen()))
+    return true
+  },
+  ended: () => {},
+}
 
 /** A Claude Code tab with `extraArgs`, launched as the app launches an SSH
- *  Persistent one there (remoteLaunchOf), its CLI the run's wrapper. */
-function startTab(name: string, extraArgs: string): Started {
+ *  Persistent one there (remoteLaunchOf), its CLI the run's wrapper; with the
+ *  app's tool server when `tools` (the app's own --mcp-config). */
+function startTab(name: string, extraArgs: string, tools = false): Started {
   if (!machine) throw new Error('no machine was added')
   const m: RemoteMachineRecord = { ...machine, claudePath: wrapper, check: { ...machine.check, at: Date.now(), ok: true } }
   const sid = remoteSessionId(`e2e-extra-args-${name}`)
-  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, extraArgs }, null, () => true, sid, 120, 40, false, false, { configDir: inDir('config') })
+  const plan = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, extraArgs }, null, () => true, sid, 120, 40, tools, false, { configDir: inDir('config') })
   const pty = new RemoteHelperPty({ appPtyId: `e2e-extra-args-${name}`, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', signals, log })
   const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
   const s: Started = { pty, args: plan.first.args, typed: [], term }
@@ -410,7 +478,7 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
       expect(first.text).not.toMatch(REFUSED_RE)
       const lines = wrapperLines()
       note('channel-wrapper-line', lines[lines.length - 1] ?? null)
-      expect(lines[lines.length - 1] ?? '', 'the CLI was not handed the two words last').toContain(wrapperShows([DEV_OPTION, CHANNEL]))
+      expect(wrapperLast(lines[lines.length - 1] ?? '', [DEV_OPTION, CHANNEL]), 'the CLI was not handed the two words last').toEqual([DEV_OPTION, CHANNEL])
       const warning = first.text.includes(WARNING_TITLE)
       note('warning', warning ? 'shown' : 'not-shown')
       if (warning) {
@@ -448,9 +516,12 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
   }, 360_000)
 
   if (ALL_OPTIONS) {
-    /** Each option the table allows, in the form the rule takes on this machine. */
+    /** Each option the table allows, in the form the rule takes on this machine.
+     *  --setting-sources names the project alone (review fix round, MAJOR):
+     *  the form that leaves the most out, so the app's own hooks are shown to
+     *  arrive without the user's settings files (fact F13). */
     const forms = (): Array<{ name: string; value: string }> => [
-      { name: 'setting-sources', value: '--setting-sources=user,project' },
+      { name: 'setting-sources', value: '--setting-sources=project' },
       { name: 'mcp-config', value: `--mcp-config=${inDir('extra-mcp.json')}` },
       { name: 'strict-mcp-config', value: '--strict-mcp-config' },
       { name: 'plugin-dir', value: `--plugin-dir=${inDir('plugin')}` },
@@ -467,7 +538,13 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
       // What they name: an MCP config with no server, a plugin folder of the run's own, an agent in the session's config folder.
       const made = sshRun(`mkdir -p ${quoted(inDir('plugin', '.claude-plugin'))} ${quoted(inDir('config', 'agents'))} && echo MADE`)
       expect(made.out).toContain('MADE')
-      put(inDir('extra-mcp.json'), `${JSON.stringify({ mcpServers: {} }, null, 2)}\n`)
+      // Fact F14: the extra MCP config names one server of the run's own, a
+      // stdio server that logs each method it is sent and lists no tool, run
+      // by this runner's Node (the machine is this runner, over its sshd).
+      const node = sshRun(`test -x ${quoted(process.execPath)} && echo NODE`)
+      if (!node.out.includes('NODE')) throw new Error('this runner\'s Node does not run for the machine\'s account; the extra MCP server needs it')
+      put(inDir('extra-mcp.cjs'), EXTRA_MCP_SERVER, '700')
+      put(inDir('extra-mcp.json'), `${JSON.stringify({ mcpServers: { [EXTRA_SERVER]: { type: 'stdio', command: process.execPath, args: [inDir('extra-mcp.cjs'), inDir('extra-mcp.log')] } } }, null, 2)}\n`)
       put(inDir('plugin', '.claude-plugin', 'plugin.json'), `${JSON.stringify({ name: 'aicc-e2e-plugin', version: '0.0.1', description: 'A plugin of the extra arguments check (tests/live/remote-extra-args.live.ts).' }, null, 2)}\n`)
       put(inDir('config', 'agents', 'aicc-e2e-agent.md'), '---\nname: aicc-e2e-agent\ndescription: An agent of the extra arguments check (tests/live/remote-extra-args.live.ts).\n---\nAnswer as the session\'s model does.\n')
     }, 120_000)
@@ -479,19 +556,58 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
       it(`3. --${name}: taken, handed to Claude Code as typed, and Claude Code starts with it`, async () => {
         const value = forms().find((f) => f.name === name)!.value
         expect(claudeExtraArgsProblem(value), value).toBeNull()
-        const s = startTab(name, value)
+        // Fact F14: the extra MCP config beside the app's own tool server.
+        const withTools = name === 'mcp-config'
+        const s = startTab(name, value, withTools)
         expect(s.args[s.args.length - 1]).toBe(value)
+        const appId = `e2e-extra-args-${name}`
         try {
           const first = await firstScreen(s, name)
           expect(s.exit, `Claude Code ended at its start with ${value}: ${first.text}`).toBeUndefined()
           expect(first.text).not.toMatch(REFUSED_RE)
           expect(['ready', 'blocked'], first.text).toContain(first.screen)
           const lines = wrapperLines()
-          expect(lines[lines.length - 1] ?? '', 'the CLI was not handed the option last').toContain(wrapperShows([value]))
+          expect(wrapperLast(lines[lines.length - 1] ?? '', [value]), 'the CLI was not handed the option last').toEqual([value])
+          const run = NARROWING_RUNS[name]
+          if (run) {
+            // Fact F13 (review fix round, MAJOR): the options that narrow the
+            // settings Claude Code reads still start to its prompt, a turn
+            // reaches the model, and the app's own hooks still arrive (the
+            // app's settings file carries them, which Claude Code reads under
+            // each of these).
+            expect(first.screen, first.text).toBe('ready')
+            const before = events.length
+            const sent = await CLAUDE_RUN_SCREEN.prompt!(appId, `p11 probe ${run}`, PROMPT_OPTS, typingOf(s))
+            expect(sent).toEqual({ outcome: 'sent' })
+            await until(`${name}: the prompt's turn at the model`, () => events.slice(before).some((e) => e.ev === 'request' && e.path === '/v1/messages' && e.kind === 'turn' && e.run === run), 120_000, 250)
+            try {
+              await until(`${name}: the app's Stop hook`, () => (hookKinds[appId] ?? []).includes('Stop'), 30_000, 250)
+            } finally {
+              note(`f13-${name}`, { hookKinds: hookKinds[appId] ?? [] })
+            }
+            expect(hookKinds[appId] ?? []).toEqual(expect.arrayContaining(['UserPromptSubmit', 'Stop']))
+          }
+          if (withTools) {
+            // Fact F14 (review fix round, MAJOR): an extra MCP config adds its
+            // servers to the app's own --mcp-config, or replaces them. Both
+            // are measured; the app needs its own tools kept.
+            const extraMethods = (): string[] => sshRun(ACTIONS.readFile(inDir('extra-mcp.log'))).out.split('\n').map((l) => l.trim()).filter((l) => l !== '')
+            let extra: string[] = []
+            let conductor: string[] = []
+            try {
+              await until('the extra MCP server to be listed', () => (extra = extraMethods()).includes('tools/list'), 90_000, 1_000)
+              await until('the app\'s tool server to be listed', () => (conductor = toolHosts[appId]?.methods ?? []).includes('tools/list'), 30_000, 250).catch(() => undefined)
+            } finally {
+              const f14 = extra.includes('tools/list') && conductor.includes('tools/list') ? 'adds' : extra.includes('tools/list') ? 'replaces' : 'neither'
+              note('f14', { result: f14, extra, conductor })
+            }
+            expect(extra).toEqual(expect.arrayContaining(['initialize', 'tools/list']))
+            expect(conductor, 'the extra MCP config replaced the app\'s own tool server').toContain('tools/list')
+          }
         } finally {
           await endTab(s)
         }
-      }, 240_000)
+      }, 300_000)
     }
   }
 
