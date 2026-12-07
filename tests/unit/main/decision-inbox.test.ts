@@ -10,7 +10,9 @@ import {
   readsHookReplyBy,
   decisionKeyOf,
   isDelivered,
+  noInboxWhy,
   type DecisionInboxDeps,
+  type DecisionInboxRecordItem,
   type InboxHolderPort,
   type RouteReading,
 } from '../../../src/main/canvas/decision-inbox'
@@ -33,24 +35,37 @@ const reviewLine = (n: number) => `Review #${n} - 1 note · canvas_review R${n}`
  * reaches the agent and leaves the item held, its offer counted: one of the
  * three named duplicate cases.
  */
+/** An error as the connection rejects with: the holder's code (HolderError). */
+const holderError = (code: string, message: string): Error => Object.assign(new Error(message), { code })
+
 class StandInHolder {
   readonly items = new Map<string, { line: string; state: 'held' | 'offered' | 'handed'; offers: number }>()
   readonly calls: string[] = []
   attached = false
   routed = true
+  /** Fix round 1: the next attach is a take-over of the session kept running. */
+  adopted = false
+  /** Fix round 1 (review MINOR): the next put reaches the holder, which keeps
+   *  it, and its answer is lost (no answer in time). */
+  loseNextPutAnswer = false
   readonly port: InboxHolderPort
 
   constructor(private readonly received: string[]) {
+    const self = this
     this.port = {
       put: async (key, line) => {
         this.calls.push(`put ${key}`)
-        if (!this.attached) throw new Error('the connection is closed')
+        if (!this.attached) throw holderError('io', 'the connection is closed')
         if (!this.items.has(key)) this.items.set(key, { line, state: 'held', offers: 0 })
+        if (this.loseNextPutAnswer) {
+          this.loseNextPutAnswer = false
+          throw holderError('timeout', 'the holder did not answer inbox.put')
+        }
         return this.list()
       },
       take: async (keys) => {
         this.calls.push(`take ${keys.join(',')}`)
-        if (!this.attached) throw new Error('the connection is closed')
+        if (!this.attached) throw holderError('io', 'the connection is closed')
         return keys.map((key) => {
           const i = this.items.get(key)
           if (!i) return { key, was: 'none' as InboxTook }
@@ -60,10 +75,11 @@ class StandInHolder {
       },
       list: async () => {
         this.calls.push('list')
-        if (!this.attached) throw new Error('the connection is closed')
+        if (!this.attached) throw holderError('io', 'the connection is closed')
         return this.list()
       },
       routed: () => this.attached && this.routed,
+      get adopted() { return self.adopted },
     }
   }
 
@@ -116,6 +132,26 @@ describe('the decision key', () => {
     expect(decisionKeyOf('BAD ID', reviewLine(1))).toBe('nocanvas:R1')
     for (const k of [decisionKeyOf(CANVAS, reviewLine(999999999)), other, decisionKeyOf('a'.repeat(64), 'Rejected v123456789')]) expect(INBOX_KEY_RE.test(k), k).toBe(true)
   })
+
+  // Fix round 1 (review NIT): the canvas's own fields name the decision when
+  // the caller has them, so a change of the line's words does not change it.
+  it('taken from the canvas fields when given (a review, or a version and its verdict), the line only as text', () => {
+    expect(decisionKeyOf(CANVAS, 'any words at all', { reviewId: 'R4' })).toBe(`${CANVAS}:R4`)
+    expect(decisionKeyOf(CANVAS, 'any words at all', { versionId: 'v9', verdict: 'Approved' })).toBe(`${CANVAS}:v9:approved`)
+    // A field that does not read falls back to the line.
+    expect(decisionKeyOf(CANVAS, reviewLine(2), { reviewId: 'R4; rm' })).toBe(`${CANVAS}:R2`)
+    expect(decisionKeyOf(CANVAS, reviewLine(2), { versionId: 'v9', verdict: 'maybe' })).toBe(`${CANVAS}:R2`)
+  })
+
+  it('the record keys a marker the queue or the chain carries by the item filed with that line and canvas, never by reading the line again', async () => {
+    const inbox = new DecisionInbox(makeDeps().deps)
+    const { key } = inbox.file(SID, 'Words a later build may change', CANVAS, undefined, { reviewId: 'R5' })
+    expect(key).toBe(`${CANVAS}:R5`)
+    expect(inbox.keyOf(SID, 'Words a later build may change', CANVAS)).toBe(key)
+    // Not filed: read out of the line, as before.
+    expect(inbox.keyOf(SID, reviewLine(6), CANVAS)).toBe(`${CANVAS}:R6`)
+    await expect(inbox.claim(SID, inbox.keyOf(SID, 'Words a later build may change', CANVAS))).resolves.toBe('go')
+  })
 })
 
 describe('the record and its one door, with a stand-in holder (random order)', () => {
@@ -141,8 +177,18 @@ describe('the record and its one door, with a stand-in holder (random order)', (
     let inbox = new DecisionInbox(deps)
     const filed: string[] = []
     let n = 0
+    /** The app restarted since the last attach: the next one is a take-over
+     *  of the session the holder kept running (fix round 1). */
+    let restarted = false
 
-    const attach = async () => { holder.attached = true; await inbox.attachHolder(SID, holder.port); await flush() }
+    const attach = async () => {
+      holder.attached = true
+      holder.adopted = restarted
+      restarted = false
+      await inbox.attachHolder(SID, holder.port)
+      holder.adopted = false
+      await flush()
+    }
     const detach = () => { holder.attached = false; inbox.detachHolder(SID, holder.port) }
     const stop = async (word: boolean) => {
       const keys = holder.offer()
@@ -172,9 +218,13 @@ describe('the record and its one door, with a stand-in holder (random order)', (
       const r = rnd()
       if (r < 0.25) {
         n++
+        // Fix round 1 (review MINOR): a put that reached the holder and whose
+        // answer was lost. Not a named failure: it may never cause a repeat.
+        if (failures && rnd() < 0.3) holder.loseNextPutAnswer = true
         const key = inbox.file(SID, reviewLine(n), CANVAS).key
         filed.push(key)
         await flush()
+        holder.loseNextPutAnswer = false
       } else if (r < 0.4) await stop(!(failures && rnd() < 0.3))
       else if (r < 0.55) await typeIdle(!(failures && rnd() < 0.3))
       else if (r < 0.7) { if (!holder.attached) await attach() }
@@ -186,6 +236,7 @@ describe('the record and its one door, with a stand-in holder (random order)', (
         detach()
         inbox = new DecisionInbox(deps)
         inbox.load(kept)
+        restarted = true
       } else await stop(true)
     }
     // Drain: attached, at the idle prompt and at Stops, until all is delivered.
@@ -202,7 +253,8 @@ describe('the record and its one door, with a stand-in holder (random order)', (
       const { received, filed, inbox } = await run(seed, false)
       for (const key of filed) {
         expect(received.filter((k) => k === key), key).toHaveLength(1)
-        expect(isDelivered(inbox.get(SID, key)?.state ?? 'waiting'), key).toBe(true)
+        // Delivered, or gone from the record: a restart keeps only what was not delivered.
+        expect(inbox.settled(SID, key), key).toBe(true)
       }
     })
 
@@ -212,7 +264,8 @@ describe('the record and its one door, with a stand-in holder (random order)', (
         const times = received.filter((k) => k === key).length
         expect(times, key).toBeGreaterThanOrEqual(1)
         if (!named.has(key)) expect(times, key).toBe(1)
-        expect(isDelivered(inbox.get(SID, key)?.state ?? 'waiting'), key).toBe(true)
+        // Delivered, or gone from the record: a restart keeps only what was not delivered.
+        expect(inbox.settled(SID, key), key).toBe(true)
       }
     })
   }
@@ -308,21 +361,201 @@ describe('the holder route', () => {
     expect(holder.items.get(later.key)?.state).toBe('held')
   })
 
-  it('a put the holder refuses leaves the item with the app, with why', async () => {
-    holder.attached = false
+  it('a put the holder refuses (busy, bad-field, not-connected) leaves the item with the app, with why', async () => {
+    for (const code of ['busy', 'bad-field', 'not-connected']) {
+      holder.port.put = async () => { throw holderError(code, 'refused') }
+      const { key, settled } = inbox.file(SID, `Review #9 - ${code} · canvas_review R9${code.length}`, CANVAS)
+      await settled
+      expect(inbox.get(SID, key), code).toMatchObject({ place: 'app', state: 'waiting', reason: 'holder-put-failed' })
+      await expect(inbox.claim(SID, key), code).resolves.toBe('go')
+    }
+  })
+
+  // Fix round 1 (review MINOR): a put whose answer never came may have
+  // reached the holder. Mutant: move it to the app on any failure; the app
+  // then types it while the holder hands it at its next Stop, a repeat
+  // outside the three D15 names.
+  it('a put with no answer (it reached the holder) leaves the item with the holder; the next Stop hands it, and the app types nothing', async () => {
+    holder.loseNextPutAnswer = true
     const { key, settled } = inbox.file(SID, reviewLine(1), CANVAS)
     await settled
+    expect(holder.items.get(key)?.state).toBe('held')
+    expect(inbox.get(SID, key)).toMatchObject({ place: 'holder', state: 'waiting', reason: 'holder-unconfirmed' })
+    const keys = holder.offer()
+    expect(keys).toEqual([key])
+    await expect(inbox.claim(SID, key)).resolves.toBe('wait')
+    holder.printed(keys, true)
+    inbox.holderSaid(SID, holder.list(), holder.port)
+    await flush()
+    expect(inbox.get(SID, key)?.state).toBe('handed')
+    await expect(inbox.claim(SID, key)).resolves.toBe('done')
+    expect(received).toEqual([key])
+  })
+
+  it('a put with no answer that never reached the holder: the claim\'s take says none, and the app types it', async () => {
+    holder.port.put = async () => { throw holderError('timeout', 'no answer') }
+    const { key, settled } = inbox.file(SID, reviewLine(1), CANVAS)
+    await settled
+    expect(inbox.get(SID, key)?.place).toBe('holder')
+    await expect(inbox.claim(SID, key)).resolves.toBe('go')
     expect(inbox.get(SID, key)).toMatchObject({ place: 'app', state: 'waiting' })
   })
 
-  it('a session ended keeps what was not delivered, with the reason', async () => {
+  // Fix round 1 (review BLOCKER 2): the session teardown invariant
+  // (sessions/launch-bindings.ts). Mutant: a session's end leaves its items
+  // claimable, so the next run types them into a new conversation.
+  it('a session ended keeps what was not delivered, ENDED: nothing claims, puts, carries or pulls it; Send again (unpark) brings it back', async () => {
     holder.attached = false
     inbox.detachHolder(SID, holder.port)
-    const kept = new DecisionInbox(makeDeps().deps)
+    const kept = new DecisionInbox(makeDeps(() => ({ route: 'gateway' })).deps)
     const { key } = kept.file(SID, reviewLine(1), CANVAS)
+    const done = kept.file(SID, reviewLine(2), CANVAS).key
+    await expect(kept.claim(SID, done)).resolves.toBe('go')
+    kept.delivered(SID, done, 'typed')
     kept.sessionEnded(SID)
-    expect(kept.get(SID, key)).toMatchObject({ state: 'waiting', reason: 'session-gone' })
+    expect(kept.get(SID, key)).toMatchObject({ state: 'waiting', reason: 'session-gone', ended: true })
+    // What it delivered leaves the record.
+    expect(kept.get(SID, done)).toBeUndefined()
+    await expect(kept.claim(SID, key)).resolves.toBe('wait')
+    expect(kept.claimHere(SID, key)).toBe('wait')
+    expect(kept.replyFor(SID, 'Stop')).toBeNull()
+    await expect(kept.pull(SID)).resolves.toEqual({ listed: [], arriving: [] })
+    // A holder attached for the next run (not a take-over): not put there.
+    const next = new StandInHolder([])
+    next.attached = true
+    await kept.attachHolder(SID, next.port)
+    await flush()
+    expect(next.calls).toEqual(['list'])
+    expect(kept.get(SID, key)?.ended).toBe(true)
+    // The user's Send again: back, and the door opens.
+    expect(kept.unpark(SID, key)).toBe(true)
+    expect(kept.get(SID, key)?.ended).toBeUndefined()
+    expect(kept.get(SID, key)?.reason).toBeUndefined()
     await expect(kept.claim(SID, key)).resolves.toBe('go')
+  })
+
+  it('a session ended with an item with its holder keeps that place; Send again with no holder attached makes it the app\'s', async () => {
+    const { key, settled } = inbox.file(SID, reviewLine(1), CANVAS)
+    await settled
+    holder.attached = false
+    inbox.sessionEnded(SID)
+    expect(inbox.get(SID, key)).toMatchObject({ place: 'holder', state: 'waiting', ended: true, reason: 'session-gone' })
+    expect(inbox.unpark(SID, key)).toBe(true)
+    expect(inbox.get(SID, key)).toMatchObject({ place: 'app', state: 'waiting' })
+    await expect(inbox.claim(SID, key)).resolves.toBe('go')
+  })
+})
+
+describe('a take-over of the session kept running (fix round 1)', () => {
+  it('an adopted attach brings what ended back: one the holder lists is its own, one it does not is put again; the typing is told', async () => {
+    const resumed: string[] = []
+    const deps = { ...makeDeps().deps, resumed: (sid: string) => { resumed.push(sid) } }
+    const holder = new StandInHolder([])
+    holder.attached = true
+    const before = new DecisionInbox(deps)
+    await before.attachHolder(SID, holder.port)
+    const a = before.file(SID, reviewLine(1), CANVAS)
+    const b = before.file(SID, reviewLine(2), CANVAS)
+    await Promise.all([a.settled, b.settled])
+    // `b` taken back for the typing, then the app quits before it is typed.
+    await expect(before.claim(SID, b.key)).resolves.toBe('go')
+    before.sessionEnded(SID)
+    holder.attached = false
+    // The next run reads the record back.
+    const after = new DecisionInbox(deps)
+    after.load(before.all())
+    expect(after.list(SID).map((i) => [i.key, i.place, i.ended])).toEqual([[a.key, 'holder', true], [b.key, 'app', true]])
+    holder.attached = true
+    holder.adopted = true
+    await after.attachHolder(SID, holder.port)
+    await flush()
+    expect(resumed).toEqual([SID])
+    expect(after.get(SID, a.key)).toMatchObject({ place: 'holder', state: 'waiting' })
+    expect(after.get(SID, a.key)?.ended).toBeUndefined()
+    expect(after.get(SID, b.key)).toMatchObject({ place: 'holder', state: 'waiting' })
+    expect(after.get(SID, b.key)?.ended).toBeUndefined()
+    expect(holder.items.get(b.key)?.state).toBe('held')
+  })
+
+  it('a fresh launch under the same tab (not adopted) leaves what ended ended, and puts none of it', async () => {
+    const holder = new StandInHolder([])
+    const before = new DecisionInbox(makeDeps().deps)
+    const { key } = before.file(SID, reviewLine(1), CANVAS)
+    before.sessionEnded(SID)
+    const after = new DecisionInbox(makeDeps().deps)
+    after.load(before.all())
+    holder.attached = true
+    await after.attachHolder(SID, holder.port)
+    await flush()
+    expect(holder.calls).toEqual(['list'])
+    expect(after.get(SID, key)).toMatchObject({ ended: true, reason: 'session-gone' })
+  })
+})
+
+describe('the saved record read back (fix round 1, review MINOR and NIT)', () => {
+  it('keeps every item not delivered, ENDED with its reason; drops what was delivered; reads a damaged field as the safe value', () => {
+    const inbox = new DecisionInbox(makeDeps().deps)
+    const base = { sessionId: SID, line: reviewLine(1), offers: 0 }
+    inbox.load([
+      { ...base, key: `${CANVAS}:R1`, place: 'app', state: 'waiting' },
+      { ...base, key: `${CANVAS}:R2`, place: 'holder', state: 'offered', offers: 1 },
+      { ...base, key: `${CANVAS}:R3`, place: 'app', state: 'typed' },
+      { ...base, key: `${CANVAS}:R4`, place: 'app', state: 'handed' },
+      { ...base, key: `${CANVAS}:R5`, place: 'app', state: 'waiting', ended: true, reason: 'session-gone' },
+      { ...base, key: `${CANVAS}:R6`, place: 'elsewhere' as never, state: 'lost' as never },
+      { ...base, key: `${CANVAS}:R7`, place: 'app', state: 'waiting', line: 'x'.repeat(401) },
+      { ...base, key: `${CANVAS}:R8`, place: 'app', state: 'waiting', line: `a${String.fromCharCode(7)}b` },
+      { ...base, key: 'not a key!', place: 'app', state: 'waiting' },
+      { ...base, key: `${CANVAS}:R9`, place: 'app', state: 'offered', offers: 1 },
+    ] as DecisionInboxRecordItem[])
+    expect(inbox.list(SID).map((i) => [i.key, i.place, i.state, i.offers, i.ended, i.reason])).toEqual([
+      [`${CANVAS}:R1`, 'app', 'waiting', 0, true, 'app-restarted'],
+      [`${CANVAS}:R2`, 'holder', 'waiting', 1, true, 'app-restarted'],
+      [`${CANVAS}:R5`, 'app', 'waiting', 0, true, 'session-gone'],
+      [`${CANVAS}:R6`, 'app', 'waiting', 0, true, 'app-restarted'],
+      [`${CANVAS}:R9`, 'app', 'waiting', 2, true, 'app-restarted'],
+    ])
+  })
+
+  it('a session ended drops what it delivered, so the record does not grow with every session', async () => {
+    const inbox = new DecisionInbox(makeDeps().deps)
+    for (let s = 0; s < 5; s++) {
+      const sid = `tab-${s}`
+      const { key } = inbox.file(sid, reviewLine(1), CANVAS)
+      await expect(inbox.claim(sid, key)).resolves.toBe('go')
+      inbox.delivered(sid, key, 'typed')
+      inbox.sessionEnded(sid)
+    }
+    expect(inbox.all()).toEqual([])
+  })
+})
+
+describe('restart once, or the plain reason (fix round 1, review MINOR)', () => {
+  it('restart once only for a holder older than the app\'s copy; the plain reason for the same, a newer one, or one not known', () => {
+    expect(noInboxWhy('2.1.3-beta.30', '2.1.3-beta.31')).toBe('restart-once')
+    expect(noInboxWhy('0.1.0', '0.2.0')).toBe('restart-once')
+    expect(noInboxWhy('2.1.3-beta.31', '2.1.3-beta.31')).toBe('holder-no-inbox')
+    expect(noInboxWhy('2.1.3-beta.32', '2.1.3-beta.31')).toBe('holder-no-inbox')
+    expect(noInboxWhy('2.1.3-beta.30', undefined)).toBe('holder-no-inbox')
+    expect(noInboxWhy(undefined, '2.1.3-beta.31')).toBe('holder-no-inbox')
+    expect(noInboxWhy('', '')).toBe('holder-no-inbox')
+  })
+})
+
+describe('a delivered item the holder still holds is taken (fix round 1)', () => {
+  it('typed by the app, listed held by the holder: taken, so the holder never hands it', async () => {
+    const holder = new StandInHolder([])
+    holder.attached = true
+    const inbox = new DecisionInbox(makeDeps().deps)
+    const { key } = inbox.file(SID, reviewLine(1), CANVAS)
+    await expect(inbox.claim(SID, key)).resolves.toBe('go')
+    inbox.delivered(SID, key, 'typed')
+    holder.items.set(key, { line: reviewLine(1), state: 'held', offers: 0 })
+    await inbox.attachHolder(SID, holder.port)
+    await flush()
+    expect(holder.calls).toContain(`take ${key}`)
+    expect(holder.items.has(key)).toBe(false)
+    expect(inbox.get(SID, key)?.state).toBe('typed')
   })
 })
 
@@ -369,16 +602,36 @@ describe('at attach the list is read before any put, and a handed key is never p
     expect(fresh.items.get(key)?.state).toBe('held')
   })
 
-  it('a holder whose list is refused (its launch did not ask): the record keeps its items, and the route reads no reply', async () => {
+  it('a holder whose list is refused bad-field (its launch did not ask): the record keeps its items, and the route reads no reply', async () => {
     const holder = new StandInHolder([])
     const inbox = new DecisionInbox(makeDeps(() => ({ route: 'gateway' })).deps)
     holder.attached = true
-    holder.port.list = async () => { throw new Error('bad-field') }
+    holder.port.list = async () => { throw holderError('bad-field', 'this session did not ask for the inbox') }
     const { key } = inbox.file(SID, reviewLine(1), CANVAS)
     await inbox.attachHolder(SID, holder.port)
     expect(inbox.routeOf(SID)).toEqual({ route: 'none', why: 'holder-no-inbox' })
     expect(inbox.get(SID, key)).toMatchObject({ place: 'app', state: 'waiting' })
     await expect(inbox.claim(SID, key)).resolves.toBe('go')
+  })
+
+  // Fix round 1 (review BLOCKER 1): only `bad-field` says the holder keeps no
+  // decision. Mutant: any list failure read as that: the tab's note says
+  // "no inbox" for the rest of its run, and every item goes back to the app.
+  it('a list that fails any other way (no answer, not-connected, the connection lost) leaves the note and the items as they are', async () => {
+    for (const code of ['timeout', 'not-connected', 'io']) {
+      const holder = new StandInHolder([])
+      const inbox = new DecisionInbox(makeDeps(() => ({ route: 'gateway' })).deps)
+      holder.attached = true
+      await inbox.attachHolder(SID, holder.port)
+      const { key, settled } = inbox.file(SID, reviewLine(1), CANVAS)
+      await settled
+      expect(inbox.get(SID, key)?.place, code).toBe('holder')
+      holder.port.list = async () => { throw holderError(code, 'no list now') }
+      await inbox.attachHolder(SID, holder.port)
+      expect(inbox.routeOf(SID), code).toEqual({ route: 'holder' })
+      expect(inbox.get(SID, key), code).toMatchObject({ place: 'holder', state: 'waiting' })
+      expect(inbox.get(SID, key)?.reason, code).toBeUndefined()
+    }
   })
 })
 
