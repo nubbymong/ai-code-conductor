@@ -15,7 +15,11 @@
 // A closed tab (fix round 1, review MAJOR 3): its ENDED decision shows on the
 // front page of the project's other tabs with Copy, and Dismiss after Copy by
 // that tab's session id; no Send again; a session with a tab here is not
-// shown as closed.
+// shown as closed. Recheck MINOR 2: main lists a closed tab's decision only
+// once its run is gone, after the close's push; the front page reads on every
+// mount, and a push for a session with no tab here reads once more
+// CLOSED_REREAD_MS later. Mutants: the late read dropped; the mount read gated
+// on a first read again.
 // Resume from the canvas button's queue popover (fix round 1, review MAJOR 4)
 // warns the same way, read at click time.
 // Mutants this must catch: Send again missing for an ENDED decision; Dismiss
@@ -31,7 +35,7 @@ import { useCanvasStore } from '../../../src/renderer/stores/canvasStore'
 import { useCanvasReviewStore } from '../../../src/renderer/stores/canvasReviewStore'
 import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
-import { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } from '../../../src/renderer/stores/canvasDecisionNoticeStore'
+import { _resetCanvasDecisionNoticesForTest, CLOSED_REREAD_MS, useCanvasDecisionNoticeStore } from '../../../src/renderer/stores/canvasDecisionNoticeStore'
 import type { CanvasLibraryRow, ResumableRow } from '../../../src/shared/canvas'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -230,6 +234,43 @@ describe("a closed tab's decision on the front page", () => {
     await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
     expect(closedMock).toHaveBeenCalled()
     expect(testid('canvas-closed-decision-notice')).toBeNull()
+  })
+
+  // Recheck MINOR 2: a close pushes before the run's exit marks the session
+  // gone in main, so main still answers it as running at the push.
+  it('a push while the closed session still runs in main: the read at the push lists nothing, the read CLOSED_REREAD_MS later lists it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      closedMock.mockResolvedValue([])
+      await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+      const atMount = closedMock.mock.calls.length
+      expect(atMount, 'the front page read once').toBeGreaterThan(0)
+      // The close's push: main answers the session as still running.
+      await act(async () => { pushed!({ sessionId: 'closed-session' }) })
+      await settle()
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 1)
+      expect(testid('canvas-closed-decision-notice')).toBeNull()
+      // The run's exit has marked it gone: the read after the wait lists it.
+      closedMock.mockResolvedValue([closed])
+      await act(async () => { await vi.advanceTimersByTimeAsync(CLOSED_REREAD_MS) })
+      await settle()
+      expect(closedMock).toHaveBeenCalledTimes(atMount + 2)
+      expect(testid('canvas-closed-decision-notice-text')!.textContent).toContain(`A closed tab's agent did not get "${LINE}": its tab was closed before it got there.`)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a front page that read once reads again on its next mount: the closed session running at the first read, gone at the second, is listed', async () => {
+    closedMock.mockResolvedValue([])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    const atFirst = closedMock.mock.calls.length
+    expect(testid('canvas-closed-decision-notice')).toBeNull()
+    await act(async () => { root.render(<div />) })
+    closedMock.mockResolvedValue([closed])
+    await show(<CanvasEmptyState sessionId={SID} onClose={() => {}} />)
+    expect(closedMock).toHaveBeenCalledTimes(atFirst + 1)
+    expect(testid('canvas-closed-decision-notice-text')!.textContent).toContain(`A closed tab's agent did not get "${LINE}"`)
   })
 })
 

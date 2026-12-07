@@ -59,15 +59,19 @@ beta.32, and no new mockups were made.
 - RC1's trigger on 6 Dec is not yet known. The plan's reproduction row (a local tab the session
   helper holds, restarted 8 times, an image paste, then a canvas decision at Claude Code's own
   prompt) is NOT built: it needs a fake CLI that draws Claude Code's prompt box and runs its
-  Stop hook, and the fake CLI (`helper/src/bin/aicc-fake-cli.rs`) is lane L13's file and does
-  neither. E15 in `tests/e2e/remote-app-machine.spec.ts` is a smaller row on the added machine:
+  Stop hook, and the fake CLI (`helper/src/bin/aicc-fake-cli.rs`) does neither. The fake CLI
+  is in no beta.31 lane's file list (plan section 4 gives lane L13 only the helper's inbox,
+  serve, holder, hook and request files, their tests and the helper protocol doc), so the
+  orchestrator assigns its prompt-box and Stop-hook mode and the local held-tab row.
+  E15 in `tests/e2e/remote-app-machine.spec.ts` is a smaller row on the added machine:
   it shows that a decision on a helper tab whose program draws no prompt box is held and that
   the "held:" line names the rule as a word and row counts; it cannot show which rule held the
   four on 6 Dec. The candidates are fixed with fixtures in the plan's order; the app now logs
   the rule that held a decision and tells the user why.
 - E15 has no delivery part (the builder's `test.fail` part could never pass, with no Stop hook
   and no prompt box on the fake CLI; removed in the fix round). Building the planned row needs a
-  Claude Code prompt-box mode in the fake CLI (lane L13) and a local held tab row.
+  Claude Code prompt-box and Stop-hook mode in the fake CLI and a local held tab row; neither
+  is in any lane's file list, so the orchestrator assigns both.
 - Image paste on a held tab is changed, not fixed: the placeholder is read on the holder's
   screen and the hint says why, but the paste's known issue stays.
 
@@ -121,8 +125,42 @@ shared `markerRefOf`); and the closed-tab channel in the four channel files abov
 SSH statusline file.
 
 Two review NITs are left by design: `src/main/canvas/canvas-marker-queue.ts` and
-`src/main/launch-bindings.ts` still quote the old marker lines in comments; neither file is
-this lane's (the handler's comment is fixed).
+`src/main/sessions/launch-bindings.ts` (its comment at about line 752) still quote the old
+marker lines in comments; neither file is this lane's (the handler's comment is fixed).
+
+### Fix round 2 (the independent recheck of e8f3b460c)
+
+- CI red, Paste e2e on macOS (readings run 47843649536): the first copied-file row read an
+  osascript copy that exited 0 and then an empty `clipboard info`, so the key met a clipboard
+  with no file, the app said "no picture", and the row failed on the app's placeholder; the
+  serial spec then skipped Claude Code's rows. Not the app: from 3c87a95d7 (the green builder
+  tip) to e8f3b460c, the only new clipboard write is the Copy buttons'
+  `navigator.clipboard.writeText` in `src/renderer/components/CanvasDecisionNotices.tsx`
+  (lines 65 and 159), run only from their clicks (lines 111 and 184) on the Agent Canvas front
+  page, which the paste spec never opens. The spec, `ci.yml`, `src/main/paste/`, the app's start
+  and the terminal's keys are unchanged in that range, and the one change near the paste door
+  (`typingFor` in `src/main/session-input/index.ts`) inlines the same `screenRead` read. The
+  spec now confirms its own copy before the key: osascript exited 0 (its reading is the exit
+  status, "0" in the green run too) and `clipboard info` names a file URL (class furl). It
+  copies again up to 3 times, 1 s apart, and a copy that never takes fails the row as SETUP,
+  with no key pressed. The same check covers Claude Code's copied-file row. No check on the
+  app changed, and the press is never retried.
+- A closed tab's decision now also shows on a front page that read before the run was gone.
+  Main lists it only once `isSessionLive` says the run is gone. A close pushes before that:
+  pty:kill runs the close's cleanups, `DecisionInbox.sessionEnded` and the push synchronously,
+  and the run's exit (over the helper connection, for a held tab) marks the session gone later,
+  with nothing new to push. The front page now reads on every mount, and a push for a session
+  with no tab here reads once more 2 s later (`CLOSED_REREAD_MS`). No blast-radius file and no
+  channel changed.
+- The words for a decision with the app and no reason (the gateway route, the default) say it
+  goes in at the turn's end, or when the session's prompt is ready.
+- The fake CLI's lane and the launch-bindings path are corrected above.
+- ADR-009 note for #320: this round adds no channel and changes no check.
+  `canvas:closedDecisionNotices` is read more often (each front-page mount, and 2 s after a
+  push for a session with no tab here), with the same main-frame-only answer, session-id
+  validation and listing rule (ENDED, session not live, canvas the asking tab's Library shows).
+  A case to attack: whether the extra read lets a front page list a decision it could not list
+  before (it should not: the listing rule is main's and unchanged).
 
 ### For lane L11 (the user-facing surfaces), sentences that are true for this lane
 

@@ -137,7 +137,9 @@ describe('a decision on its way (S21, S25)', () => {
     expect(decisionNoticeSendable(offered)).toBe(false)
     expect(decisionNoticeSendable({ offered: false })).toBe(true)
     expect(decisionNoticeText({ key: KEY, line: LINE, ended: false, withHolder: true })).toMatch(/yet: the session helper has it, and hands it in at the turn's end\.$/)
-    expect(decisionNoticeText({ key: KEY, line: LINE, ended: false })).toMatch(/yet: it goes in when the session's prompt is ready\.$/)
+    // With the app and no reason: the gateway route, whose Stop reply hands it
+    // in at the turn's end, named first (lane L7 recheck NIT 5).
+    expect(decisionNoticeText({ key: KEY, line: LINE, ended: false })).toMatch(/yet: it goes in at the turn's end, or when the session's prompt is ready\.$/)
   })
 
   it('failures and ENDED ones are failures', () => {

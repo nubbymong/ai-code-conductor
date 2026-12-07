@@ -47,8 +47,10 @@
  *      plan's row (a local tab the session helper holds, restarted 8 times,
  *      an image paste, then a canvas decision at Claude Code's own prompt)
  *      needs a fake CLI that draws Claude Code's prompt box and runs its Stop
- *      hook. The fake CLI (helper/src/bin/aicc-fake-cli.rs, lane L13's file)
- *      does neither, so that row is not built (lane L7 fix round 1). What E15
+ *      hook. The fake CLI (helper/src/bin/aicc-fake-cli.rs) does neither, so
+ *      that row is not built (lane L7 fix round 1). The fake CLI is in no
+ *      beta.31 lane's file list (plan section 4), so the orchestrator assigns
+ *      its prompt-box and Stop-hook mode and the local held-tab row. What E15
  *      checks: a canvas decision filed for a Claude Code tab through the
  *      session helper on the added machine, as the canvas files one (a
  *      render, then the approval's marker line, which names its canvas), is

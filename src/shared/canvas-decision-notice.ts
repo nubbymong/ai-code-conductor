@@ -163,9 +163,12 @@ export const DECISION_REASON_WORDS: Readonly<Record<string, string>> = {
 }
 
 /** Why a decision on its way with no reason waits: with the session's
- *  helper, or with the app. */
+ *  helper, or with the app. With the app and no reason is the gateway route
+ *  (a local tab not through the helper, the default), whose Stop reply hands
+ *  it in at the turn's end (plan 3.4's route table), so its words name that
+ *  first and the prompt second. */
 const WITH_HOLDER_WORDS = 'the session helper has it, and hands it in at the turn\'s end'
-const WITH_APP_WORDS = 'it goes in when the session\'s prompt is ready'
+const WITH_APP_WORDS = 'it goes in at the turn\'s end, or when the session\'s prompt is ready'
 /** A reason not known here. */
 const NOT_YET_WORDS = 'it has not been delivered yet'
 /** One offered: a reply that carries it is open. */

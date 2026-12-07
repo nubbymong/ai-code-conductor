@@ -22,6 +22,13 @@ import {
  * Fix round 1 (review MAJOR 3): closed tabs' ENDED decisions too, per front
  * page that asked (canvas:closedDecisionNotices, keyed by the asking
  * session), read again after a change of a session that has no tab here.
+ *
+ * Recheck MINOR 2: main lists a closed tab's decision only once its run is
+ * gone (isSessionLive), and a close pushes before that: pty:kill runs the
+ * close's cleanups and the push synchronously, and the run's own exit (over
+ * the helper connection, for a held tab) marks it gone after. So the front
+ * page reads on every mount, not only its first, and a push for a session
+ * with no tab here reads once more CLOSED_REREAD_MS later.
  */
 
 interface DecisionNoticeState {
@@ -87,6 +94,18 @@ export const useCanvasDecisionNoticeStore = create<DecisionNoticeState>((set) =>
 
 let listening = false
 
+/** How long after a push for a session with no tab here the closed-tab lists
+ *  read once more: the push of a close comes before the run's exit marks the
+ *  session gone in main, so the read at the push can still see it running. */
+export const CLOSED_REREAD_MS = 2_000
+let closedReread: ReturnType<typeof setTimeout> | null = null
+
+/** Every front page that has read the closed tabs' list, read again. */
+function rereadClosedLists(): void {
+  const store = useCanvasDecisionNoticeStore.getState()
+  for (const asker of Object.keys(store.closedLoaded)) void store.refreshClosed(asker)
+}
+
 /** Read a session again on main's push. Once for the renderer's life; idempotent. */
 export function setupCanvasDecisionNoticeListener(): void {
   if (listening) return
@@ -96,12 +115,15 @@ export function setupCanvasDecisionNoticeListener(): void {
   subscribe((e) => {
     const sessionId = (e as { sessionId?: unknown } | null)?.sessionId
     if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 128) {
-      const store = useCanvasDecisionNoticeStore.getState()
-      void store.refresh(sessionId)
+      void useCanvasDecisionNoticeStore.getState().refresh(sessionId)
       // A session with no tab here (one just closed, or a closed tab's
-      // decision dismissed): the front pages that list closed tabs read again.
+      // decision dismissed): the front pages that list closed tabs read now,
+      // and once more after the run's exit has had time to mark it gone (the
+      // latest such push sets when).
       if (!useSessionStore.getState().sessions.some((x) => x.id === sessionId)) {
-        for (const asker of Object.keys(store.closedLoaded)) void store.refreshClosed(asker)
+        rereadClosedLists()
+        if (closedReread !== null) clearTimeout(closedReread)
+        closedReread = setTimeout(() => { closedReread = null; rereadClosedLists() }, CLOSED_REREAD_MS)
       }
     }
   })
@@ -121,17 +143,17 @@ export function useCanvasDecisionNotices(sessionId: string): CanvasDecisionNotic
   return list
 }
 
-/** Closed tabs' notices for this session's front page, read on first use,
- *  without the sessions that have a tab here (one restored and not yet
- *  started reads as not running in main for a moment). */
+/** Closed tabs' notices for this session's front page, read on every mount
+ *  (a tab closed since the last read may have been running then), without
+ *  the sessions that have a tab here (one restored and not yet started reads
+ *  as not running in main for a moment). */
 export function useClosedTabDecisionNotices(askingSessionId: string): ClosedTabDecisionNotice[] {
   const list = useCanvasDecisionNoticeStore((s) => s.closedByAsker[askingSessionId] ?? NONE_CLOSED)
-  const loaded = useCanvasDecisionNoticeStore((s) => !!s.closedLoaded[askingSessionId])
   const open = useSessionStore((s) => s.sessions.map((x) => x.id).join(','))
   useEffect(() => {
     setupCanvasDecisionNoticeListener()
-    if (!loaded) void useCanvasDecisionNoticeStore.getState().refreshClosed(askingSessionId)
-  }, [askingSessionId, loaded])
+    void useCanvasDecisionNoticeStore.getState().refreshClosed(askingSessionId)
+  }, [askingSessionId])
   return useMemo(() => {
     if (list.length === 0) return list
     const tabs = new Set(open ? open.split(',') : [])
@@ -143,6 +165,8 @@ export function useClosedTabDecisionNotices(askingSessionId: string): ClosedTabD
 /** Forget the listener and the reads. Tests only. */
 export function _resetCanvasDecisionNoticesForTest(): void {
   listening = false
+  if (closedReread !== null) clearTimeout(closedReread)
+  closedReread = null
   epochs.clear()
   closedEpochs.clear()
   useCanvasDecisionNoticeStore.setState({ bySessionId: {}, loaded: {}, closedByAsker: {}, closedLoaded: {} })
