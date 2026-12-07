@@ -43,8 +43,8 @@ const HISTORY: Row[] = [
 ]
 
 const TITLE = plain(' This session belongs to another account')
-const STARTED = dimLabel(' Started as    work@example.com', 15)
-const LOGGED_IN = dimLabel(' Logged in as  home@example.com', 15)
+const STARTED = dimLabel(' Started as    work-at-example', 15)
+const LOGGED_IN = dimLabel(' Logged in as  home-at-example', 15)
 const USING = dimLabel(' Using         API key (ANTHROPIC_API_KEY)', 15)
 const HINT = plain(` Enter to confirm ${DOT} Esc to exit`)
 
@@ -59,7 +59,7 @@ const PROMPT: Row[] = [
   plain(''),
   plain(` ${POINTER} Exit Claude Code`),
   dim('   Change login'),
-  dim('   Copy to home@example.com and continue'),
+  dim('   Copy to home-at-example and continue'),
   plain(''),
   HINT,
   ...blank(4),
@@ -70,7 +70,7 @@ const PROMPT_ON_COPY: Row[] = [
   ...HISTORY, rule(), TITLE, plain(''), STARTED, LOGGED_IN, plain(''),
   dim('   Exit Claude Code'),
   dim('   Change login'),
-  plain(` ${POINTER}${NB}Copy to home@example.com and continue`),
+  plain(` ${POINTER}${NB}Copy to home-at-example and continue`),
   plain(''), HINT,
 ]
 
@@ -81,7 +81,7 @@ const PROMPT_API_KEY_REMEMBER: Row[] = [
   plain(''),
   plain(` ${POINTER} Exit Claude Code`),
   dim('   Copy to API key and continue'),
-  dim(`   Continue, and don't ask again for work@example.com ${ARROW} API key`),
+  dim(`   Continue, and don't ask again for work-at-example ${ARROW} API key`),
   plain(''), HINT, ...blank(2),
 ]
 
@@ -90,13 +90,13 @@ const PROMPT_NARROW: Row[] = [
   rule(30),
   plain(' This session belongs to another account'),
   plain(''),
-  dimLabel(' Started as    work@example.com', 15),
-  dimLabel(' Logged in as  home@example.com', 15),
+  dimLabel(' Started as    work-at-example', 15),
+  dimLabel(' Logged in as  home-at-example', 15),
   plain(''),
   plain(' > Exit Claude Code'),
   dim('   Change login'),
   dim('   Copy to'),
-  dim('   home@example.com and continue'),
+  dim('   home-at-example and continue'),
   plain(''),
   plain(' Enter to'),
   plain(` confirm ${DOT} Esc to`),
@@ -108,11 +108,11 @@ const PROMPT_IN_SIDES: Row[] = [
   plain('╭' + H.repeat(60) + '╮'),
   plain(`${SIDE} This session belongs to another account${' '.repeat(19)}${SIDE}`),
   plain(`${SIDE}${' '.repeat(60)}${SIDE}`),
-  plain(`${SIDE} Started as    work@example.com${' '.repeat(29)}${SIDE}`),
-  plain(`${SIDE} Logged in as  home@example.com${' '.repeat(29)}${SIDE}`),
+  plain(`${SIDE} Started as    work-at-example${' '.repeat(29)}${SIDE}`),
+  plain(`${SIDE} Logged in as  home-at-example${' '.repeat(29)}${SIDE}`),
   plain(`${SIDE}${' '.repeat(60)}${SIDE}`),
   plain(`${SIDE} ${POINTER} Exit Claude Code${' '.repeat(40)}${SIDE}`),
-  plain(`${SIDE}   Copy to home@example.com and continue${' '.repeat(19)}${SIDE}`),
+  plain(`${SIDE}   Copy to home-at-example and continue${' '.repeat(19)}${SIDE}`),
   plain('╰' + H.repeat(60) + '╯'),
   HINT,
 ]
@@ -124,12 +124,12 @@ const PROMPT_EXIT_ONLY: Row[] = [rule(), TITLE, plain(''), STARTED, LOGGED_IN, p
 const QUOTED = [
   'This session belongs to another account',
   '',
-  'Started as    work@example.com',
-  'Logged in as  home@example.com',
+  'Started as    work-at-example',
+  'Logged in as  home-at-example',
   '',
   `${POINTER} Exit Claude Code`,
   '  Change login',
-  '  Copy to home@example.com and continue',
+  '  Copy to home-at-example and continue',
   '',
   `Enter to confirm ${DOT} Esc to exit`,
 ]
@@ -242,7 +242,7 @@ describe('readClaudeAccountPrompt: other screens', () => {
   it('the copy\'s own confirm that follows ("Copy this session to ...?") is not this prompt', () => {
     const confirm: Row[] = [
       rule(),
-      plain(' Copy this session to home@example.com?'),
+      plain(' Copy this session to home-at-example?'),
       plain(''),
       plain(' Continuing this conversation in a new account shares its history, including the files that Claude read, with that account.'),
       plain(''),
