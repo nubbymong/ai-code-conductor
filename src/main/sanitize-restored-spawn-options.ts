@@ -30,7 +30,7 @@
  */
 import { UUID_RE } from './logging/transcript-discovery'
 import { CODEX_MODEL_ID_MAX, CODEX_MODEL_ID_RE } from '../shared/model-registry'
-import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../shared/extra-args'
+import { claudeExtraArgsProblem, codexExtraArgsProblem, type ClaudeLaunchHost } from '../shared/extra-args'
 
 /** The Codex permission presets. 'plan' (P3.8, L2; round 2, PM1) is Claude's
  *  Plan mode launch option: it launches read-only, as 'read-only' does, then
@@ -70,9 +70,20 @@ export {
   codexExtraArgsProblem,
 } from '../shared/extra-args'
 
+/** What the spawn's door knows of the launch for the extra CLI arguments
+ *  rule (aicc_planning #544 part 2, review fix round): the kind of machine it
+ *  runs on (`host`: the door resolves it before this step, as the launch
+ *  does), and where to say why saved arguments were left out (`extraArgsLeftOut`,
+ *  the rule's own reason; the door hands it to the tab, S34). */
+export interface RestoredSpawnLaunch {
+  readonly host?: ClaudeLaunchHost
+  readonly extraArgsLeftOut?: (why: string) => void
+}
+
 export function sanitizeRestoredSpawnOptions<T>(
   options: T,
   log: (msg: string) => void = () => {},
+  launch: RestoredSpawnLaunch = {},
 ): T {
   const o = options as any
   if (!o || typeof o !== 'object') return options
@@ -147,13 +158,16 @@ export function sanitizeRestoredSpawnOptions<T>(
     // The cap, charset, trailing backslash and the table's rule the schema
     // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
     // launch's permission mode as repaired above (--restricted refuses Bypass,
-    // aicc_planning #544 part 2). The log says why; the tab says it too, as it
-    // reads its saved arguments against the same rule
-    // (src/shared/extra-args-marks.ts).
-    const problem = claudeExtraArgsProblem(out.extraArgs, { permissionMode: out.permissionMode })
+    // aicc_planning #544 part 2) and the kind of machine it runs on when the
+    // door gives it (a drive path is a folder of the session's own on a Mac
+    // or Linux machine). The log says why, and so does `extraArgsLeftOut`,
+    // which the door hands to the tab (S34); the tab's mark reads its saved
+    // arguments against the same rule (src/shared/extra-args-marks.ts).
+    const problem = claudeExtraArgsProblem(out.extraArgs, { permissionMode: out.permissionMode, host: launch.host })
     if (problem !== null) {
       log(`[pty] #397: dropping invalid persisted extraArgs; the session launches without them: ${problem}`)
       out.extraArgs = undefined
+      launch.extraArgsLeftOut?.(problem)
     }
   }
 

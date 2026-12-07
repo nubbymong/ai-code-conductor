@@ -22,8 +22,18 @@ import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 // the field definition, which meant reverting the fix in the source left every
 // case here green -- a vacuous guard, the failure mode this repo has now hit
 // three times. Importing the real thing removes the possibility.
-const accepts = (v: string): boolean =>
-  spawnOptionsSchema.safeParse({ extraArgs: v }).success
+const accepts = (v: string, ssh?: object): boolean =>
+  spawnOptionsSchema.safeParse(ssh ? { extraArgs: v, ssh } : { extraArgs: v }).success
+
+// aicc_planning #544 part 2, review fix round (MINOR): a path value is read on
+// the machine the launch runs on, and the schema knows which (the request's
+// remote OS, resolved by the spawn handler before the parse, or this
+// computer's own). A value with a drive path is therefore asked for a Windows
+// machine where it is meant to be taken, so the case holds on every CI leg.
+const WIN_SSH = { host: 'h', port: 22, username: 'u', remotePath: 'C:/work', remoteOs: 'windows' as const }
+const UNIX_SSH = { host: 'h', port: 22, username: 'u', remotePath: '/home/u', remoteOs: 'unix' as const }
+const DRIVE_VALUE = /=[A-Za-z]:[\\/]/
+const acceptsWhereTaken = (v: string): boolean => accepts(v, DRIVE_VALUE.test(v) ? WIN_SSH : undefined)
 
 describe('extraArgs rejects backslash-spelled managed flags', () => {
   const bypasses = [
@@ -113,7 +123,7 @@ describe('extraArgs still accepts what it is for', () => {
   ]
   for (const v of ok) {
     it(`accepts ${JSON.stringify(v)}`, () => {
-      expect(accepts(v)).toBe(true)
+      expect(acceptsWhereTaken(v)).toBe(true)
     })
   }
 })
@@ -154,7 +164,7 @@ describe('the allowed options at the IPC seam and on a restore', () => {
   ]
   for (const v of taken) {
     it(`the schema takes ${JSON.stringify(v)}, and a restore keeps it`, () => {
-      expect(accepts(v)).toBe(true)
+      expect(acceptsWhereTaken(v)).toBe(true)
       const log = vi.fn()
       expect(sanitizeRestoredSpawnOptions({ cwd: 'C:/work', extraArgs: v }, log).extraArgs).toBe(v)
       expect(log).not.toHaveBeenCalled()
@@ -198,24 +208,62 @@ describe('the allowed options at the IPC seam and on a restore', () => {
 })
 
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  const MESSAGE = 'extraArgs must not include an option the table refuses (one the app sets from its own control, one that is not a session, runs once, is Claude Code\'s own or has a reason of its own; the session dialog says each option\'s own reason), an allowed option spelled otherwise or with a value its check refuses (each value after an = sign), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor start with a word that is not an option, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one'
   // aicc_planning #544 part 1: a channel option with no channel, a channel in
-  // the wrong place or a misspelled channel option is refused with the same
-  // message, which now says where a channel is taken.
+  // the wrong place or a misspelled channel option is refused, saying where a
+  // channel is taken.
   const channelAttempts = ['--channels', '--channels foo', '--chan server:a', 'server:a', '--dangerously-load-development-channels server:a --resume x']
-  // The other kinds the shared rule refuses through the same refine: a
-  // malformed option name, a short-option cluster, a word that starts with @.
-  const otherKinds = ['--_x', '-dv', '@x']
-  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose\\', '--verbose x,', ...otherKinds, ...channelAttempts]) {
-    it(`the message for ${JSON.stringify(v)} names the rule`, () => {
+  // The other kinds the shared rule refuses: a malformed option name, a
+  // short-option cluster, a word that starts with @ or with =.
+  const otherKinds = ['--_x', '-dv', '@x', '--verbose =ls']
+  for (const v of ['--settings x', '--bare', 'mcp', 'cc://server.example', '--verbose x,', ...otherKinds, ...channelAttempts]) {
+    it(`the message for ${JSON.stringify(v)} is its own reason, once`, () => {
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
       expect(r.success).toBe(false)
-      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(MESSAGE)
-      // aicc_planning #544 part 2 (owner, item 3): and its own real reason,
-      // never only the catch-all.
-      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${claudeExtraArgsProblem(v)}`)
+      // aicc_planning #544 part 2 (item 3 of the scope comment): its own real
+      // reason, never the catch-all; and (review fix round, NIT) one issue,
+      // not the same refusal twice.
+      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual([`extraArgs are refused: ${claudeExtraArgsProblem(v)}`])
     })
   }
+  it('a trailing backslash is the field\'s own refusal, once', () => {
+    const r = spawnOptionsSchema.safeParse({ extraArgs: '--verbose\\' })
+    expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual(['extraArgs must not end in a backslash'])
+  })
+  it('a character the guard refuses is the guard\'s refusal alone', () => {
+    const r = spawnOptionsSchema.safeParse({ extraArgs: '--verbose;x' })
+    expect(r.success).toBe(false)
+    expect(r.success ? [] : r.error.issues.map((i) => i.message).filter((m) => m.startsWith('extraArgs are refused'))).toEqual([])
+    expect(r.success ? 0 : r.error.issues.length).toBe(1)
+  })
+})
+
+describe('a drive path is held to the machine the launch runs on (review fix round, MINOR)', () => {
+  const v = '--mcp-config=C:\\Users\\me\\m.json'
+  it('taken for a Windows machine', () => expect(accepts(v, WIN_SSH)).toBe(true))
+  it('refused for a Mac or Linux machine, and for one the request does not call Windows, with its own reason, once', () => {
+    const why = claudeExtraArgsProblem(v, { host: 'posix' })
+    expect(why).toMatch(/is a Windows drive path, and this session runs on a Mac or Linux machine/)
+    for (const ssh of [UNIX_SSH, { host: 'h', port: 22, username: 'u', remotePath: '/home/u' }, { ...UNIX_SSH, remoteOs: 'auto' as const }]) {
+      const r = spawnOptionsSchema.safeParse({ extraArgs: v, ssh })
+      expect(r.success ? [] : r.error.issues.map((i) => i.message), JSON.stringify(ssh)).toEqual([`extraArgs are refused: ${why}`])
+    }
+  })
+  it('on this computer, by its own platform', () => {
+    expect(accepts(v)).toBe(process.platform === 'win32')
+  })
+  it('a restore drops it for a Mac or Linux machine, saying why to the door; keeps it for Windows and when the machine is not given', () => {
+    const why = claudeExtraArgsProblem(v, { host: 'posix' })!
+    const log = vi.fn()
+    const leftOut = vi.fn()
+    expect(sanitizeRestoredSpawnOptions({ extraArgs: v }, log, { host: 'posix', extraArgsLeftOut: leftOut }).extraArgs).toBeUndefined()
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`: ${why}`))
+    expect(leftOut).toHaveBeenCalledTimes(1)
+    expect(leftOut).toHaveBeenCalledWith(why)
+    const kept = vi.fn()
+    expect(sanitizeRestoredSpawnOptions({ extraArgs: v }, () => {}, { host: 'windows', extraArgsLeftOut: kept }).extraArgs).toBe(v)
+    expect(sanitizeRestoredSpawnOptions({ extraArgs: v }).extraArgs).toBe(v)
+    expect(kept).not.toHaveBeenCalled()
+  })
 })
 
 // aicc_planning #544: the pty:spawn schema and the restore sanitizer read the
