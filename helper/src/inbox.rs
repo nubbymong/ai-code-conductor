@@ -23,6 +23,19 @@
 //! with what each key was (a held or a handed item goes, an offered one
 //! stays). The serve loop reads them, and holds the store's lock last of all
 //! its locks and never while it writes (`serve.rs`).
+//!
+//! The hand-over (step L13.3). The holder offers `inbox` last in its hello,
+//! and the hook mode acks it beside `hooks`. For the main agent's `Stop` or
+//! `UserPromptSubmit` (`is_main_turn_end`: one of those kinds, its payload
+//! naming no `agent_id`) from such a connection, in a session that asked for
+//! the inbox, the holder's `hook.taken` carries `offer`: every held item
+//! offered fewer than `OFFERS_MAX` times, each now offered on that
+//! connection. The hook mode prints them for Claude Code (`hook_output`) and
+//! says so (`inbox.printed`, `printed_message`); each item named is then
+//! handed. A connection that ends without that word puts what is still
+//! offered on it back to held, its offer counted. After either change the
+//! hook pump writes `inbox.state`, with no `re`, to the attached connection
+//! that acked `inbox`.
 
 use crate::json::Value;
 use crate::request::{keys_fit, request_id, Refusal, CODE_BAD_FIELD, CODE_TOO_LARGE};
@@ -37,6 +50,20 @@ pub const LINE_MAX: usize = 400;
 pub const OFFERS_MAX: u32 = 3;
 /// The longest key, in bytes (all ASCII).
 pub const KEY_MAX: usize = 128;
+/// The hook mode's word that it printed an offer: `{t, keys}`, no id, no
+/// answer.
+pub const PRINTED: &str = "inbox.printed";
+/// The kinds whose reply may carry an offer: the end of the main agent's
+/// turn, and its next prompt.
+pub const OFFERED_KINDS: [&str; 2] = ["Stop", "UserPromptSubmit"];
+
+/// True for an event whose reply may carry an offer: the main agent's `Stop`
+/// or `UserPromptSubmit`. An event a subagent fires names its `agent_id`
+/// (the hook mode keeps that member in a payload it cuts), so a workflow's
+/// agents neither take a decision nor hold one back.
+pub fn is_main_turn_end(kind: &str, payload: &Value) -> bool {
+    OFFERED_KINDS.contains(&kind) && payload.get("agent_id").is_none()
+}
 
 /// Where an item stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,14 +261,11 @@ pub fn parse_app(v: &Value) -> Result<AppFrame, Refusal> {
                 Some(line) => line,
                 None => return refuse(re, CODE_BAD_FIELD, "line must be a string"),
             };
-            let chars = line.chars().count();
-            if chars > LINE_MAX {
-                return refuse(re, CODE_TOO_LARGE, "line is over 400 characters");
+            match line_fault(line) {
+                Some(LineFault::TooLong) => refuse(re, CODE_TOO_LARGE, "line is over 400 characters"),
+                Some(LineFault::Bad) => refuse(re, CODE_BAD_FIELD, "line must be 1 to 400 characters, none a control character"),
+                None => Ok(AppFrame::Put { id, key, line: line.to_string() }),
             }
-            if chars == 0 || line.chars().any(char::is_control) {
-                return refuse(re, CODE_BAD_FIELD, "line must be 1 to 400 characters, none a control character");
-            }
-            Ok(AppFrame::Put { id, key, line: line.to_string() })
         }
         Some("inbox.take") => {
             if !keys_fit(v, &["t", "id", "keys"], &[]) {
@@ -257,6 +281,90 @@ pub fn parse_app(v: &Value) -> Result<AppFrame, Refusal> {
         }
         _ => refuse(re, CODE_BAD_FIELD, "not an inbox frame"),
     }
+}
+
+/// What is wrong with a line, if anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineFault {
+    /// Over `LINE_MAX` characters.
+    TooLong,
+    /// Empty, or with a control character.
+    Bad,
+}
+
+fn line_fault(line: &str) -> Option<LineFault> {
+    let chars = line.chars().count();
+    if chars > LINE_MAX {
+        Some(LineFault::TooLong)
+    } else if chars == 0 || line.chars().any(char::is_control) {
+        Some(LineFault::Bad)
+    } else {
+        None
+    }
+}
+
+/// Check an `inbox.printed` (`PRINTED`) from a hook mode: exactly `t` and
+/// `keys`, 1 to `ITEMS_MAX` keys of their shape, none twice. It carries no
+/// id, so a refusal names none.
+pub fn parse_printed(v: &Value) -> Result<Vec<String>, Refusal> {
+    if !keys_fit(v, &["t", "keys"], &[]) {
+        return refuse(None, CODE_BAD_FIELD, "inbox.printed has exactly t and keys");
+    }
+    keys_of(v.get("keys"), None)
+}
+
+/// `inbox.printed`: the hook mode's word that it printed the items `keys`.
+pub fn printed_message(keys: &[String]) -> Value {
+    Value::obj(vec![("t", Value::str(PRINTED)), ("keys", Value::Arr(keys.iter().map(|key| Value::str(key)).collect()))])
+}
+
+/// The `offer` of a `hook.taken`: each item's key and line, oldest first.
+pub fn offer_value(offer: &[(String, String)]) -> Value {
+    Value::Arr(offer.iter().map(|(key, line)| Value::obj(vec![("key", Value::str(key)), ("line", Value::str(line))])).collect())
+}
+
+/// The hook mode's read of a `hook.taken`'s `offer`: 1 to `ITEMS_MAX` items,
+/// each exactly a key of its shape and a line of 1 to `LINE_MAX` characters
+/// with no control character, no key twice. None with no offer, and for any
+/// other shape: then nothing is printed, and the holder puts the items back
+/// once the connection ends.
+pub fn read_offer(v: &Value) -> Option<Vec<(String, String)>> {
+    let items = v.get("offer")?.as_array()?;
+    if items.is_empty() || items.len() > ITEMS_MAX {
+        return None;
+    }
+    let mut out: Vec<(String, String)> = Vec::with_capacity(items.len());
+    for item in items {
+        if !keys_fit(item, &["key", "line"], &[]) {
+            return None;
+        }
+        let key = item.get("key").and_then(Value::as_str).filter(|key| is_key(key))?;
+        let line = item.get("line").and_then(Value::as_str).filter(|line| line_fault(line).is_none())?;
+        if out.iter().any(|(seen, _)| seen == key) {
+            return None;
+        }
+        out.push((key.to_string(), line.to_string()));
+    }
+    Some(out)
+}
+
+/// What the hook mode prints for an offer, as Claude Code reads a command
+/// hook's output: one JSON object and a line end. For a `Stop`, a block of
+/// the stop with the lines as its reason, so the main agent carries on with
+/// them; for a `UserPromptSubmit`, the lines as context added to the prompt.
+/// The lines are joined by line ends. None for an empty offer, and for any
+/// other kind (the holder offers to none).
+pub fn hook_output(kind: &str, offer: &[(String, String)]) -> Option<String> {
+    if offer.is_empty() {
+        return None;
+    }
+    let lines = offer.iter().map(|(_, line)| line.as_str()).collect::<Vec<&str>>().join("\n");
+    let out = match kind {
+        "Stop" => Value::obj(vec![("decision", Value::str("block")), ("reason", Value::Str(lines))]),
+        "UserPromptSubmit" => Value::obj(vec![("hookSpecificOutput", Value::obj(vec![("hookEventName", Value::str("UserPromptSubmit")), ("additionalContext", Value::Str(lines))]))]),
+        _ => return None,
+    };
+    Some(format!("{}\n", out.to_json()))
 }
 
 fn key_of(v: Option<&Value>, re: Option<u64>) -> Result<String, Refusal> {
@@ -477,6 +585,73 @@ mod tests {
         assert_eq!(parsed("{\"t\":\"inbox.list\",\"id\":6,\"x\":1}").expect_err("an unknown field").re, Some(6));
         let odd = parsed("{\"t\":\"inbox.list\",\"id\":7}").expect_err("an odd id");
         assert_eq!((odd.code, odd.re), (CODE_BAD_FIELD, None));
+    }
+
+    #[test]
+    fn only_the_main_agents_stop_or_prompt_may_carry_an_offer() {
+        let main = json::parse(b"{\"hook_event_name\":\"Stop\",\"session_id\":\"s\"}").expect("JSON");
+        let agent = json::parse(b"{\"hook_event_name\":\"Stop\",\"session_id\":\"s\",\"agent_id\":\"a1\"}").expect("JSON");
+        let null_agent = json::parse(b"{\"hook_event_name\":\"Stop\",\"agent_id\":null}").expect("JSON");
+        assert!(is_main_turn_end("Stop", &main));
+        assert!(is_main_turn_end("UserPromptSubmit", &main));
+        assert!(!is_main_turn_end("Stop", &agent));
+        assert!(!is_main_turn_end("UserPromptSubmit", &agent));
+        assert!(!is_main_turn_end("Stop", &null_agent), "an agent_id member of any value is an agent's");
+        for kind in ["SubagentStop", "PreToolUse", "PostToolUse", "SessionStart", "Notification", "stop"] {
+            assert!(!is_main_turn_end(kind, &main), "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_printed_word_reads_strictly() {
+        assert_eq!(parse_printed(&json::parse(b"{\"t\":\"inbox.printed\",\"keys\":[\"a\",\"b:R1\"]}").expect("JSON")), Ok(keys(&["a", "b:R1"])));
+        for bad in [
+            "{\"t\":\"inbox.printed\"}",
+            "{\"t\":\"inbox.printed\",\"keys\":[]}",
+            "{\"t\":\"inbox.printed\",\"keys\":[\"a\",\"a\"]}",
+            "{\"t\":\"inbox.printed\",\"keys\":[\"a b\"]}",
+            "{\"t\":\"inbox.printed\",\"id\":2,\"keys\":[\"a\"]}",
+            "{\"t\":\"inbox.printed\",\"keys\":[\"a\"],\"keys\":[\"b\"]}",
+        ] {
+            let r = parse_printed(&json::parse(bad.as_bytes()).expect("JSON")).expect_err(bad);
+            assert_eq!((r.code, r.re), (CODE_BAD_FIELD, None), "{bad}");
+        }
+        assert_eq!(printed_message(&keys(&["a", "b:R1"])).to_json(), "{\"t\":\"inbox.printed\",\"keys\":[\"a\",\"b:R1\"]}");
+    }
+
+    #[test]
+    fn the_hook_mode_reads_an_offer_strictly_and_prints_one_json_object() {
+        let offer = vec![("c1:R1".to_string(), "Review R1 \u{b7} 2 notes".to_string()), ("c2:v3:approved".to_string(), "Approved v3 \"as is\"".to_string())];
+        let taken = Value::obj(vec![("t", Value::str("hook.taken")), ("re", Value::uint(2)), ("seq", Value::uint(9)), ("offer", offer_value(&offer))]);
+        assert_eq!(read_offer(&taken), Some(offer.clone()));
+        assert_eq!(read_offer(&Value::obj(vec![("t", Value::str("hook.taken")), ("re", Value::uint(2)), ("seq", Value::uint(9))])), None);
+        for bad in [
+            "[]",
+            "[{\"key\":\"a\"}]",
+            "[{\"key\":\"a\",\"line\":\"x\",\"more\":1}]",
+            "[{\"key\":\"a b\",\"line\":\"x\"}]",
+            "[{\"key\":\"a\",\"line\":\"\"}]",
+            "[{\"key\":\"a\",\"line\":\"a\\nb\"}]",
+            "[{\"key\":\"a\",\"line\":\"x\"},{\"key\":\"a\",\"line\":\"y\"}]",
+            "{\"key\":\"a\",\"line\":\"x\"}",
+        ] {
+            let v = json::parse(format!("{{\"t\":\"hook.taken\",\"re\":2,\"seq\":1,\"offer\":{bad}}}").as_bytes()).expect("JSON");
+            assert_eq!(read_offer(&v), None, "{bad}");
+        }
+        let many = (0..=ITEMS_MAX).map(|n| (format!("k{n}"), "x".to_string())).collect::<Vec<_>>();
+        assert_eq!(read_offer(&Value::obj(vec![("offer", offer_value(&many))])), None);
+
+        // A Stop: blocked, the lines its reason. A prompt: the lines added as
+        // context. One JSON object each, then a line end.
+        let stop = hook_output("Stop", &offer).expect("printed");
+        assert_eq!(stop, "{\"decision\":\"block\",\"reason\":\"Review R1 \u{b7} 2 notes\\nApproved v3 \\\"as is\\\"\"}\n");
+        let prompt = hook_output("UserPromptSubmit", &offer).expect("printed");
+        assert_eq!(prompt, "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"Review R1 \u{b7} 2 notes\\nApproved v3 \\\"as is\\\"\"}}\n");
+        let read = json::parse(stop.trim_end().as_bytes()).expect("one JSON object");
+        assert_eq!(read.get("reason").and_then(Value::as_str), Some("Review R1 \u{b7} 2 notes\nApproved v3 \"as is\""));
+        assert_eq!(hook_output("Stop", &[]), None);
+        assert_eq!(hook_output("PreToolUse", &offer), None);
+        assert_eq!(hook_output("SubagentStop", &offer), None);
     }
 
     #[test]

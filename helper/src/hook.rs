@@ -14,7 +14,8 @@
 //! fit (`cut`), reads the session's record with the store's own
 //! strict reader, connects to the holder with the client list mode uses (the
 //! endpoint's checks, then the hello's nonce and session), acks `core`,
-//! `local` and `hooks`, sends one `hook.event` and waits for its reply (a
+//! `local` and `hooks` (and `inbox` beside them, from 2.1.3-beta.31, when the
+//! hello offers it), sends one `hook.event` and waits for its reply (a
 //! kind the holder does not take is answered `bad-field`). All of it within
 //! 2 s. From 2.1.3-beta.31 a holder that turns it away at its door (`busy`:
 //! it serves all the connections it can) is tried again about every 50 ms
@@ -22,12 +23,23 @@
 //! not its event; and the holder answers at once, however slowly the app
 //! reads (its hook pump writes to the app).
 //!
-//! It always exits 0 and never writes to standard output or standard error:
+//! It always exits 0 and never writes to standard error, and it writes to
+//! standard output only to hand over the session's canvas decisions:
 //! Claude Code adds what a SessionStart or UserPromptSubmit hook prints to the
 //! conversation, and an exit other than 0 changes what the CLI does. Whatever
 //! fails loses that one event, silently. A holder from before hook events
 //! (no `hooks` in its hello) is sent nothing, not even the ack. The hook mode
 //! writes no file and starts no process.
+//!
+//! The one thing it prints (2.1.3-beta.31, planning #536, plan step L13.3):
+//! when the holder's reply to the main agent's `Stop` or `UserPromptSubmit`
+//! carries an offer (`inbox.rs`), and only inside its 2 s, one JSON object
+//! and a line end (`inbox::hook_output`): for a Stop, a block of the stop
+//! with the waiting lines as its reason; for a prompt, the lines as added
+//! context. Once that is written whole it tells the holder which keys it
+//! printed (`inbox.printed`); a print that fails says nothing, and the
+//! holder holds the items again. Any other event, any other reply, and an
+//! offer of any other shape print nothing, as before.
 //!
 //! From 2.1.3-beta.25 (plan phase 3), for a Codex session whose launch set
 //! `AICC_HELPER_STATUS_FROM`, it also reads the end of Codex's one session
@@ -39,9 +51,9 @@ use crate::frame::Body;
 use crate::hello::{self, valid_sid};
 use crate::json::{self, Value};
 use crate::request::{plain_word, repeats_a_name, CODE_BUSY};
-use crate::serve::HOOKS_CAP;
+use crate::serve::{inbox, HOOKS_CAP, INBOX_CAP};
 use crate::store;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
@@ -56,8 +68,10 @@ pub const CUT_OVER: usize = 48 * 1024;
 /// When a payload is cut, a string is at most this long as JSON, its quotes
 /// and escapes counted.
 pub const MAX_STRING: usize = 4 * 1024;
-/// What is left of a payload that nothing less will fit.
-pub const KEPT_FIELDS: [&str; 5] = ["hook_event_name", "session_id", "transcript_path", "cwd", "tool_name"];
+/// What is left of a payload that nothing less will fit. `agent_id` (from
+/// 2.1.3-beta.31) keeps a subagent's event its own: the holder offers the
+/// session's canvas decisions only to an event that names none.
+pub const KEPT_FIELDS: [&str; 6] = ["hook_event_name", "session_id", "transcript_path", "cwd", "tool_name", "agent_id"];
 /// The payload sits one level inside the message that carries it.
 pub(crate) const MAX_PAYLOAD_DEPTH: usize = json::MAX_DEPTH - 1;
 /// The variable the store is read from when `--store` is left out (the hook
@@ -74,6 +88,11 @@ pub const RETRY_EVERY: Duration = Duration::from_millis(50);
 /// more, whatever else a holder offers (`serve::HOLDER_CAPS`), so every
 /// holder from 2.1.3-beta.8 on takes it.
 pub const ACK_CAPS: [&str; 3] = ["core", "local", HOOKS_CAP];
+/// What the hook mode acks of a holder that offers `inbox` (from
+/// 2.1.3-beta.31): `ACK_CAPS` and `inbox`, so that holder may offer the
+/// session's waiting canvas decisions in its reply to the main agent's Stop
+/// or prompt.
+pub const INBOX_ACK_CAPS: [&str; 4] = ["core", "local", HOOKS_CAP, INBOX_CAP];
 /// The longest any one wait of the hook and status modes lasts: the main
 /// thread's wait for the work (`wait_for_work`) and, on macOS and Linux,
 /// each wait for standard input (`StdinBy`). Each then looks at the
@@ -166,10 +185,12 @@ fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant)
     if !client.hello.caps.iter().any(|c| c.as_str() == HOOKS_CAP) {
         return Tried::Lost;
     }
+    let offers_inbox = client.hello.caps.iter().any(|c| c.as_str() == INBOX_CAP);
+    let caps: &[&str] = if offers_inbox { &INBOX_ACK_CAPS } else { &ACK_CAPS };
     // A send that fails still leaves what the holder wrote to read: a door
     // that turned the connection away wrote `busy` after its hello, and may
     // have closed the connection before the ack reached it.
-    let _ = client.send(hello::ack_message(1, &ACK_CAPS)).and_then(|()| client.send(hook_event(kind, payload)));
+    let _ = client.send(hello::ack_message(1, caps)).and_then(|()| client.send(hook_event(kind, payload)));
     loop {
         let Some(limit) = left(deadline) else { return Tried::Lost };
         match client.recv(limit) {
@@ -177,6 +198,11 @@ fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant)
                 if let (0, Body::Json(v)) = (f.channel, &f.body) {
                     // `hook.taken`, or an `error` about this event: done either way.
                     if v.get("re").and_then(Value::as_u64) == Some(EVENT_ID) {
+                        if offers_inbox && v.get("t").and_then(Value::as_str) == Some("hook.taken") {
+                            if let Some(offer) = inbox::read_offer(v) {
+                                hand_over(&mut client, kind, &offer, deadline);
+                            }
+                        }
                         return Tried::Answered;
                     }
                     if turned_away(v) {
@@ -187,6 +213,26 @@ fn try_event(rec: &store::Record, kind: &str, payload: Value, deadline: Instant)
             Ok(None) | Err(_) => return Tried::Lost,
         }
     }
+}
+
+/// Print what the holder offered for Claude Code (`inbox::hook_output`),
+/// then tell the holder the keys printed (`inbox.printed`): only for the
+/// main agent's Stop or prompt, only inside `deadline`, and only once the
+/// whole object is written and flushed. A print that fails, or comes too
+/// late, says nothing: the holder holds the items again once this
+/// connection ends, and offers them at a later Stop or prompt.
+fn hand_over(client: &mut Client, kind: &str, offer: &[(String, String)], deadline: Instant) {
+    let Some(text) = inbox::hook_output(kind, offer) else { return };
+    if left(deadline).is_none() {
+        return;
+    }
+    let mut out = std::io::stdout().lock();
+    if out.write_all(text.as_bytes()).and_then(|()| out.flush()).is_err() {
+        return;
+    }
+    drop(out);
+    let keys: Vec<String> = offer.iter().map(|(key, _)| key.clone()).collect();
+    let _ = client.send(inbox::printed_message(&keys));
 }
 
 /// The door's word to a connection the holder does not serve: `error`,
@@ -463,8 +509,8 @@ fn fits(v: &Value) -> bool {
 /// `MAX_STRING` as JSON is cut to its longest beginning that is not, and the
 /// payload gains `"cut": true` (in place of a `cut` member of its own), so a
 /// string cut here does not pass for whole. If that still does not fit,
-/// only `KEPT_FIELDS` stay, those that are strings, with `"cut": true`: five
-/// strings of at most 4 KiB as JSON, about 21 KiB in all.
+/// only `KEPT_FIELDS` stay, those that are strings, with `"cut": true`: six
+/// strings of at most 4 KiB as JSON, about 25 KiB in all.
 pub fn cut(payload: Value) -> Value {
     if fits(&payload) {
         return payload;
@@ -843,7 +889,7 @@ mod tests {
     }
 
     #[test]
-    fn long_strings_elsewhere_are_cut_and_what_still_does_not_fit_keeps_five_fields() {
+    fn long_strings_elsewhere_are_cut_and_what_still_does_not_fit_keeps_the_named_fields() {
         // A long prompt: cut to 4 KiB as JSON, the rest kept, and the
         // payload says it was cut.
         let payload = obj(vec![("hook_event_name", Value::str("UserPromptSubmit")), ("cwd", Value::str("/w")), ("prompt", Value::str(&"p".repeat(60 * 1024)))]);
@@ -857,7 +903,7 @@ mod tests {
         assert_eq!(cut1.keys(), Some(vec!["hook_event_name", "prompt", "cut"]));
         assert_eq!(cut1.get("cut"), Some(&Value::Bool(true)));
 
-        // Many fields, none long: only the five stay, those that are strings.
+        // Many fields, none long: only the six stay, those that are strings.
         let mut members = vec![
             ("hook_event_name", Value::str("Notification")),
             ("session_id", Value::str("abc")),
@@ -868,8 +914,16 @@ mod tests {
         for name in &names {
             members.push((name.as_str(), Value::str("a value of some length")));
         }
-        let cut2 = cut(obj(members));
+        let cut2 = cut(obj(members.clone()));
         assert_eq!(cut2.to_json(), "{\"hook_event_name\":\"Notification\",\"session_id\":\"abc\",\"transcript_path\":\"/t.jsonl\",\"cut\":true}");
+
+        // A subagent's Stop cut that far still names its agent (from
+        // 2.1.3-beta.31): the holder offers canvas decisions to none.
+        members[0] = ("hook_event_name", Value::str("Stop"));
+        members.push(("agent_id", Value::str("a1b2")));
+        let cut3 = cut(obj(members));
+        assert_eq!(cut3.to_json(), "{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\",\"transcript_path\":\"/t.jsonl\",\"agent_id\":\"a1b2\",\"cut\":true}");
+        assert!(!inbox::is_main_turn_end("Stop", &cut3));
     }
 
     /// A value nested `levels` deep.
@@ -935,8 +989,9 @@ mod tests {
         assert_eq!(DEADLINE, Duration::from_secs(2));
         assert_eq!((MAX_STDIN, CUT_OVER, MAX_STRING), (4 * 1024 * 1024, 48 * 1024, 4 * 1024));
         assert_eq!(MAX_PAYLOAD_DEPTH, 31);
-        // Five strings of at most 4 KiB, their names and "cut": well under 48 KiB.
-        assert!(5 * (MAX_STRING + 20) + 11 < CUT_OVER);
+        // Six strings of at most 4 KiB, their names and "cut": well under 48 KiB.
+        assert!(KEPT_FIELDS.len() * (MAX_STRING + 20) + 11 < CUT_OVER);
+        assert_eq!(KEPT_FIELDS.len(), 6);
         // One wait of the hook and status modes: a twentieth of the deadline,
         // so a wakeup that is lost costs little of it, and no wait is one
         // long timer. No test can lose a wakeup on demand, so this holds it.
