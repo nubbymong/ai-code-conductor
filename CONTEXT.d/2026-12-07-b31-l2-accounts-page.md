@@ -90,8 +90,10 @@ the bar open.
   held and kept records, and an SSH tab whose account comes from main's record (no live SSH).
   The add path: the Claude Code profile path and the sign-in dialog path of the second
   provider, against a stubbed store and dialog.
-- Tried in CI: the unit suite on macOS and Linux and in the Windows parts (x64 and Arm), and
-  the e2e layout check on Windows x64 (860 to 1600 px, the bar open) in the dispatched Snap job.
+- Tried in CI (the lane's dispatched runs): the unit suite in the Windows parts (x64 and Arm),
+  the build and native tests, and the e2e layout check on Windows x64 (860 to 1600 px, the bar
+  open) in the Snap e2e job. The macOS and Linux unit legs run on the aggregate PR, not in
+  these runs.
 - Not tried: the app itself on Windows, macOS or Linux; a live SSH or helper session; a live
   sign-in through the dialog.
 
