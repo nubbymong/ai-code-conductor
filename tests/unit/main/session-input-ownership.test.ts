@@ -25,7 +25,8 @@
 // counted here, in the two packages: the Codex package's door members
 // (providers/codex/run-screen-doors.ts: the submit primitive, since
 // 2.1.3-beta.21 the clipboard paste rule (the image rule until
-// 2.1.3-beta.22), and the prompt's refused-text typing) and the Claude Code package's
+// 2.1.3-beta.22; the prompt's refused-text typing went in 2.1.3-beta.31:
+// a refused text is typed by no route) and the Claude Code package's
 // run screen (providers/claude/run-screen.ts: the rules the module typed for
 // every session that was not Codex, moved unchanged). A member types only
 // through what its door hands it (RunScreenTyping, whose write is the
@@ -202,7 +203,7 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   // as Codex. Each is reached only through its door.
   'src/main/providers/codex/run-screen-doors.ts': {
     retry: { count: 1, why: "the Watchdog's retry door's Codex rule: the submit primitive, with the door's ready wait, its readyBy and the incident check", until: 'stays' },
-    prompt: { count: 2, why: "a prompt button's Send on Codex: the submit primitive, and a text it refused before typing anything typed with no Enter through the door's typing (the write port)", until: 'stays' },
+    prompt: { count: 1, why: "a prompt button's Send on Codex: the submit primitive. (2.1.3-beta.31, aicc_planning#538: a text it refuses is no longer typed with no Enter through the door's typing; it is answered not sent.)", until: 'stays' },
     marker: { count: 1, why: "a canvas marker's Codex rule: the submit primitive, within the marker queue's bound", until: 'stays' },
     // (image, the C6 image path rule's door member, went with the path route
     // in 2.1.3-beta.22: aicc_planning#459.)
