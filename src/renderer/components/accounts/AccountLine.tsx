@@ -85,7 +85,7 @@ export function AccountLine({ item, now, today, theme, reading, selected, nameOf
         else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           e.preventDefault()
           const r = e.currentTarget.getBoundingClientRect()
-          onMenu(item.key, { x: r.left + 34, y: r.bottom })
+          onMenu(item.key, { x: r.left + ACCOUNT_GUTTER_PX, y: r.bottom })
         }
       }}
       onContextMenu={(e) => { e.preventDefault(); onMenu(item.key, { x: e.clientX, y: e.clientY }) }}
@@ -138,7 +138,7 @@ export function AccountLine({ item, now, today, theme, reading, selected, nameOf
         )}
       </span>
       <span className="flex min-w-0">
-        <Spark history={item.history} today={today} rag={figure.kind === 'figure' ? figure.rag : 'green'} />
+        <Spark history={item.history} today={today} rag={figure.kind === 'figure' ? figure.rag : null} />
       </span>
       <span className="flex min-w-0"><LineFigureCell figure={figure} /></span>
       <span className="flex justify-center"><SignInDot cell={signIn} /></span>

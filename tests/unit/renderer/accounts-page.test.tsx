@@ -504,6 +504,25 @@ describe('a throwaway\'s days left, and the spark', () => {
     expect(days[6].style.opacity).toBe('1')
     expect(days[5].style.opacity).toBe('0.55')
   })
+
+  it('the spark says its days in the short date the app uses, and with no figure on the line its spikes are muted', async () => {
+    const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString([], { day: 'numeric', month: 'short' }) }
+    const history = {
+      [`profile:${pid('res3arch')}`]: { source: 'profile' as const, id: pid('res3arch'), weekly: [], days: [{ day: '2026-12-01', rise: 12 }] },
+      [`profile:${pid('t3ach')}`]: { source: 'profile' as const, id: pid('t3ach'), weekly: [], days: [{ day: '2026-12-01', rise: 12 }] },
+    }
+    await draw(seed({ history }))
+    const spark = one('accounts-spark', line(RESEARCH)!)!
+    expect(spark.title).toContain(`${day('2026-12-01')}: 12% of the week`)
+    expect(spark.title).toContain(`${day('2026-11-27')}: no reading`)
+    expect(spark.title).not.toMatch(/d{4}-d{2}-d{2}/)
+    const lit = all('accounts-spark-day', line(RESEARCH)!)[4]
+    expect(lit.style.background).toBe('var(--color-green)')
+    await click(one('accounts-context-all'))
+    const parked = all('accounts-spark-day', line(profileKey('t3ach'))!)[4]
+    expect(parked.dataset.kind).toBe('spike')
+    expect(parked.style.background).toBe('var(--text-muted)')
+  })
 })
 
 describe('what the page kept from the ledger', () => {

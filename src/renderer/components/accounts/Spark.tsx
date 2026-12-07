@@ -5,12 +5,16 @@
 // account: SPARK_FULL_RISE (30%) in a day fills the height, so sparks
 // compare down the page and a weekly reset breaks nothing. A day with no
 // use is a stub; a day with no reading draws nothing. The spikes wear the
-// line's own RAG colour (the dot's), today the brightest. The weekly curve
-// with its reset marked is the right bar's (AccountDetails).
+// line's own RAG colour (the dot's), today the brightest; with no figure on
+// the line (inactive, signed out, not read yet) they are muted, as its figure
+// cell is. Its tooltip names the days in the page's short date ("1 Dec").
+// The weekly curve with its reset marked is the right bar's (AccountDetails).
 import React from 'react'
 import type { AccountUsageHistory } from '../../../shared/account-types'
 import { RAG_TOKEN, type RagState } from '../usage-dots'
 import { SPARK_DAYS, SPARK_FULL_RISE, SPARK_HEIGHT_PX, SPARK_MAX_PX } from './layout'
+import { shortDate } from './ledger'
+import { MUTED } from './usage-parts'
 
 /** One day of the spark: its rise, or null when no reading was kept for it. */
 export interface SparkDay {
@@ -48,15 +52,23 @@ export function sparkShare(rise: number): number {
 
 const STUB_PX = 2
 
+/** A YYYY-MM-DD day at its local noon, for the short date's words. */
+function dayAt(day: string): number {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d, 12).getTime()
+}
+
 export function Spark({ history, today, rag, testId = 'accounts-spark' }: {
   history: Pick<AccountUsageHistory, 'days'> | undefined
   today: string
-  rag: RagState
+  /** The line's RAG state; null with no figure on the line (muted). */
+  rag: RagState | null
   testId?: string
 }) {
   const days = sparkDays(history, today)
-  const colour = RAG_TOKEN[rag]
-  const said = days.map((d) => (d.rise === null ? `${d.day}: no reading` : `${d.day}: ${Math.round(d.rise)}% of the week`)).join(', ')
+  const colour = rag ? RAG_TOKEN[rag] : MUTED
+  const now = dayAt(today)
+  const said = days.map((d) => `${shortDate(dayAt(d.day), now)}: ${d.rise === null ? 'no reading' : `${Math.round(d.rise)}% of the week`}`).join(', ')
   return (
     <span
       className="flex items-end justify-between gap-[3px] w-full"
