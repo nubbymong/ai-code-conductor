@@ -34,7 +34,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ChildProcess } from 'child_process'
-import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, windowsFilesOf, scriptHostOf, keptShellPath, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, WINDOWS_AICC_FOLDER, WINDOWS_KEPT_NOTE, WINDOWS_MIN_BUILD, WINDOWS_NOT_KEPT_MORE, WINDOWS_NOT_KEPT_NOTE, WINDOWS_NO_CLI_FOUND, WINDOWS_PROBE_CLIS, WINDOWS_TEXT, aiccFolderOf, askAgainText, launchHash, logoutCleanUp, persistentNote, selfTestJob, shellNamedBy, windowsFilesOf, scriptHostOf, keptShellPath, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { scriptHostOf as keptScriptHostOf } from '../../../src/main/remote-helper/kept'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
@@ -42,7 +42,8 @@ import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scr
 import { WINDOWS_FORMS, WINDOWS_HELPER_FILES, WINDOWS_SCRIPT_NAMES, hasWindowsScript, WINDOWS_STATUS_MARKER, windowsLaunchHash, windowsScriptCommand, windowsScriptSpec, windowsScriptText, windowsUploadLines, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
 import { WINDOWS_OUTER_SHELLS, type WindowsOuterShell } from '../../../src/main/remote-helper/host-flavour'
-import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import { SSH_OWN_CONFIG, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ProviderRemoteReview } from '../../../src/main/providers/core'
 import { REMOTE_NO_CLAUDE_NOTE_WINDOWS, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, REMOTE_WSL_NOTE, type RemoteConsentAsk } from '../../../src/shared/remote-machines'
 import { FakeChild } from './fake-ssh'
@@ -76,8 +77,9 @@ const [CLAUDE, SECOND, GIT] = WINDOWS_PROBE_CLIS.split(',') as [string, string, 
 
 /** One exec as the fake read it back: its script, its values, its table, its form, and its standard input. */
 interface Call { script: ScriptName; values: string[]; windows: boolean; form?: 1 | 2; stdin: Buffer }
-/** What one exec prints and how it ends. */
-interface Answer { stdout?: string; stderr?: string; code?: number }
+/** What one exec prints and how it ends. `noStatus`: a Windows exec whose
+ *  PowerShell never ran, so no closing step printed its status line. */
+interface Answer { stdout?: string; stderr?: string; code?: number; noStatus?: boolean }
 
 /** The script and values a command runs: an sh one by its text; a Windows
  *  one by decoding its base64 and finding the table's script whose text, with
@@ -109,6 +111,8 @@ function readCommand(command: string): Omit<Call, 'stdin'> {
 class Ssh implements SshRunner {
   readonly calls: Call[] = []
   private pid = 61000
+  /** Lane L18: a sign-in that records each ssh's lease (recordingSignIn); none by default. */
+  signIn?: SshSignIn
   constructor(public answer: (c: Call) => Answer) {}
   sshPath(): string { return 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }
   env(): Record<string, string> { return {} }
@@ -125,7 +129,7 @@ class Ssh implements SshRunner {
       setImmediate(() => {
         const a = this.answer(call)
         if (a.stdout) child.stdout.write(a.stdout)
-        const status = call.windows ? `${WINDOWS_STATUS_MARKER} ${call.values[0]} ${a.code ?? 0}\n` : ''
+        const status = call.windows && !a.noStatus ? `${WINDOWS_STATUS_MARKER} ${call.values[0]} ${a.code ?? 0}\n` : ''
         child.stderr.write(`${a.stderr ?? ''}${status}`)
         child.finish(a.code ?? 0)
       })
@@ -138,6 +142,15 @@ class Ssh implements SshRunner {
 function result(nonce: string, lines: Record<string, string>, end = 'ok'): string {
   return `${Object.entries(lines).map(([k, v]) => `AICC-RESULT ${nonce} ${k} ${v}`).join('\n')}${Object.keys(lines).length ? '\n' : ''}AICC-RESULT ${nonce} end ${end}\n`
 }
+
+/**
+ * Lane L18 (fix round): what ssh's standard error holds for the sh probe under cmd.exe, as the live
+ * reading `dialog-cmd-sh-probe` measured it (run 47782142456, both Windows legs: windows-x64 job
+ * 146503437300 log line 440, windows-arm64 job 146503437157 log line 414; exit 255, nothing on standard
+ * output, `unexplained` true): cmd.exe runs the command line it was given and ends it with 255. The
+ * 'return' is the word cmd.exe took from the probe's own text after a `||`.
+ */
+const CMD_SH_STDERR = "The system cannot find the path specified.\r\n'return' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
 
 /** What the Windows probe reads of a machine (its lines before hex). */
 interface WinMachine {
@@ -152,6 +165,8 @@ interface WinMachine {
   job: 'outside' | 'inside' | ''
   /** Its local application data folder; absent: the profile's AppData\Local. */
   local?: string
+  /** Lane L18: under cmd.exe, what ssh's standard error holds for the sh probe (CMD_SH_STDERR when absent; '' is a user's LogLevel QUIET). */
+  shStderr?: string
 }
 const WIN: WinMachine = {
   arch: 'AMD64', archMachine: 'AMD64', account: 'PC\\dev', home: 'C:\\Users\\dev', build: '26100', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', missing: [],
@@ -165,7 +180,18 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     if (custom) return custom(c)
     const n = c.values[0]
     // A Windows machine's ssh shell runs no /bin/sh: the sh probe gets no marked answer.
-    if (!c.windows) return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
+    // 2.1.3-beta.31 (lane L18): under cmd.exe (an empty DefaultShell) ssh ends that probe with 255,
+    // after it connected and signed in, printing none of the lines sshFailure names: run
+    // 47769726818 (both Windows legs) read that end as "ssh could not connect to it" (sshFailure's
+    // words for a 255 and nothing else), and the sshd log there starts the session and closes it
+    // 34 ms later. Its standard error is `shStderr` (CMD_SH_STDERR, as measured live, by default). Before, this fake answered
+    // it with exit 1, which neither Windows leg gave under cmd.exe. Under PowerShell (the 4b row
+    // that passed there): exit 1, with its own words for a program it did not find.
+    if (!c.windows) {
+      if (w.shell === '') return { stderr: w.shStderr ?? CMD_SH_STDERR, code: 255 }
+      if (/pwsh|powershell/i.test(w.shell)) return { stderr: "/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n", code: 1 }
+      return { stdout: "'/bin/sh' is not recognized as an internal or external command\r\n", code: 1 }
+    }
     // C8: the process's own answer picks the row (an x64 server on an arm64 machine gets the x64 files).
     const helper = w.arch === 'ARM64' ? WIN_ARM64 : WIN_X64
     switch (c.script) {
@@ -217,11 +243,26 @@ function machines(ssh: Ssh, store: MachineStore = memoryStore(), helpers: Bundle
 }
 const config = (remoteOs?: string, label = 'render-box') => [{ id: 'cfg', label, sessionType: 'ssh', sshConfig: { host: 'render.lan', port: 22, username: 'dev', ...(remoteOs ? { remoteOs } : {}) } }]
 
-/** prepare, then add; the record added, or the answer. */
-async function addFrom(m: RemoteMachines, remoteOs?: string) {
-  const asked = await m.prepare(config(remoteOs), 'cfg')
+/** prepare, then add; the record added, or the answer. `hasPassword`: the config keeps a password. */
+async function addFrom(m: RemoteMachines, remoteOs?: string, hasPassword = false) {
+  const configs = config(remoteOs).map((c) => (hasPassword ? { ...c, sshConfig: { ...c.sshConfig, hasPassword: true } } : c))
+  const asked = await m.prepare(configs, 'cfg')
   if (!asked.ok) throw new Error(asked.message)
   return { asked, done: await m.add(asked.token) }
+}
+
+/** Lane L18: a sign-in that gives no askpass (key sign-in as before) and
+ *  records what each ssh asked for (askpass.ts LeaseOptions) and each press. */
+function recordingSignIn(): SshSignIn & { leases: LeaseOptions[]; retries: number } {
+  const s = {
+    leases: [] as LeaseOptions[],
+    retries: 0,
+    problem: () => null,
+    lease: async (_t: unknown, _v: unknown, o: LeaseOptions = {}) => { s.leases.push({ ...o }); return null },
+    retry: () => { s.retries++ },
+    close: async () => {},
+  }
+  return s
 }
 
 describe('C4 and C8: which system, and which row', () => {
@@ -369,13 +410,17 @@ describe('C4 and C8: which system, and which row', () => {
     }
   })
 
-  it('a Linux question and no answer from either probe: it says it looked for /bin/sh; a Windows question: for PowerShell', async () => {
-    for (const [remoteOs, words, order] of [[undefined, '/bin/sh', ['probe', 'w:probe']], ['windows', 'PowerShell', ['w:probe', 'probe']]] as const) {
+  // 2.1.3-beta.31 (lane L18): the machine was reached (it printed), and both probes are named, in the
+  // order asked; before, one sentence asked whether the first probe's shell was there.
+  it('a Linux question and no answer from either probe: it was reached, and neither /bin/sh nor PowerShell answered; a Windows question: the two the other way round', async () => {
+    for (const [remoteOs, order] of [[undefined, ['probe', 'w:probe']], ['windows', ['w:probe', 'probe']]] as const) {
       const ssh = new Ssh(() => ({ stdout: 'nothing here\n' }))
       const { done } = await addFrom(machines(ssh), remoteOs)
-      expect(done).toEqual({ ok: false, message: `render.lan did not answer the session helper's questions (is ${words} there?).` })
+      expect(done).toEqual({ ok: false, message: MACHINE_TEXT.noAnswer('render.lan', remoteOs === 'windows', null) })
       expect(ssh.scripts()).toEqual(order)
     }
+    expect(MACHINE_TEXT.noAnswer('render.lan', false, null)).toBe('render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there.')
+    expect(MACHINE_TEXT.noAnswer('render.lan', true, 'cmd.exe')).toBe('render.lan was reached, but neither PowerShell nor /bin/sh answered the session helper\'s questions there (its ssh shell is cmd.exe).')
   })
 
   it('WSL behind the Windows ssh server is refused before anything is sent; WSL through its own ssh server is added as Linux, and its card says so', async () => {
@@ -417,11 +462,25 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect((await m.add(done.again!.token)).ok).toBe(false)
   })
 
-  it('a Linux question and a Windows machine whose ssh shell is cmd.exe (no marked sh answer): asked again in the same way', async () => {
-    const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
-    const { done } = await addFrom(machines(ssh))
-    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
-    expect(done.again?.system).toBe('windows')
+  // 2.1.3-beta.31 (lane L18): under cmd.exe the sh probe's ssh ends with 255 and none of the lines
+  // sshFailure names (windowsHost). Before, Add stopped there: "render.lan could not be reached: ssh
+  // could not connect to it." and the question was never asked again (run 47769726818).
+  it('a Linux question and a Windows machine whose ssh shell is cmd.exe (the sh probe\'s ssh ends with 255): asked again in the same way, nothing said before it, and that answer adds it', async () => {
+    // The measured standard error (the fake's default), and none at all (a user's ssh set to LogLevel QUIET).
+    for (const shStderr of [CMD_SH_STDERR, '']) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr }))
+      const m = machines(ssh)
+      const { done } = await addFrom(m)
+      expect(ssh.scripts(), JSON.stringify(shStderr)).toEqual(['probe', 'w:probe'])
+      expect(done.ok).toBe(false)
+      expect(done.message).toBe(askAgainText('render-box', 'Windows'))
+      expect(done.again?.system).toBe('windows')
+      expect(m.list()).toEqual([])
+      const second = await m.add(done.again!.token)
+      expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+      expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
+    }
   })
 
   it('a Windows question and a Linux machine: the Windows probe finds no PowerShell, the sh probe answers; asked again with the Linux file, and that answer adds it', async () => {
@@ -436,6 +495,258 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect(done.again!.details[0]).toBe('One file into ~/.aicc in your account there: Linux x86-64 (0.0 MB), the one for this machine.')
     expect((await m.add(done.again!.token)).ok).toBe(true)
     expect(ssh.scripts().slice(2, 4)).toEqual(['probe', 'install'])
+  })
+})
+
+/** Lane L18: a Linux machine's answers, the given exec ending as `end` says instead. */
+const failing = (which: 'sh' | 'windows' | 'both', end: Answer, base: (c: Call) => Answer = linuxHost()) => (c: Call): Answer =>
+  (which === 'both' || (which === 'windows') === c.windows) && c.script === 'probe' ? end : base(c)
+const UNNAMED_LOST = 'kex_exchange_identification: read: Connection reset by peer\r\n'
+
+describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and each failure in its own words', () => {
+  it('the Windows probe after the sh probe\'s 255 signs in exactly as the sh probe did (the same options, one press), for a key config and a config that keeps a password', async () => {
+    for (const hasPassword of [false, true]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }))
+      const signIn = recordingSignIn()
+      ssh.signIn = signIn
+      const m = machines(ssh)
+      const { done } = await addFrom(m, undefined, hasPassword)
+      expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+      const first = hasPassword ? { firstConnection: true, ownPassword: true } : { firstConnection: true }
+      expect(signIn.leases, String(hasPassword)).toEqual([first, first])
+      expect(signIn.retries).toBe(1)
+      // The question asked again: one more press, and its first probe is that Add's first connection.
+      expect((await m.add(done.again!.token)).ok).toBe(true)
+      expect(signIn.retries).toBe(2)
+      expect(signIn.leases[2], String(hasPassword)).toEqual(first)
+    }
+  })
+
+  it('a second probe after a first that answered (no marked answer, exit 1) is not a first connection, as before', async () => {
+    const ssh = new Ssh(windowsHost())
+    const signIn = recordingSignIn()
+    ssh.signIn = signIn
+    const { done } = await addFrom(machines(ssh))
+    expect(done.again?.system).toBe('windows')
+    expect(signIn.leases).toEqual([{ firstConnection: true }, {}])
+  })
+
+  it('a Windows question whose Windows probe ends with an unexplained 255: the sh probe runs with the same options, and a Linux machine is asked again with its own file', async () => {
+    const ssh = new Ssh(failing('windows', { code: 255, noStatus: true }))
+    const signIn = recordingSignIn()
+    ssh.signIn = signIn
+    const { done } = await addFrom(machines(ssh), 'windows')
+    expect(ssh.scripts()).toEqual(['w:probe', 'probe'])
+    expect(done.message).toBe('render-box is a Linux machine, so different files go there. Nothing was installed yet.')
+    expect(signIn.leases).toEqual([{ firstConnection: true }, { firstConnection: true }])
+  })
+
+  // Fix round (review MINOR): ssh's own line for a connection it could not make is ssh's end, not
+  // the machine's, so there is no second ssh to a machine ssh has just said it could not reach (it
+  // was an extra first connection, and a card marked Not reachable over a probe that had reached it).
+  it('a connection that did not come up, in a line of ssh\'s own that sshFailure does not name: ssh could not connect to it, after the first probe alone, and a Check marks the card Not reachable', async () => {
+    const ssh = new Ssh(failing('both', { code: 255, stderr: UNNAMED_LOST, noStatus: true }))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe'])
+    expect(done).toEqual({ ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' })
+    // A Check of a Linux machine: the same, and its card reads Not reachable.
+    const linux = new Ssh(linuxHost())
+    const m = machines(linux)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    linux.answer = failing('both', { code: 255, stderr: UNNAMED_LOST, noStatus: true })
+    const checked = await m.check(m.list()[0].did)
+    expect(checked.message).toBe('render-box (dev@render.lan:22) did not pass its check: render.lan could not be reached: ssh could not connect to it.')
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+    // Where a second probe would have answered, it is not asked: the first one's lost connection stands.
+    const mixed = new Ssh(failing('sh', { code: 255, stderr: UNNAMED_LOST }))
+    expect((await addFrom(machines(mixed))).done).toEqual({ ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' })
+    expect(mixed.scripts()).toEqual(['probe'])
+  })
+
+  // Recheck MINOR (fix round, then this one): ssh also prints a connection line for a connection it
+  // LOST after it had one ("Connection to <host> closed by remote host.", "client_loop: send
+  // disconnect: ..."). Where the same result shows that something ran there (a shell's own words, or
+  // anything on standard output) the line is no proof that nothing did: the first probe stays no
+  // answer, the other probe is asked, and the machine is added. Only a result with neither stops at
+  // once (the pin above: UNNAMED_LOST, nothing else, scripts stay ['probe']).
+  it('a connection line after a shell\'s own words or any output (ssh lost a connection it had): still no answer, the other probe is asked, and the machine is added', async () => {
+    const closed = 'Connection to render.lan closed by remote host.\r\n'
+    const sent = 'client_loop: send disconnect: Connection reset\r\n'
+    // cmd.exe's own words (the measured CMD_SH_STDERR), then the line.
+    for (const line of [closed, sent]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '', shStderr: CMD_SH_STDERR + line }))
+      const m = machines(ssh)
+      const { done } = await addFrom(m)
+      expect(ssh.scripts(), line).toEqual(['probe', 'w:probe'])
+      expect(done.message, line).toBe(askAgainText('render-box', 'Windows'))
+      expect(done.message, line).not.toContain('could not be reached')
+      const second = await m.add(done.again!.token)
+      expect(second, line).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(m.list()[0], line).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
+    }
+    // Anything on standard output (no shell words), then the line.
+    const out = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? windowsHost()(c) : { code: 255, stdout: 'hello\r\n', stderr: closed, noStatus: true }) }))
+    const viaOut = await addFrom(machines(out))
+    expect(out.scripts()).toEqual(['probe', 'w:probe'])
+    expect(viaOut.done.message).toBe(askAgainText('render-box', 'Windows'))
+    // The second probe's, where the first got no answer: the end branch's evidence rule words it (a shell's words are evidence), not "could not be reached".
+    const both = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, stderr: CMD_SH_STDERR + closed, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
+    const viaSecond = await addFrom(machines(both))
+    expect(both.scripts()).toEqual(['probe', 'w:probe'])
+    expect(viaSecond.done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
+  })
+
+  // Recheck MINOR (third round): a line ssh prints only before any session exists is ssh's own end
+  // whatever else the result holds, as nothing on the machine can have run before it. On Windows a
+  // ProxyCommand that runs through cmd.exe (cmd /c ncat ..., a .cmd jump script) or PowerShell and
+  // cannot find its program prints that shell's "is not recognized" words on THIS computer, and ssh
+  // then ends with 255 and a kex_exchange_identification line. Those words are no evidence that
+  // anything ran on the machine: it was not reached, so no second probe and no "was reached" sentence.
+  it('a ProxyCommand through cmd.exe or PowerShell that finds no program, then a line ssh prints only before any session: ssh could not connect to it, after the first probe alone, and a Check marks the card Not reachable', async () => {
+    const lost = 'kex_exchange_identification: Connection closed by remote host\r\n'
+    const words = [
+      "'ncat' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
+      "ncat : The term 'ncat' is not recognized as the name of a cmdlet, function, script file, or executable program.\r\n",
+      "ncat: The term 'ncat' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n",
+    ]
+    const unreached = { ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' }
+    for (const shell of words) {
+      const stderr = shell + lost
+      const ssh = new Ssh(failing('both', { code: 255, stderr, noStatus: true }))
+      expect((await addFrom(machines(ssh))).done, stderr).toEqual(unreached)
+      expect(ssh.scripts(), stderr).toEqual(['probe'])
+      // Where a second probe would have answered, it is not asked.
+      const mixed = new Ssh(failing('sh', { code: 255, stderr }))
+      expect((await addFrom(machines(mixed))).done, stderr).toEqual(unreached)
+      expect(mixed.scripts(), stderr).toEqual(['probe'])
+    }
+    // Whatever else the result holds: anything on standard output too.
+    const out = new Ssh(failing('both', { code: 255, stdout: 'hello\r\n', stderr: lost, noStatus: true }))
+    expect((await addFrom(machines(out))).done).toEqual(unreached)
+    expect(out.scripts()).toEqual(['probe'])
+    // A question for a Windows machine: its Windows probe is the first, and stops alone.
+    const win = new Ssh(failing('windows', { code: 255, stderr: words[0] + lost, noStatus: true }))
+    expect((await addFrom(machines(win), 'windows')).done).toEqual(unreached)
+    expect(win.scripts()).toEqual(['w:probe'])
+    // A Check of a Linux machine: the card reads Not reachable.
+    const linux = new Ssh(linuxHost())
+    const m = machines(linux)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    linux.answer = failing('both', { code: 255, stderr: words[0] + lost, noStatus: true })
+    const checked = await m.check(m.list()[0].did)
+    expect(checked.message).toBe('render-box (dev@render.lan:22) did not pass its check: render.lan could not be reached: ssh could not connect to it.')
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+  })
+
+  it('the second probe\'s lost connection, where the first got no answer (cmd.exe\'s 255): said as one, and a Check marks the card Not reachable', async () => {
+    const lost = (c: Call): Answer => (c.windows ? { code: 255, stderr: UNNAMED_LOST, noStatus: true } : { code: 255 })
+    const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: lost }))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done).toEqual({ ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' })
+    const linux = new Ssh(linuxHost())
+    const m = machines(linux)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    linux.answer = (c) => (c.script === 'probe' ? lost(c) : linuxHost()(c))
+    expect((await m.check(m.list()[0].did)).message).toBe('render-box (dev@render.lan:22) did not pass its check: render.lan could not be reached: ssh could not connect to it.')
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+  })
+
+  // Fix round (review MINOR): the user's own ssh configuration stops ssh before it connects to
+  // anything, so "could not connect" and a card marked Not reachable send the user to the machine.
+  it('a file of the user\'s own ssh configuration that stops ssh: said as that, after the first probe alone, and a Check does not mark the card Not reachable', async () => {
+    const stopped = { code: 255, stderr: 'Bad owner or permissions on C:\\Users\\dev/.ssh/config\r\n', noStatus: true }
+    const ssh = new Ssh(failing('both', stopped))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe'])
+    expect(done).toEqual({ ok: false, message: `render.lan could not be reached: ${SSH_OWN_CONFIG}.` })
+    expect(done.message).not.toContain('ssh could not connect to it')
+    const linux = new Ssh(linuxHost())
+    const m = machines(linux)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    linux.answer = failing('both', stopped)
+    expect((await m.check(m.list()[0].did)).message).toBe(`render-box (dev@render.lan:22) did not pass its check: render.lan could not be reached: ${SSH_OWN_CONFIG}.`)
+    expect(m.list()[0].check.ok).toBe(false)
+    expect(m.list()[0].check.unreachable).toBeUndefined()
+  })
+
+  it('both probes ended with 255 and printed nothing at all: said as it is, not as a machine that cannot be reached', async () => {
+    const ssh = new Ssh(failing('both', { code: 255, noStatus: true }))
+    const m = machines(ssh)
+    const { done } = await addFrom(m)
+    expect(done).toEqual({ ok: false, message: MACHINE_TEXT.silent('render.lan') })
+    expect(done.message).toBe('render.lan did not answer the session helper\'s questions: ssh ended with exit 255 each time and said nothing of why.')
+  })
+
+  it('a cmd.exe machine whose PowerShell does not start: it was reached, neither answered, and its ssh shell is named from cmd.exe\'s own words', async () => {
+    const notFound = "'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
+    // The sh probe as under cmd.exe (255, nothing printed); the Windows probe: cmd.exe finds no powershell.exe.
+    const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { stderr: notFound, code: 1, noStatus: true } : { code: 255 }) }))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
+  })
+
+  // Fix round (review MINOR): "was reached" was concluded by elimination, so a Windows ssh that never
+  // connected (a ProxyCommand that did not start) said the machine was reached. It is said only on
+  // evidence that something ran there; otherwise nothing is said of whether it was reached.
+  it('nothing shows that anything ran there and ssh printed words the app does not know: no word of whether the machine was reached', async () => {
+    const odd = { code: 255, stderr: 'CreateProcessW failed error:2\r\nposix_spawn: No such file or directory\r\n', noStatus: true }
+    const ssh = new Ssh(failing('both', odd))
+    const m = machines(ssh)
+    const { done } = await addFrom(m)
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done).toEqual({ ok: false, message: MACHINE_TEXT.unknownEnd('render.lan') })
+    expect(done.message).toBe('render.lan did not answer the session helper\'s questions: ssh ended without an answer, and nothing it printed says why in words the app knows.')
+    expect(done.message).not.toContain('reached')
+    // The same on a Check: the card does not read Not reachable (nothing says it was not).
+    const linux = new Ssh(linuxHost())
+    const checked = machines(linux)
+    expect((await addFrom(checked)).done.ok).toBe(true)
+    linux.answer = failing('both', odd)
+    expect((await checked.check(checked.list()[0].did)).message).toBe(`render-box (dev@render.lan:22) did not pass its check: ${MACHINE_TEXT.unknownEnd('render.lan')}`)
+    expect(checked.list()[0].check.unreachable).toBeUndefined()
+    // An ssh ended by force on this computer (Windows' -1, read unsigned) is no remote command's end: it shows nothing ran there.
+    const forced = new Ssh(failing('both', { code: 4294967295, noStatus: true }))
+    expect((await addFrom(machines(forced))).done).toEqual({ ok: false, message: MACHINE_TEXT.unknownEnd('render.lan') })
+  })
+
+  it('the machine was reached on evidence: an exit that is not ssh\'s 255, anything on standard output, or a shell\'s own words; its shell is not named without them', async () => {
+    const reached = (shell: string) => `render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper's questions there${shell}.`
+    // The second probe ended with exit 1 (a remote command's own end), in words no shell is known by.
+    const exit1 = new Ssh(failing('windows', { code: 1, stderr: 'something odd\r\n', noStatus: true }, failing('sh', { code: 255 })))
+    expect((await addFrom(machines(exit1))).done).toEqual({ ok: false, message: reached('') })
+    // Anything on standard output.
+    const out = new Ssh(failing('windows', { code: 255, stdout: 'hello\r\n', noStatus: true }, failing('sh', { code: 255 })))
+    expect((await addFrom(machines(out))).done).toEqual({ ok: false, message: reached('') })
+    // A shell's own words, on an ssh that ended with 255 (the measured end: CMD_SH_STDERR).
+    const words = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? { code: 255, noStatus: true } : { code: 255, stderr: CMD_SH_STDERR }) }))
+    expect((await addFrom(machines(words))).done).toEqual({ ok: false, message: reached(' (its ssh shell is cmd.exe)') })
+  })
+
+  it('the second probe\'s own ssh failure, where the first got no answer, is said as itself (it said the machine did not answer the questions before)', async () => {
+    const refused = { code: 255, stderr: 'ssh: connect to host render.lan port 22: Connection refused\r\n', noStatus: true }
+    const ssh = new Ssh(failing('windows', refused, windowsHost()))
+    const { done } = await addFrom(machines(ssh))
+    expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+    expect(done).toEqual({ ok: false, message: 'render.lan could not be reached: it refused the connection.' })
+    // A Windows question: the sh probe's, the same way.
+    const other = new Ssh(failing('sh', refused, (c) => (c.windows ? { stdout: 'nothing here\n' } : linuxHost()(c))))
+    expect((await addFrom(machines(other), 'windows')).done).toEqual({ ok: false, message: 'render.lan could not be reached: it refused the connection.' })
+    // Where the first answered (a home folder check refused), its own reason stands, as before.
+    const answered = new Ssh(failing('windows', refused, (c) => (c.windows ? linuxHost()(c) : { stdout: result(c.values[0], {}, 'refused home-open-to-others') })))
+    expect((await addFrom(machines(answered))).done).toEqual({ ok: false, message: 'render.lan was not used: its home folder, or a folder above it, can be written by other users.' })
+    expect(answered.scripts()).toEqual(['probe', 'w:probe'])
+  })
+
+  it('the ssh shell, read from what the probes printed: cmd.exe\'s and PowerShell\'s own words for a program not found; nothing else is guessed', () => {
+    const r = (stderr: string, stdout = '') => [{ stdout, stderr }]
+    expect(shellNamedBy(r("'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"))).toBe('cmd.exe')
+    expect(shellNamedBy(r('', "'/bin/sh' is not recognized as an internal or external command\r\n"))).toBe('cmd.exe')
+    expect(shellNamedBy(r("/bin/sh : The term '/bin/sh' is not recognized as the name of a cmdlet, function, script file, or operable program.\r\n"))).toBe('PowerShell')
+    expect(shellNamedBy(r("/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n"))).toBe('PowerShell')
+    for (const text of ['', 'sh: 1: powershell.exe: not found\n', 'bash: powershell.exe: command not found\n', 'nothing here\n']) expect(shellNamedBy(r(text)), text).toBeNull()
+    expect(shellNamedBy([{ stdout: '', stderr: '' }, { stdout: '', stderr: "'x' is not recognized as an internal or external command\r\n" }])).toBe('cmd.exe')
   })
 })
 
