@@ -31,7 +31,7 @@ beforeEach(() => {
 import {
   EXIT_AFTER_OUTPUT_MS, ExecStream, PREAMBLE_MAX, execArgv, markedLines, nodeSshRunner, notStartedLogLine, openScriptStream, parseSshVersion, readHashLine, readScriptLines, readScriptResult, runScript, sshEnv, sshFailure, targetProblem,
   USER_BACKSLASH_REFUSED, USER_DOLLAR_REFUSED, USER_NAME_REFUSED, USER_MAX, USER_SSH_REFUSED, STDERR_MAX, STDERR_TAIL, exitText, localSshEnd, readExecStatus, sshUserProblem, userNameFits,
-  SSH_NOT_CONNECTED, SSH_OWN_CONFIG, isFinalSshFailure, sshConnectionLine, sshEndUnexplained,
+  SSH_NOT_CONNECTED, SSH_OWN_CONFIG, isFinalSshFailure, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained,
   type SshRunner, type SpawnFn,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
@@ -296,6 +296,48 @@ describe('ssh exec: what a host prints', () => {
       'Warning: Permanently added \'render.lan\' (ED25519) to the list of known hosts.',
     ]
     for (const text of others) expect(sshConnectionLine(text), text).toBe(false)
+  })
+
+  // Fix round 3: the lines ssh prints only before any session exists are told from those it can
+  // print for a connection it lost after it had one. The first stop Add at once beside any shell's
+  // words (a ProxyCommand through cmd.exe or PowerShell that cannot find its program); the others
+  // give way to output and to a shell's words.
+  it('ssh\'s lines printed only before any session exists are told from those it can print for a connection it lost', () => {
+    const before = [
+      'ssh: connect to host render.lan port 22: Connection refused',
+      'kex_exchange_identification: read: Connection reset by peer',
+      'kex_exchange_identification: Connection closed by remote host',
+      'ssh_exchange_identification: Connection closed by remote host',
+      'banner exchange: Connection to render.lan port 22: invalid format',
+      'Unable to negotiate with render.lan port 22: no matching host key type found. Their offer: ssh-rsa',
+    ]
+    const cmdWords = "'ncat' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"
+    const psWords = "ncat : The term 'ncat' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n"
+    for (const line of before) {
+      expect(sshBeforeSessionLine(`${line}\r\n`), line).toBe(true)
+      // After a shell's own words, and after a line of the machine's own: the same.
+      expect(sshBeforeSessionLine(`${cmdWords}${line}\r\n`), line).toBe(true)
+      expect(sshBeforeSessionLine(`${psWords}Welcome to render.lan\r\n${line}\r\n`), line).toBe(true)
+      expect(sshConnectionLine(`${cmdWords}${line}\r\n`), line).toBe(true)
+    }
+    const lost = [
+      'Connection closed by render.lan port 22',
+      'Connection reset by render.lan port 22',
+      'Connection to render.lan closed by remote host.',
+      'ssh_dispatch_run_fatal: Connection to render.lan port 22: message authentication code incorrect',
+      'Received disconnect from render.lan port 22:2: Too many authentication failures',
+      'Disconnected from render.lan port 22',
+      'Timeout, server render.lan not responding.',
+      'client_loop: send disconnect: Broken pipe',
+    ]
+    for (const line of lost) {
+      expect(sshBeforeSessionLine(`${line}\r\n`), line).toBe(false)
+      expect(sshBeforeSessionLine(`${cmdWords}${line}\r\n`), line).toBe(false)
+      expect(sshConnectionLine(`${line}\r\n`), line).toBe(true)
+    }
+    for (const text of ['', cmdWords, psWords, `AICC-EXIT ${N} 1`, 'Warning: Permanently added \'render.lan\' (ED25519) to the list of known hosts.']) {
+      expect(sshBeforeSessionLine(text), text).toBe(false)
+    }
   })
 
   // Fix round: a line of ssh's own for a connection that timed out is named by sshFailure

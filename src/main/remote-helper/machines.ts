@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scrip
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -1464,14 +1464,21 @@ export class RemoteMachines {
     // rule, as the first may have ended before it kept a key (a key kept by
     // the first is the only one either takes). Not so where that 255 holds
     // one of ssh's own lines for a connection it could not make or keep
-    // (sshConnectionLine; fix round) and nothing shows that anything ran
-    // there (nothing on standard output, no shell's own words: ssh prints
-    // some of those lines for a connection it LOST after it had one, so a
-    // shell's words or output beside such a line show that something ran):
-    // that is ssh's own end, not the machine's, said at once, with no second
-    // ssh to a machine ssh has just said it could not reach. With them it
-    // stays no answer, and the end branch's evidence rule (below) words the
-    // outcome.
+    // (sshConnectionLine; fix round): that is ssh's own end, not the
+    // machine's, said at once, with no second ssh to a machine ssh has just
+    // said it could not reach. Two kinds of line, told by when ssh prints
+    // them (third round). One it prints only before any session exists
+    // (sshBeforeSessionLine: a connect() error, a key exchange or banner cut
+    // short, no algorithm in common) stops at once whatever else the result
+    // holds, as nothing on the machine can have run before it: a shell's
+    // words beside it (a ProxyCommand through cmd.exe or PowerShell that
+    // cannot find its program) came from this computer. One it can also
+    // print for a connection it LOST after it had one (closed or reset, a
+    // disconnect, a server not answering) stops at once only where nothing
+    // shows that anything ran there (nothing on standard output, no shell's
+    // own words); a shell's words or output beside it show that something
+    // did, so it stays no answer, and the end branch's evidence rule (below)
+    // words the outcome.
     // A probe's own ssh failure (but an unexplained one), said as itself. Its
     // ssh reached nothing (no answer, no route, refused, a name not found,
     // a connection lost): the card reads Not reachable. One this computer
@@ -1485,7 +1492,7 @@ export class RemoteMachines {
     // refused, Git Bash's MINGW), its own reason stands, as before.
     const unreached = (r: ExecResult): ProvisionRefused | null => {
       const f = sshEndUnexplained(r)
-        ? (sshConnectionLine(r.stderr) && r.stdout === '' && shellNamedBy([r]) === null ? SSH_NOT_CONNECTED : null)
+        ? (sshBeforeSessionLine(r.stderr) || (sshConnectionLine(r.stderr) && r.stdout === '' && shellNamedBy([r]) === null) ? SSH_NOT_CONNECTED : null)
         : this.sshFailed(target.host, r)
       return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}) } : null
     }
@@ -1654,15 +1661,16 @@ export class RemoteMachines {
       return { ok: true, record, installed: !inPlace, swept }
     }
     // 2.1.3-beta.31 (lane L18): neither probe got an answer (before, one
-    // sentence asked whether the first probe's shell was there). A connection
-    // ssh said it could not make or keep, with nothing to show that anything
-    // ran there, was said above, at once. Ends that
-    // all gave nothing at all are said as they are. The machine is said to be
-    // reached only on evidence that something ran there: anything printed
-    // on standard output (a probe's own answer is some), an exit but ssh's
-    // 255 or one of its own ends (a remote command's own), or a shell's own
-    // words; its ssh shell is named when what it printed says which. Else
-    // nothing is said of whether it was reached.
+    // sentence asked whether the first probe's shell was there). A line ssh
+    // prints only before any session exists was said above, at once, whatever
+    // else the result holds; so was a connection it could not keep, with
+    // nothing to show that anything ran there. Ends that all gave nothing at
+    // all are said as they are. The machine is said to be reached only on
+    // evidence that something ran there: anything printed on standard output
+    // (a probe's own answer is some), an exit but ssh's 255 or one of its own
+    // ends (a remote command's own), or a shell's own words; its ssh shell is
+    // named when what it printed says which. Else nothing is said of whether
+    // it was reached.
     if (!probe) {
       const results = second ? [probed.r, second] : [probed.r]
       if (results.every((r) => sshEndUnexplained(r) && r.stdout === '' && r.stderr === '')) return no(MACHINE_TEXT.silent(target.host))

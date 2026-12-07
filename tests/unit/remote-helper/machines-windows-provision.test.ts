@@ -596,6 +596,48 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(viaSecond.done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
   })
 
+  // Recheck MINOR (third round): a line ssh prints only before any session exists is ssh's own end
+  // whatever else the result holds, as nothing on the machine can have run before it. On Windows a
+  // ProxyCommand that runs through cmd.exe (cmd /c ncat ..., a .cmd jump script) or PowerShell and
+  // cannot find its program prints that shell's "is not recognized" words on THIS computer, and ssh
+  // then ends with 255 and a kex_exchange_identification line. Those words are no evidence that
+  // anything ran on the machine: it was not reached, so no second probe and no "was reached" sentence.
+  it('a ProxyCommand through cmd.exe or PowerShell that finds no program, then a line ssh prints only before any session: ssh could not connect to it, after the first probe alone, and a Check marks the card Not reachable', async () => {
+    const lost = 'kex_exchange_identification: Connection closed by remote host\r\n'
+    const words = [
+      "'ncat' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
+      "ncat : The term 'ncat' is not recognized as the name of a cmdlet, function, script file, or executable program.\r\n",
+      "ncat: The term 'ncat' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n",
+    ]
+    const unreached = { ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' }
+    for (const shell of words) {
+      const stderr = shell + lost
+      const ssh = new Ssh(failing('both', { code: 255, stderr, noStatus: true }))
+      expect((await addFrom(machines(ssh))).done, stderr).toEqual(unreached)
+      expect(ssh.scripts(), stderr).toEqual(['probe'])
+      // Where a second probe would have answered, it is not asked.
+      const mixed = new Ssh(failing('sh', { code: 255, stderr }))
+      expect((await addFrom(machines(mixed))).done, stderr).toEqual(unreached)
+      expect(mixed.scripts(), stderr).toEqual(['probe'])
+    }
+    // Whatever else the result holds: anything on standard output too.
+    const out = new Ssh(failing('both', { code: 255, stdout: 'hello\r\n', stderr: lost, noStatus: true }))
+    expect((await addFrom(machines(out))).done).toEqual(unreached)
+    expect(out.scripts()).toEqual(['probe'])
+    // A question for a Windows machine: its Windows probe is the first, and stops alone.
+    const win = new Ssh(failing('windows', { code: 255, stderr: words[0] + lost, noStatus: true }))
+    expect((await addFrom(machines(win), 'windows')).done).toEqual(unreached)
+    expect(win.scripts()).toEqual(['w:probe'])
+    // A Check of a Linux machine: the card reads Not reachable.
+    const linux = new Ssh(linuxHost())
+    const m = machines(linux)
+    expect((await addFrom(m)).done.ok).toBe(true)
+    linux.answer = failing('both', { code: 255, stderr: words[0] + lost, noStatus: true })
+    const checked = await m.check(m.list()[0].did)
+    expect(checked.message).toBe('render-box (dev@render.lan:22) did not pass its check: render.lan could not be reached: ssh could not connect to it.')
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+  })
+
   it('the second probe\'s lost connection, where the first got no answer (cmd.exe\'s 255): said as one, and a Check marks the card Not reachable', async () => {
     const lost = (c: Call): Answer => (c.windows ? { code: 255, stderr: UNNAMED_LOST, noStatus: true } : { code: 255 })
     const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: lost }))

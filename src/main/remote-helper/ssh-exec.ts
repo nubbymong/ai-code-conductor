@@ -512,23 +512,46 @@ export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timed
 }
 
 /** ssh's own lines, past those sshFailure names (its five reasons, and a
- *  timed out line), for a connection it could not make or keep, as OpenSSH
- *  prints them (a function's name and a colon may come first): a connect()
- *  error of another kind, a key exchange or banner cut short, no algorithm in
- *  common, a connection closed or reset, a disconnect the machine sent, and a
- *  server that stopped answering. A line of the user's own ssh configuration
- *  is not one (SSH_CONFIG_LINE). */
-const SSH_CONNECTION_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host |kex_exchange_identification: |ssh_exchange_identification: |banner exchange: |Connection (?:closed|reset) by |Connection to \S+ (?:closed by remote host|port \d+: )|Unable to negotiate with |Received disconnect from |Disconnected from |Timeout, server \S+ not responding|send disconnect: )/m
+ *  timed out line), for a connection it could not make, as OpenSSH prints
+ *  them (a function's name and a colon may come first), and ONLY before any
+ *  session exists, so nothing on the machine can have run before one: a
+ *  connect() error of another kind, a key exchange or banner cut short, and
+ *  no algorithm in common. A line of the user's own ssh configuration is not
+ *  one (SSH_CONFIG_LINE). */
+const SSH_BEFORE_SESSION_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host |kex_exchange_identification: |ssh_exchange_identification: |banner exchange: |Unable to negotiate with )/m
+
+/** ssh's own lines for a connection it could not keep, which it can print
+ *  after a session started too, when it loses a connection it had: one closed
+ *  or reset, a disconnect the machine sent, and a server that stopped
+ *  answering. */
+const SSH_LOST_CONNECTION_LINE = /^(?:[A-Za-z_]+: )*(?:Connection (?:closed|reset) by |Connection to \S+ (?:closed by remote host|port \d+: )|Received disconnect from |Disconnected from |Timeout, server \S+ not responding|send disconnect: )/m
 
 /**
  * 2.1.3-beta.31 (lane L18): whether an ssh's standard error holds one of
  * ssh's own lines for a connection it could not make or keep
- * (SSH_CONNECTION_LINE). ssh prints such a line for each one at its default
- * log level, and none for a remote command's exit status: an unexplained 255
- * (sshEndUnexplained) without one is the machine's own end.
+ * (SSH_BEFORE_SESSION_LINE, SSH_LOST_CONNECTION_LINE). ssh prints such a line
+ * for each one at its default log level, and none for a remote command's exit
+ * status: an unexplained 255 (sshEndUnexplained) without one is the machine's
+ * own end.
  */
 export function sshConnectionLine(stderr: string): boolean {
-  return SSH_CONNECTION_LINE.test(stderr)
+  return SSH_BEFORE_SESSION_LINE.test(stderr) || SSH_LOST_CONNECTION_LINE.test(stderr)
+}
+
+/**
+ * 2.1.3-beta.31 (lane L18, third round): whether an ssh's standard error
+ * holds one of the lines ssh prints only before any session exists
+ * (SSH_BEFORE_SESSION_LINE). Nothing on the machine can have run before such
+ * a line, so any shell's words beside it (a ProxyCommand that runs through
+ * cmd.exe or PowerShell and cannot find its program prints that shell's words
+ * on this computer, and ssh then prints a kex_exchange_identification line)
+ * came from this computer, never from the machine: the line is ssh's own end
+ * whatever else the result holds. The other connection lines
+ * (sshConnectionLine) can follow a session that started, so they give way to
+ * standard output and to a shell's words.
+ */
+export function sshBeforeSessionLine(stderr: string): boolean {
+  return SSH_BEFORE_SESSION_LINE.test(stderr)
 }
 
 /**
