@@ -100,6 +100,12 @@
  * asks it (first for a Linux machine or a Mac, the bundle here carrying a
  * Linux row whose file is not there, so nothing of it can be sent), asked
  * again for Windows and added, the door row on that record, then Remove.
+ * Lane L18 (beta.31) makes its cmd.exe row pass (it was marked expected to
+ * fail: the sh probe's ssh ends with 255 there, which Add read as no
+ * connection), and each 4b row first reads what the sh probe's ssh gives
+ * under its shell (the reading `<row>-sh-probe`, and a READING line in the
+ * job's log): 255 and none of the lines sshFailure names under cmd.exe,
+ * another exit under PowerShell.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -110,7 +116,7 @@ import * as path from 'path'
 import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { nodeSshRunner, sshUserProblem, USER_SSH_REFUSED } from '../../src/main/remote-helper/ssh-exec'
+import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
@@ -453,6 +459,23 @@ async function removeOn(r: Round): Promise<void> {
   expect(r.machines.list()).toEqual([])
   await untilHost(`${r.name}'s device folder to go`, () => existsThere(r.a, dev), (v) => v === 'none')
   expect(processesWith(r.m.did)).toEqual([])
+}
+
+/**
+ * 2.1.3-beta.31 (lane L18): what the sh probe's ssh gives on this machine under the round's ssh
+ * shell, as Add's first question from a config that names no Remote OS runs it: its exit, how much
+ * it printed, what ssh's standard error holds, and how ssh-exec.ts reads that end. A reading (and
+ * one READING line in the job's log), for the unit fake (machines-windows-provision.test.ts
+ * windowsHost) to answer as this machine does; run 47769726818 showed only that under cmd.exe it
+ * ended with 255 and none of the lines sshFailure names. The sh probe writes nothing.
+ */
+async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
+  useKey(a)
+  const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [newNonce(), newNonce(), newNonce()], { firstConnection: true })
+  const reading = { code: r.code, stdoutBytes: Buffer.byteLength(r.stdout), stderr: r.stderr.slice(0, 600), timedOut: r.timedOut, unexplained: sshEndUnexplained(r), sshFailure: sshFailure(r) }
+  note(`${name}-sh-probe`, reading)
+  console.log(`READING ${LEG.id} ${name}-sh-probe ${JSON.stringify(reading)}`)
+  return r
 }
 
 /**
@@ -1422,6 +1445,15 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       describe('4b. Add from a config made in the New Session dialog, which names no Remote OS (planning #543)', () => {
         const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
           setDefaultShell(SHELLS[shell].path)
+          // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its
+          // ssh ends with 255 and none of the lines sshFailure names (ssh-exec.ts
+          // sshEndUnexplained), which Add read as no connection before; under PowerShell it ends
+          // with another exit.
+          const sh = await shProbeReading(name, account('standard'))
+          if (shell === 'cmd') {
+            expect(sh.code, sh.stderr).toBe(255)
+            expect(sshEndUnexplained(sh), sh.stderr).toBe(true)
+          } else expect(sh.code, sh.stderr).not.toBe(255)
           const r = await addAskedAgainOn(name, account('standard'), shell)
           try {
             doorRowOn(r)
@@ -1432,14 +1464,14 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it('under Windows PowerShell: the first question is for a Linux machine or a Mac, the machine is found to be Windows with nothing installed, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-powershell', 'powershell')
         }, 420_000)
-        // Expected to fail until the Add is fixed outside this lane. Under cmd.exe (the ssh
-        // shell Windows OpenSSH has when none is set) the first, sh, probe's ssh ends with 255,
-        // which machines.ts reads as ssh not reaching the machine: Add says "127.0.0.1 could
-        // not be reached: ssh could not connect to it." and the question is never asked again
-        // (run 47769726818, both Windows legs; the reading dialog-cmd-add-first). The unit fake
-        // (machines-windows-provision.test.ts windowsHost) answers that probe with exit 1. Once
-        // the Add asks again here, vitest fails this row: drop `.fails` then.
-        it.fails('under cmd.exe (expected to fail for now: the sh probe\'s exit 255 is read as no connection): the same Add, asked again for Windows, the door row, then Remove', async () => {
+        // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
+        // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
+        // machines.ts read that as ssh not reaching the machine: Add said "127.0.0.1 could not
+        // be reached: ssh could not connect to it." and the question was never asked again (run
+        // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
+        // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
+        // this row must pass.
+        it('under cmd.exe: the sh probe\'s ssh ends with 255, the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-cmd', 'cmd')
         }, 420_000)
       })
