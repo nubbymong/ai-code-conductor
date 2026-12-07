@@ -22,9 +22,6 @@ import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shar
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
-import { codexModelOptions, codexEffortSupported } from '../codex-models'
-import { typeIntoCodexComposer, codexPlanModeShown, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
-import { useRegistryStore } from '../stores/registryStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { planBar, inapplicability, effectiveKind, type BandPlan } from './command-bar/layout'
@@ -48,7 +45,6 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
-import { sessionViewKey } from '../utils/tabViewKeys'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -63,16 +59,6 @@ function legibleSectionColor(color: string | null | undefined, theme: 'dark' | '
 export function openSettingsTab(tab: string): void {
   window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
 }
-
-// -- Codex toolbar sub-components --
-
-/** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
- *  (read-only, then Codex's own /plan in its first ready prompt). */
-const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
-type CodexPreset = typeof CODEX_PRESETS[number]
-
-/** How long a pill says why a Codex command was not sent. */
-const CODEX_PILL_NOTE_MS = 6000
 
 /** How long the bar says why a partner button typed nothing into an SSH
  *  partner (#86). Longer than a paste hint: the note asks the user to sign in
@@ -121,132 +107,6 @@ const partnersAtShell = new Map<string, string>()
  *  partner whose start through the session helper started nothing (main's
  *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
 const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
-
-/**
- * P3.8 round 1 (L1, row 41; the default pending the owner's decision): on a
- * live session the model pill opens Codex's own model-and-effort picker. Codex
- * has no one-line command for a model or an effort (the VM probe: `/model
- * <slug>` is sent as a message and there is no /effort), so a bare `/model` is
- * typed, only at Codex's ready prompt (lib/codexComposer.ts); the choice is
- * made in Codex's picker, keeping the conversation, and the strip then shows
- * what Codex reports.
- */
-function CodexModelPill({ sessionId, label, onMachine }: { sessionId: string; label: string; onMachine: boolean }) {
-  const [note, setNote] = React.useState<string | null>(null)
-  const pending = React.useRef<CodexTyping | null>(null)
-  // 2.1.3-beta.25 plan phase 3: the tab the pill is for now, for main's answer
-  // to a press on a session on another machine (null once it goes).
-  const shown = React.useRef<string | null>(sessionId)
-  shown.current = sessionId
-  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null; shown.current = null }, [sessionId])
-  React.useEffect(() => {
-    if (!note) return
-    const t = setTimeout(() => setNote(null), CODEX_PILL_NOTE_MS)
-    return () => clearTimeout(t)
-  }, [note])
-  return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => {
-          // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another
-          // machine main types it, reading the holder's screen there with the
-          // stricter check (lib/codexComposer.ts typeCodexCommandOnMachine).
-          if (onMachine) {
-            const pressedOn = sessionId
-            setNote(null)
-            void typeCodexCommandOnMachine(sessionId, '/model').then((n) => { if (shown.current === pressedOn) setNote(n) })
-            return
-          }
-          const typing = typeIntoCodexComposer(sessionId, '/model')
-          if (typing.typed) { pending.current = typing; setNote(null) } else setNote(typing.reason ?? null)
-        }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title="Model and effort: opens Codex's own picker"
-        data-testid="codex-model-pill"
-      >
-        {label}
-      </button>
-      {note && <span className="text-[10px] text-overlay1" role="status" data-testid="codex-model-note">{note}</span>}
-    </div>
-  )
-}
-
-/** P3.8 (row 39): the registry's Codex models (the installed Codex's own list
- *  once main has read it, aicc_planning#362), as the session dialog offers
- *  them ('' = Default: Codex's own choice). For a session with no live run:
- *  the choice applies at its next start. */
-function CodexModelDropdown({ value, onChange }: { value: string; onChange: (next: string) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  const registry = useRegistryStore((s) => s.registry)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-      >
-        {codexModelOptions(registry, value).map((m) => (<option key={m.value || 'default'} value={m.value}>{m.label}</option>))}
-      </select>
-      {dirty && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
-
-/** How often a live Plan mode session's pill reads Codex's footer. */
-const PLAN_MODE_READ_MS = 1000
-
-/**
- * P3.8 rounds 2 and 3 (PM1, T19): whether Codex's own footer shows its Plan
- * mode, read from the session's live screen (the footer row under its
- * composer, the session's models) while `active`; the last reading holds
- * while no footer shows (a popup or a prompt is up). null until one is read.
- */
-function useCodexPlanModeShown(sessionId: string, active: boolean): boolean | null {
-  const [shown, setShown] = React.useState<boolean | null>(null)
-  React.useEffect(() => {
-    setShown(null)
-    if (!active) return
-    const read = () => {
-      const now = codexPlanModeShown(sessionId)
-      if (now !== null) setShown(now)
-    }
-    read()
-    const t = setInterval(read, PLAN_MODE_READ_MS)
-    return () => clearInterval(t)
-  }, [sessionId, active])
-  return shown
-}
-
-function PermissionsPresetDropdown({ sessionId, live, launched, value, onChange }: { sessionId: string; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  // P3.8 round 3 (PB1): a live run is compared with the preset it launched
-  // with (main's record, per run), so the hint and the label survive a
-  // remount: "Restart session to apply" while the choice differs from the
-  // run. Without that record (a stopped session) a change made here is.
-  const known = live && launched !== undefined
-  const pendingRestart = known ? launched !== value : dirty
-  // P3.8 rounds 2 and 3 (PM1): a Plan mode run starts read-only and is in
-  // Codex's Plan mode only while its footer says so; the pill says which,
-  // for a run launched in Plan mode and still set to it. Any other choice
-  // reads as chosen.
-  const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = useCodexPlanModeShown(sessionId, truthful)
-  const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPreset) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title={truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : undefined}
-      >
-        {CODEX_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
-      </select>
-      {pendingRestart && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
 
 const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const NO_HIDDEN: HiddenCoreTools = { everywhere: [], bySession: {} }
@@ -358,7 +218,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // The session this bar belongs to. The PTY id may differ from the session id
   // (the partner pane is its own PTY), so resolve the session by its id first.
   const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === webviewKey) ?? s.sessions.find((sess) => sess.id === sessionId))
-  const updateSession = useSessionStore((s) => s.updateSession)
   const caps = useMemo(
     () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never)),
     [session, sessionType, mainPaneIsShell, configId],
@@ -1215,46 +1074,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           {/* The encrypted notes, moved here from the session header (D10): one lock, a quiet count. */}
           {!caps.isAsk && !hiddenHere.has('notes') && coreWrap('notes', <NotesTool ref={notesRef} configId={configId} configName={configName} />)}
         </div>
-
-        {/* Codex keeps its two session pills -- session controls, not commands. */}
-        {(session?.provider ?? 'claude') === 'codex' && session?.codexOptions && (
-          <>
-            <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />
-            {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                apply" goes with the Restart it asked for, one that starts the
-                session's own view alone again included (sessionViewKey). */}
-            <PermissionsPresetDropdown
-              key={'preset-' + sessionViewKey(session)}
-              sessionId={session.id}
-              live={!session.ptyExited && !session.neverStarted}
-              launched={session.launchedCodexPreset}
-              value={session.codexOptions.permissionsPreset ?? 'standard'}
-              onChange={(next) => updateSession(session.id, { codexOptions: { ...session.codexOptions!, permissionsPreset: next } })}
-            />
-            {!session.ptyExited && !session.neverStarted ? (
-              <CodexModelPill
-                key={`model-${session.id}`}
-                sessionId={session.id}
-                onMachine={codexOnAnotherMachine(session)}
-                label={session.modelName
-                  ? `${session.modelName}${session.reasoningEffort ? ` ${session.reasoningEffort}` : ''}`
-                  : (session.codexOptions.model || 'Default')}
-              />
-            ) : (
-            <CodexModelDropdown
-              key={'model-' + sessionViewKey(session)}
-              value={session.codexOptions.model ?? ''}
-              onChange={(next) => {
-                // As the session dialog: an effort the new model cannot run
-                // drops to Default rather than ride the next start.
-                const co = session.codexOptions!
-                const keep = codexEffortSupported(useRegistryStore.getState().registry, next, co.reasoningEffort)
-                updateSession(session.id, { codexOptions: { ...co, model: next || undefined, ...(keep ? {} : { reasoningEffort: undefined }) } })
-              }}
-            />
-            )}
-          </>
-        )}
 
         {/* #465: no command bands on the Ask session — the user's Global and
             per-config buttons are workspace tooling, not help-session tooling. */}

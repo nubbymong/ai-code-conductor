@@ -1,9 +1,25 @@
 // @vitest-environment jsdom
 /**
- * P5.5: CommandBar Codex toolbar -- model + permissions preset.
- * Asserts that Codex sessions see model/preset dropdowns. The Claude Mode
- * picker was removed from the CommandBar in P4b (it lives in the app-level
- * BottomBar now), so neither provider renders a "Mode" button here.
+ * P5.5: a Codex session's model and permissions preset pills.
+ *
+ * 2.1.3-beta.31 (aicc_planning#538 change 8): the Permissions and Model pills
+ * moved from the command row to the session's status strip, beside Compact,
+ * where Claude Code's Model pill is, each with its note. The command row is
+ * then the same row in every harness: a Codex session's draws no pill, and
+ * the same Global buttons as a Claude Code session's, Announce first. The
+ * pills' own rules (P3.8 rounds 1 to 3, J4, PM1, PB1, #481) are unchanged and
+ * checked here on the strip. The strip shows a Codex session's model once,
+ * in its Model pill, not in the telemetry as well. Red on b522f332f (the
+ * pills on the command row, none on the strip).
+ *
+ * The 1024 px guard (the plan's L8 tests; Q23 parked, so the folding rule in
+ * useBandFolding.ts is unchanged): a Codex session and a Claude Code session
+ * with the same twelve Global buttons, on a 1024 px row, show the same
+ * buttons. jsdom lays nothing out, so the row's items are given widths here
+ * (each core tool and Announce 28 px, each button 110 px, 4 px gaps), the
+ * folding hook measuring them as it would the real row. On b522f332f the
+ * Codex row also held its two pills and folded more; a pixel measure of the
+ * real row is the e2e spec's (CI only).
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -17,15 +33,17 @@ import { act } from 'react'
 let mockSessions: Array<any> = []
 let mockActiveSessionId: string | null = null
 const mockUpdate = vi.fn()
+const settingsState: any = { settings: {} }
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => {
   const state = () => ({ sessions: mockSessions, activeSessionId: mockActiveSessionId, updateSession: mockUpdate })
   return { useSessionStore: Object.assign((sel: any) => sel(state()), { getState: state }) }
 })
 
+let COMMANDS: Array<Record<string, unknown>> = []
 vi.mock('../../../src/renderer/stores/commandStore', () => ({
   useCommandStore: () => ({
-    commands: [],
+    commands: COMMANDS,
     sections: [],
     addCommand: vi.fn(),
     updateCommand: vi.fn(),
@@ -65,6 +83,20 @@ vi.mock('../../../src/renderer/utils/id', () => ({
   generateId: () => 'test-id',
 }))
 
+// The strip's own stores and hooks, as session-status-strip-codex-controls.test.tsx has them.
+vi.mock('../../../src/renderer/stores/settingsStore', () => {
+  const useSettingsStore: any = (sel: any) => sel(settingsState)
+  useSettingsStore.getState = () => settingsState
+  return { useSettingsStore, DEFAULT_STATUS_LINE: { font: 'sans', fontSize: 11 } }
+})
+vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
+  useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
+}))
+vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+
 // Stub child components that would need full Electron context
 vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({
   default: () => null,
@@ -88,8 +120,9 @@ vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({
   pty: { write: vi.fn() },
 }
 
-// Import component AFTER all mocks
+// Import components AFTER all mocks
 const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')
+const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 
@@ -130,6 +163,8 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   mockUpdate.mockClear()
+  COMMANDS = [{ id: 'g1', label: 'Review', prompt: 'review the diff', scope: 'global', kind: 'prompt', target: 'claude' }]
+  settingsState.settings = { statusLine: { font: 'sans', fontSize: 11, showModel: true }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
 })
 
 afterEach(() => {
@@ -137,17 +172,110 @@ afterEach(() => {
   container.remove()
 })
 
+/** The session's status strip, where the pills are since 2.1.3-beta.31. */
+const strip = (sessionId = 's-1') => act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId })) })
+const bar = (sessionId = 's-1') => act(() => { root.render(React.createElement(CommandBar, { sessionId, parentSessionId: sessionId, configId: 'cfg' })) })
+
 // --- Tests ---
 
-describe('CommandBar Codex toolbar (P5.5)', () => {
-  it('Codex sessions: Mode dropdown is HIDDEN', () => {
-    mockSessions = [mkCodex()]
+describe('the pills are on the status strip, not the command row (#538 change 8)', () => {
+  it("a Codex session's command row draws no Permissions or Model pill, and no Mode button", () => {
+    mockSessions = [{ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra' }]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
-    // "Mode" is the literal button label; Codex branch does not render it
+    bar()
+    expect(container.querySelectorAll('select')).toHaveLength(0)
+    expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
+    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(container.textContent).not.toContain('Restart session to apply')
     expect(container.textContent ?? '').not.toContain('Mode')
+  })
+
+  it('a Codex session and a Claude Code session with the same Global buttons show the same command row, Announce first', () => {
+    const row = () => Array.from(container.querySelector('[data-testid="command-band-global"]')!.children).map((c) => `${c.getAttribute('data-testid')}:${c.textContent}`)
+    mockSessions = [mkCodex()]
+    bar()
+    const codexRow = row()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    mockSessions = [mkClaude()]
+    bar()
+    expect(codexRow[0]).toBe('command-announce:')
+    expect(codexRow).toEqual(row())
+  })
+
+  it('the 1024 px guard: a Codex session and a Claude Code session with the same twelve Global buttons show the same buttons', () => {
+    COMMANDS = Array.from({ length: 12 }, (_, i) => ({ id: `g${i + 1}`, label: `Global ${i + 1}`, prompt: `say ${i + 1}`, scope: 'global', kind: 'prompt', target: 'claude', order: i }))
+    const TOOL = 28, CHIP = 110, GAP = 4, ROW = 1024
+    const zero = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
+    let fixed = 0
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.getAttribute('data-testid') === 'command-row') return { ...zero, right: ROW, width: ROW, bottom: 28, height: 28 } as DOMRect
+      if (this.hasAttribute('data-command-id') && this.hasAttribute('data-fold-band')) {
+        const row = this.closest('[data-testid="command-row"]')!
+        // Every item on the row before the buttons: each core tool, and each
+        // other control there (Announce; on b522f332f the Codex pills).
+        const items = Array.from(row.querySelectorAll('[data-testid^="core-tool-"], button, select')).filter((el) =>
+          !el.closest('[data-command-id]')
+          && !(el.matches('button, select') && el.closest('[data-testid^="core-tool-"]'))
+          && !!(el.compareDocumentPosition(this) & Node.DOCUMENT_POSITION_FOLLOWING))
+        fixed = items.length * (TOOL + GAP)
+        const i = Array.from(row.querySelectorAll('[data-command-id][data-fold-band]')).indexOf(this)
+        const left = fixed + i * (CHIP + GAP)
+        return { ...zero, left, x: left, right: left + CHIP, width: CHIP, bottom: 28, height: 28 } as DOMRect
+      }
+      return zero as DOMRect
+    })
+    try {
+      const shown = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="command-band-global"] [data-testid="command-chip"]')).map((c) => c.dataset.commandId)
+      mockSessions = [mkClaude()]
+      bar()
+      const claude = shown()
+      const claudeFixed = fixed
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      mockSessions = [mkCodex()]
+      bar()
+      const codex = shown()
+      // The rows' fixed parts: the Codex row has no item the Claude Code row lacks.
+      expect(fixed).toBeLessThanOrEqual(claudeFixed)
+      expect(claude.length).toBeGreaterThan(0)
+      expect(claude.length).toBeLessThan(12)
+      expect(codex).toEqual(claude)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("Codex sessions: the strip's permissions pill sits in the controls, before Compact", () => {
+    mockSessions = [mkCodex()]
+    strip()
+    const controls = container.querySelector('[data-testid="strip-controls"]')!
+    const pill = controls.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
+    expect(pill).not.toBeNull()
+    expect(pill.value).toBe('standard')
+    const compact = controls.querySelector('[title="Compact the conversation"]')!
+    expect(pill.compareDocumentPosition(compact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("Codex sessions: the model is shown once, in the strip's Model pill, not in the telemetry too", () => {
+    mockSessions = [{ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra', reasoningEffort: 'low' }]
+    strip()
+    expect(container.querySelector('[data-testid="codex-model-pill"]')!.textContent).toBe('gpt-6-astra low')
+    expect(container.textContent!.split('gpt-6-astra')).toHaveLength(2)
+  })
+
+  it('Claude sessions: the strip draws no Codex pill, and the bar no Mode button (moved to BottomBar in P4b)', () => {
+    mockSessions = [mkClaude()]
+    strip()
+    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    bar()
+    const modeBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === 'Mode',
+    )
+    expect(modeBtn).toBeUndefined()
   })
 
   // P3.8 (row 39): the pill's list is the registry's Codex catalogue, as the
@@ -158,9 +286,7 @@ describe('CommandBar Codex toolbar (P5.5)', () => {
   it("Codex sessions: model dropdown offers the registry's Codex models, the session's selected", () => {
     mockSessions = [mkStopped()]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     const sel = modelSelect()!
     expect(Array.from(sel.options).map((o) => o.value)).toEqual(['', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
     expect(sel.value).toBe('gpt-5.5')
@@ -170,25 +296,19 @@ describe('CommandBar Codex toolbar (P5.5)', () => {
   it("Codex sessions: a session on a model the list no longer offers shows it; one with none shows Default", () => {
     mockSessions = [{ ...mkStopped(), codexOptions: { model: 'gpt-5.3-codex-spark', permissionsPreset: 'standard' as const } }]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     expect(modelSelect()!.value).toBe('gpt-5.3-codex-spark')
     act(() => { root.unmount() })
     root = createRoot(container)
     mockSessions = [{ ...mkStopped(), codexOptions: { permissionsPreset: 'standard' as const } }]
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     expect(modelSelect()!.value).toBe('')
   })
 
   it('Codex sessions: choosing Default clears the model (no flag at the next start), and a model sets it', () => {
     mockSessions = [mkStopped()]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     const choose = (v: string) => {
       const sel = modelSelect()!
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
@@ -203,9 +323,7 @@ describe('CommandBar Codex toolbar (P5.5)', () => {
   it('Codex sessions: a model the session effort does not run drops that effort to Default; one it runs keeps it', () => {
     mockSessions = [{ ...mkStopped(), codexOptions: { model: 'gpt-6-astra', reasoningEffort: 'ultra' as const, permissionsPreset: 'standard' as const } }]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     const choose = (v: string) => {
       const sel = modelSelect()!
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
@@ -220,28 +338,12 @@ describe('CommandBar Codex toolbar (P5.5)', () => {
   it('Codex sessions: permissions-preset selector visible', () => {
     mockSessions = [mkCodex()]
     mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
+    strip()
     const text = container.textContent ?? ''
     const hasPreset = ['read-only', 'standard', 'auto', 'unrestricted'].some((p) =>
       text.includes(p),
     )
     expect(hasPreset).toBe(true)
-  })
-
-  it('Claude sessions: Mode dropdown is HIDDEN (moved to BottomBar in P4b)', () => {
-    mockSessions = [mkClaude()]
-    mockActiveSessionId = 's-1'
-    act(() => {
-      root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' }))
-    })
-    // P4b removed the transitional Claude Mode picker from the CommandBar --
-    // the app-level BottomBar owns Mode/Model now. No button labelled "Mode".
-    const modeBtn = Array.from(container.querySelectorAll('button')).find(
-      (b) => (b.textContent ?? '').trim() === 'Mode',
-    )
-    expect(modeBtn).toBeUndefined()
   })
 })
 
@@ -257,7 +359,7 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
   afterEach(() => { off?.(); off = null; clearSpawned('s-1'); vi.useRealTimers() })
   const pill = () => container.querySelector('[data-testid="codex-model-pill"]') as HTMLButtonElement | null
   const liveCodex = (over: Record<string, unknown> = {}) => ({ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra', reasoningEffort: 'low', ...over })
-  const show = () => act(() => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1' })) })
+  const show = () => act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-1' })) })
 
   it("shows the running model, and a press opens Codex's own picker: /model, then Enter", async () => {
     vi.useFakeTimers()
@@ -306,7 +408,7 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
       mockSessions = [liveCodex(), liveCodex({ id: 's-2' })]
       show()
       act(() => { pill()!.click() })
-      if (leave === 're-point') act(() => { root.render(React.createElement(CommandBar, { sessionId: 's-2', parentSessionId: 's-2' })) })
+      if (leave === 're-point') act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-2' })) })
       else { act(() => { root.unmount() }); root = createRoot(container) }
       act(() => { vi.advanceTimersByTime(300) })
       expect(write.mock.calls.map((c) => [c[0], c[1]])).toEqual([['s-1', '/model']])

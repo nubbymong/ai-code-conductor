@@ -89,6 +89,13 @@
  * 5dc34ccfe, each item where it was, which the second, fifth, sixth and
  * seventh cases compare; the first compares the fresh tab at the release
  * smoke's width too.
+ *
+ * 2.1.3-beta.31 (aicc_planning#538 change 8): a session's Permissions and
+ * Model pills moved to the strip's controls, each with its note ("Restart
+ * session to apply"). The last two cases draw those controls from the same
+ * class constants: at 1024 px with a working session's row, a pill's note
+ * gives way first, to nothing, the pills and buttons whole and the row drawn
+ * as with no note; with room the note is whole.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -110,6 +117,10 @@ import {
   STRIP_TAIL_CLASS,
   RATE_LIMIT_RESET_WRAP_CLASS,
   RATE_LIMIT_RESET_CLASS,
+  STRIP_CONTROLS_CLASS,
+  STRIP_CONTROL_PILL_CLASS,
+  STRIP_PILL_NOTE_WRAP_CLASS,
+  STRIP_PILL_NOTE_CLASS,
 } from '../../src/renderer/components/session-strip-layout'
 
 let ctx: IsolatedApp
@@ -211,6 +222,20 @@ const TRACK_FLOOR = 24
 /** What the strip shows beside the shape's row and meters: a helper tab's note, the Copilot meter. */
 interface Parts { note: boolean; copilot: boolean }
 const HELPER_TAB: Parts = { note: true, copilot: false }
+const LOCAL_TAB: Parts = { note: false, copilot: false }
+
+/** The strip's controls as drawn markup (aicc_planning#538), in place of a box of a given width. */
+interface Controls { html: string }
+/** A session's controls with its Permissions and Model pills, and the Model pill's note when `note`. */
+const pillControls = (note: boolean): Controls => ({
+  html: `<div class="${STRIP_CONTROLS_CLASS}">` +
+    `<select class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill><option>standard</option></select>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill>gpt-6-astra low</button>` +
+    (note ? `<span class="${STRIP_PILL_NOTE_WRAP_CLASS}"><span class="${STRIP_PILL_NOTE_CLASS}" data-probe-pill-note>Restart session to apply</span></span>` : '') +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS}" data-probe-pill>Compact</button>` +
+    `<div class="w-px h-4 mx-0.5 shrink-0"></div>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS}" data-probe-pill>Restart</button></div>`,
+})
 const LOCAL_TAB_WITH_COPILOT: Parts = { note: false, copilot: true }
 
 /**
@@ -262,11 +287,15 @@ interface Reading {
   figures: { cost: Seen; added: Seen; removed: Seen | null; duration: Seen }
   /** Where each item of the row is drawn, its left, right and top, by name, to compare one row with another. */
   edges: Record<string, [number, number, number]>
+  /** A pill's note in the controls: its drawn and whole widths; null where there is none. */
+  pillNote: { client: number; scroll: number } | null
+  /** Every pill and button in the controls drawn whole (none cut). */
+  pillsWhole: boolean
 }
 /** How one of the row's last figures is drawn (Reading.figures). */
 type Seen = 'shown' | 'dropped' | 'cut'
 
-async function measure(c: Classes, shape: Shape, stripWidth: number, controls: number, parts: Parts = HELPER_TAB): Promise<Reading> {
+async function measure(c: Classes, shape: Shape, stripWidth: number, controls: number | Controls, parts: Parts = HELPER_TAB): Promise<Reading> {
   return page.evaluate(({ c, shape, strip, stripWidth, account, controls, resetWrap, reset, parts }) => {
     document.querySelectorAll('[data-probe="strip-1280"]').forEach((n) => n.remove())
     const host = document.createElement('div')
@@ -346,7 +375,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
         <span class="flex items-center gap-1 shrink-0" style="width:${account}px"></span>
         ${telemetry}
         ${parts.note ? `<span class="${c.note}" data-probe-note title="Not available">Model limits: not available</span>` : ''}
-        <div class="flex items-center gap-1 shrink-0" style="width:${controls}px"></div>
+        ${typeof controls === 'number' ? `<div class="flex items-center gap-1 shrink-0" style="width:${controls}px"></div>` : controls.html}
       </div>`
     document.body.appendChild(host)
     const row = host.querySelector('[data-probe-row]') as HTMLElement
@@ -421,6 +450,8 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
       resets: [...host.querySelectorAll('[data-probe-reset]')].map((el) => ({ client: (el as HTMLElement).clientWidth, scroll: (el as HTMLElement).scrollWidth })),
       figures: { cost: seen('[data-probe-cost]')!, added: seen('[data-probe-added]')!, removed: seen('[data-probe-removed]'), duration: seen('[data-probe-duration]')! },
       edges,
+      pillNote: (() => { const el = host.querySelector('[data-probe-pill-note]') as HTMLElement | null; return el ? { client: el.clientWidth, scroll: el.scrollWidth } : null })(),
+      pillsWhole: [...host.querySelectorAll('[data-probe-pill]')].every((el) => (el as HTMLElement).clientWidth > 0 && (el as HTMLElement).scrollWidth <= (el as HTMLElement).clientWidth + 1),
     }
     // Last, as it may scroll: keyboard focus on the chip's button, as a Tab would give it.
     const button = chipEl ? chipEl.querySelector('button') : null
@@ -794,5 +825,26 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
 
     const order = await expectGiveWayOrder('working', controls)
     test.info().annotations.push({ type: 'planning #526: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+  })
+})
+
+test.describe("a session's Permissions and Model pills in the strip's controls (aicc_planning#538 change 8)", () => {
+  test("at 1024 px a pill's note gives way first, to nothing: the pills and buttons whole, the row drawn as with no note", async () => {
+    const withNote = await measure(NOW, 'working', STRIP_WIDTH, pillControls(true), LOCAL_TAB)
+    const without = await measure(NOW, 'working', STRIP_WIDTH, pillControls(false), LOCAL_TAB)
+    expect(withNote.pillsWhole, 'every pill and button is whole').toBe(true)
+    expect(withNote.pillNote, 'the note is drawn').not.toBeNull()
+    expect(withNote.pillNote!.scroll, 'the note has a text').toBeGreaterThan(0)
+    expect(withNote.pillNote!.client, 'the note gave way to nothing').toBeLessThan(1)
+    expectSameRow(withNote, without, 'the row with a pill\'s note')
+    expect(withNote.zoneScroll - withNote.zoneClient).toBe(without.zoneScroll - without.zoneClient)
+    test.info().annotations.push({ type: 'aicc_planning#538: pill note', description: `at ${STRIP_WIDTH} px the note kept ${withNote.pillNote!.client} of ${withNote.pillNote!.scroll} px; the telemetry cut ${without.zoneScroll - without.zoneClient} px with or without it` })
+  })
+
+  test('with room the note is whole, the pills too', async () => {
+    const roomy = await measure(NOW, 'working', 2400, pillControls(true), LOCAL_TAB)
+    expect(roomy.pillsWhole).toBe(true)
+    expect(roomy.pillNote!.client).toBeGreaterThan(0)
+    expect(roomy.pillNote!.client).toBeGreaterThanOrEqual(roomy.pillNote!.scroll - 1)
   })
 })
