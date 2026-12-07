@@ -39,7 +39,10 @@
 // code points, by its placeholder), then Enter as its own write, as any text.
 // Every other control character is still refused, the escape character among
 // them, so no paste-end sequence can ride inside the text. Fact F6 (the
-// codex-conformance job) measures what the pinned Codex does with it.
+// codex-conformance job) measures what the pinned Codex does with it. On
+// Windows its composer drops each character outside the BMP from the paste;
+// the rest, shown whole, is sent without them and the answer counts them
+// (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
   codexPromptKeeps, type ScreenLine,
@@ -232,9 +235,10 @@ export interface ComposerSubmitOptions {
    *  break, a tab or a character outside the BMP is written as ONE bracketed
    *  paste (its line breaks as LF, pasteBody) instead of being refused, and
    *  confirmed as any text is: on the composer's rows up to 1,000 code
-   *  points, by the paste placeholder from 1,001. Absent or false: such a
-   *  text is refused untyped, as before. Only the command bar's prompt door
-   *  sets it. */
+   *  points, by the paste placeholder from 1,001, or (plan D24) as either
+   *  shows it less the characters outside the BMP the composer dropped, sent
+   *  without them (`leftOut`). Absent or false: such a text is refused
+   *  untyped, as before. Only the command bar's prompt door sets it. */
   paste?: boolean
 }
 
@@ -258,12 +262,12 @@ function readyState({ lines, title }: Shot, models: readonly string[] | null): R
   return read.screen === 'ready' && read.text === '' ? 'ready' : 'waiting'
 }
 
-/** The submit primitive's answer. 2.1.3-beta.31 (aicc_planning#538, F6): a
- *  bracketed paste whose characters outside the BMP the composer dropped (on
- *  Windows, Codex 0.153.4 to 0.157.1) is left in the composer, the rest of
- *  its text whole, and never submitted: `refused-text` with `left`. Its
- *  caller tells the user to check it and press Enter, and types nothing. */
-export type ComposerSubmitResult = SubmitTextResult | { delivered: false; reason: 'refused-text'; left: true }
+/** The submit primitive's answer. 2.1.3-beta.31 (aicc_planning#538, F6;
+ *  plan D24): a bracketed paste whose characters outside the BMP the composer
+ *  dropped (on Windows, Codex 0.153.4 to 0.157.1), the rest of it shown whole,
+ *  is sent without them: delivered, with `leftOut` the number of characters
+ *  left out, so its caller can say so. */
+export type ComposerSubmitResult = SubmitTextResult | { delivered: true; leftOut: number }
 
 const notDelivered = (reason: SubmitNotDeliveredReason): SubmitTextResult => ({ delivered: false, reason })
 
@@ -320,7 +324,11 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    mode (from 1,001) when the placeholder names exactly the text's code
  *    points, within SUBMIT_FOLDED_CONFIRM_MS. Neither confirms while a turn
  *    runs (its row, or B2 the title's spinner). A prompt appearing meanwhile
- *    stops it with no further key.
+ *    stops it with no further key. 2.1.3-beta.31 (#538, F6, plan D24): a paste
+ *    holding characters outside the BMP is confirmed too by the composer
+ *    showing it less those characters (codexPromptKeeps: its rows, or the
+ *    placeholder naming the rest's code points), as Codex on Windows draws
+ *    it; it is sent so, and the answer counts them (`leftOut`).
  * 6. Neither mode confirmed: it takes the text back with Ctrl+U, only after
  *    the ingestion window, only in the same run, only on a screen it can read
  *    and never while a prompt is up (an unreadable screen: nothing taken back,
@@ -336,9 +344,7 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    2.1.3-beta.31 (#538): a paste of several lines is taken back a line at
  *    a time (Ctrl+U, then Backspace and Ctrl+U for each line before it), each
  *    next key only once the last one's change is read and while the composer
- *    still holds nothing but a part of the text. A paste whose characters
- *    outside the BMP the composer dropped, the rest of it shown whole, is
- *    left there unsent: `refused-text` with `left` (ComposerSubmitResult).
+ *    still holds nothing but a part of the text.
  * Never sends Ctrl+C. A run that ends meanwhile: `session-gone`, nothing more.
  */
 export async function submitToCodexComposer(text: string, deps: ComposerSubmitDeps, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
@@ -352,6 +358,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const body = paste ? pasteBody(text) : text
   const codePoints = [...body].length
   const folded = codePoints > SUBMIT_EXACT_MAX_CODE_POINTS
+  // 2.1.3-beta.31 (#538, F6, plan D24): the paste less every character
+  // outside the BMP, as Codex on Windows takes it in (on Linux and macOS it
+  // keeps them), and how many those are.
+  const kept = paste ? codexPromptKeeps(body) : { text: body, removed: 0 }
   // Every read waits for the screen to draw what the session has already
   // sent: a prompt that arrived just before a read is on it (ADR-009 round 1).
   // A screen not drawn in time gives no reading. B2: each read takes the
@@ -449,6 +459,19 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       deps.write(ENTER)
       return { delivered: true }
     }
+    // Plan D24: the composer shows the paste less the characters outside the
+    // BMP it dropped, the rest whole (its rows, or the placeholder naming the
+    // rest's code points): it is sent without them, and the answer counts
+    // them. The whole text, read first, is what a composer that keeps them
+    // shows.
+    if (kept.removed > 0 && opts.command !== true && (
+      codexTextTyped(screen.lines, kept.text, models, screen.title)
+      || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title)
+    )) {
+      deps.write(ENTER)
+      log(`the composer dropped ${kept.removed} character(s) outside the BMP from the paste; the rest was sent without them`)
+      return { delivered: true, leftOut: kept.removed }
+    }
     if (deps.now() >= confirmUntil) break
   }
 
@@ -482,19 +505,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // submission's own text. The user typed beside it, or what it holds cannot
   // be read: nothing taken back, and their text stays as they left it.
   const draft = codexComposerDraft(before.lines, models)
-  // 2.1.3-beta.31 (#538, F6): Codex on Windows drops each character outside
-  // the BMP from a bracketed paste (0.153.4, 0.155.1 and 0.157.1 alike; on
-  // Linux and macOS it keeps them). A composer showing the rest of the text
-  // whole holds what the user wrote less those characters: it is left there,
-  // unsent, for the user to check and send, and the answer says so.
-  const kept = paste ? codexPromptKeeps(body) : { text: body, removed: 0 }
-  if (kept.removed > 0 && draft !== null) {
-    const keptDraft = folded ? `[PastedContent${codePoints - kept.removed}chars]` : kept.text.replace(/\s+/g, '')
-    if (draft === keptDraft) {
-      log(`the composer dropped ${kept.removed} character(s) outside the BMP from the paste; the rest is left there, unsent`)
-      return { delivered: false, reason: 'refused-text', left: true }
-    }
-  }
+  // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
+  // the paste less the characters a composer drops among them.
   const own = paste ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
   if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
     log(draft === null

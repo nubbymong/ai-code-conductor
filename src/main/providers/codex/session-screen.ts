@@ -398,7 +398,9 @@ export function submitCodexText(sessionId: string, text: string, opts: ComposerS
   return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await submitToCodexComposer(text, deps, opts)
-      logInfo(`[codex-submit] ${sessionId}: ${result.delivered ? 'delivered' : `not delivered (${result.reason})`}, ${[...text].length} code points; ${readFrom(screen)}`)
+      const said = !result.delivered ? `not delivered (${result.reason})`
+        : 'leftOut' in result ? `delivered without the ${result.leftOut} character(s) the composer dropped` : 'delivered'
+      logInfo(`[codex-submit] ${sessionId}: ${said}, ${[...text].length} code points; ${readFrom(screen)}`)
       return result
     } catch (err) {
       logWarn(`[codex-submit] ${sessionId}: the submission failed (the rule read ${screen.from()}): ${(err as Error)?.message ?? err}`)

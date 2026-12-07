@@ -35,9 +35,10 @@
 //  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
 //    primitive `paste`, so a two-line text (an Announce) reaches it and is
 //    answered as the primitive answers, sent; red on b522f332f, whose door
-//    handed no `paste`. A paste the composer kept less its emoji (F6, on
-//    Windows), left there by the primitive (`left`), is answered typed and
-//    not sent, and nothing is typed again.
+//    handed no `paste`. A paste the primitive sent without the emoji its
+//    composer dropped (F6, on Windows; plan D24) is answered sent with that
+//    count (`leftOut`), so the bar can say so, and nothing is typed raw; red
+//    on 2da16e413, whose door answered it typed and not sent.
 //  - The log names a prompt by its length only.
 //  - Before the PTY manager registers its ports the door throws.
 //
@@ -473,15 +474,16 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       expect(datas(run)).toEqual([])
     })
 
-    it('#538: a paste the primitive left in the composer less its emoji (left): answered typed, not sent, and nothing typed again', async () => {
+    it('#538, plan D24: a paste the primitive sent without the emoji its composer dropped: answered sent with that count, and nothing typed raw', async () => {
       const id = fresh('cxl')
       const run = startRun(id)
       codex.add(id)
-      h.submitAnswer = { delivered: false, reason: 'refused-text', left: true }
+      h.submitAnswer = { delivered: true, leftOut: 1 }
       const answer = input.submitPrompt(id, `Ship it ${String.fromCodePoint(0x1f389)}\nThanks all`, 'send')
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'typed', reason: 'refused-text' })
+      expect(await answer).toEqual({ outcome: 'sent', leftOut: 1 })
       expect(datas(run)).toEqual([])
+      expect(portWrites.filter((w) => w.sessionId === id)).toEqual([])
     })
 
     it('a text the primitive refuses before typing: typed with no Enter, and answered as typed, not sent', async () => {

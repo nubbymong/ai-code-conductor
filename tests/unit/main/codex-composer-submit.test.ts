@@ -24,9 +24,10 @@
 // Its F6 cases (the CI run of the real CLI on three systems): Ctrl+U clears
 // the line the cursor is on, to its start (on Windows a two-line draft kept
 // its first line after one), so a take-back of several lines goes a line at
-// a time; Codex on Windows drops an emoji from a bracketed paste, and the
-// rest is left in the composer unsent (`left`); and 0.157.1's trust prompt
-// ("Trust this folder?") reads as a prompt on screen.
+// a time; Codex on Windows drops an emoji from a bracketed paste, and (plan
+// D24) the rest, shown whole, is sent without it and the answer counts it
+// (`leftOut`; red on 2da16e413, which left it unsent); and 0.157.1's trust
+// prompt ("Trust this folder?") reads as a prompt on screen.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
@@ -708,15 +709,29 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
   })
 
   it.each([
-    ['a two-line text', `Ship it ${PARTY}${LF}Thanks all`],
-    ['a one-line text', `Ship it ${PARTY} now`],
-    ['a folded text', `${ascii(600)} ${PARTY}${LF}${ascii(600)}`],
-  ])('%s whose emoji the composer drops (F6: Windows) is left there, the rest whole, never sent and never taken back', async (_name, text) => {
+    ['a two-line text', `Ship it ${PARTY}${LF}Thanks all`, 1],
+    ['a one-line text', `Ship it ${PARTY} now ${PARTY}`, 2],
+    ['a folded text', `${ascii(600)} ${PARTY}${LF}${ascii(600)}`, 1],
+  ])('plan D24: %s whose emoji the composer drops (F6: Windows) is sent without it once the rest is shown whole, and the answer counts what was left out', async (_name, text, count) => {
     const dropped = sim({ pasteDropsAstral: true, drawMs: () => 2_000 })
-    expect(await submitToCodexComposer(text, dropped.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'refused-text', left: true })
-    expect(dropped.writes.map((w) => w.data)).toEqual([paste(text)])
-    expect(dropped.submitted).toEqual([])
-    expect(dropped.composer).toBe(text.split(PARTY).join(''))
+    expect(await submitToCodexComposer(text, dropped.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true, leftOut: count })
+    expect(dropped.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(dropped.submitted).toEqual([text.split(PARTY).join('')])
+    noCtrlC(dropped.writes)
+  })
+
+  it('plan D24: a composer that keeps the emoji is answered sent with no count, even while it draws slowly', async () => {
+    const s = sim({ drawMs: () => 2_000 })
+    const text = `Ship it ${PARTY}${LF}Thanks all`
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([text])
+  })
+
+  it('plan D24: a text holding nothing but emoji, all dropped, is never sent empty: not delivered, no Enter', async () => {
+    const s = sim({ pasteDropsAstral: true })
+    expect(await submitToCodexComposer(`${PARTY}${PARTY}`, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data).includes(ENTER)).toBe(false)
+    expect(s.submitted).toEqual([])
   })
 
   it('a dropped emoji with the user\'s typing beside the rest is neither left as the app\'s nor taken back', async () => {

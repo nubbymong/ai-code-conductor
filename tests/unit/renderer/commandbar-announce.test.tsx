@@ -19,6 +19,8 @@
  *    the text kept.
  *  - "Type it only": the box's button reads Type, its hint promises no
  *    send, and the note says "Typed into".
+ *  - Plan D24 (fix round 1): a session sent the rest of the text without the
+ *    characters its prompt dropped is named in the note; red on 2da16e413.
  *
  * Red on b522f332f: there was no Announce.
  */
@@ -266,6 +268,17 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
     expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 1 of 2 sessions (1 busy or ended).')
+  })
+
+  it('plan D24: a session whose prompt dropped an emoji is sent the rest, and the note says so', async () => {
+    ANSWERS = { 's-2': { outcome: 'sent', leftOut: 1 } }
+    render()
+    await click('command-announce')
+    type(`Ship it ${String.fromCodePoint(0x1f389)}\nThanks all`)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 of 2 sessions (1 sent without 1 character it could not take).')
   })
 })
 

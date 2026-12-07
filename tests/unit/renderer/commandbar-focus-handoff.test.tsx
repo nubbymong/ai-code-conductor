@@ -16,6 +16,9 @@
  * same path to every open agent tab, a Codex tab as well as a Claude Code tab;
  * since 2.1.3-beta.17 (aicc_planning#413) it asks first, and All sends (the
  * rest of the broadcast wiring: commandbar-broadcast.test.tsx).
+ * 2.1.3-beta.31 (aicc_planning#538, plan D24): a prompt main sent without
+ * characters the session's prompt could not take says how many; red on
+ * 2da16e413, which said nothing for a sent answer.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -174,6 +177,17 @@ describe('a prompt button is typed by main (#333)', () => {
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
+  })
+
+  it.each([
+    [1, 'The prompt was sent without 1 character the session could not take (an emoji, say).'],
+    [3, 'The prompt was sent without 3 characters the session could not take (an emoji, say).'],
+  ])('plan D24: sent without %s character(s) the session could not take: the note says how many', async (leftOut, words) => {
+    SUBMIT_ANSWER = { outcome: 'sent', leftOut }
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe(words)
+    expect(note()).not.toMatch(/claude|codex/i)
   })
 
   it('typed but not sent on Codex: the note says it was left in the prompt', async () => {

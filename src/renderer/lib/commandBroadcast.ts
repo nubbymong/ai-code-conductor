@@ -222,17 +222,40 @@ export interface BroadcastTally {
   /** Nothing typed because the same text had just gone to it (main drops a
    *  repeat within 300 ms). */
   repeats: number
+  /** aicc_planning#538 (plan D24): of those `sent`, the sessions whose prompt
+   *  could not take some of the text's characters (an emoji, say) and was
+   *  sent the rest without them. */
+  leftOut: number
+  /** The most characters one of those sessions left out. */
+  leftOutChars: number
 }
 
 const BUSY_OR_ENDED: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen', 'session-gone'])
 
+/**
+ * aicc_planning#538 (2.1.3-beta.31, plan D24): how many characters a session
+ * was sent the text without, because its prompt could not take them (an
+ * emoji, say), from main's answer; 0 for none. Main's prompt door counts them
+ * on a sent answer (`leftOut`) for a harness whose prompt drops them; the
+ * shared answer type names no count, so it is read here, and anything but a
+ * whole positive number is none.
+ */
+export function leftOutOf(result: PromptButtonResult): number {
+  if (!result || typeof result !== 'object' || result.outcome !== 'sent' || !('leftOut' in result)) return 0
+  const n = (result as { leftOut?: unknown }).leftOut
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0
+}
+
 /** Count each session's answer. An answer the bar cannot read counts as the
  *  session gone, as a single press reads a failed bridge. */
 export function tallyBroadcast(results: readonly PromptButtonResult[]): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0 }
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0 }
   for (const r of results) {
-    if (r && r.outcome === 'sent') t.sent += 1
-    else if (r && r.outcome === 'typed') t.typed += 1
+    if (r && r.outcome === 'sent') {
+      t.sent += 1
+      const n = leftOutOf(r)
+      if (n > 0) { t.leftOut += 1; t.leftOutChars = Math.max(t.leftOutChars, n) }
+    } else if (r && r.outcome === 'typed') t.typed += 1
     else if (r && r.outcome === 'dropped') t.repeats += 1
     else if (r && r.outcome === 'not-sent' && !BUSY_OR_ENDED.has(r.reason)) t.refused += 1
     else t.busyOrEnded += 1
@@ -241,11 +264,16 @@ export function tallyBroadcast(results: readonly PromptButtonResult[]): Broadcas
 }
 
 const sessions = (n: number) => `${n} session${n === 1 ? '' : 's'}`
+/** "1 character", "3 characters". */
+export const characters = (n: number) => `${n} character${n === 1 ? '' : 's'}`
 
 /**
  * The one note the pressed tab shows (#399 Q3), e.g. "Sent to 5 of 7
  * sessions (2 busy or ended)." Null when there is nothing to say: every
  * session dropped the press as a repeat, as a single press says nothing then.
+ * aicc_planning#538 (plan D24): a session sent the text without characters
+ * its prompt could not take is named in it too, e.g. "Sent to 2 of 2
+ * sessions (1 sent without 1 character it could not take)."
  */
 export function broadcastNote(t: BroadcastTally): string | null {
   if (t.total === 0) return 'No open agent session to send to.'
@@ -254,6 +282,7 @@ export function broadcastNote(t: BroadcastTally): string | null {
     ? `Sent to ${t.sent} and typed into ${t.typed}`
     : t.typed > 0 ? `Typed into ${t.typed}` : `Sent to ${t.sent}`
   const why: string[] = []
+  if (t.leftOut) why.push(`${t.leftOut} sent without ${characters(t.leftOutChars)} ${t.leftOut === 1 ? 'it' : 'they'} could not take`)
   if (t.busyOrEnded) why.push(`${t.busyOrEnded} busy or ended`)
   if (t.refused) why.push(`${t.refused} could not take it`)
   if (t.repeats) why.push(`${t.repeats} already sent`)

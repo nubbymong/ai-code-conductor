@@ -56,8 +56,9 @@
 //      plain write and in a paste, Enter submitting both lines; an emoji
 //      kept on Linux and macOS and dropped from a paste on Windows; one
 //      Ctrl+U clearing only the line the cursor is on. So it also checks
-//      the door leaving such a paste in the composer unsent, never part of
-//      it taken back, and the keys the take-back sends clearing three lines.
+//      the door sending such a paste on Windows without its emoji, the
+//      answer counting it (plan D24, fix round 1), and with it elsewhere,
+//      and the keys the take-back sends clearing three lines.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -375,9 +376,9 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
 // bracketed paste. Asserted, the live proof of the door: a two-line text
 // under 64 characters, one over 256 and one over 1,000 code points (Codex
 // folds that into its paste placeholder) each arrive as one turn, its text
-// exactly the text sent, both lines in it. The emoji through the door is a
-// reading: D24 decides what the door does with a character the composer
-// drops. Prove-red (the dispatch input): the door's cases expect the text
+// exactly the text sent, both lines in it. The emoji through the door (d):
+// sent with it on Linux and macOS; on Windows, whose composer drops it, sent
+// without it, both lines whole, and the answer counts it (plan D24). Prove-red (the dispatch input): the door's cases expect the text
 // with its second line missing, so the job goes red with each case named.
 const F6_COLS = 120
 const F6_ROWS = 36
@@ -631,25 +632,22 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('reading (d): an emoji through the app\'s prompt door', async () => {
+  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows, counted (plan D24)', async () => {
     expect(started, 'Codex reached its ready composer').toBe(true)
     await clean()
     const run = 'ann-door-emoji-1'
-    const text = `p11 probe ${run} party ${PARTY}${LF}second line`
+    const text = `p11 probe ${run} party ${PARTY} done${LF}second line`
     const result = await door(text)
-    const got = await turnText(run, result.delivered ? F6_TURN_MS : 3_000)
+    const got = await turnText(run)
     await settled()
     const composerAfter = codexComposerDraft(screen(), null)
     record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter })
-    // Sent with its emoji where the composer keeps it; where it drops it
-    // (Windows), left in the composer, the rest whole, and never sent: no
-    // part of it taken back.
-    if (result.delivered) {
-      expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
+    if (process.platform === 'win32') {
+      expect(result).toEqual({ delivered: true, leftOut: 1 })
+      expect(got, PROVE_RED ? WRONG : 'the turn carries the text less its emoji, both lines').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text)
     } else {
-      expect(result).toEqual({ delivered: false, reason: 'refused-text', left: true })
-      expect(got).toBeNull()
-      expect(composerAfter, PROVE_RED ? WRONG : 'the composer holds the text less its emoji').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text.replace(/\s+/g, ''))
+      expect(result).toEqual({ delivered: true })
+      expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
     }
     await clean()
   }, F6_CASE_MS)

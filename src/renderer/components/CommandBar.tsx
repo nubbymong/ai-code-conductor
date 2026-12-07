@@ -44,7 +44,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText } from '../lib/commandBroadcast'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, characters } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
@@ -88,11 +88,15 @@ const PROMPT_TYPED_REFUSED = 'it holds characters Codex\'s prompt cannot take, s
 /** How long the bar says why a prompt button's prompt was not sent. */
 const PROMPT_NOTE_MS = 6000
 
-/** The bar's note for a prompt button's answer, or null when there is nothing to say. */
+/** The bar's note for a prompt button's answer, or null when there is nothing
+ *  to say. aicc_planning#538 (plan D24): a prompt sent without characters the
+ *  session's prompt could not take says how many. */
 function promptButtonNote(result: PromptButtonResult): string | null {
   if (!result || typeof result !== 'object') return null
   if (result.outcome === 'not-sent') return `The prompt was not sent: ${PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']}`
   if (result.outcome === 'typed' && result.reason === 'refused-text') return `The prompt was typed but not sent: ${PROMPT_TYPED_REFUSED}`
+  const leftOut = leftOutOf(result)
+  if (leftOut > 0) return `The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).`
   return null
 }
 
