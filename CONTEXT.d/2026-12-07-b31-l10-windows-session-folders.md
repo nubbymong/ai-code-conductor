@@ -86,14 +86,16 @@ sentence for a drive path typed before the machine is added). Base dfe5a120a.
   checked; Add sets no Remote OS on the config; the folder is changed back to the drive path,
   which the dialog takes; the tab starts there through the session helper; the machine is
   removed again. The Add from the dialog-made config itself runs in the Windows host live file
-  (4b, both Windows legs, cmd.exe): run 47764574905 showed it cannot run in the app check,
+  (4b, both Windows legs): run 47764574905 showed it cannot run in the app check,
   whose app carries the Windows row's files alone (ci.yml writes its manifest
   --only-present), while a config that names no Remote OS is asked first for a Linux machine
   or a Mac, which needs a Linux row (every package carries every row). In 4b the bundle
   carries a Linux row whose file is not there beside the leg's Windows one: the first question
   is the Linux and Mac one, the machine is found to be Windows with nothing added, the
   question is asked again with the Windows files, that answer adds a Windows record, the door
-  row runs on it, then Remove. E14 adds from the KEY config, as E1 does.
+  row runs on it, then Remove. E14 adds from the KEY config, as E1 does. 4b runs under Windows
+  PowerShell as the machine's ssh shell; under cmd.exe the same row is marked expected to fail
+  (see Open points): run 47769726818 found that Add fails there on both legs.
 - NIT, the label (4c3c61fc2): the app check's E10 shared its label with the password check's
   E10 in the same job; it is E13 now (E11 and E12 name other checks there too).
 - MINOR, the windows-arm64 door row (f92f4e356): tests/live/remote-windows-host.live.ts runs
@@ -134,6 +136,16 @@ only: the door decides, on main's own read of the records.
 
 ### Open points
 
+- Found by 4b, outside this lane's files: on a Windows machine whose ssh shell is cmd.exe
+  (Windows OpenSSH's own when none is set), Add from a config that names no Remote OS, which is
+  every config the New Session dialog makes, fails with "127.0.0.1 could not be reached: ssh
+  could not connect to it." and is never asked again (run 47769726818, both Windows legs). The
+  first, sh, probe's ssh ends with 255 a few milliseconds after its session starts (the sshd
+  log), and ssh-exec.ts sshFailure reads any 255 without a known ssh line as no connection;
+  machines.ts provision then stops before the Windows probe. The unit fake answers that probe
+  with exit 1, so the unit rows pass. D25 sends the user to exactly this Add. The 4b row under
+  cmd.exe is marked expected to fail; it is to be unmarked with the fix (machines.ts or
+  ssh-exec.ts, not lane L10's files).
 - A config whose machine is removed keeps its drive path; the door then refuses it with the
   colon sentence, and the dialog gives D25, until the machine is added again.
 - The dialog's own read (the MAJOR) is proved by unit rows only: in the app check the store is
