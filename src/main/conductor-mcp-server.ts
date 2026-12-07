@@ -53,6 +53,7 @@ import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
 import { canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, getOwnCanvasStateById, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
 import { completeCanvasGuarded } from './canvas/canvas-completion'
+import { pullDecisions } from './canvas/decision-inbox'
 import {
   closeAnnotationsByAgent,
   getReviewCountsForCanvas,
@@ -1344,6 +1345,9 @@ export async function startMcpServer(
         // unreadable review store; the sessionId doubles as the ownership
         // check inside the canvas store. Pass-through, same reason as above.
         completeCanvas: (sessionId, canvasId) => completeCanvasGuarded(canvasId, 'agent', sessionId),
+        // canvas_inbox (2.1.3-beta.31, planning #536): the bound session's own
+        // decisions not yet with the agent, each claimed before it is listed.
+        pullDecisions: (sessionId) => pullDecisions(sessionId),
         // So a refused render can NAME the folders it would have accepted.
         canvasRootsForSession: (sessionId) => canvasRootsForSession(sessionId),
         canvasRootRefusalFor: (sessionId) => canvasRootRefusalFor(sessionId),

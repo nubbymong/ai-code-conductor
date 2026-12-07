@@ -16,6 +16,7 @@ import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conductor-tools'
+import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/session-flags'
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
@@ -612,7 +613,9 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
       open_in_app_browser: /the push to the in-app browser/, fetch_host_screenshot: /the host screenshot fetch/,
       claude_review: /the Claude review/,
     }
-    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => n !== 'canvas_snapshot' && n !== 'canvas_review')
+    // 2.1.3-beta.31 (planning #536): the pre-allowed list (canvas_inbox joined
+    // it), so a tool Auto lets run is not asked a phrase here.
+    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of refused) expect(line, tool).toMatch(named[tool] ?? (tool.startsWith('vision_') ? /the Vision tools/ : /a phrase for this tool/))
     expect(line).toMatch(/other than the canvas snapshot and review/)

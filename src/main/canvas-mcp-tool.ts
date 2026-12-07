@@ -259,6 +259,16 @@ export interface CanvasToolDeps {
    * "only on their word" is a request — these refusals are the boundary.
    */
   completeCanvas: (sessionId: string, canvasId: string) => CanvasState | { error: string }
+  /**
+   * 2.1.3-beta.31 (planning #536, lane L7): canvas_inbox's pull of the
+   * session's decisions that have not reached the agent (canvas/decision-inbox.ts
+   * pullDecisions): each is claimed before it is listed, so listing one
+   * delivers it and nothing else types or hands it again; one whose offer to
+   * the agent is open now (a hook reply carrying it) is named as arriving,
+   * not listed. Only the bound session's own. Optional so existing wirings
+   * keep working; absent, the tool says it cannot list.
+   */
+  pullDecisions?: (sessionId: string) => Promise<{ listed: ReadonlyArray<{ key: string; line: string }>; arriving: readonly string[] }>
 }
 
 function textResult(text: string, isError = false) {
@@ -1726,6 +1736,39 @@ function verdictLines(state: CanvasState, versionId: string | undefined): { line
   return { lines: shown.map((v) => `${v.id} ${v.verdict ? v.verdict.state : 'open'}${v.verdict?.by === 'agent-chat' ? ' (recorded from chat)' : ''}`).join(', ') + '.' }
 }
 
+/** Most decisions one canvas_inbox reply lists (a tab's inbox keeps far
+ *  fewer: session-helper/protocol.ts INBOX_ITEMS_MAX). */
+const INBOX_REPLY_MAX = 50
+
+/**
+ * 2.1.3-beta.31 (planning #536, plan section 3.4, lane L7): canvas_inbox. The
+ * session's decisions that have not reached the agent, pulled: each claimed
+ * first, then listed, and so delivered (a listed one leaves the inbox); one
+ * whose offer is open is named as arriving. Every word here is the app's: the
+ * lines are the marker lines the app built, the keys the record's.
+ */
+export async function runCanvasInbox(sessionId: string, deps: CanvasToolDeps): Promise<{ text: string; isError: boolean }> {
+  if (!deps.pullDecisions) return { text: 'This build cannot list canvas decisions.', isError: true }
+  let pulled: { listed: ReadonlyArray<{ key: string; line: string }>; arriving: readonly string[] }
+  try {
+    pulled = await deps.pullDecisions(sessionId)
+  } catch {
+    return { text: 'Could not list the canvas decisions: the record could not be read.', isError: true }
+  }
+  const listed = pulled.listed.slice(0, INBOX_REPLY_MAX)
+  const arriving = pulled.arriving.slice(0, INBOX_REPLY_MAX)
+  if (listed.length === 0 && arriving.length === 0) return { text: 'No canvas decision of this session is waiting for you.', isError: false }
+  const parts: string[] = []
+  if (listed.length > 0) {
+    parts.push(`${listed.length} canvas decision(s) had not reached you; each is delivered now and leaves the inbox. Check each with the canvas-id tools before you act on it (canvas_review with its review id and canvasId; canvas_version_verdict "status" with its canvasId):`)
+    for (const d of listed) parts.push(`- ${d.line}`)
+  }
+  if (arriving.length > 0) {
+    parts.push(`${arriving.length} more being handed to you right now (they arrive as a chat line or as feedback at the end of this turn; not listed here, so not lost): ${arriving.join(', ')}.`)
+  }
+  return { text: parts.join('\n'), isError: false }
+}
+
 export function registerCanvasTools(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   server: any, // McpServer — lazy-typed in conductor-mcp-server.ts
@@ -2063,6 +2106,28 @@ export function registerCanvasTools(
         )
       }
       const result = runCanvasComplete(sessionId, deps)
+      return textResult(result.text, result.isError)
+    },
+  )
+
+  server.tool(
+    'canvas_inbox',
+    'List this session\'s Agent Canvas decisions (a submitted review, an approval) that have not reached you yet. A decision normally arrives as a one-line chat marker ("Review R3 · 5 notes · canvas <id>", "Approved v3 · canvas <id>") or as feedback at the end of a turn; when the user says they filed one and you saw nothing, call this. Listing a decision delivers it: it leaves the inbox and is not typed or handed to you again. One being handed to you at this moment is named as arriving, not listed. Then check each with the canvas-id tools before acting on it: canvas_review with its review id and canvasId, canvas_version_verdict "status" with its canvasId. Only this session\'s decisions; it records nothing on the canvas.',
+    {
+      cccSessionId: zMod
+        .string()
+        .optional()
+        .describe('Ignored — the session is resolved from the MCP connection and cannot be set here. Leave unset.'),
+    },
+    async () => {
+      const sessionId = getBoundSessionId()
+      if (!sessionId) {
+        return textResult(
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          true,
+        )
+      }
+      const result = await runCanvasInbox(sessionId, deps)
       return textResult(result.text, result.isError)
     },
   )

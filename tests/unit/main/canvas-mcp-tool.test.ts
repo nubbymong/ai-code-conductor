@@ -326,7 +326,8 @@ describe('registration', () => {
     registerCanvasTools({ tool: registered }, z, () => 'sess-mine', deps())
     // snapshot, render, review, resolve, verdict (#365), version_verdict
     // (C1 chat verdicts + reopen), pick (chat picks), complete (#476).
-    expect(registered).toHaveBeenCalledTimes(8)
+    // 2.1.3-beta.31 (planning #536): canvas_inbox is the ninth.
+    expect(registered).toHaveBeenCalledTimes(9)
     const [name, description, shape, handler] = registered.mock.calls[0]
     expect(name).toBe('canvas_snapshot')
     expect(String(description)).toMatch(/scoped/i)
@@ -924,8 +925,10 @@ describe('canvas_render', () => {
       },
     }
     registerCanvasTools(server, z, () => null, deps())
+    // 2.1.3-beta.31 (planning #536): canvas_inbox joins them.
     expect(Object.keys(tools).sort()).toEqual([
       'canvas_complete',
+      'canvas_inbox',
       'canvas_pick',
       'canvas_render',
       'canvas_resolve',

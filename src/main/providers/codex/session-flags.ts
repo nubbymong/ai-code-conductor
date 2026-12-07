@@ -71,8 +71,11 @@ export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraAr
  *  asking, on every preset, as a Claude session's two are pre-allowed in every
  *  mode (hooks/per-session-settings.ts CANVAS_TOOL_PERMISSIONS): neither takes
  *  a path or anything that widens what it can touch. `canvas_render` is NOT
- *  one of them (it reads a model-chosen file). */
-export const CODEX_PREALLOWED_TOOLS: readonly string[] = ['canvas_snapshot', 'canvas_review']
+ *  one of them (it reads a model-chosen file). 2.1.3-beta.31 (planning #536):
+ *  `canvas_inbox` is, as Claude's is: it lists the session's own decisions not
+ *  yet with the agent, so the agent can always pull one (Auto refuses a tool
+ *  it would have to ask for). */
+export const CODEX_PREALLOWED_TOOLS: readonly string[] = ['canvas_snapshot', 'canvas_review', 'canvas_inbox']
 
 /** The `-c` key that lets one conductor tool run without Codex's prompt
  *  (PB2: `approve` lifts it per tool on both supported versions; `auto` does

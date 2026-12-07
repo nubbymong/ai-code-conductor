@@ -21,6 +21,8 @@ const switchOn = (s: ConductorToolSwitches, k: SwitchKey): boolean =>
 export const CANVAS_TOOL_NAMES: readonly string[] = [
   'canvas_snapshot', 'canvas_render', 'canvas_review', 'canvas_resolve',
   'canvas_verdict', 'canvas_version_verdict', 'canvas_pick', 'canvas_complete',
+  // 2.1.3-beta.31 (planning #536): the session's decisions not yet with the agent.
+  'canvas_inbox',
 ]
 
 /** The Conductor vision tools (conductor-mcp-server.ts, the vision group):
