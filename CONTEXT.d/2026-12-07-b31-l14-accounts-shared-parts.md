@@ -12,9 +12,10 @@ section 5 (L14's tests) and screens S19, S20 and D22.
 
 - `src/shared/identity-hue-names.ts` (new): the hue name of each colour key (Sky, Orange, Green,
   Purple, Gold, Blue, Rose, Teal, Violet, Lime, the mockup's row, in `IDENTITY_COLOR_KEYS`
-  order), `identityHueName` (an unknown key reads "Colour", never itself), and `swatchWords`, the
-  accessible name and tooltip any picker can share ("Set colour to Green", " (current)", and
-  "used by ..." for the add mode). Stored keys and `identity-colors.ts` are unchanged.
+  order), `identityHueName` (an unknown key reads "Colour", never itself; only the map's own keys
+  count, so "constructor" is not a hue), and `swatchWords`, the accessible name and tooltip any
+  picker can share ("Set colour to Green", " (current)", and "used by ..." for the add mode).
+  Stored keys and `identity-colors.ts` are unchanged.
 - `settings/accounts/IdentityEditor.tsx`: the swatches take those words (screen S20). The key is
   still the value written and the swatch's test id.
 - `components/usage-dots.tsx` (new): `PendingDot`, `UsageDot`, `NoReadingDot`, with `ragFor`,
@@ -31,12 +32,16 @@ section 5 (L14's tests) and screens S19, S20 and D22.
 - `components/DateField.tsx` (new): writes "9 Dec 2026"; reads that grammar, the month written
   out, a dot or comma after the month, a leading zero, and the day as stored (`YYYY-MM-DD`,
   `THROWAWAY_DATE_RE`); a day with no year is the next one, today included. Refusals, each with
-  its own reason: a date in numbers alone ("reads two ways"), a day its month does not have, a
-  word that is not a month, anything else. A refused text stays for correction and nothing is
-  given. The calendar is the platform's own date input behind a button (`showPicker`), opened on
-  the day in the field; with none, the text field takes focus. A day is given once, on blur,
-  Enter, Escape (a readable text) or a pick; Escape on an unreadable text puts the last day back
-  and stops there.
+  its own reason: a date in numbers alone day first ("reads two ways"), a date in numbers with
+  the year first (its own reason: it is read only as 2026-12-09), a year outside 2000 to 2100
+  (typed or picked), a day its month does not have, a word that is not a month, anything else.
+  A refused text stays for correction and nothing is given. The calendar is the platform's own
+  date input behind a button (`showPicker`), opened on the day in the field; with none, the text
+  field takes focus; a pick is read as a typed day is. A day is given once, on blur, Enter,
+  Escape (a readable text) or a pick; Escape on an unreadable text, or on a field emptied of the
+  day it showed, puts the last day back and stops there (clearing is a blur or Enter). A field
+  that showed no day (none, or a stored value it cannot write) clears nothing on a focus and a
+  blur. The input draws the dialogs' own style (`DIALOG_INPUT_STYLE`).
 - `tests/unit/renderer/dialog-palette-retired.test.ts`: `MultiAccountStatusline.tsx` leaves its
   exclusion list. Its three hits were the dots' colour tokens that moved, so the guard's own
   stale-entry check asked for it; the file is now policed in full.
@@ -60,6 +65,17 @@ section 5 (L14's tests) and screens S19, S20 and D22.
   changed; a private dot copy in the bottom bar; a dot's pixels changed in the module; the
   bar's width, its Escape, its "already handled" check, a rail on a view; the field writing the
   locale's date, accepting a locale date, giving a day twice, opening the calendar on no day.
+- Review round (an independent review of the first build): a year typed with fewer than four
+  digits ("9 Dec 0226") was kept as year 226, written back as an empty field, and erased the
+  stored day on the next blur. The field now takes 2000 to 2100 only, counts the days of a year
+  below 100 as that year (`setUTCFullYear`, not `Date.UTC`), and writes years in four digits; a
+  pick is read like a typed day. Each fix has a test that was red without it, and a mutant
+  that turns it red: the year window off (5 tests), `Date.UTC` back (1), Escape clearing an
+  emptied field (1), an emptied field that showed no day erasing (1), the year-first reason
+  removed (1), the pick skipping the reader (1), a drifted copy of the dialog input style (1), a
+  clock year outside the window (1), an inherited name read as a hue (1). One mutant survives
+  by design: writing the year unpadded inside `stored()`, which cannot show while the window
+  keeps every year four digits.
 
 ### ADR-009
 
@@ -68,15 +84,16 @@ preload, PTY argv, credential, updater or webPreferences change. Nothing for #32
 
 ### Follow-ups
 
-- Three other pickers still read a stored key aloud and are not this lane's files:
-  `SessionDialog.tsx` (`title={k}` on the session colour swatches),
-  `command-bar/menus.tsx` (`title={k}`) and
+- Two other pickers still read a stored key aloud and are not this lane's files:
+  `SessionDialog.tsx` (`title={k}` on the session colour swatches) and
   `settings/accounts/AddProviderAccountDialog.tsx` (`aria-label` and `title`). Each is one call of
-  `identityHueName` or `swatchWords`.
+  `swatchWords(k, { current })` and one test line like the identity editor's. (The command bar's
+  `title={k}` is its icon picker, not a colour key, and needs nothing.)
 - For lane L2: build the bar's swatches with `swatchWords` (with `usedBy` in add mode) so the
   bar and Settings say the same names; keep one `RightBar` mounted across modes so the entrance
-  plays once per opening; Escape from elsewhere on the page (the mockup closes menus first,
-  then the bar) is the page's to route.
+  plays once per opening; key each `DateField` by its account (`key={accountKey}`), because the
+  field keeps a refused text until its value changes; Escape from elsewhere on the page (the
+  mockup closes menus first, then the bar) is the page's to route.
 - The tip, Feature Guide and changelog words belong to lane L11.
 
 ### Scope matrix of what was built and tried
