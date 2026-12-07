@@ -16,6 +16,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom'
 import type { AccountView, AccountsSnapshot } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
+import { swatchWords } from '../../../../shared/identity-hue-names'
 import { canonicaliseEmail } from '../../../../shared/account-chip-color'
 import { useResolvedTheme } from '../../../hooks/useThemeController'
 import { useSettingsStore } from '../../../stores/settingsStore'
@@ -312,13 +313,15 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
             {IDENTITY_COLOR_KEYS.map((k) => {
               const hex = resolveIdentityColor(k, theme)
               const isSelected = k === colourKey
+              // Named by the hue it draws, never by its stored key (#534, S20).
+              const words = swatchWords(k, { current: isSelected })
               return (
                 <button
                   key={k}
                   type="button"
                   aria-pressed={isSelected}
-                  aria-label={`Set colour to ${k}${isSelected ? ' (current)' : ''}`}
-                  title={k}
+                  aria-label={words.label}
+                  title={words.title}
                   disabled={busy}
                   onClick={() => pickColour(k)}
                   data-testid={`${testId}-colour-${k}`}
