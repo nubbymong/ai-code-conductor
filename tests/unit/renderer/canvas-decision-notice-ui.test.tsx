@@ -16,6 +16,8 @@
 // front page of the project's other tabs with Copy, and Dismiss after Copy by
 // that tab's session id; no Send again; a session with a tab here is not
 // shown as closed.
+// Resume from the canvas button's queue popover (fix round 1, review MAJOR 4)
+// warns the same way, read at click time.
 // Mutants this must catch: Send again missing for an ENDED decision; Dismiss
 // offered before Copy, or not calling main's remove; the front page without
 // the notice; the tab without the mark; Resume running at once with a canvas
@@ -45,6 +47,7 @@ vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypograph
 const { default: CanvasEmptyState } = await import('../../../src/renderer/components/CanvasEmptyState')
 const { CanvasDecisionTabMark } = await import('../../../src/renderer/components/CanvasDecisionNotices')
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
+const { default: CanvasQueuePopover } = await import('../../../src/renderer/components/CanvasQueuePopover')
 
 const SID = 'session-1'
 const CANVAS = '0123456789abcdef01234567'
@@ -305,6 +308,48 @@ describe('Resume\'s warning', () => {
     expect(testid('canvas-resume-warning')).toBeNull()
     expect(testid('canvas-resume-action')).toBeTruthy()
     expect(resumeMock).not.toHaveBeenCalled()
+  })
+
+  async function showQueue(): Promise<void> {
+    await useCanvasTotalsStore.getState().refresh(SID)
+    await show(<CanvasQueuePopover sessionId={SID} onClose={() => {}} />)
+  }
+  async function clickAndWait(el: Element | null): Promise<void> {
+    await click(el)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  }
+
+  it("the canvas button's queue, with a canvas in flight here: warns, and resumes only on Resume anyway", async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    libraryListMock.mockResolvedValue({ rows: [inFlightRow], truncated: false })
+    await showQueue()
+    await clickAndWait(testid('canvas-queue-resume-action'))
+    expect(resumeMock).not.toHaveBeenCalled()
+    const warning = testid('canvas-queue-resume-warning')!.textContent ?? ''
+    expect(warning).toContain('This tab still has "Machines page" in flight.')
+    expect(warning).toContain('the conversation running here does not know its plan')
+    passGuard()
+    await clickAndWait(testid('canvas-queue-resume-anyway'))
+    expect(resumeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("the canvas button's queue: a decision not reached warns too; Cancel leaves everything as it was", async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    noticesMock.mockResolvedValue([ended])
+    await showQueue()
+    await clickAndWait(testid('canvas-queue-resume-action'))
+    expect(testid('canvas-queue-resume-warning')!.textContent).toContain('a decision that has not reached its agent')
+    await clickAndWait(testid('canvas-queue-resume-cancel'))
+    expect(testid('canvas-queue-resume-warning')).toBeNull()
+    expect(resumeMock).not.toHaveBeenCalled()
+  })
+
+  it("the canvas button's queue, nothing in flight: Resume runs at once, as before", async () => {
+    listResumablesMock.mockResolvedValue([resRow])
+    await showQueue()
+    await clickAndWait(testid('canvas-queue-resume-action'))
+    expect(testid('canvas-queue-resume-warning')).toBeNull()
+    expect(resumeMock).toHaveBeenCalledTimes(1)
   })
 
   it('nothing in flight: Resume runs at once, as before', async () => {

@@ -21,6 +21,7 @@ import { DismissButton } from './ui/DismissButton'
 import { CanvasDecisionNotices, ClosedTabDecisionNotices } from './CanvasDecisionNotices'
 import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { resumeWarningText } from '../../shared/canvas-decision-notice'
+import { inFlightRowOf } from '../lib/resumeWarning'
 import heroUrl from '../assets/aicc-agent-canvas.svg'
 
 interface Props {
@@ -212,10 +213,7 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
   const live = useMemo(() => rows.filter((r) => !r.archived), [rows])
 
   // The one thing owed. Own, in play, and main says something is outstanding.
-  const inFlight = useMemo(
-    () => live.find((r) => r.ownedByThisSession && !r.completed && !!r.owed) ?? null,
-    [live],
-  )
+  const inFlight = useMemo(() => inFlightRowOf(live), [live])
 
   // A plan the project has already agreed. Offered as a jump, not an action:
   // the approved plan is the thing you re-read while the work happens.
