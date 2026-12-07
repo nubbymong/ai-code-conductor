@@ -53,7 +53,7 @@ import { Contexts } from './Contexts'
 import { contextShows, contextView, newViewId, tileStats } from './dashboard'
 import { LineMenu, type LineMenuItem } from './LineMenu'
 import { Overview } from './Overview'
-import { AccountDetails, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
+import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
 
@@ -346,8 +346,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   if (menuItem) {
     const k = menuItem.account
     menuItems.push({ key: 'details', label: 'Open details', onSelect: () => openDetails(menuItem.key) })
-    menuItems.push({ key: 'rename', label: 'Rename', onSelect: () => { setDraft(null); setBar({ mode: 'details', key: menuItem.key, focusName: Date.now() }) } })
-    if (!menuItem.primary) {
+    // The bar's own rules (accountAbilities): nothing the bar would refuse.
+    const can = accountAbilities(menuItem, snapshot)
+    if (can.editable) menuItems.push({ key: 'rename', label: 'Rename', onSelect: () => { setDraft(null); setBar({ mode: 'details', key: menuItem.key, focusName: Date.now() }) } })
+    if (menuItem.active ? can.canMakeInactive : can.canMakeActive) {
       const next = !menuItem.active
       menuItems.push({
         key: next ? 'make-active' : 'make-inactive',

@@ -1,7 +1,8 @@
 // An account line's right-click menu (2.1.3-beta.31,
 // nubbymong/aicc_planning#534, point 9): Open details, Rename, Make inactive
-// or Make active, Mark as throwaway (or Not a throwaway). The rarer actions
-// stay in the "..." of the right bar's head (AccountDetails).
+// or Make active, Mark as throwaway (or Not a throwaway), each only where
+// the details bar has it (AccountDetails accountAbilities). The rarer
+// actions stay in the "..." of the right bar's head.
 //
 // The page mounts it only while it is open, at the pointer: it holds the
 // native panes aside for as long as it is mounted, and portals onto

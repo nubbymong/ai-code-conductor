@@ -27,7 +27,7 @@ import type { AccountRunningSession, AccountView as SavedView } from '../../../s
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
-import { NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, type Seed } from './fixtures/accounts-page-seeds'
+import { NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -378,6 +378,29 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     await rightClick(line(profileKey('w0rk')))
     expect(one('accounts-line-menu')).not.toBeNull()
     expect(one('accounts-line-menu-make-inactive')).toBeNull()
+  })
+
+  it('offers only what the details bar allows: Make inactive, Make active and Rename where the bar has them', async () => {
+    // Build is its provider's default with another active account (another
+    // default is chosen first); account 5 is inactive and blocked (it is
+    // reconciled first) and has no identity (no name to change yet).
+    const s = seed()
+    const snap = s.accounts!
+    const build = snap.accounts.find((a) => a.id === rid(1))!
+    const other = { ...build, id: rid(6), identityId: 'ident-c0de0006', isProviderDefault: false }
+    const blocked = { ...build, id: rid(5), identityId: 'ident-c0de0005', isProviderDefault: false, lifecycle: 'inactive' as const, operationalState: 'blocked' as const }
+    const identities = [...snap.identities, { id: 'ident-c0de0006', friendlyName: 'Other', colourKey: 'pink' }]
+    await draw({ ...s, accounts: { ...snap, identities, accounts: [...snap.accounts, other, blocked] } })
+    await click(one('accounts-context-all'))
+    const offered = () => Array.from(one('accounts-line-menu')!.querySelectorAll('[role="menuitem"]')).map((b) => (b as HTMLElement).dataset.testid)
+    await rightClick(line(registryKey(1)))
+    expect(offered()).toEqual(['accounts-line-menu-details', 'accounts-line-menu-rename', 'accounts-line-menu-throwaway'])
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await rightClick(line(registryKey(6)))
+    expect(offered()).toEqual(['accounts-line-menu-details', 'accounts-line-menu-rename', 'accounts-line-menu-make-inactive', 'accounts-line-menu-throwaway'])
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await rightClick(line(registryKey(5)))
+    expect(offered()).toEqual(['accounts-line-menu-details', 'accounts-line-menu-throwaway'])
   })
 
   it('Make inactive moves the line to Not usable now, says Inactive, and drops the tile count by one', async () => {

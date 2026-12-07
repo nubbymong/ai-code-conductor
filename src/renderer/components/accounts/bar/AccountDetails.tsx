@@ -20,7 +20,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AccountUsagePoint } from '../../../../shared/account-types'
-import type { AccountLifecycle, KnownAuthState, OperationalState } from '../../../../shared/providers'
+import type { AccountLifecycle, AccountsSnapshot, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
 import { relAgo } from '../../../../shared/usage-labels'
@@ -147,6 +147,24 @@ function MessageLine({ message, onGoTo }: { message: LineMessage; onGoTo: (sessi
   )
 }
 
+/** What may be done to an account from the page, by one rule for the
+ *  details bar and the line menu, so the menu never offers what the bar
+ *  (and main) would refuse. A registry account is named through its
+ *  identity, so until it has one there is nothing to rename; a profile is
+ *  renamed as its mirrored account, or as itself. Make inactive and Make
+ *  active are the Settings rows' rules (canOfferMakeInactive: never the
+ *  provider default while another account of it is active; canOfferMakeActive:
+ *  never a blocked account), and never for the primary profile. */
+export function accountAbilities(item: LedgerItem, snapshot: AccountsSnapshot | null): { editable: boolean; canMakeActive: boolean; canMakeInactive: boolean } {
+  const profile = item.source === 'profile'
+  const identity = item.registry ? identityOf(snapshot, item.registry) : undefined
+  return {
+    editable: profile || !!identity,
+    canMakeActive: profile ? !item.active : !!item.registry && canOfferMakeActive(item.registry),
+    canMakeInactive: profile ? item.active && !item.primary : !!item.registry && canOfferMakeInactive(snapshot, item.registry),
+  }
+}
+
 export interface AccountDetailsProps {
   item: LedgerItem
   data: AccountsPageData
@@ -245,7 +263,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
   // Code profile is renamed as its mirrored account, or as itself until that
   // account has an identity (the actions decide which).
   const identity = item.registry ? identityOf(snapshot, item.registry) : undefined
-  const editable = profile || !!identity
+  const { editable, canMakeActive, canMakeInactive } = accountAbilities(item, snapshot)
   // A colour is the identity's, or, for a profile with no identity yet, keyed
   // by its email: a profile whose setup did not finish is named, never coloured.
   const colourable = editable && (!profile || !!identity || !!item.profile?.accountEmail)
@@ -268,8 +286,6 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
   }
 
   const active = item.active
-  const canMakeActive = profile ? !active : !!item.registry && canOfferMakeActive(item.registry)
-  const canMakeInactive = profile ? active && !item.primary : !!item.registry && canOfferMakeInactive(snapshot, item.registry)
   const setActive = (next: boolean) => run('account', next ? undefined : 'made inactive')(() => actions.setActive(key, next))
 
   // The rare actions: what the ledger line's "..." had (LedgerRow.tsx:219-260).
