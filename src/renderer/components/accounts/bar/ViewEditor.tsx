@@ -6,14 +6,14 @@
 // draft through onDraft), and the count of matching accounts sits beside
 // "Add rule". "Delete view" stands at the far end of the actions, away from
 // "Save view".
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {
   ACCOUNT_VIEW_NAME_MAX, ACCOUNT_VIEW_RULES_MAX, EXPIRES_WITHIN_DAYS_MAX, type AccountView as SavedView, type AccountViewRule,
 } from '../../../../shared/account-views'
 import type { ProviderId } from '../../../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../../../shared/providers/ids'
 import { PROVIDER_NAMES } from '../../../provider-names'
-import { RightBar, RightBarSection } from '../../RightBar'
+import { RightBarSection } from '../../RightBar'
 import { FORM_LABEL_TRACK } from '../layout'
 import { MUTED } from '../usage-parts'
 
@@ -131,12 +131,14 @@ export interface ViewEditorProps {
   count: (rules: readonly AccountViewRule[]) => number
   /** The rules as they are built, for the list to show what they match. */
   onDraft: (rules: readonly AccountViewRule[]) => void
+  /** The name as it is typed, for the bar's head. */
+  onName: (name: string) => void
   onSave: (view: SavedView) => Promise<string | null>
   onDelete: (id: string) => void
   onClose: () => void
 }
 
-export function ViewEditor({ view, saved, providers, count, onDraft, onSave, onDelete, onClose }: ViewEditorProps) {
+export function ViewEditor({ view, saved, providers, count, onDraft, onName, onSave, onDelete, onClose }: ViewEditorProps) {
   const [name, setName] = useState(view.name)
   const [rules, setRules] = useState<AccountViewRule[]>(() => [...view.rules])
   const [busy, setBusy] = useState(false)
@@ -145,6 +147,7 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onSave, onD
   // Another view opened in the same bar: its own name and rules.
   useEffect(() => { setName(view.name); setRules([...view.rules]); setError(null) }, [view.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onDraft(rules) }, [rules, onDraft])
+  useLayoutEffect(() => { onName(name) }, [name, onName])
 
   const n = count(rules)
   const save = () => {
@@ -158,7 +161,7 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onSave, onD
   }
 
   return (
-    <RightBar mode="view" title={name.trim() || 'New view'} onClose={onClose} testId="accounts-bar">
+    <>
       <RightBarSection testId="accounts-view-editor">
         <label className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
           <span className="text-[11px]" style={{ color: MUTED }}>Name</span>
@@ -231,6 +234,6 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onSave, onD
           </button>
         </div>
       </RightBarSection>
-    </RightBar>
+    </>
   )
 }

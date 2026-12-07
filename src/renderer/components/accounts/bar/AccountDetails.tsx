@@ -18,6 +18,7 @@
 // accounts linked to it with Unlink and Link another account) opens from the
 // "Linked with" row; the name and colour are edited in place.
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AccountUsagePoint } from '../../../../shared/account-types'
 import type { AccountLifecycle, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
@@ -28,7 +29,7 @@ import {
 } from '../../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../../provider-names'
 import { DateField } from '../../DateField'
-import { RightBar, RightBarSection } from '../../RightBar'
+import { RightBarSection } from '../../RightBar'
 import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
 import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
@@ -153,7 +154,9 @@ export interface AccountDetailsProps {
   theme: 'dark' | 'light'
   actions: AccountsPageActions
   nameOf: (profileId: string) => string | undefined
-  onClose: () => void
+  /** The place in the bar's head (AccountsPage's one RightBar) for the
+   *  "..." of the rare actions; null while the head is not drawn. */
+  menuSlot: HTMLElement | null
   /** A change made here, for the line to show at once; undefined clears it. */
   onEdited: (key: string, edit: LineEdit | undefined) => void
   /** Changes each time Rename is chosen from the line's menu: the name field takes focus, its text selected. */
@@ -161,7 +164,7 @@ export interface AccountDetailsProps {
   slots?: AccountDetailsSlots
 }
 
-export function AccountDetails({ item, data, now, theme, actions, nameOf, onClose, onEdited, focusName, slots }: AccountDetailsProps) {
+export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSlot, onEdited, focusName, slots }: AccountDetailsProps) {
   const key = item.account
   const snapshot = data.accounts
   const profile = item.source === 'profile'
@@ -314,7 +317,6 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
   const lastAt = lastReadingAt(item)
   const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain, ...(parked && canMakeActive ? { onMakeActive: () => setActive(true), makeActiveBusy: busy } : {}) }
   const email = item.email || item.profile?.accountEmail || null
-  const chip = resolveIdentityColor(item.colourKey, theme)
   // The identity editor's button: its group, and the accounts linked to it.
   const identityButton = (
     <span ref={anchor} className="inline-flex ml-auto shrink-0">
@@ -325,14 +327,11 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
   const shown = message?.checked && item.registry?.operationalState === 'blocked' ? null : message
 
   return (
-    <RightBar
-      mode="details"
-      title={item.name}
-      accent={chip}
-      onClose={onClose}
-      actions={<RowMenu items={items} disabled={items.length === 0} label={`More actions for ${item.name}`} testId="accounts-bar-menu" itemTestId={(k) => `accounts-bar-menu-${k}`} width={236} />}
-      testId="accounts-bar"
-    >
+    <>
+      {menuSlot && createPortal(
+        <RowMenu items={items} disabled={items.length === 0} label={`More actions for ${item.name}`} testId="accounts-bar-menu" itemTestId={(k) => `accounts-bar-menu-${k}`} width={236} />,
+        menuSlot,
+      )}
       <RightBarSection testId="accounts-bar-account">
         {!editable && (
           <FormRow label="Name" testId="accounts-bar-name-row">
@@ -492,6 +491,6 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onClos
         <IdentityEditor anchor={anchor} account={item.registry ?? null} snapshot={snapshot} onClose={() => setEditing(false)} testId={`accounts-identity-${item.key}`} />
       )}
       {ack && ackProvider && <ExternalAckDialog kind={ack} provider={ackProvider} snapshot={snapshot} onConfirm={confirmAck} onCancel={() => setAck(null)} />}
-    </RightBar>
+    </>
   )
 }

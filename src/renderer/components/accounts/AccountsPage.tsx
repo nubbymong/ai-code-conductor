@@ -13,7 +13,10 @@
 //  - The right bar (components/RightBar.tsx), in its three modes: an
 //    account's details (bar/AccountDetails.tsx), add account
 //    (bar/AddAccount.tsx, the page's one add path), and a saved view's
-//    editor (bar/ViewEditor.tsx). One bar is mounted across the modes.
+//    editor (bar/ViewEditor.tsx). The page draws the one bar and its head
+//    (the title, the colour, the details' "..." through menuSlot); each
+//    mode is its body, so the bar stays mounted across the modes and its
+//    entrance plays once per opening.
 //
 // Every count reads the band of the merged in-use (ledger.ts
 // withDashboard): the line's pill, the band, the tile, Availability and
@@ -21,9 +24,11 @@
 // (edits), before main answers; a refusal undoes it.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
+import { RightBar } from '../RightBar'
 import { useRenderEvery } from '../../hooks/useRenderEvery'
 import { useRenderAtNextReset } from '../../hooks/useRenderAtNextReset'
 import { localDay } from '../../../shared/account-types'
+import { resolveIdentityColor, type IdentityColorKey } from '../../../shared/identity-colors'
 import {
   countMatching, DEFAULT_ACCOUNT_CONTEXT, type AccountContext, type AccountView as SavedView, type AccountViewRule,
 } from '../../../shared/account-views'
@@ -264,6 +269,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const soleKey = items.length === 1 ? items[0].key : null
   const bar: Bar | null = chosenBar !== undefined ? chosenBar : soleKey ? { mode: 'details', key: soleKey } : null
   const [draft, setDraft] = useState<readonly AccountViewRule[] | null>(null)
+  // The head's parts a mode body reports: where the details' "..." goes,
+  // the colour picked while adding, the view's name as it is typed.
+  const [menuSlot, setMenuSlot] = useState<HTMLSpanElement | null>(null)
+  const [addAccent, setAddAccent] = useState<IdentityColorKey | null>(null)
+  const [viewName, setViewName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const onDraft = useCallback((rules: readonly AccountViewRule[]) => setDraft(rules), [])
   const closeBar = () => { setBar(null); setDraft(null) }
@@ -375,14 +385,26 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     if (context.kind === 'view' && context.viewId === id) setContext({ ...context, kind: 'availability', viewId: undefined })
   }
   const providerScoped = context.providerId ? items.filter((i) => i.providerId === context.providerId) : items
-  const barNode = bar === null ? null
+  // The bar: its head, then its body, for the mode it is in.
+  const barHead: { title: string; accent?: string; actions?: React.ReactNode; onClose: () => void } | null = bar === null ? null
     : bar.mode === 'details'
       ? (shownItem
-        ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onClose={() => closeDetails(shownItem.key)} onEdited={onEdited} focusName={bar.focusName} slots={slots} />
+        ? {
+          title: shownItem.name,
+          accent: resolveIdentityColor(shownItem.colourKey as IdentityColorKey, theme),
+          actions: <span ref={setMenuSlot} className="flex items-center" data-testid="accounts-bar-actions" />,
+          onClose: () => closeDetails(shownItem.key),
+        }
         : null)
       : bar.mode === 'add'
-        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onClose={closeBar} />
-        : <ViewEditor view={bar.view} saved={bar.saved} providers={tileProviders} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
+        ? { title: 'Add account', ...(addAccent ? { accent: resolveIdentityColor(addAccent, theme) } : {}), onClose: closeBar }
+        : { title: viewName.trim() || 'New view', onClose: closeBar }
+  const barNode = bar === null || barHead === null ? null
+    : bar.mode === 'details'
+      ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} menuSlot={menuSlot} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
+      : bar.mode === 'add'
+        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onAccent={setAddAccent} />
+        : <ViewEditor view={bar.view} saved={bar.saved} providers={tileProviders} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
   const empty = settled && items.length === 0 && !data.profiles.loadError
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
@@ -514,13 +536,15 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             )}
           </div>
         </div>
-        {barNode && (
+        {barNode && bar && barHead && (
           <div
             className="flex shrink-0 min-h-0"
             data-testid="accounts-bar-host"
-            data-mode={bar?.mode}
+            data-mode={bar.mode}
           >
-            {barNode}
+            <RightBar mode={bar.mode} title={barHead.title} accent={barHead.accent} actions={barHead.actions} onClose={barHead.onClose} testId="accounts-bar">
+              {barNode}
+            </RightBar>
           </div>
         )}
       </div>

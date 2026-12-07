@@ -227,20 +227,42 @@ describe('the right bar: three modes in one bar', () => {
     await click(line(RESEARCH))
     expect(all('accounts-bar-host')).toHaveLength(1)
     expect(one('accounts-bar-host')?.dataset.mode).toBe('details')
+    // One bar stays mounted across the modes (its entrance plays once per
+    // opening): the same element, its head following the mode.
+    const bar = one('accounts-bar')
+    expect(bar).not.toBeNull()
+    expect(one('accounts-bar-title')?.textContent).toBe('Research')
     expect((one('accounts-bar-name') as HTMLInputElement).value).toBe('Research')
     expect(one('accounts-bar-usage')).not.toBeNull()
     expect(one('accounts-bar-throwaway-tick')).not.toBeNull()
     await click(one('accounts-add'))
     expect(all('accounts-bar-host')).toHaveLength(1)
     expect(one('accounts-bar-host')?.dataset.mode).toBe('add')
+    expect(one('accounts-bar')).toBe(bar)
+    expect(one('accounts-bar')?.dataset.mode).toBe('add')
+    expect(one('accounts-bar-title')?.textContent).toBe('Add account')
+    expect(one('accounts-bar-menu')).toBeNull()
     expect((one('accounts-add-name') as HTMLInputElement).value).toMatch(/^Claude Code \d+$/)
     // A colour no account uses is picked first.
     const pressed = Array.from(document.querySelectorAll('[data-testid^="accounts-add-colour-"][aria-pressed="true"]')) as HTMLElement[]
     expect(pressed.map((b) => b.dataset.testid)).toEqual(['accounts-add-colour-pink'])
     expect(pressed[0].dataset.used).toBe('false')
     expect(one('accounts-add-colour-rose')?.dataset.used).toBe('true')
+    // The chip follows the colour picked.
+    const chip = () => one('accounts-bar-chip')?.style.background
+    const before = chip()
+    await click(one('accounts-add-colour-rose'))
+    expect(chip()).not.toBe(before)
     await click(one('accounts-new-view'))
     expect(one('accounts-bar-host')?.dataset.mode).toBe('view')
+    expect(one('accounts-bar')).toBe(bar)
+    expect(one('accounts-bar-title')?.textContent).toBe('New view')
+    await type(one('accounts-view-name') as HTMLInputElement, 'Spare ones')
+    expect(one('accounts-bar-title')?.textContent).toBe('Spare ones')
+    await click(line(RESEARCH))
+    expect(one('accounts-bar')).toBe(bar)
+    expect(one('accounts-bar-title')?.textContent).toBe('Research')
+    expect(one('accounts-bar-menu')).not.toBeNull()
   })
 
   it('the add mode signs in with its choices, and the bar closes', async () => {
