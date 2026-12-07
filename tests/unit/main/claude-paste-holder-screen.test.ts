@@ -203,3 +203,45 @@ describe('the renderer\'s answer names why, after its words (claudeWhyTag)', () 
     expect(claudeWhyOfTag('Claude Code is not at its prompt, so nothing was sent.')).toBeNull()
   })
 })
+
+// 2.1.3-beta.31 (planning #536, RC1; lane L7): a marker held on a held tab
+// says which rule held it, as the renderer's answer does: the reading's word,
+// then the why word and the row counts, read back by claudeWhyOfTag; never a
+// row's text (the typing logs this reason as its "held:" line).
+// Mutant this must catch: the held reader's reason without the why.
+describe('a marker held on a holder\'s screen names the rule that held it', () => {
+  const reader = async (rows: ReadonlyArray<{ text: string; typed: string }>) => {
+    const { holderMarkerReader } = await import('../../../src/main/providers/claude/run-screen')
+    const writes: string[] = []
+    const typing = {
+      leave: '', wholeWrites: false, live: () => true, write: (d: string) => { writes.push(d) },
+      settled: async () => {}, heldScreen: async () => ({ cols: 80, rows: rows.length, cut: false, title: null, lines: rows }),
+    }
+    return { r: holderMarkerReader('Approved v3 · canvas 0123456789abcdef01234567', typing as never, false), writes }
+  }
+
+  it('the shell under the tab (no prompt box): its word, then no-prompt-box and the counts; nothing typed', async () => {
+    const S = await import('../shared/claude-screens')
+    const { r, writes } = await reader(S.SHELL)
+    const probe = await r.probe()
+    expect(probe?.ok).toBe(false)
+    expect(claudeWhyOfTag(probe?.reason)).toEqual({ why: 'no-prompt-box', rows: S.SHELL.length, footerRows: 0 })
+    for (const row of S.SHELL) if (row.text.trim().length > 3) expect(probe?.reason).not.toContain(row.text.trim())
+    const typed = await r.type()
+    expect(claudeWhyOfTag(typed?.reason)?.why).toBe('no-prompt-box')
+    expect(writes).toEqual([])
+  })
+
+  it('a running turn, and text at the prompt: each says so with its why', async () => {
+    const S = await import('../shared/claude-screens')
+    expect(claudeWhyOfTag((await (await reader(S.BUSY)).r.probe())?.reason)?.why).toBe('busy')
+    const typedAt = await (await reader(S.TYPED)).r.probe()
+    expect(typedAt?.reason?.startsWith('text at the prompt ')).toBe(true)
+    expect(claudeWhyOfTag(typedAt?.reason)?.why).toBe('text-at-prompt')
+  })
+
+  it('the ready, empty prompt answers ok, with no reason', async () => {
+    const S = await import('../shared/claude-screens')
+    expect(await (await reader(S.READY)).r.probe()).toEqual({ requestId: 'held-screen', ok: true })
+  })
+})

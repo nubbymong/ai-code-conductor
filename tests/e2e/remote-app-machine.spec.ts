@@ -42,6 +42,18 @@
  *      for the added machine in the spawn door's sentence, and Save is held.
  *      (Numbered E13, not E10: E10 and E11 name other checks of these jobs,
  *      the password check and the scrollback reading.)
+ *   E15 (2.1.3-beta.31, planning #536, lane L7's reproduction row; after E5)
+ *      A canvas decision filed for a Claude Code tab through the session
+ *      helper, as the canvas files one (a render, then the approval's marker
+ *      line, which names its canvas). The fake CLI draws no Claude Code
+ *      prompt box, so the app's typing holds the line: its "held:" line names
+ *      the rule the holder's screen reading held it by, as a word and row
+ *      counts, never a row's text (RC1's reading). The decision part, the
+ *      line reaching the agent, is expected to FAIL until the session
+ *      helper's inbox (lane L13.3) can hand it in a hook reply: with no inbox
+ *      and no prompt box nothing delivers it. Closed, the tab's decision is
+ *      kept as not reached (ENDED, session-gone), the notice lists it with
+ *      Send again, and Dismiss removes it (RC2).
  *   E14 (lane L10's fix round, Windows; after E9, with the machine E7
  *      removed) The rest of that path, the steps the dialog's own sentence
  *      (D25) names: the dialog-made config, edited, says to add the machine
@@ -170,6 +182,8 @@ import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
+import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
+import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 /** Keeps the app's own storage choice under Playwright (Linux and macOS; see the file). */
@@ -871,7 +885,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 
 // --- the run ---
 /** What the steps hand on. */
-const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string } = {}
+const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
@@ -1059,6 +1073,81 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await type(page, id, 'env AICC_APP_PC\r')
     await shows(page, id, `env AICC_APP_PC=${PC_MARK}`, 'E5-export')
     await closeTab(page, POST.label, false)
+  })
+
+  // E15 (2.1.3-beta.31, planning #536, lane L7): the reproduction row. See the header.
+  test('E15: a canvas decision for a Claude Code tab through the session helper is held, and the holder\'s screen reading says why, as a word and row counts, never screen text', async () => {
+    test.setTimeout(180_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, POST.label)
+    run.e15Tab = id
+    await routeOf(id, from)
+    await shows(page, id, 'FAKE-CLI READY', 'E15-banner', 60_000)
+    // As the canvas files it: the render, then the approval's marker line with the canvas's own fields.
+    const rendered = await page.evaluate(async (sid) => {
+      const c = (window as unknown as { electronAPI: { canvas: { render: (a: unknown) => Promise<{ canvasId: string; versionId: string }> } } }).electronAPI.canvas
+      return c.render({ sessionId: sid, source: { mode: 'design', html: '<!doctype html><p>E15</p>' } })
+    }, id)
+    const line = approvalMarkerLineFor(rendered.versionId, rendered.canvasId)
+    run.e15Line = line
+    const delivery = await page.evaluate(async ([sid, cid, l, vid]) => {
+      const c = (window as unknown as { electronAPI: { canvas: { agentMarker: (a: unknown) => Promise<{ delivery: string; reason?: string }> } } }).electronAPI.canvas
+      return c.agentMarker({ sessionId: sid, canvasId: cid, line: l, ref: { versionId: vid, verdict: 'approved' } })
+    }, [id, rendered.canvasId, line, rendered.versionId] as const)
+    note('E15-filed', { delivery })
+    expect(delivery.delivery, `the marker was not filed: ${JSON.stringify(delivery)}`).toMatch(/^(sent|queued)$/)
+    const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const heldRe = new RegExp(`\\[canvas-marker\\] ${esc}: a marker for Claude Code is held: (.*)$`)
+    const until = Date.now() + 60_000
+    let held: string | null = null
+    while (Date.now() < until && held === null) {
+      for (const l of mainLines.slice(from)) { const m = heldRe.exec(l); if (m) { held = m[1]; break } }
+      if (held === null) await sleep(500)
+    }
+    note('E15-held', held)
+    expect(held, 'no "held:" line for the marker within 60 s').not.toBeNull()
+    const why = claudeWhyOfTag(held)
+    expect(why, `the held line names no rule: ${held}`).not.toBeNull()
+    expect(CLAUDE_NOT_READY_WHYS).toContain(why!.why)
+    expect(why!.rows).toBeGreaterThan(0)
+    // Never a row's text: the fake CLI's own words are not in it.
+    expect(held).not.toContain('FAKE-CLI')
+    expect(held).not.toContain('echo:')
+  })
+
+  // The decision part of the row. EXPECTED TO FAIL until lane L13.3: the session helper's inbox, which
+  // hands a decision in its reply to the agent's Stop, is not merged, and the app types a decision only
+  // at Claude Code's ready, empty prompt, which the fake CLI never draws. It fails at its one step, the
+  // wait for the line at the agent (the fake CLI echoes what reaches it).
+  test('E15: the decision reaches the agent through the session helper (expected to fail until lane L13.3)', async () => {
+    test.fail(true, 'lane L13.3 (the session helper\'s inbox) is not merged: nothing hands the decision to the fake CLI, which draws no prompt box for the app to type it at')
+    test.setTimeout(90_000)
+    const page = pageOf()
+    note('E15-decision', 'expected to fail until lane L13.3: the wait for the line at the agent')
+    await shows(page, run.e15Tab!, `echo: ${run.e15Line!}`, 'E15-decision', 45_000)
+  })
+
+  test('E15: closed, the tab\'s decision is kept as not reached, listed with Send again, and Dismiss removes it', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.e15Tab!
+    await closeTab(page, POST.label, false)
+    type Notice = { key: string; line: string; reason?: string; ended: boolean }
+    const api = (sid: string) => page.evaluate(async (s) => (window as unknown as { electronAPI: { canvas: { decisionNotices: (a: unknown) => Promise<unknown> } } }).electronAPI.canvas.decisionNotices({ sessionId: s }), sid)
+    let notices: Notice[] = []
+    const until = Date.now() + 30_000
+    while (Date.now() < until) {
+      notices = (await api(id)) as Notice[]
+      if (notices.length > 0) break
+      await sleep(500)
+    }
+    note('E15-notices', notices.map((n) => ({ reason: n.reason, ended: n.ended })))
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ line: run.e15Line, ended: true, reason: 'session-gone' })
+    const dismissed = await page.evaluate(async ([s, k]) => (window as unknown as { electronAPI: { canvas: { decisionDismiss: (a: unknown) => Promise<{ dismissed: boolean }> } } }).electronAPI.canvas.decisionDismiss({ sessionId: s, key: k }), [id, notices[0].key] as const)
+    expect(dismissed).toEqual({ dismissed: true })
+    expect(await api(id)).toEqual([])
   })
 
   if (IS_WIN) {

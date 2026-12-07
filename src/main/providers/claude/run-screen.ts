@@ -16,7 +16,7 @@
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
-import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, readClaudeScreen, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
+import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, claudeWhyTag, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
 import { logInfo } from '../../debug-logger'
 import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
@@ -141,11 +141,16 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
 
 /** Why Claude Code's prompt on a holder's screen does not read ready and
  *  empty, in one word, or null when it does (shared/claude-screen.ts, the
- *  reading the renderer's view gets). Throws when the screen cannot be read. */
+ *  reading the renderer's view gets). Throws when the screen cannot be read.
+ *  2.1.3-beta.31 (planning #536, RC1; lane L7): the word is followed by the
+ *  rule that held it and the row counts (claudeWhyTag), as the renderer's
+ *  answer is, so the typing's "held:" log line names which rule held a
+ *  marker on a held tab; never a row's text. */
 async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<string | null> {
-  const r = readClaudeScreen((await read()).lines)
-  if (r.screen !== 'ready') return r.screen
-  return r.text === '' ? null : 'text at the prompt'
+  const r = readClaudeScreenWhy((await read()).lines)
+  if (r.screen === 'ready' && r.text === '') return null
+  if (r.screen !== 'ready') return `${r.screen} ${claudeWhyTag(r.why ?? 'no-rows', r)}`
+  return `text at the prompt ${claudeWhyTag('text-at-prompt', r)}`
 }
 
 /**
