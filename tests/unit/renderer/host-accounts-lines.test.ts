@@ -92,9 +92,17 @@ describe('which machine a tab runs on, and which saved config a sign-in tab star
     const other = cfg('o', 'Rocky other', {})
     const added = cfg('a', 'Rocky', {})
     const elsewhere = cfg('e', 'Rocky', { host: 'pi.lan' })
-    expect(signInConfigFor(ROCKY, [post, container, windows, elsewhere])).toBeNull()
+    expect(signInConfigFor(ROCKY, [post, container, elsewhere])).toBeNull()
+    // 2.1.3-beta.31 (plan step L10.5, planning #543): a config marked Windows
+    // by hand is taken too, as a dialog-made one (no Remote OS) always was:
+    // the machine, not the config, says it is Windows.
+    expect(signInConfigFor(ROCKY, [post, container, windows, elsewhere])?.id).toBe('w')
+    expect(signInConfigFor(ROCKY, [post, container, added, elsewhere])?.id).toBe('a')
+    expect(signInConfigFor(ROCKY, [cfg('w2', 'Rocky other', { remoteOs: 'windows' }), windows])?.id).toBe('w')
     // 2.1.3-beta.26 (planning #487): a config that keeps a password is taken, after every key one.
-    expect(signInConfigFor(ROCKY, [password, post, container, windows, elsewhere])?.id).toBe('p')
+    expect(signInConfigFor(ROCKY, [password, post, container, elsewhere])?.id).toBe('p')
+    expect(signInConfigFor(ROCKY, [password, post, container, windows, elsewhere])?.id).toBe('w')
+    expect(signInConfigFor(ROCKY, [post, cfg('wp', 'Rocky', { remoteOs: 'windows', hasPassword: true })])?.id).toBe('wp')
     expect(signInConfigFor(ROCKY, [password, other, added])?.id).toBe('a')
     expect(signInConfigFor(ROCKY, [password, other])?.id).toBe('o')
     // 2.1.3-beta.26 (planning #486): a post-connect command that is no container is taken (the tab takes the target only).
