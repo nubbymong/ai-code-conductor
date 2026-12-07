@@ -96,9 +96,13 @@ const remoteSignals: RemoteSignalDeps = {
  *  runs five more execs; a Check may upload too. */
 export const REMOTE_STATE_TIMEOUT_MS = 10_000
 export const REMOTE_ACTION_TIMEOUT_MS = 300_000
-/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, its
- *  sign-out of each of this computer's account folders there, and its
- *  removal, so the answer never says "no answer" while Remove still runs. */
+/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, one
+ *  sign-out exec (REMOVE_SIGN_OUT_EXEC_MS) and its removal. Since 2.1.3-beta.25
+ *  (phase 4) its sign-outs are one such exec per provider (signOutForRemove),
+ *  so a Remove that is slow at more than one provider's can outlive this wait:
+ *  the answer says "no answer" while Remove still runs, and the machine list
+ *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
+ *  which takes what the app keeps of the machine with it; lane L12a). */
 export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000
 /** A sign-out waits for its list of kept sessions, its read before, its one
  *  or two sign-outs (the machine's own sign-in and a folder left there) and

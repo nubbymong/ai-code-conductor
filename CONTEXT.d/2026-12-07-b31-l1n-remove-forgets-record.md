@@ -14,6 +14,9 @@ not left as an issue. Base f0d8e38e0 (the lane's base); the fix is on top of the
 
 ### What changed
 
+(Lane L12a later moved the call from the door into the machine list's `forgotten` hook; the
+bullets below say what lane L1n built, with the call at the door.)
+
 - `src/main/ipc/remote-machines-handlers.ts`, MACHINES_REMOTE_REMOVE: after the machine list's
   answer, an answer that is ok calls `forgetMachineSessions(did)`. That is the same answer for
   Remove and for Remove anyway (`forget: true`), so both paths are covered by the one line; a
@@ -60,14 +63,21 @@ not left as an issue. Base f0d8e38e0 (the lane's base); the fix is on top of the
   machine leaves the list on Remove and on Remove anyway, whenever that is; the door's own call
   was dropped.
 
-ADR-009 note for #320: the Remove door is an IPC handler, so this is on the security-sensitive
-list; by the owner's rule for betas the adversarial round runs once before stable. A15 (L1):
-the call is made only after the door's own checks (the app window's main frame, a device id of
-the 32-hex shape) and only on an ok answer; `forgetMachineSessions` checks the id again and
-only deletes entries of that one machine from the record (ids and a title, no credential, no
-path, no terminal text), never throws and writes through the same atomic write the record
-always uses. Attack: a stranger window or a malformed id reaching the delete (refused before
-the machine list is asked, pinned by the existing door tests); a failed Remove used to wipe
-another machine's record (the machine id is the filter, pinned by the other-machine test); a
-Remove that fails still forgetting (pinned by the failed-Remove test). No new channel, no new
-argument and no new data crosses the bridge.
+ADR-009 note for #320 (as built here, with the call moved by lane L12a from the door to the
+machine list's `forgotten` hook): the Remove door is an IPC handler, so this is on the
+security-sensitive list; by the owner's rule for betas the adversarial round runs once before
+stable. A15 (L1): the call is made by the machine list as it forgets a machine, which only
+`RemoteMachines.remove` (`forget()` in `src/main/remote-helper/machines.ts`) does, and
+`remove` is reached only through the door, after the door's own checks (the app window's main
+frame, a device id of the 32-hex shape). So it runs when the machine leaves the list, on
+Remove and on Remove anyway, also after the door answered "no answer"; a Remove that fails
+forgets nothing. `forgetMachineSessions` checks the id again and only deletes entries of that
+one machine from the record (ids and a title, no credential, no path, no terminal text), never
+throws and writes through the same atomic write the record always uses. Attack: a stranger
+window or a malformed id reaching the delete (refused before the machine list is asked,
+pinned by the existing door tests); a failed Remove used to wipe another machine's record (the
+machine id is the filter, pinned by the other-machine test); a Remove that fails still
+forgetting (pinned by the failed-Remove test); a Remove past the door's wait forgetting too
+early or not at all (pinned by lane L12a's slow-Remove test: nothing is forgotten while it
+runs, the record is gone as it ends). No new channel, no new argument and no new data crosses
+the bridge.
