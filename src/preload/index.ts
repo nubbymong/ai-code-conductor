@@ -167,6 +167,18 @@ export interface ElectronAPI {
      *  credential read. */
     lastKnown: () => Promise<import('../shared/usage-types').AccountUsage[]>
   }
+  /** 2.1.3-beta.31 (#534): the Accounts dashboard's data. No credential
+   *  crosses any of these. */
+  accounts: {
+    /** Each account's kept usage history (per day, how far its weekly window
+     *  rose; the weekly window's readings over 8 days). Cached data only. */
+    usageHistory: () => Promise<import('../shared/account-types').AccountUsageHistory[]>
+    /** Mark an account of either store a throwaway, with its day, or clear the mark. */
+    setThrowaway: (req: import('../shared/account-types').SetThrowawayRequest) => Promise<import('../shared/account-types').SetThrowawayResult>
+    /** The app's own record of the sessions it started and the account each
+     *  runs on, kept after a tab closes. Ids and titles only. */
+    sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+  }
   window: {
     minimize: () => void
     maximize: () => void
@@ -1128,6 +1140,11 @@ const electronAPI: ElectronAPI = {
     fetchOne: (id: string) => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_FETCH_ONE, { id }),
     knownLabels: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_KNOWN_LABELS),
     lastKnown: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_LAST_KNOWN),
+  },
+  accounts: {
+    usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
+    setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
+    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
