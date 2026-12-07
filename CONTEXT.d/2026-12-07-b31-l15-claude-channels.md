@@ -42,7 +42,7 @@ touches only the extra-arguments rule, its tests and the session dialog's hint w
 - A (386facc35). src/shared/extra-args.ts: `channels` left the refused list; the two options
   are taken by their exact names (CLAUDE_CHANNEL_LONG, :163), so the development option is an
   exact-name exception to the `dangerously` stem and every other dangerously- option stays
-  refused, --dangerously-skip-permissions among them. claudeChannelOption (:175) reads the
+  refused, --dangerously-skip-permissions among them. claudeChannelOption (:187) reads the
   value place: one entry after `=`, or every word up to the next one that starts with a hyphen,
   at least one; each must match CLAUDE_CHANNEL_RE (:167): `server:<name>` or
   `plugin:<name>@<marketplace>`, each name of letters, digits, dot, underscore and hyphen, never
@@ -57,6 +57,21 @@ touches only the extra-arguments rule, its tests and the session dialog's hint w
   decides the family (--bg-spare is a helper's). The same stems are refused as before. The
   dialog's hint for the field says where channels go (SessionDialog.tsx:1378).
 - B (92a0373a8) and D (dd199ef02): tests, below.
+- Review fixes (one round, new commits on top). (1) The development option cut short or
+  extended (`--dangerously-load-development-channel`, `--dangerously-load`,
+  `--dangerously-load-development-channels-x`) said the permission-mode reason, which is untrue
+  for a channel option and pointed at the wrong control; it now says the spelling sentence the
+  `--chan` near misses already said (claudeDevelopmentChannelsNearMiss, :179, read before the
+  family lookup at :243). Bare `--dangerously`, `--dangerously-` and every other
+  `dangerously-` option keep the permission reason. Refusal itself did not change. (2) The
+  smuggling and still-refused pins now assert the exact reason of the option smuggled, not only
+  that the value is refused, so a refusal for the wrong reason turns them red. (3) The value
+  place no longer ends a list at a word with a backslash before its hyphen: a POSIX shell drops
+  the backslash (the list ends) but PowerShell keeps it, and Claude Code would read `\-d` as one
+  more channel. Such a word is now refused (claudeChannelOption, :187), with its own reason when
+  the word is refused on its own (`\--resume` says the conversation reason) and a backslash
+  reason otherwise; nothing the base rule accepted is refused (the channel options were refused
+  outright before). (4) CLAUDE_CHANNEL_RE is no longer exported: nothing outside the file reads it.
 
 ### Every path an extra argument takes, and what the tests prove there
 
@@ -83,7 +98,9 @@ order.test.ts (the real SSH branch's line: POSIX host bare, reconnect, tmux; Win
 remote-launch.test.ts (the helper's arguments and argv), extra-args-guard.test.ts (schema and
 restore), the session dialog's extra-arguments test under tests/unit/renderer (the dialog),
 extra-args.test.ts (the rule).
-Ten mutants, one per family, each turned its pins red: the rule's eight (the channel branch,
+Ten mutants, one per family, each turned its pins red, then seven more for the review fixes (the
+spelling reason, the cut-short names, the bare stem, a smuggled option read as a value, the
+backslash ending a list, its reason generic, its reason never the option's own): the rule's eight (the channel branch,
 the name shape, the value place, the exact spelling, the shortened spelling, the exact-name
 exception, the reasons, the longest stem), the local line's word quoting and the helper's one
 argument per word. The SSH lines are built in pty-manager.ts and providers/claude/ssh-shim.ts,
@@ -111,7 +128,27 @@ The pre-stable ADR-009 round should try, against src/shared/extra-args.ts and ev
   cmd.exe reads (the rule allows letters, digits, `. _ - : @` and an `=` after the option);
   case and backslash spellings of either option;
 - the `=` form: `--channels=`, `--channels==x`, `--channels=x y`, and whether the CLI ever
-  reads the word after an `=` form as another entry.
+  reads the word after an `=` form as another entry;
+- a backslash before the hyphen of the word that ends a list (`--channels plugin:a@b \-d`):
+  refused now, because PowerShell keeps the backslash and Claude Code would read it as another
+  entry; re-try it, and the same word after an `=` form (`--channels=plugin:a@b \-d`, taken by
+  the rule: the backslashed word is then not part of a list, and any backslashed word that the
+  rule takes, with or without a channel, reaches Claude Code on Windows with its backslash, a
+  divergence older than this lane).
+
+### Release sweep: user-facing surfaces this lane did not touch (AGENTS.md, "User-facing surface sweep")
+
+Not this lane's files; they need a line for beta.31 or they will say the opposite of the rule:
+- src/shared/app-knowledge.ts:29 (the Sessions section; the Feature Guide and what Ask Conductor
+  knows): it says a word that starts with an address is refused and names no exception, so Ask
+  Conductor would tell a user channels cannot be used. Add one sentence: a channel goes right
+  after --channels or --dangerously-load-development-channels, as server:name or
+  plugin:name@marketplace, several separated by spaces (or one after an = sign).
+- src/main/ipc/pty-handlers.ts:497: the schema's error message lists the refused kinds and does
+  not mention channels; accurate, but a channel in the right place is not "a server address".
+- src/renderer/tips-library.ts: a tip for channels in Extra CLI arguments.
+- src/renderer/changelog.ts and CHANGELOG.md: the beta.31 entry (the cut writes it).
+- The guided tour and Feature Guide cards: none names extra arguments, so nothing to change.
 
 ### Not in this lane
 
