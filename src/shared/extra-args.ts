@@ -164,8 +164,20 @@ const CLAUDE_CHANNEL_LONG: ReadonlySet<string> = new Set(['channels', 'dangerous
 /** A channel name: a plugin's, a marketplace's or an MCP server's. */
 const CLAUDE_CHANNEL_NAME = '[A-Za-z0-9_][A-Za-z0-9._-]{0,63}'
 /** One channel, as typed (case kept, no backslash). */
-export const CLAUDE_CHANNEL_RE = new RegExp(`^(?:server:${CLAUDE_CHANNEL_NAME}|plugin:${CLAUDE_CHANNEL_NAME}@${CLAUDE_CHANNEL_NAME})$`)
+const CLAUDE_CHANNEL_RE = new RegExp(`^(?:server:${CLAUDE_CHANNEL_NAME}|plugin:${CLAUDE_CHANNEL_NAME}@${CLAUDE_CHANNEL_NAME})$`)
 const CLAUDE_CHANNEL_SHAPE = 'a channel is server:<name> or plugin:<name>@<marketplace>, each name up to 64 letters, digits, dots, underscores and hyphens, not starting with a dot or a hyphen'
+/** What a channel option's near miss is told: the option is not taken in any
+ *  other spelling, so say which two are. */
+const CLAUDE_CHANNEL_SPELLING = 'give a channel option exactly as --channels or --dangerously-load-development-channels'
+const CLAUDE_DEVELOPMENT_CHANNELS = 'dangerously-load-development-channels'
+/** The development option cut short or extended (`--dangerously-load-development-channel`,
+ *  `--dangerously-load`, `--dangerously-load-development-channels-x`): it is
+ *  not the option, so not taken, but it is not a permission option either, so
+ *  it is told the spelling, not the permission reason its `dangerously-` stem
+ *  would give. Bare `--dangerously`, `--dangerously-` and every other
+ *  `dangerously-` option stay with the permission family. */
+const claudeDevelopmentChannelsNearMiss = (name: string): boolean =>
+  name.startsWith(CLAUDE_DEVELOPMENT_CHANNELS) || (CLAUDE_DEVELOPMENT_CHANNELS.startsWith(name) && name.length > 'dangerously-'.length)
 
 /** Why a channel option at `words[i]` is refused, or the index of its last
  *  value word when it is taken. `name` is the word's option name, matched
@@ -176,7 +188,7 @@ function claudeChannelOption(words: readonly string[], i: number, name: string):
   const word = words[i]
   const eq = word.indexOf('=')
   const option = eq < 0 ? word : word.slice(0, eq)
-  if (option !== `--${name}`) return { problem: `"${word}": give a channel option exactly as --channels or --dangerously-load-development-channels` }
+  if (option !== `--${name}`) return { problem: `"${word}": ${CLAUDE_CHANNEL_SPELLING}` }
   if (eq >= 0) {
     const value = word.slice(eq + 1)
     if (value === '') return { problem: `"${word}" needs a channel after the = sign; ${CLAUDE_CHANNEL_SHAPE}` }
@@ -184,10 +196,18 @@ function claudeChannelOption(words: readonly string[], i: number, name: string):
     return { last: i }
   }
   // Its value place: every word up to the next one that starts with a hyphen
-  // (as its parser reads a list), each one a channel.
+  // (as its parser reads a list), each one a channel. A word with a backslash
+  // before its hyphen would end the list in a POSIX shell, which drops the
+  // backslash, and join it in PowerShell, which keeps it (Claude Code would
+  // read `\-d` as one more channel): it is refused, with its own reason when
+  // the word is refused on its own.
   let j = i + 1
-  for (; j < words.length && !words[j].replace(/\\/g, '').startsWith('-'); j++) {
-    if (!CLAUDE_CHANNEL_RE.test(words[j])) return { problem: `"${words[j]}" after ${option} is not a channel; ${CLAUDE_CHANNEL_SHAPE}` }
+  for (; j < words.length && !words[j].startsWith('-'); j++) {
+    const next = words[j]
+    if (next.replace(/\\/g, '').startsWith('-')) {
+      return { problem: claudeExtraArgWordsProblem(next) ?? `"${next}" after ${option}: a backslash before a hyphen ends this list in some shells and not in others; write the next option without the backslash` }
+    }
+    if (!CLAUDE_CHANNEL_RE.test(next)) return { problem: `"${next}" after ${option} is not a channel; ${CLAUDE_CHANNEL_SHAPE}` }
   }
   if (j === i + 1) return { problem: `"${word}" needs at least one channel after it; ${CLAUDE_CHANNEL_SHAPE}` }
   return { last: j - 1 }
@@ -220,13 +240,14 @@ function claudeExtraArgWordsProblem(v: string): string | null {
         i = channel.last
         continue
       }
+      if (claudeDevelopmentChannelsNearMiss(name)) return `"${word}": ${CLAUDE_CHANNEL_SPELLING}`
       const refused = claudeRefusedFamilyOf(name)
       if (refused?.own) return `"${word}" ${claudeRefusedWhy(refused.family)}`
       if (refused) return `"${word}" is the start of an option that ${claudeRefusedWhy(refused.family)}`
       // --channels shortened or extended (`--chan`, `--channels-x`): not
       // the option, so not taken.
       if ('channels'.startsWith(name) || name.startsWith('channels-')) {
-        return `"${word}": give a channel option exactly as --channels or --dangerously-load-development-channels`
+        return `"${word}": ${CLAUDE_CHANNEL_SPELLING}`
       }
     } else if (w.startsWith('-')) {
       const letters = w.slice(1)

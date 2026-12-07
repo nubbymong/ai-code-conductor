@@ -299,6 +299,17 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--dangerously-load-development-channels server:agent-orchestration')
   })
 
+  it('Claude Code: the development option mis-spelt is told the spelling, not the permission reason', () => {
+    render({ initial: { id: 'c8', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
+    const f = field()
+    setInput(f.input, '--dangerously-load-development-channel server:agent-orchestration')
+    expect(inline()?.textContent).toBe('Extra CLI arguments: "--dangerously-load-development-channel": give a channel option exactly as --channels or --dangerously-load-development-channels')
+    expect(saveButton().disabled).toBe(true)
+    setInput(f.input, '--channels plugin:a@b \\-d')
+    expect(inline()?.textContent).toBe('Extra CLI arguments: "\\-d" after --channels: a backslash before a hyphen ends this list in some shells and not in others; write the next option without the backslash')
+    expect(saveButton().disabled).toBe(true)
+  })
+
   it('Claude Code: a channel with no channel option before it says where a channel goes', () => {
     render({ initial: { id: 'c7', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
     setInput(field().input, 'server:agent-orchestration')

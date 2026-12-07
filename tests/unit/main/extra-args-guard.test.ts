@@ -175,8 +175,9 @@ describe('a channel option with its channels passes the spawn schema and a resto
     '--dangerously-load-development-channels server:a --resume x', '--channels server:', '--channels plugin:x@', '--channels plugin:a@b@c',
     '--channels server:-x', 'server:agent-orchestration', '--channels', '--dangerously-load-development-channels', `--channels server:${'a'.repeat(65)}`,
     '--channels plugin:a@b docs', '--channels server:a\\b', '--CHANNELS plugin:a@b', '--chan plugin:a@b',
-    // every other dangerously- option
-    '--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a',
+    // every other dangerously- option, the development option mis-spelt, and a backslash before the hyphen that ends a list
+    '--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a', '--dangerously-load-development-channel server:a',
+    '--channels plugin:a@b \\-d', '--channels \\--resume',
   ]
   for (const v of attempts) {
     it(`the schema refuses ${JSON.stringify(v)}, and a restore drops it (logged)`, () => {

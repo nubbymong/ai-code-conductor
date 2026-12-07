@@ -52,6 +52,12 @@ const WHY = {
   helper: "starts one of Claude Code's helpers or commands in place of a conversation",
 } as const
 
+// What a channel option written in another spelling is told (the two it takes).
+const SPELLING = 'give a channel option exactly as --channels or --dangerously-load-development-channels'
+// A word with a backslash before its hyphen, in a channel list, that is refused on no other ground.
+const BACKSLASH = (word: string, option: string): string =>
+  `"${word}" after ${option}: a backslash before a hyphen ends this list in some shells and not in others; write the next option without the backslash`
+
 describe('every option that changes the conversation, where or how it runs, its permission mode or the settings it reads is refused, shown in the help or not, with its own reason', () => {
   const families: Record<keyof typeof WHY, string[]> = {
     model: ['--model=x', '--model x.y', '--model-x', '--Model=x', '--model\\=x'],
@@ -60,7 +66,6 @@ describe('every option that changes the conversation, where or how it runs, its 
       '--permission-mode=plan', '--permission-prompt-tool=x', '--permission-prompts=none', '--dangerously-skip-permissions',
       '--Dangerously-Skip-Permissions', '--dangerously-anything-else', '--allow-dangerously-skip-permissions',
       '--inherit-permission-mode=bypassPermissions', '--enable-auto-mode', '--plan-mode-required',
-      '--dangerously-load-development-channels-x', '--dangerously-load-development-channels-x=server:a',
     ],
     files: [
       '--settings=x.json', '--settings-x', '--se\\tting\\s=x', '--setting-sources=user', '--mcp-config=x.json', '--strict-mcp-config',
@@ -110,7 +115,6 @@ describe('every option that changes the conversation, where or how it runs, its 
     expect(claudeExtraArgsProblem('--perm')).toBe(`"--perm" is the start of an option that ${WHY.permission}`)
     expect(claudeExtraArgsProblem('--sett')).toBe(`"--sett" is the start of an option that ${WHY.files}`)
     expect(claudeExtraArgsProblem('--mod')).toBe(`"--mod" is the start of an option that ${WHY.model}`)
-    expect(claudeExtraArgsProblem('--dangerously-load')).toBe(`"--dangerously-load" ${WHY.permission}`)
     expect(claudeExtraArgsProblem('--dangerously')).toBe(`"--dangerously" ${WHY.permission}`)
     expect(claudeExtraArgsProblem('--upg')).toBe(`"--upg" is the start of an option that ${WHY.helper}`)
   })
@@ -338,7 +342,7 @@ describe('a channel is refused outside the value place, in another shape, or wit
   }
 
   for (const v of ['--channels', '--dangerously-load-development-channels', '--channels --verbose', '--channels -d server:a',
-    '--verbose --dangerously-load-development-channels', '--channels \\-d']) {
+    '--verbose --dangerously-load-development-channels']) {
     it(`refuses the option with no channel after it: ${JSON.stringify(v)}`, () => {
       refused(v)
       expect(claudeExtraArgsProblem(v)).toMatch(/" needs at least one channel after it; a channel is server:<name>/)
@@ -367,16 +371,34 @@ describe('a channel is refused outside the value place, in another shape, or wit
     '--cha plugin:a@b', '--chan', '--channel=server:a', '--channels-x plugin:a@b', '--channels-dev=server:a']) {
     it(`refuses another spelling of a channel option: ${JSON.stringify(v)}`, () => {
       refused(v)
-      expect(claudeExtraArgsProblem(v)).toMatch(/": give a channel option exactly as --channels or --dangerously-load-development-channels$/)
+      expect(claudeExtraArgsProblem(v)).toBe(`"${v.split(' ')[0]}": ${SPELLING}`)
     })
   }
 
-  // Every other dangerously- option, and the development option shortened or
-  // extended, is refused as before.
-  for (const v of ['--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a', '--dangerously-load-development',
-    '--dangerously-load', '--dangerously', '--dangerously-anything-else', '--allow-dangerously-skip-permissions',
-    '--dangerously-load-development-channels server:a --dangerously-skip-permissions']) {
-    it(`still refuses ${JSON.stringify(v)}`, () => refused(v))
+  // Every other dangerously- option is refused as before, with the permission
+  // reason: it is the permission options' stem.
+  for (const [v, word] of [
+    ['--dangerously-skip-permissions', '--dangerously-skip-permissions'], ['--dangerously', '--dangerously'], ['--dangerously-', '--dangerously-'],
+    ['--dangerously-anything-else', '--dangerously-anything-else'], ['--dangerously-s', '--dangerously-s'],
+    ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
+    ['--dangerously-load-development-channels server:a --dangerously-skip-permissions', '--dangerously-skip-permissions'],
+    ['--channels plugin:a@b --dangerously-skip-permissions', '--dangerously-skip-permissions'],
+  ]) {
+    it(`still refuses ${JSON.stringify(v)}, with the permission reason`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toBe(`"${word}" ${WHY.permission}`)
+    })
+  }
+
+  // The development option shortened or extended is not taken and is not a
+  // permission option: it is told the spelling, not the permission reason.
+  for (const v of ['--dangerously-load-development-channel server:x', '--dangerously-load-development-channels-x server:a',
+    '--dangerously-load-development-channels-x=server:a', '--dangerously-load-development-channelsx', '--dangerously-load-development',
+    '--dangerously-load', '--dangerously-l', '--Dangerously-Load-Development-Channel=server:a']) {
+    it(`refuses ${JSON.stringify(v)} as a mis-spelt channel option, not as a permission option`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toBe(`"${v.split(' ')[0]}": ${SPELLING}`)
+    })
   }
 
   // Shell characters never reach the word rule: the launch line's charset refuses them first.
@@ -389,8 +411,42 @@ describe('a channel is refused outside the value place, in another shape, or wit
   }
 
   // A value that smuggles another option after a channel: the option is checked as its own word.
-  for (const v of ['--dangerously-load-development-channels server:a --resume x', '--channels plugin:a@b --permission-mode=bypassPermissions',
-    '--channels=plugin:a@b --settings=x.json', '--channels plugin:a@b -r', '--channels plugin:a@b \\--resume x']) {
-    it(`refuses an option smuggled after a channel: ${JSON.stringify(v)}`, () => refused(v))
+  const smuggled: Array<[string, string]> = [
+    ['--dangerously-load-development-channels server:a --resume x', `"--resume" ${WHY.conversation}`],
+    ['--channels plugin:a@b --permission-mode=bypassPermissions', `"--permission-mode=bypassPermissions" ${WHY.permission}`],
+    ['--channels=plugin:a@b --settings=x.json', `"--settings=x.json" ${WHY.files}`],
+    ['--channels plugin:a@b -r', `"-r" is short for --resume, which ${WHY.conversation}`],
+    ['--channels plugin:a@b --model=x', `"--model=x" ${WHY.model}`],
+    ['--channels plugin:a@b server:c --worktree', `"--worktree" ${WHY.where}`],
+    // a backslash before the hyphen: the option's own reason, as it is refused on its own
+    ['--channels plugin:a@b \\--resume x', `"\\--resume" ${WHY.conversation}`],
+    ['--channels plugin:a@b \\-r', `"\\-r" is short for --resume, which ${WHY.conversation}`],
+    ['--dangerously-load-development-channels server:a \\--dangerously-skip-permissions', `"\\--dangerously-skip-permissions" ${WHY.permission}`],
+    ['--channels plugin:a@b \\--channels server:c', `"\\--channels": ${SPELLING}`],
+  ]
+  for (const [v, why] of smuggled) {
+    it(`refuses an option smuggled after a channel: ${JSON.stringify(v)}, for its own reason`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toBe(why)
+    })
   }
+
+  // A backslash before the hyphen of the word that would end a list: a POSIX
+  // shell drops it and the list ends; PowerShell keeps it and Claude Code would
+  // read the word as one more channel. Refused, whichever shell the line goes to.
+  for (const [v, word, option] of [
+    ['--channels plugin:a@b \\-d', '\\-d', '--channels'], ['--channels \\-d', '\\-d', '--channels'],
+    ['--dangerously-load-development-channels server:a \\--verbose', '\\--verbose', '--dangerously-load-development-channels'],
+    ['--channels plugin:a@b plugin:c@d \\-d --add-dir=docs', '\\-d', '--channels'],
+    ['--channels plugin:a@b \\-\\-verbose', '\\-\\-verbose', '--channels'],
+  ]) {
+    it(`refuses a backslash before a hyphen in a channel list: ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toBe(BACKSLASH(word, option))
+    })
+  }
+  it('takes the same option written without the backslash', () => {
+    taken('--channels plugin:a@b -d')
+    taken('--channels plugin:a@b --verbose')
+  })
 })
