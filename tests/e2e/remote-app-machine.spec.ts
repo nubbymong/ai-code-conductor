@@ -81,19 +81,27 @@
  *      Stop hooks run through the hook command the app installs). A LOCAL
  *      Claude Code tab on the runner, held by the session helper on this same
  *      machine (no SSH), is restarted eight times inside two minutes (the
- *      sequence of 6 Dec 2026), then a canvas decision is filed at its idle
- *      prompt, a second one while a turn runs (handed over at the turn's
- *      end), and a picture is pasted. Its readings
+ *      count and the window of 6 Dec 2026), then a canvas decision is filed at
+ *      its idle prompt, a second one while a turn runs (handed over at the
+ *      turn's end), and a picture is pasted. What it does NOT exercise of
+ *      that day: an account rotation (the restarts of 6 Dec came during one),
+ *      a Restart pressed while a run is still starting (each press here waits
+ *      for the last run's ready prompt), the tab hidden behind the canvas
+ *      pane when a decision is filed (it is in front here), and the real
+ *      Claude Code (the fake CLI draws only what claude-screen.ts reads). So
+ *      a row that finds nothing does not clear RC1, and one that finds
+ *      something names a trigger for the fake CLI only. Its readings
  *      (app-machine-rc1-readings.json and the RC1-ROW line): every why-not-
  *      ready word main logged for the tab (a word and row counts, never a
  *      row's text), whether each decision reached the fake CLI and how (its
- *      own record of what it was given), and whether the app saw the
- *      picture's placeholder. It records; it does not judge: a decision that
- *      never arrived is a reading (RC1 reproduced), not a failure. The fake
- *      CLI reads no clipboard, so "seen" means the app read the placeholder
- *      its key put there; on Linux the app sends that key only with an xclip
- *      or wl-paste on its PATH, so the row puts stand-ins there that are
- *      never asked for a picture.
+ *      own record of what it was given), whether the app saw the
+ *      picture's placeholder, and after each restart the sizes the tab and
+ *      the holder have (numbers only). It records; it does not judge: a
+ *      decision that never arrived is a reading (RC1 reproduced), not a
+ *      failure. The fake CLI reads no clipboard, so "seen" means the app
+ *      read the placeholder its key put there; on Linux the app sends that
+ *      key only with an xclip or wl-paste on its PATH, so the row puts
+ *      stand-ins there that are never asked for a picture.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -1472,9 +1480,11 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 // --- the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; see the header) ---
 /** Its saved config: a Claude Code tab on this runner, which the session helper holds (agentSessionsThroughHelper). */
 const RC1 = { id: 'cfgE2eRc1Held', label: 'E2E RC1 held tab' }
-/** The sequence of 6 Dec 2026: eight restarts inside two minutes. */
+/** The count and the window of 6 Dec 2026: eight restarts inside two minutes. */
 const RC1_RESTARTS = 8
 const RC1_WINDOW_MS = 120_000
+/** The turn the second decision is filed in (`busy <seconds>`): long enough that the filing, a render and an IPC, is well inside it. */
+const RC1_TURN_SECS = 15
 /** Where the job builds the fake CLI, from the repo's root: the Linux and macOS entries' release build, the Windows entry's debug build. */
 const RC1_FAKE_CLI = IS_WIN ? 'helper/target/debug/aicc-fake-cli.exe' : 'helper/target/remote-helper-e2e/aicc-fake-cli'
 /** What the fake CLI's Claude Code mode answers to `--version` (aicc-fake-cli.rs VERSION_LINE): a build without the mode prints its line program's banner instead. */
@@ -1494,7 +1504,7 @@ let rc1App: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
 let rc1Base = ''
 let rc1Log = ''
 
-type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown }
+type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown; cols?: unknown; rows?: unknown }
 
 /** The fake CLI's records (one JSON object a line, every run of it the row started), in order. */
 function rc1Records(): Rc1Record[] {
@@ -1509,30 +1519,43 @@ function rc1Records(): Rc1Record[] {
 }
 const rc1Of = (t: string, since = 0): Rc1Record[] => rc1Records().filter((r) => r.t === t && r.at >= since)
 
-/** How a decision's line reached the fake CLI since `since`: each way it came, in order (typed at its prompt, a Stop hook's block, a hook's added context). */
+/**
+ * How a decision's line reached the fake CLI since `since`: each way it came, in order (typed at its prompt, with
+ * other text beside it or alone; a Stop hook's block; a hook's added context). A line typed with something else already
+ * at the prompt (a placeholder, a prefix) still reached it: only the way is told apart.
+ */
 function rc1Reached(line: string, since: number): string[] {
   const ways: string[] = []
   for (const r of rc1Records()) {
     if (r.at < since) continue
-    if (r.t === 'prompt' && r.text === line) ways.push('typed at its prompt')
+    if (r.t === 'prompt' && typeof r.text === 'string' && r.text.includes(line)) ways.push(r.text === line ? 'typed at its prompt' : 'typed at its prompt, with other text')
     if (r.t === 'stop-block' && typeof r.reason === 'string' && r.reason.includes(line)) ways.push("a Stop hook's block")
     if (r.t === 'context' && typeof r.text === 'string' && r.text.includes(line)) ways.push(`a ${String(r.event)} hook's added context`)
   }
   return ways
 }
 
-/** Every why-not-ready reading main logged for tab `id` from line `from` on: a marker held, a picture's placeholder not seen. Words and counts only. */
-function rc1Whys(id: string, from = 0): Array<{ where: 'marker' | 'paste'; why: string; rows: number; footerRows: number; size?: string }> {
+type Rc1Why = { where: 'marker' | 'paste'; why: string; rows: number; footerRows: number; size?: string }
+/**
+ * The paste's other not-seen line (run-screen.ts logNotSeen): the prompt read ready, and showed no new picture. It is
+ * no not-ready word, so it is not one of CLAUDE_NOT_READY_WHYS; the row reads it under this word.
+ */
+const RC1_NO_NEW_PICTURE = 'no-new-picture'
+
+/** Every why-not-ready reading main logged for tab `id` from line `from` on: a marker held, a picture's placeholder not seen (and why, or that the prompt read ready and showed none). Words and counts only. */
+function rc1Whys(id: string, from = 0): Rc1Why[] {
   const e = escape(id)
   const marker = new RegExp(`\\[canvas-marker\\] ${e}: a marker for Claude Code is held: (.*)$`)
   const paste = new RegExp(`\\[clipboard-paste\\] ${e}: no placeholder seen on [^:]+: ([a-z-]{1,20}) \\((\\d{1,5}) rows read, (\\d{1,5}) under the prompt box\\)(?:, the holder's screen (\\d{1,5}x\\d{1,5}))?$`)
-  const out: Array<{ where: 'marker' | 'paste'; why: string; rows: number; footerRows: number; size?: string }> = []
+  const noNew = new RegExp(`\\[clipboard-paste\\] ${e}: no placeholder seen on [^:]+: the prompt showed no new picture$`)
+  const out: Rc1Why[] = []
   for (const l of rc1Lines.slice(from)) {
     const m = marker.exec(l)
     const tag = m ? claudeWhyOfTag(m[1]) : null
     if (tag) out.push({ where: 'marker', ...tag })
     const p = paste.exec(l)
     if (p) out.push({ where: 'paste', why: p[1], rows: Number(p[2]), footerRows: Number(p[3]), ...(p[4] ? { size: p[4] } : {}) })
+    if (noNew.test(l)) out.push({ where: 'paste', why: RC1_NO_NEW_PICTURE, rows: 0, footerRows: 0 })
   }
   return out
 }
@@ -1555,18 +1578,66 @@ async function rc1Route(id: string, from: number, ms: number): Promise<{ held: b
   }
 }
 
-/** Wait until tab `id`'s terminal view shows the fake CLI's ready, empty prompt: its pointer row with nothing typed, its footer, no busy row. */
-async function rc1Ready(page: Page, id: string, what: string, ms: number): Promise<void> {
+/**
+ * Wait until tab `id`'s terminal view shows the fake CLI's ready, empty prompt: its pointer row with nothing typed, its
+ * footer, no busy row. With `run` (the first eight characters of a run's session id) it must also be THAT run's
+ * screen: the fake CLI names its run on its first row, so the view of the run a Restart replaced, not yet cleared,
+ * cannot pass for the new run's prompt.
+ */
+async function rc1Ready(page: Page, id: string, what: string, ms: number, run?: string): Promise<void> {
   const pointerRow = new RegExp(`^ {0,2}${String.fromCodePoint(0x276f)}\\s*$`)
+  const named = run ? new RegExp(`^aicc-fake-cli ${escape(run)}:`) : null
   const until = Date.now() + ms
   let screen = ''
   while (Date.now() < until) {
     screen = await screenOf(page, id)
-    if (screen.split('\n').some((r) => pointerRow.test(r)) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt')) return
+    const rows = screen.split('\n')
+    if (rows.some((r) => pointerRow.test(r)) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt') && (!named || rows.some((r) => named.test(r)))) return
     await sleep(250)
   }
   rc1[`screen-${what}`] = screen.split('\n').filter((l) => l.trim()).slice(-30)
   throw new Error(`${what}: the fake CLI's ready prompt did not show within ${ms} ms`)
+}
+
+/** The holder's size for the newest run of the fake CLI, `<cols>x<rows>`: the one its start record names, and the one its latest resize record names (its own view of its terminal, kept as the tab's fit reaches it); null for no run. */
+function rc1HolderSize(): { start: string; now: string } | null {
+  const records = rc1Records()
+  const newest = [...records].reverse().find((r) => r.t === 'start')
+  if (!newest) return null
+  let start = ''
+  let now = ''
+  for (const r of records) {
+    if (r.pid !== newest.pid || (r.t !== 'start' && r.t !== 'resize')) continue
+    now = `${String(r.cols)}x${String(r.rows)}`
+    if (r.t === 'start') start = now
+  }
+  return { start, now }
+}
+
+/**
+ * RC1's candidate (b), the holder's size differing from the tab's after the restarts: the tab's own size beside the
+ * holder's. The tab's rows are those its terminal view shows (the DOM renderer draws one div a row); its columns are
+ * what the view last reported to main, and `appliedCols` what main last applied to the PTY (the diagnostics' pty
+ * rows). `same` is null when a size is unknown. Numbers only (A15). The view reports about a second after a change,
+ * so a reading taken right after a restart may still be the previous mount's: the reading at the row's end is not.
+ */
+async function rc1Sizes(page: Page, id: string): Promise<{ holderAtStart: string | null; holderNow: string | null; tab: string; appliedCols: number | null; same: boolean | null }> {
+  const tab = await page.evaluate(async (sid) => {
+    const rows = document.querySelectorAll(`[data-terminal-session="${sid}"] .xterm-rows > div`).length
+    type Health = { pty?: { sessions: Array<{ sessionId: string; rendererCols: number | null; appliedCols: number | null }> } }
+    const api = (window as unknown as { electronAPI: { serviceHealth: { get: () => Promise<Health> } } }).electronAPI
+    const mine = (await api.serviceHealth.get()).pty?.sessions.find((s) => s.sessionId === sid)
+    return { rows, cols: mine?.rendererCols ?? null, appliedCols: mine?.appliedCols ?? null }
+  }, id)
+  const holder = rc1HolderSize()
+  const shown = `${tab.cols ?? '?'}x${tab.rows > 0 ? tab.rows : '?'}`
+  return {
+    holderAtStart: holder?.start ?? null,
+    holderNow: holder?.now ?? null,
+    tab: shown,
+    appliedCols: tab.appliedCols,
+    same: holder && !shown.includes('?') ? holder.now === shown : null,
+  }
 }
 
 /** The Restart on the tab's status strip, with the tab in front. */
@@ -1700,8 +1771,8 @@ if (HOSTS) {
       steps.launch = { route, runs: rc1Of('start').length }
       expect(rc1Of('start').length, 'no run of the fake CLI started').toBeGreaterThanOrEqual(1)
 
-      // 2. Eight restarts inside two minutes (the sequence of 6 Dec 2026): each one a new run of the fake CLI whose prompt shows again.
-      const restarts: Array<Record<string, unknown>> = []
+      // 2. Eight restarts inside two minutes (the count and the window of 6 Dec 2026): each one a new run of the fake CLI whose prompt shows again.
+      const restarts: Array<Record<string, unknown> & { sizes: Awaited<ReturnType<typeof rc1Sizes>> }> = []
       steps.restarts = restarts
       const first = Date.now()
       for (let i = 1; i <= RC1_RESTARTS; i++) {
@@ -1715,10 +1786,15 @@ if (HOSTS) {
         while (Date.now() < until && rc1Of('start').length <= runsBefore) await sleep(200)
         const newRun = rc1Of('start').length > runsBefore
         let ready = false
-        if (newRun) ready = await rc1Ready(page, id, `restart-${i}`, Math.max(1000, until - Date.now())).then(() => true, () => false)
+        // That run's own screen: its first row carries the first eight characters of its session id.
+        const runId = rc1Of('start')[runsBefore]?.session.slice(0, 8)
+        if (newRun) ready = await rc1Ready(page, id, `restart-${i}`, Math.max(1000, until - Date.now()), runId).then(() => true, () => false)
         // Read, not waited for: the line comes before the run it names starts.
         const r = await rc1Route(id, lineFrom, 0)
-        restarts.push({ i, ms: Date.now() - clicked, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line' })
+        const ms = Date.now() - clicked
+        // A reading, taken after the press's own time is counted: the tab's size and the holder's (RC1's candidate b).
+        const sizes = await rc1Sizes(page, id)
+        restarts.push({ i, ms, newRun, ready, held: r?.held ?? null, hooks: r?.hooks ?? 'no line', sizes })
         if (!newRun || !ready) throw new Error(`restart ${i}: ${newRun ? 'the fake CLI\'s prompt did not show again' : 'no new run of the fake CLI'} within its time`)
       }
       const took = Date.now() - first
@@ -1733,17 +1809,22 @@ if (HOSTS) {
       const idleWays = await rc1Arrival(idle.line, idleAt, 30_000)
       steps.decisionAtIdle = { delivery: idle.delivery, reached: idleWays, whys: rc1Whys(id, idleFrom) }
 
-      // 4. A second decision filed while a turn runs (`busy 8`): handed over at the turn's end (its Stop hook through the holder, or typed once it ended).
+      // 4. A second decision filed while a turn runs (`busy <RC1_TURN_SECS>`): handed over at the turn's end (its Stop hook through the holder, or typed once it ended).
       await rc1Ready(page, id, 'before-turn', 30_000)
       const turnFrom = rc1Lines.length
       const turnAt = Date.now()
-      await type(page, id, 'busy 8\r')
+      await type(page, id, `busy ${RC1_TURN_SECS}\r`)
       await shows(page, id, 'esc to interrupt', 'RC1-turn', 15_000)
       const inTurn = await rc1Decide(page, id, 'turn')
+      // When the filing returned, and whether the fake CLI's turn was still running then (no turn-end record yet): the reading is of a decision filed in a turn only if so.
+      const filedAt = Date.now()
+      const filedInTurn = rc1Of('turn-end', turnAt).every((r) => r.at > filedAt)
       expect(inTurn.delivery.delivery, `the decision was not filed: ${JSON.stringify(inTurn.delivery)}`).toMatch(/^(sent|queued)$/)
       const turnWays = await rc1Arrival(inTurn.line, turnAt, 45_000)
       steps.decisionInTurn = {
         delivery: inTurn.delivery,
+        filedMs: filedAt - turnAt,
+        filedInTurn,
         reached: turnWays,
         whys: rc1Whys(id, turnFrom),
         stops: rc1Of('turn-end', turnAt).map((r) => ({ at: r.at - turnAt })),
@@ -1769,6 +1850,9 @@ if (HOSTS) {
         return p.imageKey({ sessionId: sid, chord: 'image', focused: true })
       }, id)
       await sleep(1500)
+      // The sizes once the view has had its second to report (rc1Sizes): the settled reading of RC1's candidate (b).
+      const sizesAtEnd = await rc1Sizes(page, id)
+      steps.sizesAtEnd = sizesAtEnd
       const keys = rc1Of('paste-key', pasteAt)
       steps.paste = {
         clipboardHoldsPicture: held,
@@ -1784,7 +1868,8 @@ if (HOSTS) {
 
       // The readings: every why-not-ready word main logged for the tab, and whether each decision reached the fake CLI by the row's end.
       const whys = rc1Whys(id, launchFrom)
-      for (const w of whys) expect(CLAUDE_NOT_READY_WHYS as readonly string[], `a why word the app does not have: ${w.why}`).toContain(w.why)
+      // A why word is one of the app's; the paste's other line (the prompt read ready and showed no new picture) has no word of the app's.
+      for (const w of whys.filter((x) => x.why !== RC1_NO_NEW_PICTURE)) expect(CLAUDE_NOT_READY_WHYS as readonly string[], `a why word the app does not have: ${w.why}`).toContain(w.why)
       const runs = rc1Of('start')
       const summary = {
         leg: rc1.leg,
@@ -1794,14 +1879,20 @@ if (HOSTS) {
         markerStillHeld: rc1Lines.slice(launchFrom).filter((l) => l.includes(`[canvas-marker] ${id}: a marker for Claude Code is still held`)).length,
         restarts: restarts.map((r) => `${String(r.i)}:${String(r.ms)}ms:${String(r.hooks)}`).join(' '),
         restartWindowMs: took,
+        // After each restart: h = the holder's size now (its own latest record), t = the tab's (the view's columns and rows), a = the columns main applied; a ! marks a restart where the two differ. Columns the view reports a second late, so a reading taken at once after a restart may be the previous mount's (sizesAtEnd is not).
+        sizes: restarts.map((r) => `${String(r.i)}:h${r.sizes.holderNow ?? '?'}/t${r.sizes.tab}/a${r.sizes.appliedCols ?? '?'}${r.sizes.same === false ? '!' : ''}`).join(' '),
+        sizeMismatches: restarts.filter((r) => r.sizes.same === false).length,
+        sizesAtEnd: `h${sizesAtEnd.holderNow ?? '?'}/t${sizesAtEnd.tab}/a${sizesAtEnd.appliedCols ?? '?'}${sizesAtEnd.same === false ? '!' : ''}`,
         whyWords: whys.map((w) => `${w.where}:${w.why}(${w.rows}/${w.footerRows}${w.size ? `,${w.size}` : ''})`),
         decisionAtIdle: { delivery: idle.delivery.delivery, reachedWithin30s: idleWays, reachedByEnd: rc1Reached(idle.line, idleAt) },
-        decisionInTurn: { delivery: inTurn.delivery.delivery, reachedWithin45s: turnWays, reachedByEnd: rc1Reached(inTurn.line, turnAt) },
+        decisionInTurn: { delivery: inTurn.delivery.delivery, filedMs: filedAt - turnAt, filedInTurn, reachedWithin45s: turnWays, reachedByEnd: rc1Reached(inTurn.line, turnAt) },
         paste: { outcome: pasted.outcome, reason: pasted.reason ?? null, keyReachedFakeCli: keys.length > 0, pictureSeen: pasted.outcome === 'pasted' || pasted.outcome === 'sent' },
       }
       rc1.summary = summary
       console.log(`RC1-ROW ${JSON.stringify(summary)}`)
       await closeTab(page, RC1.label, false)
+      // A step the row claims ran, and did not: the readings above are kept, and the row is not green.
+      expect(filedInTurn, 'the turn had ended before the second decision was filed: the decision during a turn did not run').toBe(true)
     })
   })
 }
