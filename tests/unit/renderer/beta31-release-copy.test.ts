@@ -14,7 +14,7 @@
 //     may still be the one before.
 // beta30-release-copy.test.ts keeps what beta.30's own entry said.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -230,5 +230,13 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
     expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
+  })
+
+  it('README\'s animated session shot is encoded as delta frames, not whole ones', () => {
+    // Fix round 1: the crop's re-encode wrote each frame's whole changed
+    // region and took the file from 394 KB to 1.38 MB; frames that blend
+    // only their changed pixels over the frame before bring it to about
+    // 250 KB, with the same pixels and timings.
+    expect(statSync(resolve(ROOT, 'docs/screenshots/shot-sessions.png')).size).toBeLessThan(500_000)
   })
 })
