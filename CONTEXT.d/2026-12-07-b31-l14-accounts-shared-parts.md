@@ -40,6 +40,10 @@ section 5 (L14's tests) and screens S19, S20 and D22.
 - `tests/unit/renderer/dialog-palette-retired.test.ts`: `MultiAccountStatusline.tsx` leaves its
   exclusion list. Its three hits were the dots' colour tokens that moved, so the guard's own
   stale-entry check asked for it; the file is now policed in full.
+- `tests/unit/renderer/accounts-identity-lifecycle.test.tsx`: its `config.save` mock resolved
+  undefined, which the config saver reads as a failed write, so every swatch click logged
+  "change is NOT persisted" (seen on both Windows legs of the lane's first CI run). It answers
+  true, as the app's save does, and the file runs with no stderr.
 
 ### Proof
 
