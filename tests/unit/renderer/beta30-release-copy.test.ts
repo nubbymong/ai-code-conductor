@@ -91,7 +91,10 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
       'a Linux x64 computer, a Mac with Apple silicon (its saved password read back from a keychain of the test\'s own), and a Windows Server 2025 x64 computer (there with cmd.exe as its SSH shell, signed in as an account whose name has a space, which the usual SSH path signed in as too)',
       'a Linux arm64 machine, an Intel Mac, the Windows Server 2025 x64 machine under cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash as its SSH shell, and a Windows 11 Arm64 machine under cmd.exe and Windows PowerShell, there also once from the x64 build of Node',
       'Sign-in names with an accented letter and with a space, profile folders with an accented letter and with an apostrophe, and an administrator account were tried on the Windows Server 2025 x64 machine only',
-      'Real Claude Code took a turn through the session helper on the Linux x64 computer, the Mac with Apple silicon and both Windows machines, also with Git for Windows hidden on the x64 one',
+      // L9 fix round (the independent review's NIT 7): the Linux job's restart
+      // check ran real Claude Code on linux-arm64 too, and on Windows it ran
+      // under cmd.exe alone.
+      'Real Claude Code took a turn through the session helper on the Linux x64 computer, the Linux arm64 machine, the Mac with Apple silicon and both Windows machines (there with cmd.exe as the SSH shell), also with Git for Windows hidden on the x64 one',
       'started through the session helper on both Windows machines and showed its own sign-in screen there',
     ]) expect(w, part).toContain(part)
   })
@@ -100,6 +103,9 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     const w = warning('Not tried by the app\'s tests, so not yet known to work:')
     for (const part of [
       'two computers of different systems (a Mac app reaching a Windows machine, for example, or a Windows on Arm app reaching an x64 Windows machine)',
+      // L9 fix round (the review's MAJOR 1): no control in the app marks a
+      // config's machine as Windows, and every live check marked its own by hand.
+      'adding a Windows machine from a session config saved in the app, which cannot yet mark its machine as Windows (the tests marked theirs by hand, so the question Add asks again once it finds Windows ran only in unit tests)',
       'a domain account, written DOMAIN\\user or user@domain',
       'signing in to Claude Code or',
       'with a real account, on any machine',
@@ -137,6 +143,11 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
   it('says the second assistant now starts on a Windows machine, where it was refused before', () => {
     const l = line('now starts on a Windows machine you added, through the session helper, where every Windows machine refused it before')
     expect(l).toContain('also when your profile folder there holds a space, an accented letter or an apostrophe')
+    // L9 fix round (the review's MINOR 2): its hooks were not seen running on
+    // a Windows machine (no account on the runner), and it has no status line
+    // command there: the status line is read after its hook events.
+    expect(l).toContain('and its status line is read after each of its hook events, as on Linux. Those hooks have not yet been seen running there (see the warnings above).')
+    expect(l).not.toContain('Its hooks and status line are written')
   })
 
   it('names the one Windows installer by the name release.yml gives it, and what an update does on each PC', () => {
@@ -150,8 +161,17 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     const names = line('a sign-in name may hold letters of any script')
     expect(names).toContain('and the usual SSH path now takes a space inside a name too.')
     expect(names).toContain('A name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet: ssh 9.6 and later, and the 9.5p2 that Windows ships, refuse such a name on their command line, so Add and Check say so before connecting.')
+    // L9 fix round (the review's MINOR 2): Claude Code's hooks ran in such a
+    // folder, with Git for Windows and without it; the second CLI's were not seen.
+    expect(names).toContain('works for Claude Code, its hooks included, with Git for Windows there or not;')
+    expect(names).toContain('starts there too, with hook commands written for such a folder that have not yet been seen running.')
+    expect(names).not.toContain('their hooks included')
     const folders = line('A session config\'s remote directory may hold')
-    expect(folders).toContain('for a Windows machine a drive path such as C:\\Users\\me\\My Work')
+    // L9 fix round (the review's MAJOR 1): the dialog and the spawn door take
+    // a drive path only for a config marked Windows, which no control sets.
+    expect(folders).toContain('On a Windows machine, give it under your home folder there, as in ~/My Work: a drive path such as C:\\Users\\me is refused for now, since a session config cannot yet mark its machine as Windows.')
+    expect(folders).not.toContain('a drive path such as C:\\Users\\me\\My Work')
+    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === \'windows\')')
     expect(folders).toContain('with a sentence that names it, for example: The remote directory cannot hold & (U+0026).')
     expect(folders).toContain('A folder of dots alone (. or ..) is now refused')
     expect(folders).toContain('there a folder such as ~bob/x is now a folder named ~bob in your home folder, as the session helper reads it, not the home folder of a user named bob.')
