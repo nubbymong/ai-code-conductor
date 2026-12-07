@@ -28,6 +28,10 @@
  *  - a broadcast button carries a subtle "all" pill, on the bar and in its
  *    band's overflow list, only while its option is on and it is a simple
  *    prompt.
+ *  - 2.1.3-beta.31 (aicc_planning#538, #539): the chooser's sentence names no
+ *    harness, each line puts the tab's host badge before its agent, and
+ *    Announce (commandbar-announce.test.tsx) reaches a Codex tab as it does
+ *    a Claude Code tab.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -50,8 +54,10 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
     updateSection: vi.fn(), removeSection: vi.fn(), reorderSections: vi.fn(),
   }),
 }))
+/** Announce's one draft (aicc_planning#538), as the store would hold it. */
+let ANNOUNCE_DRAFT = ''
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
-  useCommandBarStore: (sel: any) => sel({ state: { collapsedSectionIds: [] }, toggleSection: vi.fn() }),
+  useCommandBarStore: (sel: any) => sel({ state: { collapsedSectionIds: [] }, toggleSection: vi.fn(), announceDraft: ANNOUNCE_DRAFT, setAnnounceDraft: (t: string) => { ANNOUNCE_DRAFT = t } }),
 }))
 const webviewState = { startActivation: vi.fn(() => 0), markAvailable: vi.fn(), markFailed: vi.fn(), navigate: vi.fn(), bySessionId: {} }
 vi.mock('../../../src/renderer/stores/webviewStore', () => ({
@@ -101,6 +107,7 @@ const captureFocus = (ev: Event) => { focusEvents.push((ev as CustomEvent<{ sess
 
 beforeEach(() => {
   COMMANDS = []
+  ANNOUNCE_DRAFT = ''
   SESSIONS = OPEN
   ANSWERS = {}
   ptyWrite.mockClear()
@@ -346,6 +353,38 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(chooser()).toBeNull()
     expect(ptyWrite).toHaveBeenCalledTimes(1)
     expect(ptyWrite).toHaveBeenCalledWith('s-1', 'review the open diff\r')
+  })
+})
+
+describe('Announce reaches every open agent session, whichever harness (aicc_planning#538)', () => {
+  it('All sends the announcement once to the Claude Code, SSH and Codex tabs, never to a terminal-only tab, Ask Conductor or an ended one; nothing in its box or the chooser\'s sentence names a harness', async () => {
+    ANNOUNCE_DRAFT = 'Stand-up in five minutes.\nBring the release notes.'
+    render()
+    await click('command-announce')
+    expect(byTest('announce-box')!.textContent).not.toMatch(/claude|codex/i)
+    await click('announce-send')
+    expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send announcement to')
+    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
+    expect(byTest('broadcast-chooser-body')!.textContent).not.toMatch(/claude|codex/i)
+    await click('broadcast-chooser-choose')
+    expect(listed()).toEqual(['s-1', 's-2', 's-3'])
+    // Each line: the tab, its host badge, then its agent, last.
+    const ssh = rows().find((r) => r.dataset.sessionId === 's-2')!
+    const parts = Array.from(ssh.children).map((c) => c.getAttribute('data-testid'))
+    expect(parts.indexOf('broadcast-choice-machine')).toBeLessThan(parts.indexOf('broadcast-choice-agent'))
+    expect(parts[parts.length - 1]).toBe('broadcast-choice-agent')
+    expect(rows().find((r) => r.dataset.sessionId === 's-3')!.lastElementChild!.textContent).toBe('Codex')
+    await tickOnly(['s-1', 's-2', 's-3'])
+    await click('broadcast-chooser-send')
+    await act(async () => { await settle(); await settle() })
+    expect(sentTo()).toEqual([
+      { sessionId: 's-1', text: 'Stand-up in five minutes.\nBring the release notes.' },
+      { sessionId: 's-2', text: 'Stand-up in five minutes.\nBring the release notes.' },
+      { sessionId: 's-3', text: 'Stand-up in five minutes.\nBring the release notes.' },
+    ])
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(note()).toBe('Sent to 3 of 3 sessions.')
+    expect(ANNOUNCE_DRAFT).toBe('')
   })
 })
 

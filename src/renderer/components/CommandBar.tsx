@@ -30,7 +30,8 @@ import CapturedRunModal from './CapturedRunModal'
 import { scheduleBleedRepaints } from './terminal/repaintRegistry'
 import { getCachedProbe, setCachedProbe } from '../lib/gui-exe-probe-cache'
 import type { ExeProbeResult } from '../../shared/gui-exe'
-import { CommandChip, TargetMark, SectionLabel, ReservedLabel, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { CommandChip, TargetMark, SectionLabel, ReservedLabel, AnnounceButton, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
@@ -43,7 +44,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast } from '../lib/commandBroadcast'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
@@ -162,6 +163,9 @@ type ConfirmState =
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
   | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
+  /** aicc_planning#538: Announce's chooser, "Send announcement to". The text
+   *  is the app's one draft (commandBarStore), read again at the answer. */
+  | { kind: 'announce'; listed: string[]; press: number }
 
 export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
@@ -209,6 +213,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
+  // aicc_planning#538: Announce's one draft for the app, and its box's anchor
+  // while it is open (null: closed). A store mocked without them reads as an
+  // empty draft.
+  const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
+  const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
+  // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
+  // it at each send, so Announce types without sending too, and says so.
+  const typeOnly = useSettingsStore((s) => s.settings.commandPromptButtons) === 'type'
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
   const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
@@ -616,6 +629,61 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, picked))
   }
 
+  /**
+   * aicc_planning#538 (2.1.3-beta.31, changes 3 and 4): Announce's Send. The
+   * gate is "is there an open agent session" (broadcastTargets), not "is this
+   * tab an agent", so a terminal-only tab can announce too. With none, the tab
+   * says so, nothing asks and the draft stays; else the chooser asks, All or
+   * the sessions picked, titled "Send announcement to".
+   */
+  const announcePresses = useRef(0)
+  const askAnnounce = () => {
+    const listed = broadcastTargets(useSessionStore.getState().sessions)
+    setAnnounceAt(null)
+    if (listed.length === 0) {
+      const note = broadcastNote(tallyBroadcast([]))
+      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      return
+    }
+    announcePresses.current += 1
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current })
+  }
+  /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
+   *  the text kept. A pick sends the draft to each session it still reaches,
+   *  through the broadcast path (each session's own prompt path in main: the
+   *  agent's submit rule and "Type it only" hold), clears the draft, and shows
+   *  one note with the count on this tab. */
+  const announceAnchor = useRef<DOMRect | null>(null)
+  const answerAnnounce = (picked: readonly string[] | null) => {
+    setConfirm(null)
+    if (!picked) {
+      if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
+      return
+    }
+    const text = announcementText(announceDraft)
+    if (text === null) return
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, picked)
+    if (targets.length === 0) {
+      // Every session picked ended while the chooser was up: nothing went, so
+      // the draft stays.
+      const note = broadcastNote(tallyBroadcast([]))
+      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      return
+    }
+    setAnnounceDraft?.('')
+    // The broadcast feature's own id: an announcement is a send to many
+    // sessions (a dedicated id needs its tips-store entry first).
+    trackUsage('commands.broadcast')
+    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
+      .then((tally) => {
+        const note = broadcastNote(tally)
+        if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      })
+    // The keyboard goes back to the pane this tab shows.
+    const keyboardTo = isPartnerActive && partnerSessionId ? partnerSessionId : sessionId
+    window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
+  }
+
   /** `shift`: a Shift+click (#399). On a simple Global prompt it is a
    *  broadcast press (the chooser asks, #413); on any other button it is a
    *  plain press. */
@@ -842,7 +910,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // scope in its own tooltip/menu. The leading divider still shows for a band
     // that carries commands (or during a drag); an empty idle band shows nothing.
     const bandEmpty = plan.chips.length === 0 && plan.inapplicable.length === 0
-    const showBandDivider = !bandEmpty || !!dragId
+    // aicc_planning#538 change 1: Announce is the Global band's first child on
+    // every bar that has bands (Ask Conductor's has none), so that band is
+    // never empty to the eye and its divider always shows.
+    const announce = band === 'global'
+    const showBandDivider = announce || !bandEmpty || !!dragId
     return (
       <React.Fragment key={band}>
         {showBandDivider && <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />}
@@ -856,6 +928,13 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onDragOver={(e) => onSlotDragOver(e, band)}
           onDrop={(e) => onSlotDrop(e, band)}
         >
+          {announce && (
+            <AnnounceButton
+              open={announceAt !== null}
+              typeOnly={typeOnly}
+              onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+            />
+          )}
           {/* Scope labels are gone (owner: the two command types don't need
               differentiating — a blank separator is enough, no words). But an
               EMPTY band still needs a visible drop zone while dragging (it is
@@ -1268,6 +1347,16 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
 
+      {announceAt && !caps.isAsk && (
+        <AnnounceBox
+          rect={announceAt}
+          draft={announceDraft}
+          typeOnly={typeOnly}
+          onDraft={(text) => setAnnounceDraft?.(text)}
+          onSend={askAnnounce}
+          onClose={() => setAnnounceAt(null)}
+        />
+      )}
       {argsPopover && (
         <ArgsPopover
           cmd={argsPopover.cmd}
@@ -1347,6 +1436,16 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           listed={confirm.listed}
           pressedId={sessionId}
           onAnswer={answerBroadcast}
+        />
+      )}
+      {confirm?.kind === 'announce' && (
+        <BroadcastChooser
+          key={`announce-${confirm.press}`}
+          label="announcement"
+          title="Send announcement to"
+          listed={confirm.listed}
+          pressedId={sessionId}
+          onAnswer={answerAnnounce}
         />
       )}
       {confirm?.kind === 'delete' && confirmCmd && (

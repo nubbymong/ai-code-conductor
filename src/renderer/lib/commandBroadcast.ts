@@ -37,6 +37,12 @@
  * note, by `oneOffBroadcastBlocker`, the rule below without its Global line.
  * The button's own option does not change.
  *
+ * aicc_planning#538 (2.1.3-beta.31): Announce sends a message written on the
+ * spot, not a saved button, by the same chooser, send path and note
+ * (`announcementText`, `ANNOUNCE_MAX_CODE_POINTS`). Its gate is "is there an
+ * open agent session" (`broadcastTargets`), not "is this tab an agent", so it
+ * works from a terminal-only tab too.
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
@@ -252,6 +258,42 @@ export function broadcastNote(t: BroadcastTally): string | null {
   if (t.refused) why.push(`${t.refused} could not take it`)
   if (t.repeats) why.push(`${t.repeats} already sent`)
   return `${done} of ${sessions(t.total)}${why.length ? ` (${why.join(', ')})` : ''}.`
+}
+
+/**
+ * aicc_planning#538 (2.1.3-beta.31, change 4 and its open point 11): how the
+ * pressed tab draws a note. 'ok' for a clean send, every session reached
+ * ("Sent to 3 of 3 sessions.", or "Typed into 3 of 3 sessions." under "Type it
+ * only"): a neutral tone with a tick. 'warn' for anything else, a session
+ * missed or no session at all, in the warning tone every other bar note has.
+ */
+export function noteTone(note: string): 'ok' | 'warn' {
+  const m = /^(?:Sent to|Typed into) (\d+) of (\d+) sessions?\.$/.exec(note)
+  return m && m[1] === m[2] ? 'ok' : 'warn'
+}
+
+/**
+ * aicc_planning#538 (change 2): the most an announcement holds, in code
+ * points: the most main's prompt door (src/main/session-input/index.ts)
+ * takes for one press of any agent session, which a unit test keeps equal
+ * to this, so no session refuses one for its length.
+ */
+export const ANNOUNCE_MAX_CODE_POINTS = 8000
+
+/** `text` cut to ANNOUNCE_MAX_CODE_POINTS code points (a pair of UTF-16
+ *  units that makes one character is never split). */
+export function capAnnouncement(text: string): string {
+  const points = [...text]
+  return points.length <= ANNOUNCE_MAX_CODE_POINTS ? text : points.slice(0, ANNOUNCE_MAX_CODE_POINTS).join('')
+}
+
+/** What an announcement sends: the draft with its trailing blank lines and
+ *  spaces dropped (a last Enter's line break is not a line of the message),
+ *  within the cap; null while there is nothing but white space, when it
+ *  cannot be sent. */
+export function announcementText(draft: string): string | null {
+  const text = capAnnouncement(draft).replace(/\s+$/, '')
+  return text.trim() === '' ? null : text
 }
 
 /** Main's prompt path for one session, as the preload exposes it. */

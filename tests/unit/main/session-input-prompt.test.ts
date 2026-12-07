@@ -437,6 +437,10 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const run = startRun(id)
       codex.add(id)
       expect(input.PROMPT_CODEX_MAX_CODE_POINTS).toBe(8000)
+      // aicc_planning#538: the command bar's Announce holds no more than this,
+      // so no session refuses an announcement for its length.
+      const { ANNOUNCE_MAX_CODE_POINTS } = await import('../../../src/renderer/lib/commandBroadcast')
+      expect(ANNOUNCE_MAX_CODE_POINTS).toBe(input.PROMPT_CODEX_MAX_CODE_POINTS)
       const answer = input.submitPrompt(id, 'a'.repeat(8_001), 'send')
       await vi.advanceTimersByTimeAsync(10_000)
       expect(await answer).toEqual({ outcome: 'not-sent', reason: 'refused-text' })

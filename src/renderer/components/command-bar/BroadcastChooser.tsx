@@ -28,10 +28,18 @@ import { ConfirmCard } from './menus'
  * key's repeat is swallowed and answers nothing: holding Enter on a chip opens
  * the chooser on the first keydown, and its repeats must not answer it before
  * it is read.
+ *
+ * aicc_planning#538 (2.1.3-beta.31, change 3): Announce opens it too, titled
+ * "Send announcement to" (an announcement has no label), and its Cancel goes
+ * back to the compose box. Each row is the tab's name, "this tab", an SSH
+ * session's host badge, then the agent's name last, so the agents' names end
+ * at the same right edge on every row; and the sentence names no harness.
  */
-export default function BroadcastChooser({ label, listed, pressedId, onAnswer }: {
+export default function BroadcastChooser({ label, title, listed, pressedId, onAnswer }: {
   /** The button's label, for the title. */
   label: string
+  /** The whole title, in place of 'Send "<label>" to' (Announce's). */
+  title?: string
   /** The sessions a broadcast reached when the press asked, by id, in tab order. */
   listed: readonly string[]
   /** The tab the button was pressed in: marked "this tab" in the list. */
@@ -103,7 +111,6 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
               />
               <span className="truncate" style={{ color: 'var(--text-primary)' }} data-testid="broadcast-choice-name">{c.name}</span>
               {c.id === pressedId && <span className="shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="broadcast-choice-this-tab">this tab</span>}
-              <span className="ml-auto shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="broadcast-choice-agent">{c.agent}</span>
               {c.machine && (
                 <span
                   className="shrink-0 max-w-[10rem] truncate rounded px-1 text-[10px] font-semibold leading-[14px] border"
@@ -114,6 +121,7 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
                   {c.machine}
                 </span>
               )}
+              <span className="ml-auto shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="broadcast-choice-agent">{c.agent}</span>
             </label>
           ))}
         </div>
@@ -123,7 +131,7 @@ export default function BroadcastChooser({ label, listed, pressedId, onAnswer }:
   return (
     <ConfirmCard
       testId="broadcast-chooser"
-      title={`Send "${label}" to`}
+      title={title ?? `Send "${label}" to`}
       body={body}
       actions={choosing
         ? [{ label: `Send (${tickedIds.length})`, primary: true, disabled: tickedIds.length === 0, testId: 'broadcast-chooser-send', onClick: answerPicked }]
