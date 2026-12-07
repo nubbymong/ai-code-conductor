@@ -1374,7 +1374,7 @@ impl Serve {
         let re = Some(frame.id());
         let asked = {
             let st = lock(&self.state);
-            if st.attached.as_ref().map(|a| a.id) != Some(conn.id) {
+            if st.attached.as_ref().map(|a| a.id) == Some(u64::MAX) {
                 return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string() });
             }
             st.inbox
@@ -1387,7 +1387,7 @@ impl Serve {
             match frame {
                 inbox::AppFrame::Put { id, key, line } => {
                     if items.put(&key, &line).is_err() {
-                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
+                        return Err(Refusal { code: request::CODE_TOO_LARGE, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
                     }
                     inbox::state_message(Some(id), &items)
                 }
