@@ -11,7 +11,7 @@ import RemoteMachinesSection from './RemoteMachinesSection'
 import type { MachineKind } from '../../shared/machine-kinds'
 import { MARK_LABELS, MachineMark } from './MachineMark'
 import {
-  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, QUESTION_STYLE, ROW_QUESTION_CLASS, SessionColumns, SessionRow, SystemFact,
+  Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, QUESTION_STYLE, ROWS_LAST_PAD, ROW_QUESTION_CLASS, SessionList, SessionRow, SessionSection, SystemFact,
   machineCardStyle, useRowAccounts, type RowAccount,
 } from './MachineRows'
 import { LineButton, ListHeading } from './rows/RowParts'
@@ -78,8 +78,6 @@ const LIST_UNAVAILABLE = 'The list of held terminals is not available until the 
 
 /** The list's heading, and its name for a screen reader (section 6). */
 const THIS_COMPUTER_LIST = 'Running on this computer'
-/** A row's badge, on hover (section 6). */
-const BADGE_TITLE = 'Terminal held by the session helper on this computer'
 
 /** The self-test needs a helper that is running (or one to retry after a failure). */
 function canAct(state: HelperState): boolean {
@@ -197,7 +195,6 @@ function HeldRow({
       testId="machines-session"
       idData={{ 'data-session-id': session.id }}
       label={session.label}
-      badgeTitle={BADGE_TITLE}
       state={{ ...st, testId: 'machines-session-state' }}
       account={account}
       facts={known ? [kindText(session.kind), started] : [kindText(session.kind)]}
@@ -403,7 +400,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   return (
     <PageFrame icon={headerIcon} iconAccent="sky" title="Machines" context="This computer" actions={refreshButton}>
       <div className="px-6 pt-4 pb-8 min-w-0" data-testid="machines-page">
-        <section aria-label="This computer" className={MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="machines-this-card">
+        {/* Screens S3 and S4 v2: a card that ends with its rows keeps 8 px under the last. */}
+        <section aria-label="This computer" className={status && sessions.length > 0 && !notice ? `${MACHINE_CARD_CLASS} ${ROWS_LAST_PAD}` : MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="machines-this-card">
           <MachineMark kind={mark} />
           <MachineHead
             name={status?.name || 'This computer'}
@@ -455,19 +453,21 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
           </MachineHead>
 
           {status && (
-            <div className="mt-1" data-testid="machines-held">
+            // Screens S3 and S4 v2 (as approved): the list is a part of the card on
+            // its text edge, 12 px under the head (SessionSection).
+            <SessionSection testId="machines-held">
               <ListHeading
                 level="h3"
-                gutter={CARD_TEXT_EDGE}
+                gutter=""
                 title={THIS_COMPUTER_LIST}
                 count={sessions.length > 0 ? sessions.length : null}
                 headingRef={listHeading}
                 focusable
               />
               {sessions.length === 0 ? (
-                <p className={`${CARD_TEXT_EDGE} py-1 text-[12px] leading-5`} style={{ color: 'var(--text-muted)' }} data-testid="machines-empty">{emptyListText}</p>
+                <p className="py-1 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="machines-empty">{emptyListText}</p>
               ) : (
-                <SessionColumns label={THIS_COMPUTER_LIST}>
+                <SessionList label={THIS_COMPUTER_LIST} testId="machines-sessions">
                   {sessions.map((s) => {
                     const goTo = offersGoToTab(s, openTabs)
                     return (
@@ -486,7 +486,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                       />
                     )
                   })}
-                </SessionColumns>
+                </SessionList>
               )}
               {/* A live region that stays mounted (so a screen reader announces what an
                   action reports) and in the accessibility tree. It sits in this block,
@@ -494,12 +494,12 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
                   no room. */}
               <div role="status" aria-live="polite" data-testid="machines-notice">
                 {notice && (
-                  <p className={`${CARD_TEXT_EDGE} pt-2 text-[12px] leading-5`} style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
+                  <p className="pt-2 text-[12px] leading-5" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
                     {notice.text}
                   </p>
                 )}
               </div>
-            </div>
+            </SessionSection>
           )}
         </section>
         <RemoteMachinesSection active={active} />

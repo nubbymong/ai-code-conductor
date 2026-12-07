@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel } from '../shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
+import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -303,6 +304,11 @@ export interface ElectronAPI {
      *  Codex session's Plan mode /plan on another machine; only one of
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
+    /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
+     *  usual SSH path while the session helper switch is on, as one line
+     *  (shared/remote-machines.ts usualPathNoteOf); only a string of 1 to
+     *  REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback. */
+    onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
@@ -1168,6 +1174,9 @@ const electronAPI: ElectronAPI = {
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
       if (typeof why === 'string' && (REMOTE_PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as RemotePlanModeWhy)
+    }),
+    onUsualPathNote: (sessionId, callback) => onChannel(ptyUsualPathNoteChannel(sessionId), (note: unknown) => {
+      if (typeof note === 'string' && note.length > 0 && note.length <= REMOTE_USUAL_PATH_NOTE_MAX) callback(note)
     }),
     onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)

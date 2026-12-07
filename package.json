@@ -1,6 +1,6 @@
 {
   "name": "claude-conductor",
-  "version": "2.1.3-beta.29",
+  "version": "2.1.3-beta.30",
   "description": "Multi-session Claude Code and Codex terminal orchestrator",
   "author": "Nicholas Moger",
   "main": "./out/main/index.js",
@@ -9,11 +9,11 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "package": "electron-vite build && node scripts/write-helper-manifest.mjs && electron-builder --win --dir --config.npmRebuild=false && npm run verify:helper",
-    "package:win": "electron-vite build && node scripts/write-helper-manifest.mjs && electron-builder --win --config.npmRebuild=false && npm run verify:helper",
-    "package:store": "electron-vite build && node scripts/write-helper-manifest.mjs && electron-builder --win appx --config.npmRebuild=false && npm run verify:helper",
-    "package:mac": "electron-vite build && electron-builder --mac && npm run verify:helper",
-    "package:linux": "electron-vite build && electron-builder --linux && npm run verify:helper",
+    "package": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && node scripts/with-7z-filter.mjs electron-builder --win --dir --config.npmRebuild=false && npm run verify:helper",
+    "package:win": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && node scripts/with-7z-filter.mjs electron-builder --win --config.npmRebuild=false && npm run verify:helper",
+    "package:store": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && electron-builder --win appx --config.npmRebuild=false && npm run verify:helper",
+    "package:mac": "electron-vite build && node scripts/write-helper-manifest.mjs --package mac && electron-builder --mac && npm run verify:helper",
+    "package:linux": "electron-vite build && node scripts/write-helper-manifest.mjs --package linux && electron-builder --linux && npm run verify:helper",
     "verify:package": "node scripts/verify-native-unpack.mjs",
     "verify:helper": "node scripts/verify-bundled-helper.mjs",
     "test": "vitest run && npm run test:unit:native && npx playwright test",
@@ -141,7 +141,8 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -154,7 +155,7 @@
       },
       "extraResources": [
         {
-          "from": "helper/target/release",
+          "from": "helper/target/app-win-${arch}",
           "to": "helper",
           "filter": [
             "aicc-helper.exe"
@@ -189,6 +190,30 @@
           ]
         },
         {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
           "from": "helper/target/helper-manifest",
           "to": "helper",
           "filter": [
@@ -219,7 +244,54 @@
         {
           "from": "helper/target/release/aicc-helper",
           "to": "helper/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl/aicc-helper",
+          "to": "helper/linux-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl-arm64/aicc-helper",
+          "to": "helper/linux-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64/aicc-helper",
+          "to": "helper/darwin-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-x64/aicc-helper",
+          "to": "helper/darwin-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-manifest/manifest.json",
+          "to": "helper/manifest.json"
         }
+      ],
+      "signIgnore": [
+        "/Contents/Resources/helper/(?:linux-x64|linux-arm64|darwin-arm64|darwin-x64|windows-x64|windows-arm64)/"
       ]
     },
     "linux": {
@@ -237,6 +309,50 @@
         {
           "from": "helper/target/release/aicc-helper",
           "to": "helper/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl/aicc-helper",
+          "to": "helper/linux-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl-arm64/aicc-helper",
+          "to": "helper/linux-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64/aicc-helper",
+          "to": "helper/darwin-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-x64/aicc-helper",
+          "to": "helper/darwin-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-manifest/manifest.json",
+          "to": "helper/manifest.json"
         }
       ]
     },

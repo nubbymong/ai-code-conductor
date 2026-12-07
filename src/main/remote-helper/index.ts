@@ -60,8 +60,8 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC, ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
-import { SSH_THROUGH_HELPER, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { SSH_THROUGH_HELPER, usualPathNoteOf, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
@@ -69,9 +69,9 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, RemoteHelperPty, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
@@ -83,9 +83,10 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
-import type { SshRunner, SshTarget } from './ssh-exec'
+import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
+import { remoteFolderProblem } from '../../shared/remote-names'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -158,6 +159,25 @@ function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'use
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
+}
+
+/**
+ * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
+ * F5(a)): every tab's start through the helper on machine `o.machine`, told
+ * back a Windows hold's job reading that disagrees with the machine's
+ * record (session.ts jobReadingChange). That start ends and says Press
+ * Check, and the record is corrected here (machines.ts noteJobReading), so
+ * the machine's next start and its card read the hold's own word. A record
+ * that cannot be written is said in the log; the start ends either way.
+ */
+function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof RemoteHelperPty>[0], 'onJobReading'>): RemoteHelperPty {
+  const m = o.machine
+  return new RemoteHelperPty({
+    ...o,
+    onJobReading: (reading) => {
+      try { d.machines.noteJobReading(m.did, reading) } catch (err) { d.log(`[remote-helper] ${m.host}: its record's job reading was not corrected (${(err as Error).message})`) }
+    },
+  })
 }
 
 /** The open tabs through the helper, by app session id. */
@@ -609,14 +629,33 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     const savedCwd = options.resume?.cwd
     if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
   }
-  if (ssh && helperOnly && !d) {
-    // Its deps are plugged in on Windows only (ipc/remote-machines-handlers.ts), early in the start.
-    return process.platform === 'win32'
-      ? helperOnlyNotStarted(win, sessionId, 'the session helper is not ready on this computer yet', 'Restart in a moment', cols, rows)
-      : helperOnlyNotStarted(win, sessionId, ROUTE_WHY.platform, HELPER_ONLY_STEP.platform, cols, rows)
+  // Its deps are plugged in early in the start, on every system from
+  // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
+  if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
+  if (!ssh) return null
+  // Lane L7 part 2g (item F): the usual path takes the folders the spawn's
+  // door and the session helper take (shared/remote-names.ts
+  // remoteFolderProblem), quoted into its setup line's `cd`. This mirror
+  // keeps any other from reaching that line, whose own check throws from
+  // inside a timer (#188), and says why (usualPathRefusal).
+  const folderRefused = usualPathRefusal(ssh)
+  // Lane L7 part 2g (item G): a login name the ssh on this computer refuses
+  // on its command line stops the usual path here too, with the app's
+  // sentence, before ssh starts (usualPathUserRefusal).
+  const userRefused = usualPathUserRefusal(ssh)
+  if (!d) {
+    if (folderRefused) return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    return userRefused ? usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows) : null
   }
-  if (!d || !ssh) return null
-  const usual = (why: string): null => {
+  const usual = (why: string): IPty | null => {
+    if (folderRefused) {
+      d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
+      return usualPathNotStarted(win, sessionId, folderRefused, USUAL_PATH_FOLDER_STEP, cols, rows)
+    }
+    if (userRefused) {
+      d.log(`[remote-helper] ${sessionId}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
+      return usualPathNotStarted(win, sessionId, userRefused, USUAL_PATH_USER_STEP, cols, rows)
+    }
     d.log(`[remote-helper] ${sessionId}: the usual SSH path, because ${why}`)
     return null
   }
@@ -649,7 +688,12 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
-  const usualPath = (why: string): null => {
+  const usualPath = (why: string): IPty | null => {
+    // Lane L7 part 2f: a tab the usual path cannot take starts nothing, so
+    // nothing of a start on that path is recorded for it: not for its folder
+    // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
+    // fix round's MINOR 1).
+    if (folderRefused || userRefused) return usual(why)
     // planning #489's review (MINOR): on the usual path the tab's CLI is on
     // a conversation no hook event of the helper's names, so the one kept
     // (a restored tab's saved one) no longer says which: none is saved or
@@ -659,6 +703,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       lastPath.set(sessionId, 'today')
       todayTabs.set(sessionId, options.configId)
     }
+    // 2.1.3-beta.30 (planning #531): with the switch on, the tab says why
+    // above its terminal as well as in the log (sayUsualPath).
+    if (settings?.remoteSessionsThroughHelper === true) sayUsualPath(win, sessionId, why)
     return usual(why)
   }
   /** Where the helper cannot take the tab for `why`: a marked or a
@@ -679,13 +726,17 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // planning #489: on a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    // 2.1.3-beta.30 (plan step L5.6): a Windows machine has no tmux (the
+    // usual path starts its tabs with none: ssh-tmux.ts), so no session of
+    // its is under tmux there to keep a tab on the usual path for.
+    const noTmux = machine?.flavour === 'windows'
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
-          sessionUnderTmux: lastPath.get(sessionId) === 'today',
+          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
           // planning #489: a restored tab with no mark, not started since (the route reads it with the machine's logind).
-          restoredUnmarked: !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
-          configUnderTmux: !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
+          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
+          configUnderTmux: !noTmux && !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
         }
       : undefined
     route = routeSshTab({
@@ -770,7 +821,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
-    pty = new RemoteHelperPty({
+    pty = helperPtyOf(d, {
       appPtyId: sessionId,
       machine: m,
       installId: d.machines.installId(),
@@ -788,7 +839,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     })
     firstCommand = plan.first.firstCommand
   } catch (err) {
-    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
+    // Lane L6's second fix round (review item 6a): a launch this build does
+    // not do on a Windows machine names its own step; Press Check only
+    // where a Check mends it.
+    const later = err instanceof WindowsStartRefused && err.later
+    return cannotTake((err as Error).message, later ? (marked ? MARKED_STEP.end : WINDOWS_LAUNCH_LATER_STEP) : HELPER_ONLY_STEP.notChecked)
   }
   // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
   // the tab (session-input: the Watchdog's retry, prompt buttons and
@@ -973,7 +1028,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     // A partner whose folder there cannot be opened opens in the home folder,
     // as the usual path's failed cd line left it (review fix round).
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
@@ -1177,6 +1232,63 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
   return typeof id === 'string' && SAVED_CONVERSATION_RE.test(id) ? id : undefined
 }
 
+/** Why a tab started before the helper's deps are in starts nothing: a
+ *  helper-only tab (helperOnlyNotStarted) or a sign-in tab (signInPty). The
+ *  same words on every system from 2.1.3-beta.30 (planning #491), where the
+ *  deps are plugged in on each. */
+const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/** Lane L7 part 2f, narrowed in part 2g (item F): why the usual SSH path
+ *  cannot take this tab's folder, or null when it can. That path
+ *  (pty-manager.ts, ssh-shim.ts) puts the folder into its remote setup
+ *  line's `cd`, quoted (shared/remote-names.ts posixFolderOperand), and its
+ *  shim's own check throws from inside a timer, which would end the app
+ *  (#188). It takes the folders every gate takes (remoteFolderProblem), by
+ *  the system the config names: the config's, as that path's own setup line
+ *  is picked by it (pty-manager.ts isWindowsRemote). The sentence names the
+ *  character. Its default, no folder, is the home folder (`~`). */
+export function usualPathRefusal(ssh: Pick<SSHOptions, 'remotePath' | 'remoteOs'>): string | null {
+  return remoteFolderProblem(ssh.remotePath || '~', ssh.remoteOs === 'windows')
+}
+
+/** Lane L7 part 2f: the next step for a tab the usual path cannot take. The
+ *  session helper takes the same folders (part 2g), so the step is the
+ *  folder. It does not say "of those characters": a refusal may name none (a
+ *  space at either end, dots alone, a drive with no root, an empty folder). */
+export const USUAL_PATH_FOLDER_STEP = 'edit the tab\'s config and change its remote directory, then Restart'
+
+/** Lane L7 part 2g (item G): why the ssh on this computer would refuse this
+ *  tab's login name on the usual SSH path, or null. That path names the
+ *  user on ssh's command line (`<user>@<host>`, one argv entry; ssh-args.ts),
+ *  where OpenSSH refuses an apostrophe, a backtick and & ( ) { } in it, and
+ *  every ssh the app may meet is taken to (ssh-exec.ts sshUserProblem, the
+ *  same sentence the session helper's path gives, USER_SSH_REFUSED). The
+ *  ssh's version is not read here, as a tab starts at once, so `$` and a
+ *  backslash, which OpenSSH refuses from 10.6 only, are left to ssh's own
+ *  words. Naming the user in a generated ssh config's User line instead,
+ *  which that check does not read, is not done in this beta (the
+ *  orchestrator's decision of 6 Dec 2026): the refusal stays clear. */
+export function usualPathUserRefusal(ssh: Pick<SSHOptions, 'username'>): string | null {
+  return typeof ssh.username === 'string' ? sshUserProblem(ssh.username, null) : null
+}
+
+/** Lane L7 part 2g (item G): the next step for a tab whose login name the
+ *  usual path's ssh refuses. */
+export const USUAL_PATH_USER_STEP = 'edit the tab\'s config and name an account whose user name holds none of them, then Restart'
+
+/** Lane L7 part 2f: a tab whose folder the usual SSH path cannot take starts
+ *  nothing there and says why in the tab, as one through the helper only
+ *  does (helperOnlyNotStarted). */
+function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(`This tab cannot start: ${why}. Next: ${step}.`, cols, rows)
+  startedThroughHelper.set(sessionId, note)
+  note.onData((data) => {
+    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
+  })
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  return note
+}
+
 /** A helper-only tab (Codex) that cannot start before the helper's deps are
  *  in (2.1.3-beta.25 phase 2): a note that says why and the step, never the
  *  usual path. */
@@ -1192,6 +1304,23 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
 
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
 
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line an SSH tab's
+ * view shows above its terminal when its start takes the usual SSH path while
+ * the session helper switch is on, with the route's reason
+ * (shared/remote-machines.ts usualPathNoteOf), on the tab's own
+ * pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety bad
+ * doesnt tell you what was happening", and the rule from it: a fallback the
+ * app makes for a tab says why on the tab or on the machine's card, not only
+ * in the log. Sent before the usual path starts (pty-manager.ts takes null
+ * as that path, unchanged), so it reaches the view before any of its output;
+ * never while the switch is off, the user's own choice of that path.
+ */
+function sayUsualPath(win: OutputWindow, sessionId: string, why: string): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), usualPathNoteOf(why)) } catch { /* the window is going */ }
+}
+
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
 function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
   if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_ACCOUNT_NOTICE, n)
@@ -1199,6 +1328,12 @@ function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
 
 /** Where the account execs run. */
 const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.machines.installId(), log: d.log })
+
+/** Lane L6's second fix round (review item 6a): the step a marked or
+ *  helper-only tab's note names for a launch this build does not do on a
+ *  Windows machine (session.ts WindowsStartRefused `later`), which no
+ *  Check mends. A marked one's is MARKED_STEP.end. */
+export const WINDOWS_LAUNCH_LATER_STEP = 'set its config to a Linux or macOS machine, then Restart'
 
 /** A sign-in tab that cannot start: a note that says why, never the usual
  *  path (which would start a session, not a sign-in). */
@@ -1230,7 +1365,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  */
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
-  if (!d) return signInNotStarted(win, sessionId, ROUTE_WHY.platform, cols, rows)
+  if (!d) return signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
   // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
   const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
   const profileId = named ? tabAccountId(named, options) : undefined
@@ -1268,7 +1403,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // login's processes, its holder starts from an exec kept open for it, as
     // every other tab's there: the one-shot hold's holder is gone 10 s after
     // its exec ends (P3), before any sign-in could finish.
-    pty = new RemoteHelperPty({ appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
   } catch (err) {
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }
@@ -1349,6 +1484,10 @@ export async function readRemoteAccounts(dids?: readonly string[]): Promise<Host
 /** How a sign-out's exit status reads; `cli`, the CLI's name. */
 function signOutExitText(code: number | null, cli = 'Claude Code'): string {
   if (code === 127) return `${cli} was not found there`
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's sign-out
+  // gives 126 for a CLI it found but could not start (scripts-windows.ts
+  // `signout`: a .cmd whose path cmd.exe would read, or a start that fails).
+  if (code === 126) return `${cli} could not be started there`
   if (code === 124) return 'it did not finish within 60 s'
   return code === null ? 'it gave no exit status' : `it exited ${code}`
 }

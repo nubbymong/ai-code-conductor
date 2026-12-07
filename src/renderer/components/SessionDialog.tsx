@@ -14,6 +14,7 @@ import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
+import { remoteFolderRefusal } from '../../shared/remote-names'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -30,14 +31,9 @@ export interface SessionDialogLaunchAck {
 }
 
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
- *  another machine needs, said under the connection cards. */
+ *  another machine needs, said under the connection cards, on every system
+ *  from 2.1.3-beta.30 (planning #491, screen S9). */
 const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
-
-/** 2.1.3-beta.25 release review: the same note on macOS and Linux, where the
- *  remote sessions preview is not in the app (its switch is drawn on Windows
- *  only), and such a config's tab starts nothing and names the platform step
- *  (remote-helper/route.ts HELPER_ONLY_STEP.platform). */
-const CODEX_SSH_TEXT_NOT_WINDOWS = 'On another machine Codex runs through the session helper only, a preview in the app on Windows. On this computer such a config starts nothing and its tab says so: choose Local to run Codex here.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -433,10 +429,13 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     }
     return p.startsWith('/')  // POSIX absolute
   }
-  // Mirror ssh-shim.ts SAFE_REMOTE_PATH_RE: main THROWS on a bad remote path
-  // (inside a setTimeout → crashes the main process), so a freely-typed space or
-  // shell char must be caught here, not just at spawn (adversarial review, #188).
-  const safeRemotePath = (p: string) => /^[~A-Za-z0-9_./-]+$/.test(p)
+  // The spawn door's own rule (shared/remote-names.ts remoteFolderProblem), so
+  // a folder Save takes is one the door takes, refused in the door's own
+  // sentence, which names the character. 2.1.3-beta.30 (lane L7 part 2g, the
+  // orchestrator's decision of 6 Dec 2026): letters of any script, digits,
+  // spaces, an apostrophe and . _ - ~ /, and on a machine the config names
+  // Windows \ and a drive letter with its colon at the start; nothing else.
+  const remotePathProblem = (p: string): string | null => remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === 'windows')
 
   // The footer's validation slot: names the next step in a fixed order instead
   // of letting Save silently no-op (the old dialog's worst habit).
@@ -487,7 +486,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       return 'Working directory must be a full path (e.g. C:\\projects\\app)'
     }
     if (sessionType === 'ssh' && !sshHost.trim()) return 'Add a host to save'
-    if (sessionType === 'ssh' && sshRemotePath.trim() && !safeRemotePath(sshRemotePath.trim())) return 'Remote directory can only use letters, numbers and _ . / - ~'
+    if (sessionType === 'ssh' && sshRemotePath.trim() && remotePathProblem(sshRemotePath.trim())) return remotePathProblem(sshRemotePath.trim())
     if (sessionType === 'ssh' && runtimeType === 'container') {
       const name = rtContainer.trim()
       if (!name) return 'Name the container to save'
@@ -906,7 +905,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                 {connectionCard('ssh-persistent', 'SSH Persistent', 'Survives disconnects, reattaches', terminalPersistentOff)}
               </div>
               {codexOnMachine && (
-                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-ssh-note">{window.electronPlatform === 'win32' ? CODEX_SSH_TEXT : CODEX_SSH_TEXT_NOT_WINDOWS}</p>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="codex-ssh-note">{CODEX_SSH_TEXT}</p>
               )}
               {terminalPersistentOff && (
                 <p className="text-[11px] text-[var(--text-muted)] mt-1.5" data-testid="claude-off-persistent-note">{PERSISTENT_CLAUDE_OFF}</p>

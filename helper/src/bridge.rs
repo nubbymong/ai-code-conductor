@@ -1,13 +1,18 @@
-//! `aicc-helper bridge --store <folder> --session <sid>` (macOS and Linux,
-//! from 2.1.3-beta.17): one connection to a session's holder, carried over
+//! `aicc-helper bridge --store <folder> --session <sid>` (macOS and Linux
+//! from 2.1.3-beta.17, Windows from 2.1.3-beta.30, plan steps L4.2 and
+//! L4.3.2): one connection to a session's holder, carried over
 //! the bridge's own standard input and output. The app reaches a holder on
 //! another machine this way, through one `ssh -T` exec per session (ADR-030
 //! S24; remote step 1), and speaks protocol section 15 to it end to end, as
 //! it does to a holder on This computer.
 //!
-//! It reads the session's record with the store's strict reader and connects
-//! to the record's endpoint with the transport's checks (a real folder of
-//! this user's, a socket of this user's, and a peer of the same user id).
+//! It reads the session's record with the store's strict reader (the
+//! endpoint must have the shape this session's holder gives its own), checks
+//! itself that the holder's process is alive, and connects to that endpoint.
+//! On macOS and Linux the transport also checks a real folder of this user's,
+//! a socket of this user's, and a peer of the same user id. On Windows it
+//! checks that the endpoint is the name of a local pipe; the holder makes
+//! its pipe so that only its own user may open it (`transport/windows.rs`).
 //! Then it copies bytes, each exactly as it came: standard input to the
 //! connection, and the connection to standard output. It never reads or
 //! writes a frame or the hello line itself: the app on the far side of the
@@ -21,7 +26,13 @@
 //!   bridge ends its half of the connection, as a local connection that goes
 //!   does. The holder keeps the session, as for any connection that goes, and
 //!   closes its own half; the bridge then exits 0 as above. If the holder has
-//!   not closed it within `HALF_CLOSE_WAIT`, the bridge exits 1.
+//!   not closed it within `HALF_CLOSE_WAIT`, the bridge exits 1. A Windows
+//!   pipe has no half-close, so there ending its half ends the connection
+//!   both ways (`transport` `shutdown_write`): the holder sees the
+//!   connection go and keeps the session in the same way, the bridge's own
+//!   read ends, what it had read goes to standard output, and it exits 0.
+//!   What the holder sends after standard input ended is not promised on
+//!   Windows; the next attach replays the ring.
 //! - Standard output closed, a read or a write that fails, or the holder not
 //!   taking a write within `transport::WRITE_TIMEOUT` (the limit the holder
 //!   gives the app): the connection is ended both ways and the bridge exits 1.
@@ -35,9 +46,8 @@
 //! Exit statuses: `EXIT_HOLDER_CLOSED` (0), `EXIT_FAILED` (1),
 //! `EXIT_USAGE` (2, a command line it does not take; `main.rs` reads it) and
 //! `EXIT_NO_HOLDER` (3: no record for the session, the holder's process is
-//! gone, or nothing listens on its endpoint). On Windows the mode does not
-//! run and exits 1 (`main.rs`). It prints nothing of its own on standard
-//! output; a failure is one line on standard error.
+//! gone, or nothing listens on its endpoint). It prints nothing of its own
+//! on standard output; a failure is one line on standard error.
 
 use crate::store;
 use crate::transport::{self, Stream};

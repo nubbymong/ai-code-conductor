@@ -351,6 +351,9 @@ export interface ElectronAPI {
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
      *  Codex session's Plan mode /plan on another machine. */
     onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
+    /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
+     *  usual SSH path while the session helper switch is on, as one line. */
+    onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every

@@ -41,10 +41,13 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
-import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
+import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
+import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
-import { HOOK_MODE_ENV } from '../../../../src/main/session-helper/protocol'
+import { remoteHelperCommands, remoteLaunchSpec } from '../../../../src/main/remote-helper/session'
+import type { RemoteMachineRecord } from '../../../../src/main/remote-helper/machines'
+import { HOOK_MODE_ENV, checkLaunch } from '../../../../src/main/session-helper/protocol'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 import type { RemoteHelperCommands, RemoteHostFile, RemoteLaunchMachine, RemoteLaunchOptions } from '../../../../src/main/providers/types'
 import type { CodexOptions } from '../../../../src/shared/types'
@@ -185,6 +188,20 @@ describe('the program: where the machine\'s Check found Codex, of a version this
     expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: '/usr/bin/codex', version: null } })).toThrow(/version of Codex on its machine did not read/)
     expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: '/usr/bin/codex', version: '0.100.0' } })).toThrow(/older than this app runs .*update Codex there/)
   })
+
+  // 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): a Windows machine's Check
+  // looks on its logon's Path and in the usual install folders, and finds a
+  // drive path; the sentence says where it looked, and a POSIX one's as before.
+  it('a Windows machine: a drive path is the path found, and where its Check looked is named as it looked there', () => {
+    const WINDOWS: RemoteLaunchMachine = { home: 'C:\\Users\\dev', user: 'dev', claudePath: null, flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' } }
+    expect(codexRemoteProgram(WINDOWS)).toBe('C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd')
+    // Its probe reads no version yet: refused for that, not as not found.
+    expect(() => codexRemoteProgram({ ...WINDOWS, codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: null } })).toThrow(/^the version of Codex on its machine did not read at its last Check$/)
+    for (const codex of [undefined, { path: '/usr/bin/codex', version: '0.157.1' }, { path: 'codex.cmd', version: '0.157.1' }]) {
+      expect(() => codexRemoteProgram({ ...WINDOWS, codex }), JSON.stringify(codex)).toThrow(/^Codex was not found on its machine at its last Check \(not on its Path or in the usual places there\); install Codex there$/)
+    }
+    expect(() => codexRemoteProgram({ ...MACHINE, codex: { path: 'C:\\x\\codex.exe', version: '0.157.1' } })).toThrow(/^Codex was not found on its machine at its last Check \(not on the PATH of its login shell there\); install Codex there$/)
+  })
 })
 
 describe('the hooks: the helper\'s hook mode, one command for every tab', () => {
@@ -204,6 +221,130 @@ describe('the hooks: the helper\'s hook mode, one command for every tab', () => 
     const b = codexRemoteArgs(opts({ permissionsPreset: 'standard' }, { tools: false }), other)
     expect(a).toEqual(b)
     expect(a.join(' ')).not.toContain(SID)
+  })
+})
+
+// 2.1.3-beta.30 (plan step L6.3, carried by lane L7 part 2b's third fix
+// round; fact F11, run 47631026768): on a Windows machine Codex's hook
+// command names the helper's drive path in the form of the launcher Claude
+// Code's launch picks there (claudeRemoteHookLauncher: Git Bash's form, which
+// PowerShell reads alike, and PowerShell is where Codex runs a hook command on
+// Windows, hooks.ts), its store variable is that drive path, and the holder
+// there starts it: the npm shim by cmd.exe's line, an .exe by its argument
+// list. Before this the launch asked for the /bin/sh form, which takes no
+// drive path, so every Windows machine refused it.
+describe('a Windows machine: the hook command in the form of the launcher Claude Code\'s launch picks there', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const WIN: RemoteMachineRecord = {
+    did: DID, host: 'win.lan', port: 22, user: 'ops', label: 'Win', addedAt: 1,
+    os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+    claudePath: null, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: 'a'.repeat(64), folder: `0.1.0-${'b'.repeat(12)}`, hashes: ['a'.repeat(64), 'c'.repeat(64), 'd'.repeat(64)] },
+    check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left', codex: { path: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' },
+  }
+  const AN_EXE = 'C:\\Users\\ops\\.local\\bin\\codex.exe'
+  const winOpts = (over: Partial<RemoteLaunchOptions> = {}): RemoteLaunchOptions => opts({ permissionsPreset: 'standard' }, { cwd: 'C:\\Users\\ops\\proj', ...over })
+  const entryOf = (ev: string, command: string): string => `hooks.${ev}=[{hooks=[{type='command',command=${command},timeout=10,async=true}]}]`
+
+  it('its six hook entries and its session file run `<drive path> hook`, the command Claude Code\'s launch writes there; its store variable is the drive path', () => {
+    const helper = remoteHelperCommands(WIN, SID)
+    const exe = `C:/Users/ops/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`
+    expect(claudeRemoteHookLauncher(helper)).toBe('git-bash')
+    expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
+    const l = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
+    expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'${exe} hook'`)))
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(JSON.parse(l.files[0].content)).toEqual({ hook: `${exe} hook`, mcp: [helper.helperPath, 'mcp', '--store', helper.store, '--session', SID] })
+  })
+
+  it('the holder there starts it with the app\'s tools: the npm shim by cmd.exe\'s line, an .exe by its argument list, and the launch check takes either', () => {
+    const helper = remoteHelperCommands(WIN, SID)
+    const shimLaunch = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
+    const shim = remoteLaunchSpec(WIN, shimLaunch, {}, '~', 120, 40, helper.folder)
+    expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+    expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+    expect(shim.line).toContain(`"mcp_servers.conductor.command='${helper.helperPath}'"`)
+    expect(checkLaunch(shim, 'windows')).toBeNull()
+    const asExe: RemoteMachineRecord = { ...WIN, codex: { path: AN_EXE, version: '0.157.1' } }
+    const exeLaunch = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
+    const direct = remoteLaunchSpec(asExe, exeLaunch, {}, '~', 120, 40, helper.folder)
+    expect(direct.argv).toEqual([AN_EXE, ...exeLaunch.args])
+    expect(checkLaunch(direct, 'windows')).toBeNull()
+  })
+
+  // 2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e; part
+  // 2b's third recheck, open point 1): a profile or local folder with a space
+  // or a letter outside ASCII gives the helper's path single-quoted runs, as
+  // Claude Code's hooks take them there. Their TOML value is a multi-line
+  // literal string (no double quote, no escape), so the npm shim's cmd.exe
+  // line carries it as an .exe's argument list does. Before, a basic string's
+  // double quotes made that line refuse the launch, so a Windows account
+  // whose name holds a space could not start the second CLI through its shim.
+  for (const [what, home, exe] of [
+    ['a space', 'C:\\Users\\aicc sp', `C:/Users/aicc' 'sp/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ['letters outside ASCII', 'C:\\Users\\aicc-\u00e9l\u00e8ve', `C:/Users/aicc-'\u00e9'l'\u00e8've/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ['a space and letters outside ASCII', 'C:\\Users\\b\u00e9b\u00e9 ok', `C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+  ] as const) {
+    it(`a profile folder with ${what}: those characters alone single-quoted, as Claude Code's hooks take them there, in a TOML multi-line literal string; the npm shim's line and an .exe each carry it`, () => {
+      const named: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local` }
+      const helper = remoteHelperCommands(named, SID)
+      expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
+      const entries = CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'''${exe} hook'''`))
+      // The npm shim: cmd.exe's exact line, each value in double quotes, none in a value.
+      const shimLaunch = codexRemoteLaunch.launch(winOpts(), named, helper, [])
+      expect(shimLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(entries)
+      // eslint-disable-next-line no-control-regex
+      for (const a of shimLaunch.args) expect(a, a).not.toMatch(/["%\x00-\x1f\x7f]/)
+      const shim = remoteLaunchSpec(named, shimLaunch, {}, '~', 120, 40, helper.folder)
+      expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+      expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+      expect(checkLaunch(shim, 'windows')).toBeNull()
+      // An .exe: its argument list, the same values.
+      const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
+      const exeLaunch = codexRemoteLaunch.launch(winOpts(), asExe, helper, [])
+      expect(exeLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(entries)
+      const direct = remoteLaunchSpec(asExe, exeLaunch, {}, '~', 120, 40, helper.folder)
+      expect(direct.argv).toEqual([AN_EXE, ...exeLaunch.args])
+      expect(checkLaunch(direct, 'windows')).toBeNull()
+      // The session file names the same command.
+      expect(JSON.parse(shimLaunch.files[0].content).hook).toBe(`${exe} hook`)
+    })
+  }
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
+  // account name works end to end): a profile folder with an apostrophe (Sean
+  // O'Brien's) is taken. The hook command is PowerShell's form
+  // (helperHookCommandForPowerShell: the mark escaped with a backtick, no
+  // double quote), and the relay's helper path a TOML multi-line literal
+  // string, so the npm shim's cmd.exe line carries both, as an .exe's
+  // argument list does. Before, the launch was refused.
+  for (const [home, exe] of [
+    ["C:\\Users\\Sean O'Brien", `C:/Users/Sean' 'O\`'Brien/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+    ["C:\\Users\\aicc O'Brien", `C:/Users/aicc' 'O\`'Brien/AppData/Local/aicc/${DID}/helper/${WIN.helper.folder}/aicc-helper.exe`],
+  ] as const) {
+    it(`a profile folder with an apostrophe (${home}): the hook command in PowerShell's form and the relay's path in TOML multi-line literal strings; the npm shim's line and an .exe each carry them`, () => {
+      const named: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local` }
+      const helper = remoteHelperCommands(named, SID)
+      const shimLaunch = codexRemoteLaunch.launch(winOpts(), named, helper, [])
+      expect(shimLaunch.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'''${exe} hook'''`)))
+      expect(shimLaunch.args).toContain(`mcp_servers.conductor.command='''${helper.helperPath}'''`)
+      // eslint-disable-next-line no-control-regex
+      for (const a of shimLaunch.args) expect(a, a).not.toMatch(/["%\x00-\x1f\x7f]/)
+      const shim = remoteLaunchSpec(named, shimLaunch, {}, '~', 120, 40, helper.folder)
+      expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${WIN.codex!.path}"${shimLaunch.args.map((a) => ` "${a}"`).join('')}"`)
+      expect(checkLaunch(shim, 'windows')).toBeNull()
+      const asExe: RemoteMachineRecord = { ...named, codex: { path: AN_EXE, version: '0.157.1' } }
+      const direct = remoteLaunchSpec(asExe, codexRemoteLaunch.launch(winOpts(), asExe, helper, []), {}, '~', 120, 40, helper.folder)
+      expect(checkLaunch(direct, 'windows')).toBeNull()
+      expect(JSON.parse(shimLaunch.files[0].content).hook).toBe(`${exe} hook`)
+    })
+  }
+
+  it('a profile folder with a bracket: refused, saying why, as PowerShell reads one in a program\'s path as a wildcard', () => {
+    const home = 'C:\\Users\\ok[1]'
+    const m: RemoteMachineRecord = { ...WIN, home, local: `${home}\\AppData\\Local`, codex: { path: AN_EXE, version: '0.157.1' } }
+    expect(() => codexRemoteLaunch.launch(winOpts(), m, remoteHelperCommands(m, SID), []), home)
+      .toThrow(new Error('the session helper\'s path on the host holds a bracket, which PowerShell, where Codex runs its hooks on Windows, reads as a wildcard, so it cannot be put in a hook command there'))
   })
 })
 
@@ -461,6 +602,18 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     expect(signIn.imagePasteKey).toBeUndefined()
   })
 
+  // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
+  // reads a pasted picture from that machine's clipboard, where the holder
+  // puts it, so the app presses its Windows key there, Alt+V, never Ctrl+V.
+  it('on a Windows machine its key is Codex\'s Windows one, Alt+V; the launch still names neither variable the holder sets', () => {
+    resources()
+    const windows: RemoteLaunchMachine = { ...MACHINE, home: 'C:\\Users\\dev', flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' } }
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), windows, HELPER, [])
+    expect(l.imagePasteKey).toEqual({ bytes: '\u001bv', chord: 'alt+v', from: 'default' })
+    expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
+    expect(codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
+  })
+
   it('the account field is the email claim of the sign-in Codex runs on there: the account folder\'s auth.json, or the machine\'s own; none for a sign-in tab or a folder outside the home folder', () => {
     expect(codexRemoteLaunch.accountField).toBe(codexAccountField)
     expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER }), MACHINE)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
@@ -469,6 +622,17 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: '/srv/other/acct-00000000000000a1' }), MACHINE)).toBeNull()
     // The field mode reads that claim of a Codex sign-in, never a token.
     expect(CODEX_REMOTE_ACCOUNTS.keys.identity).toBe('tokens.id_token.email')
+  })
+
+  it('on a Windows machine (lane L8 part 2) the account folder is a drive path under the profile folder: its home variable, its field and its weekly bars\' account', () => {
+    const win = { ...MACHINE, home: 'C:\\Users\\ops', flavour: 'windows' as const }
+    const folder = 'C:\\Users\\ops\\.aicc\\accounts\\acct-00000000000000a1'
+    expect(codexHomeEnv({ configDir: folder })).toEqual({ CODEX_HOME: folder })
+    for (const bad of ['ops\\.aicc', 'C:relative', '\\\\files.lan\\share', `C:\\x\u0007`]) expect(() => codexHomeEnv({ configDir: bad }), bad).toThrow(/cannot be named/)
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: folder }), win)).toEqual({ file: '.aicc/accounts/acct-00000000000000a1/auth.json', key: 'tokens.id_token.email' })
+    expect(codexAccountField(opts({ permissionsPreset: 'standard' }, { configDir: 'D:\\other\\acct-00000000000000a1' }), win)).toBeNull()
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: folder }))?.account).toBe('acct-00000000000000a1')
+    expect(codexAccountUsage(opts({ permissionsPreset: 'standard' }, { configDir: `${folder}\\` }))?.account).toBe('acct-00000000000000a1')
   })
 
   it('the weekly bars\' source names the tab\'s account by its folder there, one source per account; none on the machine\'s own sign-in or for a sign-in tab', () => {

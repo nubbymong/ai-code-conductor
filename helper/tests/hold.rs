@@ -306,7 +306,7 @@ fn a_launch_gets_its_folder_and_exactly_its_own_environment() {
     env.push(("AICC_TEST_VALUE".to_string(), "hello-env".to_string()));
     let argv = vec![FAKE.to_string()];
     let dir_text = dir.to_string_lossy().into_owned();
-    let opts = SpawnOptions { argv: argv.as_slice(), cwd: Some(dir_text.as_str()), env: Some(env.as_slice()), size: PtySize { cols: 250, rows: 24 }, line: None, conpty: Conpty::System };
+    let opts = SpawnOptions { argv: argv.as_slice(), cwd: Some(dir_text.as_str()), env: Some(env.as_slice()), size: PtySize { cols: 250, rows: 24 }, line: None, conpty: Conpty::System, own_env: None };
     let h = Holder::start_with(&opts, 64 * 1024).expect("the fake CLI starts with a folder and an environment");
     assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
     h.write_input(b"pwd\r").expect("type");
@@ -333,7 +333,7 @@ fn the_windows_launch_fields_are_checked_again_before_anything_starts() {
     let marker = dir.join("started.txt");
     // The refusal's text, once it is known to be a refusal.
     let refused = |argv: &[String], line: Option<&str>, conpty: Conpty, what: &str| -> String {
-        let opts = SpawnOptions { argv, cwd: Some(dir_text.as_str()), env: None, size: PtySize::default(), line, conpty };
+        let opts = SpawnOptions { argv, cwd: Some(dir_text.as_str()), env: None, size: PtySize::default(), line, conpty, own_env: None };
         match Holder::start_with(&opts, 64 * 1024) {
             Ok(h) => {
                 h.kill();

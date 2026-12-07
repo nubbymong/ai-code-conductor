@@ -52,13 +52,14 @@
 // chord-to-bytes table (./clipboard-paste.ts), so a host picks at most a chord
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
-import { concatHookMaps, helperHooksBlockFor, helperStatusCommand } from '../../hooks/helper-hook-commands'
+import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
-import { SHARED_DIR_NAMES } from '../../../shared/account-folder'
+import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
+import { remoteCliNotFoundWhere } from '../types'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { UsageBucket } from '../../../shared/usage-types'
 
@@ -68,10 +69,12 @@ import type { UsageBucket } from '../../../shared/usage-types'
  *  machine whose Check found no Claude Code is refused here, saying what
  *  mends it, as Codex's launch refuses one with no Codex (it used to be
  *  started at a guessed path, /usr/local/bin/claude, which such a Check could
- *  not pass with). Throws. */
-export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath'>): string {
+ *  not pass with). Throws. 2.1.3-beta.30 (L5's hand-off 3): on a Windows
+ *  machine the sentence names where its Check looked there
+ *  (remoteCliNotFoundWhere). */
+export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath' | 'flavour'>): string {
   if (typeof m.claudePath !== 'string' || m.claudePath === '') {
-    throw new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there')
+    throw new Error(`Claude Code was not found on its machine at its last Check (${remoteCliNotFoundWhere(m)}); install Claude Code there`)
   }
   return m.claudePath
 }
@@ -190,10 +193,10 @@ export const CLAUDE_ACCOUNT_FIELD: RemoteHostField = { file: '.claude.json', key
 export function claudeAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
   if (o.signIn) return null
   if (!o.configDir) return CLAUDE_ACCOUNT_FIELD
-  const home = `${m.home.replace(/\/+$/, '')}/`
-  return o.configDir.startsWith(home) && o.configDir.length > home.length
-    ? { file: `${o.configDir.slice(home.length).replace(/\/+$/, '')}/${CLAUDE_ACCOUNT_FIELD.file}`, key: CLAUDE_ACCOUNT_FIELD.key }
-    : null
+  // 2.1.3-beta.30 (lane L8 part 2): on a Windows machine too, its folder
+  // under the profile folder (the helper's field mode reads it there).
+  const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
+  return rel !== null ? { file: `${rel}/${CLAUDE_ACCOUNT_FIELD.file}`, key: CLAUDE_ACCOUNT_FIELD.key } : null
 }
 
 /** Claude Code's keybindings file, in its config folder. */
@@ -211,23 +214,24 @@ const PLAIN_READ_NAME_RE = /^[A-Za-z0-9._-]{1,255}$/
 export function claudeKeybindingsRead(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostRead | null {
   if (o.signIn) return null
   if (!o.configDir) return { from: 'home', path: `.claude/${CLAUDE_KEYBINDINGS_FILE}` }
-  const home = `${m.home.replace(/\/+$/, '')}/`
-  if (!o.configDir.startsWith(home)) return null
-  const rel = o.configDir.slice(home.length).replace(/\/+$/, '')
+  // 2.1.3-beta.30 (lane L8 part 2): a Windows machine's account folder too.
+  const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
+  if (rel === null) return null
   const names = rel.split('/')
   if (rel === '' || rel.length > 1000 || names.length > 15 || names.some((n) => !PLAIN_READ_NAME_RE.test(n) || n === '.' || n === '..')) return null
   return { from: 'home', path: `${rel}/${CLAUDE_KEYBINDINGS_FILE}` }
 }
 
 /** The session's paste key (RemoteLaunch imagePasteKey) from what the host
- *  reads found: the keybindings file claudeKeybindingsRead names, read as
- *  Claude Code reads it on Linux, its chord through the fixed table. A host
- *  through the session helper is Linux or macOS in this release (Windows
- *  hosts come later, ADR-032), where Claude Code's default is Ctrl+V. */
+ *  reads found: the keybindings file claudeKeybindingsRead names, its chord
+ *  through the fixed table, read as Claude Code reads it on the machine's
+ *  system: on Linux or macOS, whose default is Ctrl+V, and (2.1.3-beta.30,
+ *  lane L8 part 2, step L8.3) on a Windows machine, whose default is Alt+V,
+ *  as Claude Code's own on this computer's Windows (ADR-032). */
 export function claudeRemotePasteKey(o: RemoteLaunchOptions, m: RemoteLaunchMachine, reads: readonly RemoteHostFile[]): PasteKey {
   const want = claudeKeybindingsRead(o, m)
   const text = want ? reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null : null
-  return claudeImagePasteKey('linux', text)
+  return claudeImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux', text)
 }
 
 /** The host user's own settings (the `home` host read) as an account's
@@ -346,7 +350,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  folder's settings.json is: a --settings file must not carry back what the
  *  copy leaves out. */
 export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false): Record<string, unknown> {
-  const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: 'sh' as const }
+  const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
   const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS)
@@ -359,6 +363,19 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
   return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+}
+
+/** 2.1.3-beta.30 (plan step L6.3; L5's hand-off 2): what Claude Code on the
+ *  host runs the session's status line and hook commands with, by the
+ *  helper's path its machine's record gives (core's remoteHelperCommands): a
+ *  Windows drive path through Git for Windows' bash, as Claude Code on
+ *  Windows runs them and as the local Windows launch writes them
+ *  (session-helper/manager.ts), so a Windows machine's helper path is taken,
+ *  not refused; any other path through /bin/sh, as before. The one rule of
+ *  hooks/helper-hook-commands.ts (hostHookLauncher), which the other remote
+ *  launch asks too. */
+export function claudeRemoteHookLauncher(helper: Pick<RemoteHelperCommands, 'helperPath'>): HookLauncher {
+  return hostHookLauncher(helper.helperPath)
 }
 
 /** The session's tool config: the `conductor` server is the helper's relay
@@ -453,9 +470,14 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
   return Object.keys(s).length > 0 ? s : null
 }
 
-/** The CLI's arguments for the session's files. */
+/** The CLI's arguments for the session's files. 2.1.3-beta.30 (plan step
+ *  L6.3): named by the session folder's own separator, `\` in a Windows
+ *  machine's folder (a drive path, core's remoteHelperCommands), as Claude
+ *  Code on Windows takes a path. */
 function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[] {
-  const at = (name: string): string => `${helper.folder.replace(/\/+$/, '')}/${name}`
+  const at = (name: string): string => (/^[A-Za-z]:\\/.test(helper.folder)
+    ? `${helper.folder.replace(/\\+$/, '')}\\${name}`
+    : `${helper.folder.replace(/\/+$/, '')}/${name}`)
   return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE)] : [])]
 }
 

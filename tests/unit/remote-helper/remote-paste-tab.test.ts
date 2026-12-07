@@ -258,7 +258,6 @@ describe('an attach to a session kept for the tab', () => {
   async function press(id: string): Promise<{ answer: unknown; typed: string[] }> {
     const typed: string[] = []
     const answer = await helperPasteRoute({
-      platform: 'win32',
       tab: (sid) => remoteTabPaste(sid),
       readPicture: async () => ({ isEmpty: () => false, toPNG: () => Buffer.from([0x89, 0x50, 0x4e, 0x47]), toJPEG: () => Buffer.alloc(0) }),
       readCopiedImage: async () => ({ error: 'no-image' }),

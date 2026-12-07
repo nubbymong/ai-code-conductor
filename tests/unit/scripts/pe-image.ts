@@ -125,3 +125,33 @@ export const WINDOW_MANAGER_DLLS = ['user32.dll', 'gdi32.dll', 'api-ms-win-shcor
 /** The helper with the capture mode, before its window-manager DLLs were
  *  delay-loaded: every mode loaded them at start (Helper run 45034284744). */
 export const CAPTURE_HELPER_LOAD_TIME = [...STATIC_HELPER, ...WINDOW_MANAGER_DLLS]
+
+/** The PE machine types of the two Windows host rows (2.1.3-beta.30). */
+export const PE_X64 = 0x8664
+export const PE_ARM64 = 0xaa64
+
+/** A copy of a PE image marked as a library: the COFF file header's
+ *  characteristics (buildPe puts the PE header at 0x40; the field is at +22)
+ *  get IMAGE_FILE_DLL (0x2000). A program and a library have the same
+ *  header otherwise. */
+export function asLibrary(bytes: Uint8Array): Uint8Array {
+  const c = new Uint8Array(bytes)
+  const v = new DataView(c.buffer)
+  v.setUint16(0x40 + 22, v.getUint16(0x40 + 22, true) | 0x2000, true)
+  return c
+}
+
+/**
+ * A Windows host row's three files for `machine`, as build-windows lays them
+ * out (2.1.3-beta.30, plan step L3.1): the helper (a static program whose
+ * window-manager DLLs are delay-loaded, so it passes the import check), the
+ * console library conpty.dll and the console program OpenConsole.exe. Each
+ * is a different file, so each has its own hash.
+ */
+export function windowsRowFiles(machine: number): { helper: Uint8Array; dll: Uint8Array; console: Uint8Array } {
+  return {
+    helper: buildPe({ machine, imports: STATIC_HELPER, delay: WINDOW_MANAGER_DLLS }).bytes,
+    dll: asLibrary(buildPe({ machine, imports: ['kernel32.dll', 'ntdll.dll'] }).bytes),
+    console: buildPe({ machine, imports: ['kernel32.dll', 'user32.dll', 'ntdll.dll'] }).bytes,
+  }
+}

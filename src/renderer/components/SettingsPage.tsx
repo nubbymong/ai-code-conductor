@@ -630,21 +630,19 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Claude Code or Codex session on this computer starts inside the session helper, launched exactly as before. It does not survive a crash yet: when you open the app again, the session is ended and its tab resumes the conversation as before. Quitting normally ends it. On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes), and each tab shows the same session again, however long those pages stay open. On Windows, ending a session also ends every program it started, even one it opened in a window of its own. SSH sessions are not affected. Applies to sessions started after the change. The Machines page lists them. Insights' Claude Code report runs this way too.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.17 (plan section A2): remote sessions through the session helper, a preview (Windows). */}
-                {window.electronPlatform === 'win32' && (
-                  <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-remote-sessions-helper">
-                    <input
-                      type="checkbox"
-                      checked={settings.remoteSessionsThroughHelper === true}
-                      onChange={(e) => save({ remoteSessionsThroughHelper: e.target.checked })}
-                      className="mt-0.5 rounded border-surface1"
-                    />
-                    <span>
-                      Remote sessions through the session helper (Linux and Mac, preview)
-                      <span className="block text-[10px] text-[var(--text-muted)] whitespace-pre-line" data-testid="remote-switch-text">{REMOTE_SWITCH_TEXT}</span>
-                    </span>
-                  </label>
-                )}
+                {/* 2.1.3-beta.17 (plan section A2): remote sessions through the session helper, a preview; on every system from 2.1.3-beta.30 (planning #491, screen S1). */}
+                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-remote-sessions-helper">
+                  <input
+                    type="checkbox"
+                    checked={settings.remoteSessionsThroughHelper === true}
+                    onChange={(e) => save({ remoteSessionsThroughHelper: e.target.checked })}
+                    className="mt-0.5 rounded border-surface1"
+                  />
+                  <span>
+                    Remote sessions through the session helper (preview)
+                    <span className="block text-[10px] text-[var(--text-muted)] whitespace-pre-line" data-testid="remote-switch-text">{REMOTE_SWITCH_TEXT}</span>
+                  </span>
+                </label>
                 <p className="text-[11px] text-[var(--text-muted)] mt-2 leading-relaxed">
                   Terminal settings apply to new terminals. Restart sessions for changes to take effect.
                 </p>

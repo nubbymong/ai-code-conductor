@@ -592,6 +592,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
     let unsubPlanNote: (() => void) | null = null
+    let unsubUsualPathNote: (() => void) | null = null
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
@@ -1977,6 +1978,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why)))
         })
       }
+      // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
+      // SSH path while the session helper switch is on says why in the same
+      // place, above the terminal and outside its buffer (a tmux screen or a
+      // CLI's first frame would hide a line written into it). Main sends it
+      // before the usual path starts, so this listens from the view's start.
+      if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
+        unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
+          if (!disposed) setSwitchNote(terminalNoteLine(note))
+        })
+      }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
         // aicc_planning#473: what was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
@@ -2218,6 +2229,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       unsubExit?.()
       unsubSpawnEnd?.()
       unsubPlanNote?.()
+      unsubUsualPathNote?.()
       // DON'T kill PTY here - it survives HMR remounts.
       term?.dispose()
       terminalRef.current = null

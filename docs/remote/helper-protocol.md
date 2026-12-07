@@ -121,7 +121,12 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and the helper itself never prints a token: it refuses any key with a part
   named `accessToken` or `refreshToken`, in any case, whatever the list
   says. A key off the list is a command line the mode does not take: exit 2,
-  nothing read.
+  nothing read. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
+  is the profile folder (`USERPROFILE`, a drive path), every part of the
+  path a plain Windows name (no stream, device name or trailing dot), and
+  the file must be a regular file of at most 5 MiB, a link followed; its
+  owner is not read there, and the app's `accounts` script checks each
+  account folder it names private first.
 - **Session id (`sid`)**, chosen by the app: `^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$`.
   Every socket bind and connect happens after a `chdir` into the session
   folder, by the name `s`, so a long home never meets the path limit.
@@ -172,8 +177,22 @@ connection per app run, `ssh -G` with the set must print every fixed value, a
 `hostkeyalias` no other device has, only the dummy `setenv`, and no `sendenv`
 pattern matching a built variable but `LANG` and `TERM`, or the device is
 refused, naming the key. `ssh -G` cannot show what ssh sends; the CI canary
-below carries that claim. The user matches `^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$`,
-the target (name, address or config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
+below carries that claim. The user ~~matches `^[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}$`~~
+follows, from 2.1.3-beta.30, the one rule the app and the helper share
+(`src/shared/remote-names.ts`, `REMOTE_USER_RULE`): at most 64 characters,
+letters of any script, digits, spaces inside it, an apostrophe and the other
+characters Windows allows in a user name; never a control or invisible
+character, white space at either end, a dash first or right after a space,
+more than one backslash or one at either end, `@` first, a name of dots
+alone, or a character Windows forbids in one (`" / [ ] : ; | = , + * ? < >`).
+The ssh on this computer refuses more when the user is named on its command
+line, as the app names it (`ssh-exec.ts` `sshUserProblem`, by its `ssh -V`):
+an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
+later and the earlier builds with the same fix (the 9.5p2 Windows ships among
+them), and a backslash or a `$` under 10.6 and later (a domain account is
+then written `user@domain`). Add and Check say so before connecting, and a
+tab keeps the usual SSH path with the reason. The target (name, address or
+config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
 Step 1's execs (2.1.3-beta.17) use, for a key-only host: `-a -x -T -e none`,
@@ -187,6 +206,23 @@ ForkAfterAuthentication=no (8.7) and EnableEscapeCommandline=no (9.2); the
 environment is an allow-list. The host key is the user's own known_hosts
 entry: accept-new on a machine's first connection (Add), as a plain SSH tab
 does, and yes on every later exec; the app's own pin store is not built yet.
+
+**A Windows machine's execs and their status line (2.1.3-beta.30, plan C1
+and C2).** Every exec to a Windows machine is `powershell.exe -NoProfile
+-NonInteractive -InputFormat None -EncodedCommand <base64 of UTF-16LE>`, the
+same text under every ssh shell there (cmd.exe, Windows PowerShell,
+PowerShell 7, Git Bash), with its values on one fixed line near the top of
+the script, never as arguments (`scripts-windows.ts`). Windows PowerShell
+gives any status but 0 or 1 back as 1 under `-EncodedCommand`, and an outer
+PowerShell does the same to an inner one's, so the status travels as a line:
+every script ends through one closing step, which writes
+`AICC-EXIT <nonce> <status>` to standard error and exits, with 1 for a status
+outside 0 to 254. The app reads the line (`readExecStatus`): ssh's own 255,
+an end by a signal and a status outside 0 to 255 read as they are; otherwise
+the line's status when it is 0 to 254, and 1 for any other status or for no
+line, never 0, since an exec whose closing step did not run did not succeed.
+An exit outside 0 to 255 with no line is worded as either side's: ssh on this
+computer, or the machine's own shell.
 
 **Host keys.** The MAC-checked device record (threat model 3.12) is the only
 store of a pin. Each ssh gets a 0600 known-hosts file the app writes from it in
@@ -297,15 +333,17 @@ user types or holds runs with `BatchMode=no`, `NumberOfPasswordPrompts=1` and
 `KbdInteractiveAuthentication=no` (and `PasswordAuthentication=no` where no password
 answer can come to it, above), keeping the sign-in methods the user's own ssh
 configuration names (GSSAPI, host-based); every other ssh signs in by key exactly as
-before. A machine reached through a jump host signs in by key as before. The program's
-path goes to ssh in ASCII letters only (P2's one failure): an app folder whose name has
-a letter outside ASCII is given by its 8.3 short name, looked up once through cmd.exe.
-Where the app cannot run this (no helper program, no plain short name, an ssh before
-8.4), a tab whose config keeps a password keeps the usual SSH path and says why, and
-every ssh signs in by key as before and asks nothing, at a press of Check or Add too. A
-`Permission denied` of such an ssh says why: its saved password was not sent, or, for a
-machine whose configs keep no password, that the app cannot ask for a key's passphrase
-or a password here (`ASKPASS_TEXT.cannotAsk`), never to press Check.
+before. A machine reached through a jump host signs in by key as before. On Windows the
+program's path goes to ssh in ASCII letters only (P2's one failure, the Windows ssh
+client's): an app folder whose name has a letter outside ASCII is given by its 8.3 short
+name, looked up once through cmd.exe. On macOS and Linux the program goes to ssh as it
+is, whatever its folder's name. Where the app cannot run this (no helper program, on
+Windows no plain short name, an ssh before 8.4), a tab whose config keeps a password
+keeps the usual SSH path and says why, and every ssh signs in by key as before and asks
+nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
+its saved password was not sent, or, for a machine whose configs keep no password, that
+the app cannot ask for a key's passphrase or a password here (`ASKPASS_TEXT.cannotAsk`),
+never to press Check.
 
 ## 4 Remote command lines
 
@@ -332,7 +370,7 @@ Values come as arguments after the script; content comes on stdin.
 | `attach --session <sid> --from <offset>` | `ssh -tt`, the terminal, while connected | R9; superseded by `bridge` in step 1 (one connection per session) |
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
-| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446) |
+| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
@@ -362,9 +400,12 @@ already), and once the record is out it prints `AICC-RESULT <nonce> anchored
 yes` and reads its standard input to its end, which the app keeps open for the
 tab's life (a section 5 host that cleans up at logout). A refusal of the folder
 checks or the launcher prints its `end refused` line and exits 0 with no
-`anchored` line; the app reads that as the hold refused. `list` (section 1.2): through the launcher, list mode's one line
-printed as it is, and nothing else; the list Remove and a tab's start take,
-and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
+`anchored` line; the app reads that as the hold refused. On a Windows host
+that read is a second start of the helper, its named mode `wait` (below,
+after the run mode; plan step L4.9), from 2.1.3-beta.30; the app's anchor
+script ran the self-test's line echo, `__echo`, there before that mode came.
+`list` (section 1.2): through the launcher, list mode's one line printed as
+it is, and nothing else; the list Remove and a tab's start take, and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
 folder and no helper copy (aicc_planning#475: those lists run on connections
 the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
@@ -440,9 +481,10 @@ the tab's own connection. `--timeout` is the review's own timeout, 30 to 900
 seconds (300 by default; `src/main/review-request.ts:15`, `:20-21`, `:43`); each
 option is given once, and nothing else is taken. No value a host reported is
 put on the command line: the run mode reads its request from standard input,
-one line holding a JSON object with exactly `argv`, `cwd` and `env`, at most
-64 KiB, and then the rest of its standard input, at most 2 MiB, is the
-program's standard input (the review's prompt). A request that is not one
+one line holding a JSON object with exactly `argv`, `cwd` and `env` (and, on
+Windows only, at most one `line` besides them, below), at most 64 KiB, and
+then the rest of its standard input, at most 2 MiB, is the program's
+standard input (the review's prompt). A request that is not one
 line, is over 64 KiB, or is not exactly that object is refused. The run mode
 reads the whole prompt before it starts the program, and a prompt over 2 MiB
 is refused, never cut. `argv`, `cwd` and `env` follow
@@ -480,8 +522,56 @@ exits 1, with a message on standard error and nothing started, when the request
 is refused or the program cannot start, and 2 on a command line it does not
 take. It writes no file, opens no connection and starts nothing but `argv`.
 When its standard output closed first it writes no result line (it cannot)
-and exits 1. On Windows the run mode does not run: it exits 1, whatever it is
-given (`helper/src/main.rs`).
+and exits 1.
+
+**On Windows** (from 2.1.3-beta.30, plan step L4.5; `helper/src/run.rs`,
+`helper/tests/run_windows.rs`) the run mode takes the same command line,
+request, bounds and result line, with these differences. `argv[0]` and `cwd`
+are drive-absolute (`C:\...` or `C:/...`; a name alone, `C:x`, `\x` and a
+share are refused), and `argv[0]` is never a batch file, which Windows would
+run through cmd.exe, nor a name Windows opens as another (a part of dots
+alone, a trailing separator, dot or space): the rule `start` keeps (section
+15, "Starting a program"). The program is started by that exact path, with a
+command line built from `argv` as the holder builds one, or with the
+request's `line` (from 2.1.3-beta.30, plan step L4.10). `line` is the exact
+command line the program reads, passed to `CreateProcessW` whole, for a
+command file (an npm-installed CLI's `.cmd` shim), which Windows starts only
+through cmd.exe and which `argv[0]` may never be. It is taken only with
+`argv` holding one item, cmd.exe in the system folder by its full path,
+`<SystemRoot>\System32\cmd.exe`, with SystemRoot read from the run mode's
+own environment (trailing separators dropped) and compared with its ASCII
+letters in any case; the path written any other way (with `/`, or another
+folder's cmd.exe) is refused. The line is a string of 1 to 32766 UTF-16
+units with no NUL, given once, as `term.launch`'s `line` is (section 15).
+On macOS and Linux a request with `line` is refused ("line is for Windows
+only"), and so is one whose `line` names any other program; nothing starts.
+cmd.exe runs what its line says, so the field gives nothing `argv` could
+not. The app builds it by the launch's shim rule
+(`src/main/remote-helper/session.ts` `windowsProgramStart`):
+`"<cmd.exe>" /d /v:off /s /c ""<file>" "<arg>" ..."`, no AutoRun, no `!`
+expansion, the file and each value in double quotes; a file whose path holds
+`" % & ^` or a control character, and a value that holds `%`, `"` or a
+control character, are refused there before anything is sent. `env` is laid over
+the run mode's own environment, names compared without case, as a launch on
+the holder's own is (the launch field `envBase` "own", plan step L4.7,
+`helper/src/request.rs`), with no folder put
+in front of Path: a Windows host has no login shell to build a program's
+environment, and the run mode's own is the ssh logon's. The program is created
+suspended, put in a job object of the run mode's that ends every process in
+it when its last handle closes, and only then run, so all it starts is in
+the job; it inherits its three pipes and no other handle, and runs with a
+console of its own and no window. The run mode ends the whole job at once
+(there is no hangup to send first) when the program exits, at the timeout,
+at the cut, and when its own standard output closes. It learns that last one
+from a write that fails: the writing end of a Windows pipe cannot be asked
+whether its reader has gone without the right to read its attributes, which
+the end a child is handed does not carry. A program that prints nothing more
+after the exec closed is ended at its timeout, or, with the run mode, by the
+job OpenSSH for Windows holds a connection's processes in, which it ends at
+the disconnect (ADR-032, PR4). `code` is the 32-bit code Windows keeps, read
+unsigned (a program ended by an access violation reads 3221225477, which the
+app's reader takes: any safe integer); it is null when the run mode ended the
+program, and `signal` is always null.
 
 As built (2.1.3-beta.21, phase 6): `helper/src/run.rs`; the app's side is
 `src/main/remote-helper/review.ts` (`runOnHost`, `parseRunResult`) and the
@@ -495,6 +585,21 @@ version, the exec's git and the models Codex's own picker lists there (the
 `cliread` fixed script, in a fresh, empty config folder of its own, removed
 after it). Codex's argv, its output reader and its version and model list
 rules come from the Codex package (core's `ProviderRemoteReview`).
+
+**The wait mode** (from 2.1.3-beta.30, plan step L4.9; `helper/src/wait.rs`,
+`helper/tests/wait_mode.rs`; every system). `aicc-helper wait` takes no
+argument: any, one that is not Unicode included, is a usage error (2), at
+once. It reads its standard input to the end with the helper's own reader, the
+one `bridge` reads an exec's standard input with, keeps none of it, prints
+nothing and exits 0; when standard input cannot be read it writes one line on
+standard error and exits 1. On Windows a pipe whose writer has gone reads as
+its end. It writes no file, opens no connection and starts nothing. It is the
+named wait for a script that must hold its exec open for a tab's life and has
+no reader of its own: the Windows `anchor`, whose second start runs it
+(`src/main/remote-helper/scripts-windows.ts`), where it once ran the
+self-test's line echo (`__echo`, not a public command). A helper before
+2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
+a script runs it only with a helper of this version or later.
 
 **The probes' gate.** A review runs on a machine only once probes PV1 and PV2
 (`tests/live/remote-review.live.ts`, helper/probes/README.md) have passed on
@@ -919,7 +1024,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | What | Limit | On expiry |
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
-| the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group when its standard output closes |
+| the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group (on Windows its job, at the next write that fails) when its standard output closes |
 | the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
@@ -1302,13 +1407,22 @@ as its parent; it was made in that time, after that process and before the
 helper; it still runs, as the helper's own user; it was made at least 6 s
 before the helper (node-pty gives a program 5 s to start in its pseudoconsole,
 and until then a running terminal's host has no program); and it is the console
-host of no process that still runs (each listed process's
-`ProcessConsoleHostProcess`; a process with no console can answer its maker's
-pid, which only ever keeps a host). The widened time can hold the host of a
+host of no process that still runs and was made no earlier than the host (each
+listed process's `ProcessConsoleHostProcess`, read with when that process was
+made). A process made before the host never keeps it, whatever it answers: a
+terminal's program, and what it starts, are made after its host, so an older
+process names the host's pid only as a pid that has passed on to the host from a
+console host that had gone, as a maker's pid (a process with no console answers
+the pid of the process that made it), or after attaching to the console from
+outside the terminal. A process made with the host or after it, or at a time
+that could not be read, keeps it. The widened time can hold the host of a
 terminal started just before or after. What keeps a running terminal's host is
-those last two rules, not the time. Two terminals started within about 50 ms of
-each other whose programs have both ended get both hosts ended. Each host is
-held open from its check to its end. It ends nothing when no process meets all
+those last two rules, not the time. The order rule rests on creation times from
+one clock that is not set back in the moment between a host and its program; a
+step back then, with two terminals started together and one ended, could end a
+running terminal's host. Two terminals started within about 50 ms of each other
+whose programs have both ended get both hosts ended. Each host is held open
+from its check to its end. It ends nothing when no process meets all
 of that, or when a process that still runs, and could be opened, cannot be read
 for its console host (a process that cannot be opened is not read). It prints
 the line `console-hosts` prints, naming the process that started it, with
@@ -1357,7 +1471,10 @@ folder that is there; 2 on a command line it does not take; 3 when there is no d
 capture (it cannot see the screen, or Windows lists no display), with the
 reason on stderr; and 4 on macOS and Linux, where it is not supported yet. It
 makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
-(user32, gdi32, shcore) load only when the mode runs; no other mode loads them.
+(user32, gdi32, shcore) load only when this mode or the clipboard mode
+(`__clipboard`) runs; no other mode loads them. The clipboard mode's own
+code calls user32 alone, and its process also loads gdi32, which user32
+itself imports.
 
 **Endpoint: only this user can connect.** No network socket is opened.
 
@@ -1530,13 +1647,18 @@ from 2.1.3-beta.21 and
 `["core","local","hooks","mcp","away","screen","title","status","paste","app"]`
 from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
-and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below),
+and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
+(and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
+`wayland`, before `sudo`),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
 `wayland` is only offered too, by a holder on Linux: it says the holder takes
 `wayland` in a launch (below, and the data-control socket at the end of this
-section), and an ack of it allows nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+section), and an ack of it allows nothing more. `clipboard` is only offered
+too, by a holder on Windows: it says the holder puts a picture `file.put`
+stored on its clipboard (section 15, `file.put`), and an ack of it allows
+nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -1660,7 +1782,30 @@ stream messages carry no id: a refusal of one has no `re`.
   call is unloaded again, and a later launch may try again. The app's install
   code can put node-pty's two files in that folder of its copy of the helper
   and check them against node-pty's own before each use, as it checks the
-  helper. The app does not yet send either field or copy those files.
+  helper. ~~The app does not yet send either field or copy those files.~~
+  **As built in 2.1.3-beta.30 (lanes L5 and L6):** the app puts
+  `conpty\conpty.dll` and `conpty\OpenConsole.exe` beside the helper on a
+  Windows machine, each checked by its SHA-256 with the helper (the launch
+  hash covers all three), and every launch there carries `conpty: "bundled"`;
+  when the holder cannot use the bundled files, the app tries that start once
+  more on Windows' own ConPTY. It sends `line` only for an npm `.cmd`
+  launcher, which then runs through `cmd.exe` with the launcher and each
+  argument quoted (`session.ts` `windowsProgramStart`).
+- **Launch on Windows: `envBase` and `pathFirst`** (from 2.1.3-beta.30, plan
+  C11, step L4.7). Two more fields, on Windows only; on macOS and Linux
+  either is `bad-field`, and a holder from before them refuses either with
+  `bad-field` too. `envBase` is `"own"` or left out: with it, the program's
+  environment is the holder's own (on a host, the ssh logon's) with the
+  launch's `env` laid over it, names compared without case, a launch's
+  variable taking the base's place under its own spelling, Path keeping its
+  name (`Path` when there was none), and a base variable no environment
+  block can hold (such as `=C:`) left out. The holder reads its own
+  environment at each start and checks the merged result before anything
+  is made. `pathFirst`, only with `envBase`, is 1 to 8 absolute folders,
+  each at most 4096 characters with no `;`, `"` or NUL, put in that order in
+  front of the holder's own Path; without `envBase` it is `bad-field`. As
+  built, the app sends `envBase: "own"` with `conpty` on every launch to a
+  Windows machine, and no `pathFirst` yet.
 - **Launch: `hookKinds`** (from 2.1.3-beta.18). A launch may declare the hook
   kinds its session takes: an array of at most 16 plain words, each 1 to 64
   ASCII letters or digits, none given twice; an empty array is a session that
@@ -2334,11 +2479,39 @@ sends `file.put`.
   taken as usual; after any other frame, an empty chunk among them, the upload
   then ends with `timeout`. This is an exception to the rule above (a
   connection) that each limit is for the whole frame.
+- **On a Windows host (from 2.1.3-beta.30, plan step L4.6; ADR-032 R1 and
+  probe PR4).** A CLI there reads a pasted picture from that machine's own
+  clipboard, so after the rename the holder also puts the picture on the
+  clipboard of its own window station, where its CLI runs as its descendant
+  (each SSH connection is its own logon with its own window station, so this
+  is never the console user's clipboard). It does so only when the first
+  bytes it took begin as the name's type does (PNG `89 50 4E 47 0D 0A 1A
+  0A`, JPEG `FF D8 FF`); other bytes are stored as above and put on no
+  clipboard. It starts its own program once more as a hidden mode
+  (`__clipboard <name>`, `helper/src/hostclip.rs`), in `paste/`, holding
+  none of its handles, with no console, and waits up to 8 s for it, then
+  ends it. The mode opens the file once (not a link, at most 20 MiB) and
+  keeps that open, allowing others to read it and not to write, delete or
+  replace it, while it decodes the file with Windows' own GDI+
+  (`gdiplus.dll` from the system folder, no codec but Windows' own), so what
+  GDI+ reads is the file it checked. It takes at most 2^25 pixels, writing
+  them once, into the memory the clipboard takes, and from a message-only
+  window of its own empties the clipboard and writes CF_DIB (32 bits a
+  pixel, rows from the bottom) and, for a PNG, the registered `PNG` format
+  holding the file's own bytes; what it wrote stays after it ends. The answer is then
+  `file.stored`, still within 10 s of the last chunk. When the clipboard
+  write fails or runs out of time it is `io` with `re`, its text naming the
+  clipboard and why, and the picture stays stored (a later `file.put`
+  replaces it as usual). A holder that does this offers `clipboard` in its
+  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2); the
+  app takes a Windows tab's image paste only from one that offers it, and
+  for any other says why image paste is not available in that tab.
 - **What it is not.** The reply carries no path, and nothing is pasted or
   typed from it: the app then sends the CLI's own paste key as typed input on
   channel 1 (ADR-032 decision 3), and the CLI reads the picture through the
-  stand-in. The holder decides nothing about the picture and never reads it
-  (ADR-030 row 4).
+  stand-in, or on a Windows host from the clipboard. The holder decides
+  nothing about the picture and never reads it (ADR-030 row 4); on a Windows
+  host only the short-lived mode above does.
 
 **The clipboard stand-in (from 2.1.3-beta.21; ADR-032; probe PR1 passed on
 the Rocky test host, 28 Nov 2026).**

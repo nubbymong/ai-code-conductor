@@ -725,6 +725,10 @@ export class HelperPty implements IPty {
         // them is the same frame as before they existed.
         ...(start.line !== undefined ? { line: start.line } : {}),
         ...(this.spec.conpty !== undefined ? { conpty: this.spec.conpty } : {}),
+        // 2.1.3-beta.30 (plan C11, step L6.1): a Windows host's launch on its
+        // holder's own environment, only when the spec asks for it.
+        ...(this.spec.envBase !== undefined ? { envBase: this.spec.envBase } : {}),
+        ...(this.spec.pathFirst !== undefined ? { pathFirst: [...this.spec.pathFirst] } : {}),
         // 2.1.3-beta.18: only for a launch whose hook events go through its
         // holder from its own environment; every other is the same frame as before.
         ...(hooks ? { hookKinds: [...hooks.hookKinds] } : {}),

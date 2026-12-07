@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { createRequire } from 'node:module'
 import { buildSshArgs, buildSshExecArgs } from '../../src/main/ssh-args'
 
 // pty-manager builds the ssh argv from this helper; these pin the EXACT argv
@@ -111,8 +112,10 @@ describe('buildSshArgs rejects an option-like or whitespace host/username (sink 
   })
 
   it.each([
-    ['username', 'me evil'],
     ['username', 'me\tx'],
+    ['username', ' me'],
+    ['username', 'me '],
+    ['username', 'me\nx'],
     ['host', 'example.com host2'],
     ['host', 'example.com\nrm'],
   ])('throws on whitespace in %s (%s)', (field, bad) => {
@@ -129,6 +132,88 @@ describe('buildSshArgs rejects an option-like or whitespace host/username (sink 
     expect(() => buildSshArgs({ username: 'my-user', host: 'my-host.example.com', port: 22 }, 0, 'linux')).not.toThrow()
     expect(() => buildSshArgs({ username: 'root', host: '[2001:db8::1]', port: 22 }, 0, 'linux')).not.toThrow()
     expect(() => buildSshArgs({ username: 'DOMAIN\\me', host: '10.0.0.5', port: 22 }, 0, 'win32')).not.toThrow()
+  })
+})
+
+// Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows account
+// name): the user name takes the shared rule (shared/remote-names.ts). A
+// space inside it, an apostrophe and letters outside ASCII are taken; the
+// destination stays ONE argv entry, byte-identical, and node-pty's Windows
+// command line for ssh.exe reads back (by the C runtime's rule ssh.exe parses
+// its line with) to that same entry.
+describe('buildSshArgs: any legal Windows account name is one argv entry, byte-identical (lane L7 part 2f)', () => {
+  const NAMES = ["Sean O'Brien", 'Space Name', 'aicc sp', 'Zo\u00eb Br\u00ebn', '\u7528\u6237 \u540d', 'CORP\\Sean O\'Brien', 'a$b%c!d^e&f(g)h{i}j`k#l~m', 'dev@corp']
+  /** The C runtime's (and CommandLineToArgvW's) reading of a Windows command line. */
+  function parseWindowsLine(line: string): string[] {
+    const out: string[] = []
+    let i = 0
+    for (;;) {
+      while (line[i] === ' ' || line[i] === '\t') i++
+      if (i >= line.length) return out
+      let arg = ''
+      let quoted = false
+      while (i < line.length && (quoted || (line[i] !== ' ' && line[i] !== '\t'))) {
+        let slashes = 0
+        while (line[i] === '\\') { slashes++; i++ }
+        if (line[i] === '"') {
+          arg += '\\'.repeat(Math.floor(slashes / 2))
+          if (slashes % 2 === 1) { arg += '"'; i++; continue }
+          if (quoted && line[i + 1] === '"') { arg += '"'; i += 2; continue }
+          quoted = !quoted
+          i++
+          continue
+        }
+        arg += '\\'.repeat(slashes)
+        if (i < line.length && (quoted || (line[i] !== ' ' && line[i] !== '\t'))) { arg += line[i]; i++ }
+      }
+      out.push(arg)
+    }
+  }
+  const { argsToCommandLine } = createRequire(__filename)('node-pty/lib/windowsPtyAgent.js') as { argsToCommandLine: (f: string, a: string[]) => string }
+
+  it('the reader reads back what node-pty writes, for the control lines', () => {
+    expect(parseWindowsLine(argsToCommandLine('C:\\Windows\\System32\\OpenSSH\\ssh.exe', ['a b', 'c', 'd\\e f\\']))).toEqual(['C:\\Windows\\System32\\OpenSSH\\ssh.exe', 'a b', 'c', 'd\\e f\\'])
+  })
+
+  for (const username of NAMES) {
+    it(`${JSON.stringify(username)}: the destination is the first entry, the name whole before the last @, and ssh.exe reads it back as one argument`, () => {
+      for (const platform of ['win32', 'linux', 'darwin'] as const) {
+        const args = buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, platform)
+        expect(args[0], platform).toBe(`${username}@127.0.0.1`)
+        expect(args[0].slice(0, args[0].lastIndexOf('@')), platform).toBe(username)
+        expect(args.filter((a) => a.includes(username)), platform).toHaveLength(1)
+        const exec = buildSshExecArgs({ username, host: '127.0.0.1', port: 22 }, 'true', platform)
+        expect(exec[0], platform).toBe(`${username}@127.0.0.1`)
+        expect(exec[exec.length - 1], platform).toBe('true')
+      }
+      const ssh = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe'
+      const args = buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, 'win32')
+      expect(parseWindowsLine(argsToCommandLine(ssh, args))).toEqual([ssh, ...args])
+    })
+  }
+
+  it.each([
+    ['a control character', `me${String.fromCharCode(7)}x`],
+    ['a direction mark', 'me‮x'],
+    ['a dash after a space', 'me -oProxyCommand=x'],
+  ])('still refuses %s', (_what, username) => {
+    expect(() => buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, 'linux')).toThrow(/Refusing to build SSH args: the username is refused/)
+    expect(() => buildSshExecArgs({ username, host: '127.0.0.1', port: 22 }, 'true', 'linux')).toThrow(/Refusing to build SSH args/)
+  })
+
+  // Lane L7 part 2f's fix round (the independent review: the usual path's
+  // gates narrowed without saying so). The builder does not know the
+  // machine's system, so as the backstop it refuses what no machine's name
+  // needs (above) and takes what it took before this lane: a character
+  // Windows forbids (a winbind account `CORP+jdoe` on a Linux host) stays one
+  // argv entry, and ssh says its own words for one it refuses. The door
+  // refuses those for a machine its config names Windows.
+  it.each([['a plus (winbind)', 'CORP+jdoe'], ['a character Windows forbids', 'me;x'], ['a second backslash', 'A\\B\\c'], ['@ first', '@dev']])('takes %s, as before this lane, as one argv entry', (_what, username) => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const args = buildSshArgs({ username, host: '127.0.0.1', port: 22 }, 0, platform)
+      expect(args[0], platform).toBe(`${username}@127.0.0.1`)
+      expect(args.filter((a) => a.includes(username)), platform).toHaveLength(1)
+    }
   })
 })
 

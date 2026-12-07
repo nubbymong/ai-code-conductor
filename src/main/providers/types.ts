@@ -258,6 +258,21 @@ export interface RemoteLaunchMachine {
    *  `codex --version` printed it (null: it did not read). Absent: not
    *  found, or no Check of 2.1.3-beta.21 or later wrote the record. */
   readonly codex?: { readonly path: string; readonly version: string | null }
+  /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): the host's flavour, as
+   *  its record keeps it (remote-helper host-flavour.ts): `windows`, a
+   *  Windows machine, whose paths are drive paths and whose Check looks for
+   *  a CLI on its logon's Path and in the usual install folders. Absent: a
+   *  POSIX one, as every record before that beta. */
+  readonly flavour?: 'posix' | 'windows'
+}
+
+/** 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): where machine `m`'s last
+ *  Check looked for a CLI it did not find, as the sentence that says so
+ *  names it: a Windows machine's probe looks on its logon's Path and in the
+ *  usual install folders (the remote helper's scripts-windows.ts probe), any
+ *  other on the PATH of its login shell. */
+export function remoteCliNotFoundWhere(m: Pick<RemoteLaunchMachine, 'flavour'>): string {
+  return m.flavour === 'windows' ? 'not on its Path or in the usual places there' : 'not on the PATH of its login shell there'
 }
 
 /** The session helper on the host, for a command a session's file names

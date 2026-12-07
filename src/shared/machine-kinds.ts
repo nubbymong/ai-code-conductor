@@ -73,7 +73,8 @@ export function machineKind(os: string, r?: HostRelease | null): MachineKind {
 export function systemName(os: string, r?: HostRelease | null): string {
   const v = r?.version ? ` ${r.version}` : ''
   const kind = machineKind(os, r)
-  if (kind === 'windows') return r?.name || 'Windows'
+  // 2.1.3-beta.30 (screen S3): a Windows machine by its name and feature update ("Windows 11 24H2").
+  if (kind === 'windows') return r?.pretty || r?.name || 'Windows'
   if (kind === 'macos') return `macOS${v}`
   if (os !== 'Linux') return os || 'Unknown system'
   if (!r) return 'Linux'
@@ -106,6 +107,8 @@ export function boardName(model: string): string {
  *  plan step L5.11); any other as the machine names it. */
 const ARCH_NAMES: Readonly<Record<string, string>> = {
   x86_64: 'x86-64', x64: 'x86-64', amd64: 'x86-64', aarch64: 'arm64', arm64: 'arm64', ia32: 'x86', i386: 'x86', i686: 'x86',
+  // 2.1.3-beta.30: a Windows machine's own answers (plan C8).
+  AMD64: 'x86-64', ARM64: 'arm64',
   armv7l: '32-bit ARM', armv8l: '32-bit ARM',
 }
 export function archName(arch: string): string {

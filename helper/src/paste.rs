@@ -5,8 +5,13 @@
 //! stand-in serves it). The holder decides nothing about the picture and
 //! never reads it (ADR-030 row 4): it checks the request's name, size and
 //! hash, writes the bytes to a new partial file, checks the hash after the
-//! last byte and renames the file into place. Nothing here opens a
-//! connection or starts a process; `serve.rs` reads the frames and answers.
+//! last byte and renames the file into place. On a Windows host (from
+//! 2.1.3-beta.30, plan step L4.6) a CLI reads a picture from that machine's
+//! clipboard, so a stored picture whose first bytes, as taken, begin as its
+//! name's type does is then put on the clipboard of the holder's window
+//! station by a short-lived child of it (`hostclip.rs`), which reads it
+//! there; the holder still does not. Nothing here opens a connection, and
+//! only that starts a process; `serve.rs` reads the frames and answers.
 //!
 //! The rules: a name `paste-<n>.png` or `paste-<n>.jpg` (`<n>` 1 to 9 digits
 //! with no leading zero), never one already in the folder; 1 byte to 20 MiB,
@@ -25,8 +30,9 @@
 //! own, open to nobody else on macOS and Linux, and 0700 when made here; the
 //! partial file is made new (never through a link, never over a file) and is
 //! 0600. On Windows a folder must not be a link or any other reparse point,
-//! and its owner is not read: no Windows host takes a picture before
-//! 2.1.3-beta.27 (ADR-032).
+//! and its owner and access rules are not read: a folder made here takes
+//! those of the folder it is made in. A Windows host's holder puts a stored
+//! picture on its clipboard from 2.1.3-beta.30 (ADR-032; plan step L4.6).
 //!
 //! SHA-256 is here (`Sha256`, FIPS 180-4) rather than in a crate: the helper
 //! keeps under 25 crates (Cargo.toml).
@@ -61,8 +67,13 @@ pub const CHUNK_WAIT_TEST: Duration = Duration::from_secs(3);
 /// The most time between two chunks of a picture in this build.
 pub const CHUNK_WAIT: Duration = if cfg!(debug_assertions) { CHUNK_WAIT_TEST } else { CHUNK_WAIT_RELEASE };
 /// The holder answers `file.stored` within this time of the last chunk: the
-/// hash is read as the bytes come, so only the rename is left.
+/// hash is read as the bytes come, so only the rename is left, and on a
+/// Windows host the clipboard (`hostclip::WAIT`, 8 s at most).
 pub const REPLY_WITHIN: Duration = Duration::from_secs(10);
+/// The most of a picture's first bytes an upload keeps, to check they begin
+/// as its type does: the longest signature, a PNG's 8.
+#[cfg(windows)]
+const HEAD: usize = 8;
 /// The session folder's picture folder.
 pub const FOLDER: &str = "paste";
 /// A partial file's name, before the number of the picture it carries.
@@ -396,6 +407,9 @@ pub struct Upload {
     last: Instant,
     /// Set once the picture is in place: its partial file is gone by then.
     stored: bool,
+    /// The first `HEAD` bytes taken, as they came (Windows: `finish`).
+    #[cfg(windows)]
+    head: Vec<u8>,
     _slot: SlotGuard,
 }
 
@@ -432,6 +446,8 @@ impl Upload {
             part,
             last: Instant::now(),
             stored: false,
+            #[cfg(windows)]
+            head: Vec::with_capacity(HEAD),
             _slot: slot,
         })
     }
@@ -461,6 +477,11 @@ impl Upload {
             }
         }
         self.hash.update(bytes);
+        #[cfg(windows)]
+        {
+            let more = HEAD.saturating_sub(self.head.len()).min(bytes.len());
+            self.head.extend_from_slice(&bytes[..more]);
+        }
         self.got += bytes.len() as u64;
         Ok(self.got == self.size)
     }
@@ -468,7 +489,10 @@ impl Upload {
     /// After the last byte: the SHA-256 checked. Equal, the partial file is
     /// renamed to the picture's name, every other picture in the folder goes,
     /// and the hash is the answer. Not equal, `bad-field`, and the partial
-    /// file goes (the drop).
+    /// file goes (the drop). On Windows a stored picture whose first bytes
+    /// begin as its type does is then put on the clipboard (`hostclip::put`);
+    /// when that fails the answer is `io` naming the clipboard, and the
+    /// picture stays stored.
     pub fn finish(mut self) -> Result<String, Refusal> {
         let re = Some(self.id);
         // Closed before the rename: Windows renames no file held open.
@@ -483,6 +507,15 @@ impl Upload {
         }
         self.stored = true;
         remove_pictures_but(&self.dir, &self.name);
+        #[cfg(windows)]
+        {
+            let begins_as_its_type = picture_name(&self.name).map_or(false, |(_, kind)| self.head.starts_with(kind.signature()));
+            if begins_as_its_type {
+                if let Err(why) = crate::hostclip::put(&at) {
+                    return Err(Refusal { code: CODE_IO, re, text: format!("the picture is stored but could not be put on this machine's clipboard: {why}") });
+                }
+            }
+        }
         Ok(got)
     }
 }

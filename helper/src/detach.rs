@@ -39,6 +39,31 @@ pub struct Detached {
     pub in_starters_job: bool,
 }
 
+/// The first word of the job reading's line (2.1.3-beta.30, plan step L4.4).
+/// On Windows `hold --detach` writes that line on standard error once it has
+/// printed the holder's record: `AICC-JOB` and the word `job_word` gives for
+/// the holder. The self-test gives the same word, read before any session,
+/// as its result's `job` member (`selftest.rs`). macOS and Linux have no job,
+/// and give no reading.
+pub const JOB_LINE: &str = "AICC-JOB";
+
+/// The job reading for a copy `spawn_detached` started: `inside` when it is
+/// still in the starter's job and ends when that job does
+/// (`Detached::in_starters_job`), `outside` when it left the job, or the
+/// starter was in none.
+pub fn job_word(in_starters_job: bool) -> &'static str {
+    if in_starters_job {
+        "inside"
+    } else {
+        "outside"
+    }
+}
+
+/// The job reading's whole line: `AICC-JOB inside` or `AICC-JOB outside`.
+pub fn job_line(in_starters_job: bool) -> String {
+    format!("{JOB_LINE} {}", job_word(in_starters_job))
+}
+
 /// The started copy, as `hold --detach` uses it: its process id, the read end
 /// of its standard error, whether it has exited, and a way to end it.
 pub struct DetachedChild {
@@ -246,8 +271,12 @@ mod win {
     /// the copy starts, and std's `Command` takes a lock of its own for that
     /// moment that this code cannot take. A child another thread started then
     /// would inherit that end and keep the pipe open, and the starter would
-    /// lose the copy's words if it failed before it was ready. The only
-    /// caller, `hold --detach`, starts nothing else.
+    /// lose the copy's words if it failed before it was ready. Its two
+    /// callers keep to this. `hold --detach` starts nothing else (its reader
+    /// thread starts after the call). The self-test's job reading
+    /// (`selftest::job_reading`, from `cmd_selftest`) calls it first, before
+    /// `end_children_with_selftest` and before the self-test starts a child
+    /// or a thread of its own, and has the copy ended before it goes on.
     pub fn spawn_detached(program: &Path, args: &[String], dir: &Path) -> io::Result<Detached> {
         let mut words = vec![program.to_string_lossy().into_owned()];
         words.extend(args.iter().cloned());
@@ -363,6 +392,19 @@ mod win {
 
 #[cfg(windows)]
 pub use self::win::spawn_detached;
+
+#[cfg(test)]
+mod job_reading {
+    use super::{job_line, job_word};
+
+    #[test]
+    fn the_job_reading_is_one_of_two_words_after_aicc_job() {
+        assert_eq!(job_word(true), "inside");
+        assert_eq!(job_word(false), "outside");
+        assert_eq!(job_line(true), "AICC-JOB inside");
+        assert_eq!(job_line(false), "AICC-JOB outside");
+    }
+}
 
 #[cfg(all(test, windows))]
 mod tests {

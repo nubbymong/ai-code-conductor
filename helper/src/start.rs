@@ -213,14 +213,14 @@ pub fn still_running(root: (u32, Fate), under: &[(u32, Fate)]) -> Vec<u32> {
 /// `C:\` or `C:/`. Nothing else is taken: a relative name is searched for, a
 /// name with only a drive (`C:x`) is read from that drive's current folder,
 /// and a UNC or rooted path (`\\server\share`, `\x`) is not drive-absolute.
-fn drive_absolute(p: &str) -> bool {
+pub(crate) fn drive_absolute(p: &str) -> bool {
     let b = p.as_bytes();
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
 }
 
 /// True when Windows would open `program` by another name than it says
 /// (`pty::is_renamed_by_windows`), or drops a trailing dot or space from it.
-fn renamed(program: &str) -> bool {
+pub(crate) fn renamed(program: &str) -> bool {
     is_renamed_by_windows(program) || program.ends_with('.') || program.ends_with(' ')
 }
 

@@ -197,7 +197,12 @@ Rows are numbered so that "does not own" can name the owner.
   user's local application data folder, provisioned with PowerShell commands
   and launched through the host's sshd. The holder replaces tmux and psmux on
   every system, so Windows hosts gain re-attach. Only a truly unsupported host
-  opens as a labelled plain terminal.
+  opens as a labelled plain terminal. **As built in 2.1.3-beta.30 (2026-12-06):** a
+  Windows machine is added and its tabs run through the helper ("Windows hosts as
+  built"); re-attach holds only where the Check reads that Windows lets the holder
+  outlive its connection, and the card says which. A host the helper does not take
+  is refused at Add or Check with the reason, and the few tabs it cannot run keep
+  the usual SSH path and say why, rather than opening as a labelled plain terminal.
 - **D11 Tokenomics fixes.** Token counts in the headline row and a tokens or
   cost switch on the chart; an on or off switch in Settings (off means the
   worker is not started, and recorded data is kept); exclusion per account
@@ -402,7 +407,10 @@ slice's adversarial pass.
    Linux machine through the helper ("Codex sessions as built"). Still outside it: Windows and macOS
    hosts, Codex on arm64 (PR3, PV1 and PV2 are owed) and a reviewer account per tab. **2.1.3-beta.29
    (2026-12-04):** a Codex config to a Mac is taken and not tried ("Mac hosts as built"); Windows hosts
-   are still outside it.
+   are still outside it. **2.1.3-beta.30 (2026-12-06):** a Codex config to a Windows machine
+   starts through the helper and showed its own sign-in screen on both Windows runners; a whole
+   session there, its hooks and a reviewer account per tab are not proven ("Windows hosts as
+   built").
 3. Canvas rendering of a remote machine's project files waits for a canvas
    source seam. Remote canvas content is inline only. **Reopened by ADR-032 (2026-11-28):** remote canvas files are in 2.1.3, planned for 2.1.3-beta.28; until then this holds.
 4. The remote hook payload is cut down, so a permission answer from the app
@@ -1386,6 +1394,99 @@ Snap there says image paste is not available), and reviews on a Mac (REMOTE_REVI
 Darwin entry, so a review there is refused as arm64 is). Not proven: the first run of the ad hoc
 signed helper on a user's own Mac, a Claude Code sign-in with a real account on a Mac, and a whole
 Codex session on a Mac.
+
+Windows hosts as built (2.1.3-beta.30, 2026-12-06; aicc_planning#492 and aicc_planning#530; lanes
+L4 to L8). Add takes a Windows machine, x64 or Arm64 (Windows 10 version 1809, Windows Server 2019
+or later, its OpenSSH server on), from the app on every system (aicc_planning#491). Add asks the
+question for the system its config's Remote OS names, and asks again, before anything is sent,
+when the probe reads the other kind. No control in the session dialog sets a config's remote OS
+yet, so a config made in the app names none: its Add asks for the sh files first and asks again
+once the probe reads Windows, and the dialog and the spawn door hold its session folder to the
+POSIX folder rule (no drive path, no backslash: `remoteFolderRefusal(folder, remoteOs ===
+'windows')`). Every live check marked its configs Windows by hand, so that path is unit tested
+only. Every exec there is one fixed Windows PowerShell script sent
+as `-EncodedCommand`, the same text under whatever its OpenSSH DefaultShell is (cmd.exe, Windows
+PowerShell, PowerShell 7 or Git Bash), so nothing is typed into that shell; its status travels as
+a line, `AICC-EXIT <nonce> <status>` on standard error, read as 0 to 254 and as 1 otherwise, never
+0 when no line came (docs/remote/helper-protocol.md section 2). Three files go to
+`<LocalApplicationData>\aicc\<device id>\helper\<folder>`: `aicc-helper.exe`,
+`conpty\conpty.dll` and `conpty\OpenConsole.exe`, each checked by its SHA-256, and the launch
+hash is taken over all three (`windowsLaunchHash`). Refused at Add or Check, with the reason: a
+machine older than 1809, a PowerShell in a restricted language mode, WSL as the SSH shell, and a
+policy that stops the helper from starting. A WSL distribution with an sshd of its own is added as
+a Linux machine, its card saying its sessions last only while Windows keeps it running. A launch
+there carries `envBase: "own"` (the ssh logon's environment, the launch's variables over it) and
+`conpty: "bundled"`, falling back once to the system ConPTY; an npm `.cmd` launcher starts through
+cmd.exe by `line` (helper-protocol.md section 15). Git for Windows is not needed: the status line
+and hook commands read alike under Git Bash and PowerShell, and Claude Code and Codex are found on
+the account's Path and in the usual install folders. D10's re-attach holds only where Windows lets
+the holder outlive the connection that started it: the Check's self-test reads the job (`job`,
+`left` or `stayed`), and the card says SSH Persistent tabs are kept there (left) or are not kept
+there, no re-attach (stayed), where such a tab ends with its connection and carries on its
+conversation at its next start. Each hold's own reading (`AICC-JOB inside|outside`) is checked
+against the record; on a disagreement that start ends, says Press Check, and the record is
+corrected (`noteJobReading`). A post-connect command runs first in the SSH shell, and the cases the
+helper cannot run there keep the usual SSH path and say why, each with its step (route.ts
+`windows*`). Image paste goes onto the machine's clipboard (ADR-032's Windows row, as built);
+code reviews are refused (`REMOTE_REVIEW_PROVEN` has no Windows entry); a container is not
+entered. User names follow the one shared rule, and a name the ssh on this computer refuses on its
+command line (an apostrophe, a backtick, `& ( ) { }`; a backslash or `$` from OpenSSH 10.6) is
+said at Add and Check before connecting (helper-protocol.md section 2; the apostrophe login is
+tracked as aicc_planning#541). Each account folder there holds a copy of the user's CLAUDE.md and
+AGENTS.md with a hash record, refreshed at each launch until the account's CLI changes its copy.
+Proven on GitHub's runners only. On windows-2025 x64: the module checks under all four shells;
+real Claude Code turns under cmd.exe, also with Git for Windows hidden; an account name with a
+space, profile folders with an accented letter and an apostrophe, and an administrator account. On
+windows-11-arm: the module checks under cmd.exe and Windows PowerShell, and real Claude Code turns
+under cmd.exe. Codex there starts and shows its own sign-in screen. Not proven: a real Windows on Arm PC, Windows
+10, Windows 11 x64, a domain account, a whole Codex session and its hooks there, the packaged
+app's DPAPI key, WSL as the SSH shell, and security software that flags encoded commands (the
+2.1.3-beta.30 changelog's scope statement).
+
+The Windows sentences as built (plan screen S5; the latest lane fragment's wording, which is the
+code's). Why a tab keeps the usual SSH path, after "because" (`ROUTE_WHY`), and its step
+(`ROUTE_FIX`):
+
+- `windowsSudo`: "its config saves a sudo password and has a post-connect command, and on a
+  Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path
+  types the saved password at the prompt)"; step: "remove its config's saved sudo password or its
+  post-connect command, then Restart".
+- `windowsContainer`: "it enters a container, and the session helper enters none on a Windows
+  machine in this preview"; step: "set its config's Runtime to On the host, then Restart".
+- `windowsGitBashCli`: "its post-connect command would run in Git Bash, its Windows machine's ssh
+  shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe
+  by its own rules, so the session helper does not start the CLI after it there in this preview";
+  step: "remove its config's post-connect command, or set that machine's OpenSSH DefaultShell to
+  cmd.exe or PowerShell and press Check on the Machines page, then Restart".
+- `windowsCmdPercent`: "its post-connect command holds %, and on a Windows machine whose ssh shell
+  is cmd.exe the session helper runs it without expanding a %NAME% in it in this preview"; step:
+  "write its config's post-connect command without %, or remove it, then Restart".
+- `windowsCmdLine`: "its post-connect command holds rem, if, for, a label or a line end, leaves a
+  quote, a bracket or the line open, closes a bracket it did not open, or has an empty command or a
+  redirection with no file, which on a Windows machine whose ssh shell is cmd.exe keeps the session
+  helper from starting the CLI after it in this preview"; step: "make its config's post-connect
+  command one line without rem, if, for or a label, with its quotes and brackets closed and each
+  command and redirection whole, or remove it, then Restart".
+- `windowsPostCommandShell`: "its Windows machine's record does not keep where its ssh shell (its
+  OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that
+  shell"; step: "press Check on the Machines page, then Restart".
+- `windowsShell`: "its Windows machine's ssh shell (its OpenSSH DefaultShell) is one the session
+  helper does not run through in this preview"; step: "set that machine's OpenSSH DefaultShell to
+  a shell the session helper runs through, press Check on the Machines page, then Restart".
+
+On the card: "SSH Persistent tabs are kept here after a disconnect, until you end them." or "SSH
+Persistent tabs are not kept here (no re-attach)." with "This machine ends a session when its
+connection closes. A tab's next start carries on its conversation."; on a WSL distribution: "This
+is a WSL distribution: its sessions last only while Windows keeps the distribution running." At
+Add, the consent leads with "Three files go into a private folder in your account's local
+application data folder there." and "The app puts them there with PowerShell commands."; asked
+again: "<label> is <kind>, so different files go there. Nothing was installed yet."; a refused
+name: "It cannot be added: <the reason>." A record that does not keep its shell or folder: "the
+record of <host> does not keep where its ssh shell (<shell>) is, so a terminal there does not
+start through the session helper; press Check on its card", and "<name>'s launch names files in
+the session helper's folder on <host>, and its record does not keep where that folder is (its
+local application data folder); press Check on its card". The sentence L6 gave a launch that
+reads settings files there is no longer reached: L8 added both scripts.
 
 ## Parked questions
 

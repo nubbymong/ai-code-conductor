@@ -121,8 +121,18 @@ describe('the app\'s side of a helper tab', () => {
     expect(answers).toEqual([false, false, false, true])
   })
 
-  it('off Windows nothing is plugged in', () => {
-    registerRemoteMachinesHandlers(() => win, 'linux')
-    expect(h.deps).toEqual([])
+  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows
+  // nothing was plugged in.
+  it('on macOS and Linux the same signals are plugged in as on Windows', () => {
+    for (const p of ['darwin', 'linux'] as const) {
+      h.deps = []
+      registerRemoteMachinesHandlers(() => win, p)
+      expect(h.deps, p).toHaveLength(1)
+      const s = h.deps[0].signals as Record<string, unknown>
+      for (const k of ['toolsServed', 'status', 'event', 'serve', 'ended', 'account']) expect(typeof s[k], `${p} ${k}`).toBe('function')
+      h.calls = []
+      ;(s.event as (id: string, e: unknown) => void)('tab-remote', { seq: 1, kind: 'Stop', payload: { hook_event_name: 'Stop' } })
+      expect(h.calls, p).toEqual(['event tab-remote {"remote":true}'])
+    }
   })
 })

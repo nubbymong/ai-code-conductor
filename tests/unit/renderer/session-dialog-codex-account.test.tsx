@@ -297,11 +297,12 @@ describe('F9: what holds a new Codex config back', () => {
     expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
   })
 
-  // 2.1.3-beta.25 release review: the remote sessions preview is in the app on
-  // Windows only (Settings draws its switch there alone), so on macOS and
-  // Linux the note does not send the user to a setting that is not shown.
-  it('on macOS and Linux, says the remote preview is in the app on Windows and to choose Local', () => {
-    for (const platform of ['darwin', 'linux']) {
+  // 2.1.3-beta.30 (planning #491, plan step L2.5, screen S9): the remote
+  // sessions preview is in the app on every system (Settings draws its switch
+  // on each), so the note is the one text everywhere. Until then macOS and
+  // Linux said the preview was in the app on Windows and to choose Local.
+  it('on Windows, macOS and Linux alike, says the one note: the switch in Settings, General, and the machine on the Machines page', () => {
+    for (const platform of ['win32', 'darwin', 'linux']) {
       ;(window as any).electronPlatform = platform
       try {
         act(() => { root.unmount() })
@@ -310,8 +311,8 @@ describe('F9: what holds a new Codex config back', () => {
         act(() => { card('Provider', 'Codex').click() })
         act(() => { card('Connection', 'SSH').click() })
         const note = container.querySelector('[data-testid="codex-ssh-note"]')!.textContent
-        expect(note, platform).toBe('On another machine Codex runs through the session helper only, a preview in the app on Windows. On this computer such a config starts nothing and its tab says so: choose Local to run Codex here.')
-        expect(note, platform).not.toContain('Settings, General')
+        expect(note, platform).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.')
+        expect(note, platform).not.toMatch(/in the app on Windows|choose Local/)
       } finally {
         ;(window as any).electronPlatform = 'win32'
       }

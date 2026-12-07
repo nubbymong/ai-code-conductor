@@ -36,18 +36,26 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
     findOnWindowsPath: (...a: Parameters<typeof real.findOnWindowsPath>) => (a[0][0] === 'ssh.exe' ? 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' : real.findOnWindowsPath(...a)),
   }
 })
+// Lane L8 part 1's fix round: the Windows table, less the scripts a test
+// names in `table.lacking` (a table without them, as an earlier build's).
+const table = vi.hoisted(() => ({ lacking: new Set<string>() }))
+vi.mock('../../../src/main/remote-helper/scripts-windows', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper/scripts-windows')>()
+  return { ...real, hasWindowsScript: (n: Parameters<typeof real.hasWindowsScript>[0]) => !table.lacking.has(n) && real.hasWindowsScript(n) }
+})
 
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, signOutRemoteAccount, adoptRemoteAccounts, WINDOWS_LAUNCH_LATER_STEP } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { ROUTE_WHY, MARKED_STEP } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { FakeSsh } from './fake-ssh'
+import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const fakeProvider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
@@ -74,8 +82,8 @@ let logs: string[] = []
 let ssh: FakeSsh
 let registry: DetachedRemote[] = []
 
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord = MACHINE): void {
-  ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+function plugIn(switchOn: boolean, machine: RemoteMachineRecord = MACHINE, runner?: FakeSsh): void {
+  ssh = runner ?? new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({ remoteSessionsThroughHelper: switchOn }),
@@ -279,4 +287,250 @@ describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s s
       forgetRemoteHelperTab('psr-off')
     })
   }
+})
+
+// 2.1.3-beta.30 (plan step L5.6; fix round, review MAJOR): a Windows machine
+// has no tmux (the usual path starts its tabs with none, ssh-tmux.ts), so no
+// session of its is under tmux to keep a tab on the usual path for: a restored
+// tab with no mark, and a Restart of a tab started on the usual path, are
+// routed past the three standing rules there. From plan lane L6 (L5's
+// hand-off 5), which builds the Windows launch, the route sends such a tab to
+// the helper. Lane L6's fix round (review MAJOR): its Claude Code launch reads
+// settings files there and writes the session's files, scripts the Windows
+// table did not have then (session.ts windowsStartGap), so the tab kept the
+// usual path for exactly that reason, said before anything starts there, and
+// for no other. Lane L8 part 1 added both scripts (`files`, then `reads` in
+// its fix round), so in this build the one reason is the record's: it keeps
+// no local folder (a Check of this build fills it); a record that keeps one
+// starts the tab through the helper.
+describe('a Windows machine: no session there is under tmux', () => {
+  const { logind: _none, ...posix } = MACHINE
+  const WINDOWS: RemoteMachineRecord = {
+    ...posix, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
+  }
+  const LOCAL = 'C:\\Users\\ops\\AppData\\Local'
+  const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
+  /** The one reason the tab keeps the usual path (the fake provider's name
+   *  is Claude) in this build: the record keeps no local folder. */
+  const GAP = 'Claude\'s launch names files in the session helper\'s folder on ubuntu.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card'
+  /** The reason with a table that has no host reads (`table.lacking`), a
+   *  launch this build would not do there, which no Check mends. */
+  const LATER_GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview'
+  afterEach(() => { table.lacking.clear() })
+  /** The tab was routed past the standing rules, to the helper, whose
+   *  launch there refused it for GAP alone: node-pty got the usual path, and
+   *  no exec ran on the machine. */
+  const pastStanding = (id: string, got: unknown): void => {
+    const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+    for (const why of STANDING) expect(said, said).not.toContain(why)
+    expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: the usual SSH path, because ${GAP}`])
+    expect(got, said).not.toBeNull()
+    expect(ssh.calls, said).toHaveLength(0)
+    expect(isRemoteHelperTab(id), said).toBe(false)
+  }
+
+  // Lane L8 part 1 (step L8.2): a CLI tab whose launch reads no settings
+  // file there, only writes the session's own files, now goes through the
+  // helper on a Windows machine whose record keeps its local folder; with no
+  // such folder it keeps the usual path, naming the Check.
+  it('a CLI tab with no host reads goes through the helper there once its record keeps its local folder', async () => {
+    const id = 'psr-win-cli'
+    const noReads = { ...fakeProvider, remoteLaunch: { ...claudeRemoteLaunch, hostReads: () => [], accounts: undefined, accountField: undefined } } as unknown as SessionProvider
+    for (const local of [undefined, 'C:\\Users\\ops\\AppData\\Local']) {
+      forgetRemoteHelperTab(id)
+      logs = []
+      plugIn(true, { ...WINDOWS, ...(local ? { local } : {}) })
+      registerProvider(noReads)
+      try {
+        const got = spawnSsh(id, PERSISTENT, { configId: 'cfg-win' })
+        const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+        if (!local) {
+          expect(got, said).not.toBeNull()
+          expect(said, said).toContain('its record does not keep where that folder is (its local application data folder); press Check on its card')
+          expect(isRemoteHelperTab(id), said).toBe(false)
+          continue
+        }
+        expect(got, said).toBeNull()
+        expect(said, said).not.toContain('the usual SSH path')
+        expect(isRemoteHelperTab(id), said).toBe(true)
+        // Its first exec on the machine is the Windows table's: this fake reads only the sh one, so it gets no further.
+        await until(() => logs.some((l) => l.includes(id) && /could not|was not|did not/.test(l)) || ssh.calls.length > 0, 2000).catch(() => {})
+        expect(ssh.calls.filter((c) => c.script === 'reads'), said).toHaveLength(0)
+      } finally {
+        forgetRemoteHelperTab(id)
+        registerProvider(fakeProvider)
+      }
+    }
+  })
+
+  // Lane L8 part 1's fix round (review MAJOR 1): the Windows table's `reads`,
+  // so a Claude Code tab, whose launch reads its settings files there, goes
+  // through the helper on a Windows machine whose record keeps its local
+  // folder; its first exec there is the Windows table's host reads. With no
+  // such folder it keeps the usual path, naming the Check, and runs nothing.
+  it('a Claude Code tab, which reads its settings files there, goes through the helper once its record keeps its local folder: its first exec is the Windows host reads', async () => {
+    const id = 'psr-win-claude'
+    for (const local of [undefined, LOCAL]) {
+      forgetRemoteHelperTab(id)
+      logs = []
+      const runner = new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+      plugIn(true, { ...WINDOWS, ...(local ? { local } : {}) }, runner)
+      try {
+        const got = spawnSsh(id, PERSISTENT, { configId: 'cfg-win' })
+        const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+        if (!local) {
+          expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: the usual SSH path, because ${GAP}`])
+          expect(got, said).not.toBeNull()
+          expect(runner.calls, said).toHaveLength(0)
+          expect(isRemoteHelperTab(id), said).toBe(false)
+          continue
+        }
+        expect(got, said).toBeNull()
+        expect(said, said).not.toContain('the usual SSH path')
+        expect(isRemoteHelperTab(id), said).toBe(true)
+        await until(() => runner.calls.length > 0, 2000)
+        expect(runner.windows[0], said).toBe(true)
+        expect(runner.calls[0].script, said).toBe('reads')
+      } finally {
+        forgetRemoteHelperTab(id)
+      }
+    }
+  })
+
+  it('a restored SSH Persistent tab with no mark is not kept on the usual path for a tmux session', () => {
+    forgetRemoteHelperTab('psr-win-restored')
+    plugIn(true, WINDOWS)
+    noteRestoredRemoteTabs([{ id: 'psr-win-restored' }])
+    try {
+      pastStanding('psr-win-restored', spawnSsh('psr-win-restored', PERSISTENT, { configId: 'cfg-win' }))
+    } finally {
+      forgetRemoteHelperTab('psr-win-restored')
+    }
+  })
+
+  // Lane L6's second fix round (review item 6a): the gate's refusal of a
+  // launch this build does not do on a Windows machine names a step that
+  // mends it for a tab with no usual path, never Press Check, which would
+  // not; a sign-in tab and the Accounts read say why in the user's words,
+  // never the script table's own sentence. Lane L8 part 1's fix round: with
+  // this build's table that refusal comes only from a table without a script
+  // (`table.lacking`); the record's gap names the Check, which mends it.
+  it('a marked tab, and a helper-only one, refused by the Windows gate: its words and a step that mends it, Press Check only for the record\'s gap', async () => {
+    const cases: Array<[string, Record<string, unknown>, string, string, boolean, boolean]> = [
+      ['psr-win-marked', { configId: 'cfg-win', remoteVia: 'helper' }, MARKED_STEP.end, 'it cannot be opened now', false, true],
+      ['psr-win-only', { configId: 'cfg-win' }, WINDOWS_LAUNCH_LATER_STEP, 'it cannot start now', true, true],
+      ['psr-win-marked-local', { configId: 'cfg-win', remoteVia: 'helper' }, HELPER_ONLY_STEP.notChecked, 'it cannot be opened now', false, false],
+      ['psr-win-only-local', { configId: 'cfg-win' }, HELPER_ONLY_STEP.notChecked, 'it cannot start now', true, false],
+    ]
+    for (const [id, extra, step, framing, helperOnly, later] of cases) {
+      forgetRemoteHelperTab(id)
+      plugIn(true, WINDOWS)
+      if (later) table.lacking.add('reads')
+      if (helperOnly) registerProvider({ ...fakeProvider, remoteLaunch: { ...claudeRemoteLaunch, helperOnly: true } } as unknown as SessionProvider)
+      try {
+        expect(spawnSsh(id, PERSISTENT, extra), id).toBeNull()
+        expect(ssh.calls, id).toHaveLength(0)
+        await until(() => (shown.get(id) ?? '').includes('Next:'))
+        expect(shown.get(id), id).toContain(`${framing}: ${later ? LATER_GAP : GAP}. Next: ${step}.`)
+        if (later) expect(shown.get(id), id).not.toMatch(/press Check/i)
+      } finally {
+        forgetRemoteHelperTab(id)
+        registerProvider(fakeProvider)
+        table.lacking.clear()
+      }
+    }
+    expect(WINDOWS_LAUNCH_LATER_STEP).toBe('set its config to a Linux or macOS machine, then Restart')
+    expect(HELPER_ONLY_STEP.notChecked).toBe('press Check on the Machines page, then Restart')
+  })
+
+  // Lane L8 part 2 (step L8.1): the Windows table has the account scripts, so a
+  // sign-in tab, the Accounts read, a sign-out and an Adopt on a Windows
+  // machine run them there, as on a POSIX machine (lane L6's fix rounds said
+  // they were not available yet, and ran no exec). Never the sh text, and
+  // never the script table's own sentence.
+  it('a sign-in tab and the Accounts read on a Windows machine run the Windows table\'s scripts there; never the sh text or a sentence that they are not available', async () => {
+    const id = 'psr-win-sign-in'
+    forgetRemoteHelperTab(id)
+    const refused = (): FakeWindowsSsh => new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+    plugIn(true, WINDOWS, refused())
+    try {
+      spawnSsh(id, PLAIN, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => ssh.calls.length > 0 && (shown.get(id) ?? '') !== '')
+      // The sign-in's first step there is the Windows table's accounts read
+      // (an exec, here refused), and the tab says why it did not start.
+      expect(ssh.calls.map((c) => c.script)).toEqual(['accounts'])
+      expect((ssh as FakeWindowsSsh).windows).toEqual([true])
+      expect(shown.get(id)).toContain('This tab could not start through the session helper')
+      expect(shown.get(id)).not.toMatch(/not available yet|remote-helper script|L8\.1/)
+    } finally {
+      forgetRemoteHelperTab(id)
+    }
+    const W = { ...WINDOWS, did: 'e'.repeat(32) }
+    const all = [W, MACHINE]
+    const both = refused()
+    ssh = both
+    setRemoteHelperDeps({
+      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+    })
+    const reads = await readRemoteAccounts()
+    // Both machines are read, each from its own table, and each says it was not reached.
+    expect(both.calls.map((c) => c.script)).toEqual(['accounts', 'accounts'])
+    expect([...both.windows].sort()).toEqual([false, true])
+    for (const did of [W.did, MACHINE.did]) expect(reads.find((r) => r.did === did)?.why, did).toMatch(/could not be reached/)
+    for (const x of reads) expect(x.why ?? '').not.toMatch(/remote-helper script|L8\.1|not available yet/)
+    // The state the Accounts page shows says the same for each machine.
+    const state = await remoteAccountsState()
+    for (const did of [W.did, MACHINE.did]) expect(state.machines.find((r) => r.did === did)?.why, did).toMatch(/could not be reached/)
+    expect(logs.join('\n')).not.toMatch(/remote-helper script accounts/)
+  })
+
+  it('a sign-out and an Adopt on a Windows machine run as on a POSIX machine: a sign-out lists its kept sessions first, from the Windows table', async () => {
+    const W = { ...WINDOWS, did: 'e'.repeat(32) }
+    const all = [W, MACHINE]
+    const fake = new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+    ssh = fake
+    setRemoteHelperDeps({
+      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+    })
+    const out = await signOutRemoteAccount({ did: W.did, profileId: 'profile-personal' })
+    expect(out.ok).toBe(false)
+    expect(out.message).toMatch(/^Nothing was signed out: the sessions on .* could not be listed \(.*could not be reached/)
+    expect(fake.calls.map((c) => c.script), 'a Windows sign-out lists its kept sessions first').toEqual(['list'])
+    expect(fake.windows).toEqual([true])
+    const adopt = await adoptRemoteAccounts({ did: W.did, profileIds: ['profile-personal'] })
+    expect(adopt).toEqual({ ok: false, message: expect.stringMatching(/^Nothing was adopted: only a folder the machine's last read names/), adopted: [] })
+    expect(fake.calls, 'an Adopt with no read naming a folder runs no exec').toHaveLength(1)
+    for (const x of [out.message, adopt.message, ...logs]) expect(x).not.toMatch(/remote-helper script|L8\.1|not available yet/)
+    // The POSIX machine beside it goes on as before, from its own table: a
+    // sign-out lists its kept sessions first (an exec, here refused), and an
+    // Adopt with no read naming a folder is refused by the same rule.
+    const posixOut = await signOutRemoteAccount({ did: MACHINE.did, profileId: 'profile-personal' })
+    expect(posixOut.ok).toBe(false)
+    expect(posixOut.message).toMatch(/could not be listed/)
+    expect(fake.calls.map((c) => c.script), 'a POSIX sign-out runs its exec').toEqual(['list', 'list'])
+    expect(fake.windows).toEqual([true, false])
+    const posixAdopt = await adoptRemoteAccounts({ did: MACHINE.did, profileIds: ['profile-personal'] })
+    expect(posixAdopt).toEqual({ ok: false, message: adopt.message, adopted: [] })
+    expect(fake.calls).toHaveLength(2)
+  })
+
+  it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {
+    forgetRemoteHelperTab('psr-win-restart')
+    plugIn(false, WINDOWS)
+    expect(spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' })).not.toBeNull()
+    forgetRemoteHelperTab('psr-win-restart', true)
+    plugIn(true, WINDOWS)
+    registry = [tmuxEntry({ configId: 'cfg-win', sessionId: 'left-win' })]
+    logs = []
+    try {
+      pastStanding('psr-win-restart', spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' }))
+    } finally {
+      forgetRemoteHelperTab('psr-win-restart')
+    }
+  })
 })

@@ -55,6 +55,7 @@ export const IPC = {
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data (aicc_planning#392)
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
+  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), why this start of an SSH tab took the usual SSH path while the session helper switch is on (2.1.3-beta.30, planning #531)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens (aicc_planning#473)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
@@ -643,4 +644,11 @@ export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
  *  launch's /plan (RemotePlanModeWhy). */
 export function ptyPlanModeNoteChannel(sessionId: string): string {
   return `${IPC.PTY_PLAN_MODE_NOTE}:${sessionId}`
+}
+
+/** 2.1.3-beta.30 (planning #531): the per-session channel an SSH tab hears
+ *  on why its start took the usual SSH path while the session helper switch
+ *  is on (remote-helper/index.ts; shared/remote-machines.ts usualPathNoteOf). */
+export function ptyUsualPathNoteChannel(sessionId: string): string {
+  return `${IPC.PTY_USUAL_PATH_NOTE}:${sessionId}`
 }

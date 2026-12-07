@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
-import { REMOTE_ROUTE_POINTS, machineCliList, type RemoteActionResult, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_POINTS, machineCliList, remoteAiccFolder, type RemoteActionResult, type RemoteConsentAsk, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useConfigStore } from '../stores/configStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useLaunchSessionAction } from '../hooks/useLaunchConfig'
 import { keptRows, keptState, type KeptRow } from '../utils/keptRows'
 import {
-  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, ROW_CLASS, RowButton, RowDot, RowState, SessionColumns, SessionRow, SystemFact,
+  CARD_TEXT_EDGE, Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, ROWS_LAST_PAD, ROW_CLASS, RowButton, RowDot, RowState, SessionList, SessionRow, SessionSection, SystemFact,
   machineCardStyle, useRowAccounts, type RowAccount,
 } from './MachineRows'
 import { LineButton, ListHeading, Segmented } from './rows/RowParts'
@@ -28,6 +28,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { hostSignInWords, registryHostAccounts, registryHostNamer, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import { MachineMark } from './MachineMark'
+import { onPasswordSaved } from '../utils/passwordSaved'
 import {
   MACHINE_FAMILIES, MACHINE_SORTS, NO_FILTER, STATUS_FILTERS, accountMark, accountsSummary, filtering, listCountText, matchesFilter, seenText, shortAddress, sortMachines,
   type ListedMachine, type MachineFamily, type MachineFilter, type MachineSort, type RowTone, type StatusFilter,
@@ -161,8 +162,9 @@ function AccountsFold({ summary, rows }: { summary: string; rows: React.ReactNod
 interface KeptLine { account?: RowAccount; facts: string[] }
 
 /** The sessions running on a machine (planning #518, sections 5 to 7):
- *  under "Running on <its name>", as session rows in columns. None: no
- *  heading and no sentence, the card is its head. */
+ *  under "Running on <its name>", as session rows of the shared grid, one
+ *  under another on the text edge (screens S3 and S4 v2). None: no heading
+ *  and no sentence, the card is its head. */
 function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd }: {
   machine: string
   rows: KeptRow[]
@@ -175,9 +177,9 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
   if (rows.length === 0) return null
   const heading = `Running on ${machine}`
   return (
-    <div className="mt-1">
-      <ListHeading level="h3" gutter={CARD_TEXT_EDGE} title={heading} count={rows.length} />
-      <SessionColumns label={heading} testId="remote-kept-sessions">
+    <SessionSection testId="remote-kept-section">
+      <ListHeading level="h3" gutter="" title={heading} count={rows.length} />
+      <SessionList label={heading} testId="remote-kept-sessions">
         {rows.map((r) => {
           const line = lineOf(r)
           const id = r.session.appSessionId
@@ -187,7 +189,6 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
               testId="remote-kept-session"
               idData={{ 'data-sid': r.session.sid }}
               label={r.label}
-              badgeTitle={`Session running on ${machine}`}
               state={{ ...keptState(r), testId: 'remote-kept-state' }}
               account={line.account}
               facts={line.facts}
@@ -219,8 +220,8 @@ function KeptSessions({ machine, rows, lineOf, switchOn, busy, onReattach, onEnd
             />
           )
         })}
-      </SessionColumns>
-    </div>
+      </SessionList>
+    </SessionSection>
   )
 }
 
@@ -238,8 +239,27 @@ function Pill({ tone, title, testId, children }: { tone: 'ok' | 'warn' | 'off'; 
 }
 
 /** A short line under a card's facts (its SSH Persistent note, why its
- *  sessions were not listed). */
+ *  sessions were not listed). 2.1.3-beta.30 (screens S3 and S4 v2, as
+ *  approved): one spacing scale, 4 px between the head's lines and 12 px
+ *  between parts; a note is a line of the head, 4 px under the facts. */
 const NOTE_CLASS = 'mt-1 text-[12px] leading-5'
+
+/** 2.1.3-beta.30 (screens S3/S4): a machine's address, small and muted
+ *  beside its name. */
+function MachineAddress({ target, testId = 'remote-machine-address' }: { target: string; testId?: string }) {
+  return <span className="font-mono text-[11px] leading-5 truncate min-w-0" style={{ color: 'var(--text-muted)' }} title={target} data-testid={testId}>{shortAddress(target)}</span>
+}
+
+/** 2.1.3-beta.30 (screen S3): the warning triangle before a Windows card's
+ *  not-kept line, the one part of the line in the warning colour. */
+function WarnTriangle() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="inline-block mr-1.5 -mt-0.5 align-middle" style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent-mark" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+      <path d="M6 1.5 11 10.5H1Z" />
+      <path d="M6 5v2.5M6 9v.01" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 /** 2.1.3-beta.20 section 5: what a machine's card shows of its accounts, and
  *  what its rows do. Absent: an app without the accounts doors. */
@@ -313,6 +333,8 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
   // How many accounts Remove signs out there first (its counted item counts each).
   const signingOut = listingCount(listing)
   const down = !m.reachable
+  // 2.1.3-beta.30: where the app's folder is there, in that machine's words.
+  const folder = remoteAiccFolder(m.kind === 'windows')
   const remove = async (forget: boolean) => {
     setConfirming(false)
     const r = await onRemove(forget)
@@ -376,34 +398,41 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
         </Pill>
       )
   return (
-    <li className={MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="remote-machine" data-did={m.did}>
+    // Screens S3 and S4 v2: a card that ends with its rows keeps 8 px under the last (its 40 px row holds the rest).
+    <li className={`${MACHINE_CARD_CLASS}${kept.length > 0 && !confirming ? ` ${ROWS_LAST_PAD}` : ''}`} style={machineCardStyle()} data-testid="remote-machine" data-did={m.did}>
       <MachineMark kind={m.kind} dim={down} />
       <MachineHead
         name={m.label}
         nameTitle={m.target}
-        status={pill}
-        // Planning #518 (section 9 item 6): its facts on one line, each after a dot.
+        // 2.1.3-beta.30 (screens S3/S4, as the owner approved them): the
+        // address small and muted beside the name, then one quiet system
+        // line and one quiet line of what runs there, each on the text edge.
+        status={<><MachineAddress target={m.target} /> {pill}</>}
         facts={(
-          <Facts>
-            <SystemFact os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" archTestId="remote-machine-arch" />
-            <Fact className="font-mono text-[11px]" title={m.target} data-testid="remote-machine-address">{shortAddress(m.target)}</Fact>
-            {m.board && <Fact data-testid="remote-machine-board">{m.board}</Fact>}
-            {down && m.lastSeen !== undefined && <Fact data-testid="remote-machine-seen">Last seen {seenText(m.lastSeen, now)}</Fact>}
-            {/* Section 9 item 7: its helper's version, as This computer's card says its own. */}
-            <Fact data-testid="remote-machine-helper">
-              <span>Helper <span style={down ? undefined : { color: 'var(--text-primary)' }}>{m.helperVersion}</span></span>
-            </Fact>
-            {clis.length > 0 && (
-              <Fact group title="As its last Check found them" data-testid="remote-machine-clis">
-                {clis.map((c) => <span key={c} className="machine-fact" title="As its last Check found them">{c}</span>)}
+          <>
+            <Facts>
+              <SystemFact os={m.os} arch={m.arch} muted={down} testId="remote-machine-system" archTestId="remote-machine-arch" />
+              {m.board && <Fact data-testid="remote-machine-board">{m.board}</Fact>}
+              {m.shell && <Fact title="The shell its ssh server starts" data-testid="remote-machine-shell">SSH shell {m.shell}</Fact>}
+              {down && m.lastSeen !== undefined && <Fact data-testid="remote-machine-seen">Last seen {seenText(m.lastSeen, now)}</Fact>}
+            </Facts>
+            <Facts>
+              {clis.length > 0 && (
+                <Fact group title="As its last Check found them" data-testid="remote-machine-clis">
+                  {clis.map((c) => <span key={c} className="machine-fact" title="As its last Check found them">{c}</span>)}
+                </Fact>
+              )}
+              {/* Section 9 item 7: its helper's version, as This computer's card says its own. */}
+              <Fact title="The session helper on this machine" data-testid="remote-machine-helper">
+                <span>Helper <span style={down ? undefined : { color: 'var(--text-primary)' }}>{m.helperVersion}</span></span>
               </Fact>
-            )}
-            {state && (
-              <Fact style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>
-                {state.charAt(0).toUpperCase() + state.slice(1)}
-              </Fact>
-            )}
-          </Facts>
+              {state && (
+                <Fact style={{ color: notChecked ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="remote-machine-state" data-tone={notChecked ? 'warn' : 'none'}>
+                  {state.charAt(0).toUpperCase() + state.slice(1)}
+                </Fact>
+              )}
+            </Facts>
+          </>
         )}
         actions={!confirming && (
           <>
@@ -420,14 +449,33 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
           </>
         )}
       >
-        {switchOn && m.persistentNote && <p className={NOTE_CLASS} style={{ color: 'var(--status-warning)' }} data-testid="remote-machine-persistent">{m.persistentNote}</p>}
+        {switchOn && m.persistentNote && (
+          // 2.1.3-beta.30 (screen S3 v2, as approved): a Windows card's line is
+          // quiet text; its not-kept line is the short sentence after a
+          // triangle in the warning colour, with the rest as its title and
+          // for a screen reader. Any other card's line is a warning, as before.
+          <p
+            className={NOTE_CLASS}
+            style={{ color: m.kind === 'windows' || m.persistentTone === 'none' ? 'var(--text-muted)' : 'var(--status-warning)' }}
+            title={m.persistentMore}
+            data-testid="remote-machine-persistent"
+            data-tone={m.persistentTone ?? 'warn'}
+          >
+            {m.kind === 'windows' && m.persistentTone !== 'none' && <WarnTriangle />}
+            <span>{m.persistentNote}</span>
+            {m.persistentMore && <span className="sr-only">{` ${m.persistentMore}`}</span>}
+          </p>
+        )}
+        {switchOn && m.wslNote && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-machine-wsl">{m.wslNote}</p>}
         {switchOn && m.noCliNote && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-machine-no-cli">{m.noCliNote}</p>}
+        {switchOn && m.noClaudeNote && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-machine-no-claude">{m.noClaudeNote}</p>}
         {keptWhy && <p className={NOTE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="remote-kept-unread">Its sessions were not listed: {keptWhy}</p>}
       </MachineHead>
       {/* Planning #518 step 1: the accounts fold stays as it shipped, a stopgap until step 2. */}
-      {sets.length > 0 && <div className="mt-2.5"><AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} /></div>}
+      {/* 2.1.3-beta.30 (screens S3 and S4 v2): a part of the card, 12 px under the one before it, on the text edge. */}
+      {sets.length > 0 && <div className={`mt-3 ${CARD_TEXT_EDGE}`}><AccountsFold summary={summary} rows={sets.flatMap((set) => set.profiles.map((p) => rowOf(p, set)))} /></div>}
       {ownConfirm && (
-        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={`${CONFIRM_CLASS} mt-2.5`} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
+        <div role="group" aria-label={`Confirm signing out ${label}'s own sign-in`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE} data-testid="remote-own-signout-confirm">
           <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{machineOwnSignOutText(label, (setOf(ownConfirm)?.nameOf ?? nameOf)(ownConfirm), hostSignInWords(setOf(ownConfirm)?.provider))}</span>
           <DialogButton variant="danger-solid" onClick={() => { void signOut(ownConfirm, true) }} disabled={busy}>Sign out {label}&apos;s own sign-in</DialogButton>
           <DialogButton variant="ghost" onClick={() => setOwnConfirm(null)} disabled={busy}>Keep it</DialogButton>
@@ -441,7 +489,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
               Remove {m.name}? {signingOut === 1 ? 'This account is' : 'These accounts are'} signed in there and {signingOut === 1 ? 'is' : 'are'} signed out first:
               <ul className="list-disc my-1 ml-4">{listing.signedIn.map((x) => <li key={x.key}>{x.name}</li>)}</ul>
               {listing.own && <>{ownStaysText(listing.own, label, listing.ownCount)} </>}
-              Then the session helper and its folder in ~/.aicc are deleted.
+              Then the session helper and its folder in {folder} are deleted.
               {/* Round 1 (MINOR-2): folders the app on another computer made there stay. */}
               {listing.elsewhere > 0 && <> {elsewhereStayText(listing.elsewhere)}</>}
               {/* Round 2 (R2-1): folders that may be this computer's own, and an earlier build's for accounts it does not hold, in main's words. */}
@@ -450,7 +498,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
             </div>
           ) : (
             <span className="text-xs flex-1 min-w-[12rem]" style={{ color: 'var(--text-primary)' }}>
-              Remove the session helper from {m.name}? Its folder in ~/.aicc there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label, listing.ownCount)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
+              Remove the session helper from {m.name}? Its folder in {folder} there is deleted.{listing.own ? ` ${ownStaysText(listing.own, label, listing.ownCount)}` : ''}{listing.elsewhere > 0 ? ` ${elsewhereStayText(listing.elsewhere)}` : ''}{listing.earlier.length > 0 ? ` ${earlierInstallStayText(listing.earlier)}` : ''}{listing.oldMarker.length > 0 ? ` ${oldMarkerStayText(listing.oldMarker.length)}` : ''}
             </span>
           )}
           <DialogButton variant="danger-solid" onClick={() => { void remove(false) }} disabled={busy}>{signingOut > 0 ? 'Sign out and remove' : 'Remove'}</DialogButton>
@@ -459,7 +507,7 @@ function MachineCard({ m, now, switchOn, busy, onCheck, onRemove, onAsk, kept, k
       )}
       {confirming === 'not-answering' && (
         <div role="group" aria-label={`Confirm removing ${m.label}, not reachable`} className={`${CONFIRM_CLASS} ${CARD_QUESTION_PLACE}`} style={CONFIRM_STYLE} data-testid="remote-remove-not-answering">
-          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts)}</span>
+          <span className="text-xs flex-1 min-w-[12rem] leading-[1.45]" style={{ color: 'var(--text-primary)' }}>{removeNotAnsweringText(m.name, parts, folder)}</span>
           <DialogButton variant="danger-solid" onClick={() => { void remove(true) }} disabled={busy}>Remove anyway</DialogButton>
           <DialogButton variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Keep it</DialogButton>
         </div>
@@ -476,41 +524,62 @@ const CARD_QUESTION_PLACE = 'mt-3 ml-14'
 
 /** The question asked before anything goes to a machine, as the card of the
  *  machine being added (last in the list, "Not added yet"). */
-interface Asking { token: string; target: string; label: string; details: string[] }
+/** 2.1.3-beta.30 (plan C12, screen S4): a question for a Windows machine
+ *  carries its own lines (`lead`) and its system line before a probe
+ *  (`systemNote`); one asked again says what the probe read (`seen`) and why
+ *  (`again`). */
+type Asking = Omit<RemoteConsentAsk, 'ok'> & { label: string }
 
 function AddingCard({ ask, busy, onInstall, onCancel }: { ask: Asking; busy: boolean; onInstall: () => void; onCancel: () => void }) {
   return (
     // A plain list item, as the other cards are; the question is the group.
-    // Planning #518: the same card with a dashed border, the question in its head.
+    // Planning #518: the same card with a dashed border, the question under its head.
     <li className={MACHINE_CARD_CLASS} style={machineCardStyle(true)} data-testid="remote-consent">
-      <MachineMark kind="unknown" />
+      <MachineMark kind={ask.seen?.kind ?? 'unknown'} />
       <MachineHead
         name={ask.label}
         nameTitle={ask.target}
-        status={<Pill tone="off">Not added yet</Pill>}
+        status={<><MachineAddress target={ask.target} testId="remote-consent-address" /> <Pill tone="off">Not added yet</Pill></>}
         facts={(
           <Facts>
-            <Fact>System not known yet</Fact>
-            <Fact className="font-mono text-[11px]" title={ask.target}>{shortAddress(ask.target)}</Fact>
+            {ask.seen
+              ? <SystemFact os={ask.seen.os} arch={ask.seen.arch} testId="remote-consent-system" />
+              : <Fact data-testid="remote-consent-system">{ask.systemNote ?? 'System not known yet'}</Fact>}
           </Facts>
         )}
-      >
-        <div className="mt-2.5 flex flex-col gap-2" role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
-          <p className="text-[12px] leading-5" style={{ color: 'var(--text-primary)' }}>Install the session helper on {ask.label}?</p>
-          <div className="flex items-center gap-2">
-            <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
-            <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
-          </div>
-          <details className="text-[11px] leading-[16.5px]" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
-            <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
-            <div className="mt-1.5 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
-              {ask.details.map((d) => <p key={d}>{d}</p>)}
-            </div>
-          </details>
+      />
+      {/* 2.1.3-beta.30 (screen S4 v2, as approved): the question is a part of
+          the card, 12 px under its head on the text edge. The sentence why
+          (asked again), the question and its lines are one group, 4 px
+          apart; the buttons 12 px under it; Details 12 px under them. */}
+      <div className={`mt-3 ${CARD_TEXT_EDGE}`} role="group" aria-label="Install the session helper" data-testid="remote-consent-question">
+        <div className="flex flex-col gap-1" data-testid="remote-consent-text">
+          {ask.again && <p className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-again">{ask.again}</p>}
+          <p className="text-[12px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-consent-ask">Install the session helper on {ask.label}?</p>
+          {ask.lead?.map((l) => <p key={l} className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-lead">{l}</p>)}
         </div>
-      </MachineHead>
+        <div className="mt-3 flex items-center gap-2" data-testid="remote-consent-buttons">
+          <DialogButton variant="primary" disabled={busy} onClick={onInstall}>Install</DialogButton>
+          <DialogButton variant="ghost" disabled={busy} onClick={onCancel}>Cancel</DialogButton>
+        </div>
+        <details className="mt-3 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-consent-details">
+          <summary className="cursor-pointer focus-ring rounded w-fit">Details</summary>
+          <div className="mt-1 space-y-0.5" style={{ color: 'var(--text-secondary)' }}>
+            {ask.details.map((d) => <p key={d}>{withPath(d)}</p>)}
+          </div>
+        </details>
+      </div>
     </li>
   )
+}
+
+/** A Details line, with the Windows folder's name in the mono face the
+ *  approved page gives a path. */
+function withPath(line: string): React.ReactNode {
+  const path = 'AppData\\Local'
+  const at = line.indexOf(path)
+  if (at < 0) return line
+  return <>{line.slice(0, at)}<span className="font-mono text-[11px]" data-testid="remote-consent-path">{path}</span>{line.slice(at + path.length)}</>
 }
 
 /** How remote tabs work: said once, beside the section's title, closed until asked. */
@@ -648,6 +717,10 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
     return () => { mounted.current = false }
   }, [])
   useEffect(() => { if (active) void refresh() }, [active, refresh])
+  // 2.1.3-beta.30 (lane L8 part 2, item F): a password saved while the page is
+  // in front (a config edited beside it) changes what its Add list can add, so
+  // it is read again then, without leaving the page.
+  useEffect(() => (active ? onPasswordSaved(() => { void refresh() }) : undefined), [active, refresh])
   useEffect(() => {
     if (!active) return
     const t = setInterval(() => setNow(Date.now()), 60_000)
@@ -791,7 +864,8 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
       const r = await remote.prepare(choice)
       if (!mounted.current) return
       if (r.ok) {
-        setConsent({ token: r.token, target: r.target, label: label || r.target, details: r.details })
+        const { ok: _ok, ...asked } = r
+        setConsent({ ...asked, label: label || r.target })
         // The question is the machine's own card (kind not known yet, Not
         // added yet), so a Kind, Status or search filter could hide it while
         // Add waits on it: clear the filters so it is in view.
@@ -877,7 +951,18 @@ export default function RemoteMachinesSection({ active = true }: { active?: bool
                   key={c.key}
                   ask={consent!}
                   busy={busy}
-                  onInstall={() => { const t = consent!.token; setConsent(null); void act(() => remote.add(t)) }}
+                  onInstall={() => {
+                    const t = consent!.token
+                    const label = consent!.label
+                    setConsent(null)
+                    // 2.1.3-beta.30 (plan C12, screen S4): a machine of the other system is asked again, on its card, with its own files.
+                    void act(() => remote.add(t)).then((r) => {
+                      if (!r?.again || !mounted.current) return
+                      const { ok: _ok, ...asked } = r.again
+                      setConsent({ ...asked, label })
+                      setNotice(null)
+                    })
+                  }}
                   onCancel={() => setConsent(null)}
                 />
               )

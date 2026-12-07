@@ -94,7 +94,8 @@ pub fn prepare_run_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// The peer's user id. The holder's data-control socket (`wayland.rs`, Linux
-/// only) checks its peers by it too.
+/// only) checks its peers by it too, and the askpass mode (`askpass.rs`) its
+/// server on macOS and Linux.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
@@ -106,8 +107,10 @@ pub(crate) fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
     Ok(cred.uid)
 }
 
+/// The peer's user id on macOS, from `getpeereid`. Crate-wide from
+/// 2.1.3-beta.30 (step L4.1), as the Linux one is, for the askpass mode.
 #[cfg(target_vendor = "apple")]
-fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
+pub(crate) fn peer_uid(fd: libc::c_int) -> io::Result<u32> {
     let mut uid: libc::uid_t = 0;
     let mut gid: libc::gid_t = 0;
     if unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } != 0 {

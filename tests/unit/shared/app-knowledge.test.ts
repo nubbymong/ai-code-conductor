@@ -254,7 +254,8 @@ describe('app knowledge and tips after P3.15', () => {
     expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
     // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there too
     // (release review: a preview in the app on Windows only).
-    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine \(a preview in the app on Windows\) works the same way: the image goes to the machine first/)
+    // 2.1.3-beta.30 (plan section 7, L9): in the app on every system, and to a Windows machine too.
+    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added \(a preview, off by default\) works the same way: the image goes to the machine first/)
     // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
     expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
@@ -1127,7 +1128,9 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
       /Constrained Language Mode/,
       /A restored tab of a Codex session that ran on the Codex sign-in already on this computer/,
       /choose Launch in that confirmation instead, then use Switch account on the running session/,
-      /Windows remote hosts do not raise the attention indicator in this release\. Workaround: keep the session visible/,
+      // 2.1.3-beta.30 (plan section 7, L9): a Claude Code tab through the session helper on a
+      // Windows machine raises it through its hooks, so the issue is the usual SSH path's alone.
+      /A Windows host on the usual SSH path \(one that does not run through the session helper\) does not raise the attention indicator in this release; .*Workaround: .*keep the session visible/,
       /when node is only a shell alias \(for example alias node=nodejs\)/,
       /PowerShell profile that takes more than about 10 seconds to load/,
     ]) expect(k).toMatch(said)
@@ -1171,7 +1174,9 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the remote attention tip names the host classes it covers, as the changelog and the known issues do', () => {
     const b = tip('tip.remote-attention').body
     expect(b).toMatch(/An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one\./)
-    expect(b).toMatch(/Windows hosts are not covered yet\./)
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine through the session helper gets its hooks; the usual path to one still does not.
+    expect(b).toMatch(/On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added \(a preview, off by default\) does, through its hooks\./)
+    expect(b).not.toMatch(/Windows hosts are not covered yet\./)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
     expect(tip('tip.partner-terminal').body).toMatch(/On an SSH session it is a plain shell on the host, in the config's remote folder there/)
@@ -1450,7 +1455,8 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(body('settings-scope')).toContain("In every case Claude Code still reads the project's own settings files itself")
     const k = body('known-issues')
     expect(k).toContain("the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
-    expect(k).toContain('An SSH session to a Windows host does not get the project\'s hooks added to its settings file by the app')
+    // 2.1.3-beta.30 (plan section 7, L9): on the usual SSH path; through the session helper a Windows machine carries them (see Known issues).
+    expect(k).toContain('An SSH session to a Windows host on the usual SSH path (one that does not run through the session helper) does not get the project\'s hooks added to its settings file by the app')
     expect(k).toContain('on an SSH host where git is not installed, a session started in a subfolder of a git checkout')
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/project's hooks are skipped when/i)
@@ -2914,9 +2920,12 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
-    expect(k).toContain('so none of them takes a picture through the helper.')
     // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there takes pictures now.
-    expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the Windows app to a Linux machine only.')
+    // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac still takes none.
+    expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
+    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet. A paste from the app on a Mac or a Linux computer, to any machine, has not been tried yet either.')
+    expect(k).not.toContain('from the Windows app to a Linux machine only')
     expect(k).not.toContain('takes no picture yet')
     const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')!
     expect(codex).toContain('the commands Codex runs can read the picture as Codex does, and the session\'s socket serves one reader at a time')
@@ -2974,7 +2983,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // session has yet, and the rest stays named until phases 3 to 5 land.
   it('Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
     expect(body('codex')).not.toContain('In this release, Codex sessions run on this computer only, not over SSH.')
-    expect(body('codex')).toContain('Codex sessions run on this computer, and, with the remote sessions preview on, a Codex config can also run on a Linux machine or a Mac you added on the Machines page (a Mac is taken, but a Codex session there has not been tried; see Known issues, Codex on another machine), through the session helper only')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too, and the preview in the app on every system.
+    expect(body('codex')).toContain('Codex sessions run on this computer, and, with the remote sessions preview on, a Codex config can also run on a Linux machine, a Mac or a Windows machine you added on the Machines page (a Mac is taken, but a Codex session there has not been tried, and on a Windows machine Codex starts but a whole session has not been tried; see Known issues, Codex on another machine), through the session helper only')
     expect(body('codex')).toContain("on that machine's own Codex sign-in")
     expect(body('codex')).toContain('it never takes the usual SSH path')
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
@@ -2997,7 +3007,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview in the app on Windows), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview, off by default), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -3089,7 +3099,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
     const m = body('machines')
     // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
-    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview, from the Windows app to Linux machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    // 2.1.3-beta.30 (plan section 7, L9): pictures to Windows machines too, from the app on every system.
+    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux and Windows machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    expect(m).toContain('the session helper there puts it on that machine\'s clipboard, and the app presses Alt+V, the assistant\'s own paste key there')
     expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
@@ -3137,7 +3149,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       // Phase 4 merge review (finding 4): a Claude review asked for from a Codex
       // session there runs on the machine too (claude-review-remote.ts, the same proof).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
-      expect(text).toContain('and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper, so only a review off Linux x86-64 is on the list.
+      expect(text).toContain('and a code review on any machine but a Linux x86-64 one (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far).')
+      expect(text).not.toContain('and Windows machines (')
       expect(text).not.toContain('macOS')
       expect(text).not.toContain('through the helper runs on the machine, on Linux x86-64 so far')
       expect(text).not.toContain('and Codex sessions')
@@ -3166,7 +3180,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // a session's files a quit left on a machine, at most 1024 at once, and
   // its message names them; the start-up list removes none of them.
   it('the Remote sessions reference says only a Check removes the files a quit left, and that listing a machine\'s sessions removes none of them', () => {
-    const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper is a preview on Windows'))!
+    const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper is a preview, off by default, in the app on Windows, macOS and Linux alike'))!
     expect(remote).toContain('so the next Check on the Machines page removes any that a quit or a dropped connection left, up to 1024 at one Check with any more at the next, and its message says how many sessions\' files it removed and their size)')
     expect(remote).toContain('listing a machine\'s sessions (at the app\'s start, or when the Machines page opens) removes none of them,')
     expect(remote).not.toMatch(/next start, or a Check|removes nothing/)

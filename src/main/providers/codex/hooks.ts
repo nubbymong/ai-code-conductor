@@ -128,11 +128,25 @@ export function codexHookCommand(scriptsDir: string, platform: NodeJS.Platform, 
 }
 
 /** A TOML string holding `s`: a literal string (no escapes, no double quote)
- *  when `s` holds no single quote, else a basic string with `\` and `"`
- *  escaped. A hook command holds no control character (codexHookCommand
- *  gives none for a path holding one). */
+ *  when `s` holds no single quote; a multi-line literal string (`'''..'''`,
+ *  no escapes, no double quote either) when its single quotes are inside it,
+ *  none at its ends and never three in a row; else a basic string with `\`
+ *  and `"` escaped. A hook command holds no control character
+ *  (codexHookCommand gives none for a path holding one, nor does the
+ *  helper's word for a remote host).
+ *
+ *  2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e): a remote
+ *  Windows host's hook command is the helper's drive path with its runs
+ *  outside `[A-Za-z0-9._/:-]` single-quoted where they are (a profile with
+ *  a space or a letter outside ASCII). As a basic string its double quotes
+ *  made the npm shim's cmd.exe line refuse the launch (session.ts
+ *  WINDOWS_LINE_VALUE_REFUSED); the multi-line literal carries it with none.
+ *  A command this app writes on this computer takes the same form it did:
+ *  a plain path, `& '<wrapper>'` and `node '<script>'` each start or end
+ *  with a quote or hold none. */
 function tomlString(s: string): string {
   if (!s.includes("'")) return `'${s}'`
+  if (!s.includes("'''") && !s.startsWith("'") && !s.endsWith("'")) return `'''${s}'''`
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 

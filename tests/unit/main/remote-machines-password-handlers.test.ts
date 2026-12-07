@@ -1,11 +1,13 @@
 // The Machines page's doors plug in password sign-in (2.1.3-beta.26,
-// planning #487): on Windows the machine list's ssh runner gets this run's
-// askpass server (remote-helper/askpass.ts AskpassBroker), whose askpass
-// program is this computer's own session helper (bundledHelperPath) and whose
-// saved password is read from the saved configs and the credential store at
-// each ssh, never kept in the runner's environment; the local ssh's version is
-// read for it while the remote sessions switch is on, and not otherwise. Off
-// Windows nothing of it is made.
+// planning #487): the machine list's ssh runner gets this run's askpass
+// server (remote-helper/askpass.ts AskpassBroker), whose askpass program is
+// this computer's own session helper (bundledHelperPath) and whose saved
+// password is read from the saved configs and the credential store at each
+// ssh, never kept in the runner's environment; the local ssh's version is
+// read for it while the remote sessions switch is on, and not otherwise. On
+// Windows, macOS and Linux alike from 2.1.3-beta.30 (planning #491; until
+// then off Windows nothing of it was made), with the short-name lookup
+// (cmd.exe) on Windows only.
 //
 // PURE: ipcMain is the shared mock; the records file is in memory, ssh a fake
 // one, the credential store a map, and the one Windows helper path below is
@@ -26,6 +28,8 @@ const h = vi.hoisted(() => {
     ssh: null as unknown,
     runnerArgs: [] as unknown[][],
     creds: {} as Record<string, string>,
+    /** 2.1.3-beta.30 (lane L8 part 2, item E): the credential store does not read. */
+    storeFails: false,
     helperAsked: [] as unknown[],
     /** The session helper program's path (default: this test's own Node). */
     helperPath: null as string | null,
@@ -34,6 +38,8 @@ const h = vi.hoisted(() => {
     WIN_HELPER: `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`,
     /** What cmd.exe's short-name lookup prints. */
     shortName: '',
+    /** How many times the handlers built the short-name lookup (askpass.ts windowsShortPath). */
+    shortLookups: 0,
     /** Each `ssh -G` the askpass server's names asked for: the program and its arguments. */
     named: [] as Array<{ file: string; args: string[] }>,
     /** What `ssh -G` prints. */
@@ -46,6 +52,12 @@ vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execFile: (file: string, args: string[], _o: unknown, cb: (err: Error | null, stdout: string) => void) => { h.named.push({ file, args: [...args] }); setImmediate(() => cb(null, /cmd\.exe$/i.test(file) ? h.shortName : h.sshG)) },
 }))
+// The short-name lookup is built where the handlers plug it in, so a test can
+// say it is built on Windows and on no other system (probe P2).
+vi.mock('../../../src/main/remote-helper/askpass', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper/askpass')>()
+  return { ...real, windowsShortPath: (...a: Parameters<typeof real.windowsShortPath>) => { h.shortLookups++; return real.windowsShortPath(...a) } }
+})
 // The askpass server's check that its program is there (askpass.ts, fs.statSync)
 // says WIN_HELPER is a file: a full drive path can be a real file only on
 // Windows, and this test runs on Linux CI too. Every other path is the real
@@ -82,6 +94,8 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
 vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/credential-store')>()),
   loadCredential: (id: string) => h.creds[id] ?? null,
+  // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not a store that does not read.
+  readCredential: (id: string) => (h.storeFails ? { failed: true } : h.creds[id] ? { password: h.creds[id] } : { missing: true }),
 }))
 // A file that is there, with a plain ASCII path: this test's own Node.
 vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
@@ -113,11 +127,13 @@ beforeEach(() => {
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
   h.runnerArgs = []
   h.creds = { 'cfg-pw': SECRET }
+  h.storeFails = false
   h.helperAsked = []
   h.named = []
   h.sshG = ''
   h.helperPath = null
   h.shortName = ''
+  h.shortLookups = 0
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   h.ssh = ssh
 })
@@ -152,6 +168,23 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     next.end({ code: 0, stderr: '' })
     // A key config's machine gets no lease: key sign-in as before.
     expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5])).toBeNull()
+  })
+
+  // 2.1.3-beta.30 (lane L8 part 2, item E): a config that says it keeps a
+  // password, with none saved for it on this computer (copied or restored
+  // without it), read as "could not be read". It reads as none saved now, and
+  // says to save one; only a credential store that does not read says that.
+  it('a config that keeps a password with none saved on this computer reads as none saved, and says to save one; only a store that does not read is unreadable', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const signIn = signInOf()
+    h.creds = {}
+    expect(signIn.problem(PI)).toBe(ASKPASS_TEXT.notSaved)
+    expect(ASKPASS_TEXT.notSaved).toBe('no password is saved for it on this computer; save one in the config')
+    h.storeFails = true
+    expect(signIn.problem(PI)).toBe(ASKPASS_TEXT.unreadable)
+    h.storeFails = false
+    h.creds = { 'cfg-pw': SECRET }
+    expect(signIn.problem(PI)).toBeNull()
   })
 
   it('a prompt naming the host name ssh\'s configuration gives the machine (an ~/.ssh/config alias) is answered: its names are read by the runner\'s own ssh -G', async () => {
@@ -241,6 +274,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
       await vi.waitFor(() => expect(signIn.problem()).toBeNull())
       const cmd = h.named.filter((n) => /cmd\.exe$/i.test(n.file))
       expect(cmd).toEqual([{ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', `"for %I in ("${h.helperPath}") do @echo %~sI"`] }])
+      expect(h.shortLookups).toBe(1)
       const l = (await signIn.lease(PI, [9, 5])) as SignInLease
       expect(l.env.SSH_ASKPASS).toBe(process.execPath)
     } finally {
@@ -248,9 +282,82 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     }
   })
 
-  it('off Windows no runner and no askpass server are made', () => {
-    registerRemoteMachinesHandlers(() => win, 'linux')
-    expect(h.runnerArgs).toEqual([])
-    expect(h.helperAsked).toEqual([])
+  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows no
+  // runner and no askpass server were made, so a machine there saw no saved
+  // password and no dialog. The lease below stops at the jump host check,
+  // after the saved password is read and before any server starts, so it
+  // runs the same on every host (a socket's folder made on a Windows host
+  // for an app told it runs on Linux would land at the drive's root).
+  it('on macOS and Linux the runner gets this run\'s askpass server too, its saved password is read at each ssh, and cmd.exe is never asked for a short name', async () => {
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyjump j@jump.lan:22\n'
+    for (const p of ['darwin', 'linux'] as const) {
+      h.helperAsked = []
+      h.named = []
+      registerRemoteMachinesHandlers(() => win, p)
+      const signIn = signInOf()
+      expect(signIn, p).toBeInstanceOf(AskpassBroker)
+      expect(signIn.problem(), p).toBeNull()
+      expect(h.helperAsked.length, p).toBeGreaterThan(0)
+      // A machine whose config keeps a password reaches the jump host check,
+      // which only a saved password or the user's own answer does; a key
+      // config's machine gets no lease.
+      expect(await signIn.lease(PI, [9, 5]), p).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+      expect(await signIn.lease({ host: 'rocky.lan', port: 22, user: 'dev' }, [9, 5]), p).toBeNull()
+      expect(h.named, p).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pi.lan'] }])
+      expect(h.named.some((n) => /cmd\.exe$/i.test(n.file)), p).toBe(false)
+    }
+  })
+
+  // Probe P2 is the Windows ssh client's limit (fix round 1 of L2): an app in a
+  // folder whose name has a letter outside ASCII, on macOS or Linux, is given to
+  // ssh as it is, so password sign-in stays on and nothing asks cmd.exe for a
+  // short name. Two layers keep it so, and this test holds both: the handlers
+  // build the lookup on Windows only (shortLookups), and the askpass server
+  // looks none up off Windows (no cmd.exe in what ssh -G's runner was asked).
+  it('on macOS and Linux an app folder with a letter outside ASCII keeps password sign-in on, and cmd.exe is never asked for a short name', async () => {
+    // WIN_HELPER: a path with a letter outside ASCII that the fs fake reports as a file.
+    h.helperPath = h.WIN_HELPER
+    h.shortName = `${process.execPath}\r\n`
+    h.sshG = 'user pi\nhostname pi.lan\nport 22\nproxyjump j@jump.lan:22\n'
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    try {
+      for (const p of ['darwin', 'linux'] as const) {
+        h.named = []
+        registerRemoteMachinesHandlers(() => win, p)
+        const signIn = signInOf()
+        await signIn.warm()
+        expect(signIn.problem(), p).toBeNull()
+        // Past the plain-ASCII check, at the jump host check; no reason blames Windows.
+        expect(await signIn.lease(PI, [9, 5]), p).toEqual({ keyOnly: ASKPASS_TEXT.viaJump })
+        expect(h.named.some((n) => /cmd\.exe$/i.test(n.file)), p).toBe(false)
+      }
+      expect(h.shortLookups).toBe(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  // The whole sign-in question off Windows needs a real socket in a private
+  // folder, which Node listens on only on macOS and Linux: there it runs as
+  // the Windows passphrase test above does, with the app told the system it
+  // runs on. On a Windows host it is skipped (the named-pipe case above).
+  it.skipIf(process.platform === 'win32')('on this macOS or Linux host, a passphrase is asked in the app window and answered from it, as on Windows', async () => {
+    registerRemoteMachinesHandlers(() => win, process.platform)
+    const signIn = signInOf()
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find((c) => c[0] === IPC.REMOTE_SIGN_IN_ANSWER)?.[1] as (e: unknown, a: unknown) => boolean
+    expect(handler, 'the answer door is registered').toBeTypeOf('function')
+    vi.mocked(win.webContents.send).mockClear()
+    const ROCKY = { host: 'rocky.lan', port: 22, user: 'dev' }
+    signIn.retry(ROCKY)
+    const l = (await signIn.lease(ROCKY, [9, 5])) as SignInLease
+    expect(l).toHaveProperty('env')
+    const reply = signIn.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${Buffer.from("Enter passphrase for key 'id_ed25519': ").toString('hex')}`)
+    await vi.waitFor(() => expect(win.webContents.send).toHaveBeenCalledTimes(1))
+    const [channel, ask] = vi.mocked(win.webContents.send).mock.calls[0] as [string, { id: string; kind: string; machine: string; subject: string }]
+    expect(channel).toBe(IPC.REMOTE_SIGN_IN_ASK)
+    expect(ask).toMatchObject({ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: 'id_ed25519' })
+    expect(handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { id: ask.id, answer: 'the passphrase', keep: false })).toBe(true)
+    expect(await reply).toBe(`ok ${Buffer.from('the passphrase').toString('hex')}\n`)
+    l.end({ code: 0, stderr: '' })
   })
 })

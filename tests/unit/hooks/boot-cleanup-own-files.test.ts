@@ -118,6 +118,20 @@ describe('the start-up sweep removes a settings file this install\'s launch left
     expect(fs.existsSync(f)).toBe(false)
   })
 
+  // Lane L7 part 2b's second fix round (fact F10): a Windows launch now
+  // writes the hook mode with each path from its drive letter, so PowerShell
+  // reads it too; a file a build before it wrote quotes each path whole.
+  it('a held session\'s file in either Windows form: this build\'s, and the one an earlier build wrote', () => {
+    const now = (heldHooks(SID).Stop[0] as { hooks: Array<{ command: string }> }).hooks[0].command
+    expect(now.startsWith('C:/Users/user/AppData/Local/AI')).toBe(true)
+    const before = `'${HELPER.replace(/\\/g, '/')}' hook --store '${STORE.replace(/\\/g, '/')}' --session ${heldAgentSessionId(SID, 'claude')}`
+    for (const command of [now, before]) {
+      const f = put(SID, { hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }] } })
+      expect(cleanupStaleHookEntries(new Set()), command).toBe(1)
+      expect(fs.existsSync(f), command).toBe(false)
+    }
+  })
+
   // Mutation to prove this can fail: leave the settings files to the hooks pass.
   it('the always-run pass removes it too (the hooks switched off), with the sidecars', () => {
     const f = put(SID, { statusLine: appStatusLine(SID, true) })

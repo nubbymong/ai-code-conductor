@@ -34,8 +34,11 @@
 import * as path from 'path'
 import { REVIEW_DIFF_MAX_BYTES, REVIEW_FILE_LINE_BYTES, parseReviewRange, type ReviewFile } from '../review-diff'
 import { REVIEW_READ_MAX, RUN_TIMEOUT_RE } from './scripts'
-import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
-import { launchFailure, machineName, refusalText, type RemoteMachineRecord } from './machines'
+import { PREAMBLE_MAX, afterHashLine, markedLines, newNonce, notStartedLogLine, runScript, sshFailure, type ExecResult, type SshRunner, type SshTarget } from './ssh-exec'
+import { launchFailure, launchHash, machineName, refusalText, scriptHostOf, type RemoteMachineRecord } from './machines'
+import { hostFlavour } from './host-flavour'
+import { windowsProgramStart } from './session'
+import { windowsLoadedExec } from './scripts-windows'
 import { hexText } from './os-release'
 
 /** The run mode's exec past the review's own timeout. */
@@ -124,6 +127,10 @@ function readRefusal(word: string | null, m: RemoteMachineRecord, fileHex: strin
     case 'git-failed': return why ? (why.length > 200 ? `${why.slice(0, 200)} [...]` : why) : 'git failed'
     case 'no-project-folder': return `the session's folder is not there on ${machineName(m)}`
     case 'project-is-home': return `the session's folder on ${machineName(m)} is its home folder or a folder above it; set a real project folder in the session config`
+    // Lane L8 part 1's fix round (review MAJOR 2): the Windows table's own words.
+    case 'project-through-link': return `the session's folder on ${machineName(m)} is reached through a link or a junction; set the folder it leads to in the session config`
+    case 'file-links-unread': return `how many names ${label} has could not be read, so it is not sent`
+    case 'file-unreadable': return `${label} could not be opened`
     default: return refusalText(word)
   }
 }
@@ -150,9 +157,22 @@ export async function readHostReviewMaterial(ctx: HostReviewCtx, m: RemoteMachin
   if (input.mode === 'paths' && scope > REVIEW_DIFF_MAX_BYTES) return { ok: false, message: readRefusal('files-too-large', m, undefined, null) }
   if (input.signal?.aborted) return { ok: false, message: 'the review was cancelled' }
   const nonce = newNonce()
-  const r = await runScript(ctx.runner, targetOf(m), 'reviewread', [nonce, m.did, ctx.installId], {
-    stdin: Buffer.from(`${lines.join('\n')}\n`, 'utf8'), stdoutMax: READ_STDOUT_MAX, ...(input.signal ? { signal: input.signal } : {}),
-  })
+  let r: ExecResult
+  try {
+    // 2.1.3-beta.30 (plan step L8.2): from the machine's own table
+    // (scriptHostOf), so a Windows machine is never sent the sh text. Lane
+    // L8 part 1's fix round (review MAJOR 2): the Windows table's
+    // `reviewread` is a loaded script (C3) whose one value is this same
+    // request (scripts-windows.ts windowsLoadedExec).
+    const head = [nonce, m.did, ctx.installId] as const
+    const request = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
+    const sent = hostFlavour(m) === 'windows' ? windowsLoadedExec('reviewread', head, request) : { values: [...head], stdin: request }
+    r = await runScript(ctx.runner, targetOf(m), 'reviewread', sent.values, {
+      stdin: sent.stdin, stdoutMax: READ_STDOUT_MAX, host: scriptHostOf(m), ...(input.signal ? { signal: input.signal } : {}),
+    })
+  } catch (err) {
+    return { ok: false, message: `the change was not read on ${machineName(m)}: ${(err as Error).message}` }
+  }
   if (input.signal?.aborted) return { ok: false, message: 'the review was cancelled' }
   if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
   const failed = sshFailure(r)
@@ -263,6 +283,37 @@ export function parseRunResult(afterHash: string, nonce: string): { outcome: Run
 const RUN_SAYS = 'aicc-helper: run: '
 
 /**
+ * The run mode's own words on standard error when it started nothing: the
+ * rest of the first line that holds RUN_SAYS, or null. On a POSIX machine
+ * the words start a line. On a Windows machine (2.1.3-beta.30, plan step
+ * L8.2, fact F2) they are found anywhere in a line, because an outer
+ * PowerShell may put words of its own in front of a line a program writes
+ * on standard error.
+ */
+export function runModeSaid(stderr: string, windows: boolean): string | null {
+  for (const l of stderr.split(/\r?\n/)) {
+    const at = windows ? l.indexOf(RUN_SAYS) : (l.startsWith(RUN_SAYS) ? 0 : -1)
+    if (at >= 0) return l.slice(at + RUN_SAYS.length)
+  }
+  return null
+}
+
+/**
+ * The run request's program, as the run mode takes it on the machine: on a
+ * POSIX machine `argv` as it is. On a Windows machine (2.1.3-beta.30, plan
+ * step L8.2, with L4.10) a program (.exe) as it is, and a command file
+ * (.cmd, .bat: an npm-installed CLI) as cmd.exe from the system folder with
+ * the exact line the launch's shim rule builds (session.ts
+ * windowsProgramStart). Throws, with a sentence, for a program that rule
+ * refuses.
+ */
+export function hostRunRequest(m: RemoteMachineRecord, argv: readonly string[]): { argv: string[]; line?: string } {
+  if (hostFlavour(m) !== 'windows') return { argv: [...argv] }
+  if (argv.length === 0 || typeof argv[0] !== 'string') throw new Error('the request names no program')
+  return windowsProgramStart(m, argv[0], argv.slice(1))
+}
+
+/**
  * Run one program on the host through the helper's run mode (the `run`
  * script). `timeoutMs` is the review's own timeout, the run mode's
  * `--timeout` (whole seconds, 30 to 900); the exec gets REMOTE_RUN_EXTRA_MS
@@ -275,18 +326,33 @@ export async function runOnHost(ctx: HostReviewCtx, m: RemoteMachineRecord, spec
   const none = (failure: string, stderr = ''): HostRunResult => ({ outcome: null, stdout: '', stderr, timedOut: false, cancelled: false, failure })
   const secs = String(Math.ceil(timeoutMs / 1000))
   if (!RUN_TIMEOUT_RE.test(secs)) return none('its timeout is not 30 to 900 seconds')
-  const head = Buffer.from(`${JSON.stringify({ argv: [...spec.argv], cwd: spec.cwd, env: { ...spec.env } })}\n`, 'utf8')
+  const windows = hostFlavour(m) === 'windows'
+  let request: { argv: string[]; cwd: string; env: Record<string, string>; line?: string }
+  try {
+    request = { ...hostRunRequest(m, spec.argv), cwd: spec.cwd, env: { ...spec.env } }
+  } catch (err) {
+    return none((err as Error).message)
+  }
+  const head = Buffer.from(`${JSON.stringify(request)}\n`, 'utf8')
   if (head.length > RUN_REQUEST_MAX) return none(`its request line is over ${RUN_REQUEST_MAX / 1024} KiB, so it was not sent`)
   const body = Buffer.from(input, 'utf8')
   if (body.length > RUN_INPUT_MAX) return none(`its input is over ${RUN_INPUT_MAX / (1024 * 1024)} MiB, so it was not sent`)
   if (signal?.aborted) return { ...none('cancelled'), cancelled: true }
   const nonce = newNonce()
-  const r = await runScript(ctx.runner, targetOf(m), 'run', [nonce, m.did, ctx.installId, m.helper.folder, m.helper.sha256, secs], {
-    stdin: Buffer.concat([head, body]),
-    timeoutMs: timeoutMs + REMOTE_RUN_EXTRA_MS,
-    stdoutMax: RUN_STDOUT_MAX,
-    ...(signal ? { signal } : {}),
-  })
+  let r: ExecResult
+  try {
+    // 2.1.3-beta.30 (plan step L8.2): the machine's own table and the hash
+    // its launcher checks (on Windows, of its three files: launchHash).
+    r = await runScript(ctx.runner, targetOf(m), 'run', [nonce, m.did, ctx.installId, m.helper.folder, launchHash(m), secs], {
+      stdin: Buffer.concat([head, body]),
+      timeoutMs: timeoutMs + REMOTE_RUN_EXTRA_MS,
+      stdoutMax: RUN_STDOUT_MAX,
+      host: scriptHostOf(m),
+      ...(signal ? { signal } : {}),
+    })
+  } catch (err) {
+    return none(`nothing was started on ${machineName(m)}: ${(err as Error).message}`)
+  }
   if (signal?.aborted) return { outcome: null, stdout: '', stderr: r.stderr, timedOut: false, cancelled: true }
   if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
   if (r.timedOut) return { outcome: null, stdout: '', stderr: r.stderr, timedOut: true, cancelled: false }
@@ -305,7 +371,7 @@ export async function runOnHost(ctx: HostReviewCtx, m: RemoteMachineRecord, spec
   // No result line: the run mode started nothing (exit 1, its words on
   // standard error), or the exec ended some other way. Either way nothing is
   // read as the program's.
-  const said = r.code === 1 ? r.stderr.split(/\r?\n/).find((l) => l.startsWith(RUN_SAYS)) : undefined
-  if (said) return none(`the session helper started nothing there: ${said.slice(RUN_SAYS.length).slice(0, 300)}`, r.stderr)
+  const said = r.code === 1 ? runModeSaid(r.stderr, windows) : null
+  if (said !== null) return none(`the session helper started nothing there: ${said.slice(0, 300)}`, r.stderr)
   return none(`the session helper's run mode gave no result line (exit ${r.code ?? 'none'}), so nothing it printed is read`, r.stderr)
 }

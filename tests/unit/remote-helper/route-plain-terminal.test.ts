@@ -168,11 +168,11 @@ describe('route: a plain terminal goes through the session helper, never kept', 
 
   const usual: Array<[string, Partial<RouteInput>, string]> = [
     ['the switch off', { switchOn: false }, ROUTE_WHY.off],
-    ['the app not on Windows', { platform: 'darwin' }, ROUTE_WHY.platform],
+    // 2.1.3-beta.30 (planning #491): the app on macOS or Linux is no reason any
+    // more (route-app-systems.test.ts).
     ['a Runtime the app does not compose', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } }, ROUTE_WHY.containerUnread],
     // 2.1.3-beta.26 (planning #487): with no password sign-in plugged in (route-password.test.ts: with one).
     ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-    ['a Windows host', { ssh: { ...PERSISTENT, remoteOs: 'windows' } }, ROUTE_WHY.windowsHost],
     ['a machine not added', { machine: undefined }, ROUTE_WHY.notAdded],
     ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked],
     ['no helper for its architecture', { bundledSha256: () => null }, ROUTE_WHY.noHelper],

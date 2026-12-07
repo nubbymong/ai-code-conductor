@@ -24,10 +24,10 @@ export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
  *  which tabs go through, what goes through with them, SSH against SSH
  *  Persistent, and what the preview does not take yet. */
 export const REMOTE_SWITCH_TEXT = [
-  'Preview, off by default. A Claude Code tab whose saved config signs in by key or with its saved password, with no container, to a Linux or Mac machine you added and checked on the Machines page, runs through the session helper there: nothing is typed into the host\'s shell to set it up or start it, and a dropped connection comes back within two minutes with what you missed. Its post-connect command runs first, in the machine\'s login shell in your home folder, and Claude Code then starts in the session\'s folder with what the command exported; where the command fails or you stop it with Ctrl-C, Claude Code is not started and the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). A sudo the command calls by that name is answered with the config\'s saved sudo password through the helper, once, never typed into the terminal; a sudo that asks after that (a wrong saved password, or a second sudo on a machine that asks for every one) asks in the terminal. A post-connect command that opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach and the like), one on a login shell outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), or one whose config saves a sudo password while the command calls no sudo by that name (its sudo is inside a script, or called by its full path (/usr/bin/sudo)) keeps the usual SSH path, which starts Claude Code inside a shell the command opened and types the saved sudo password at any sudo prompt.',
+  'Preview, off by default. A Claude Code tab whose saved config signs in by key or with its saved password, with no container, to a Linux, Mac or Windows machine you added and checked on the Machines page, runs through the session helper there: nothing is typed into the host\'s shell to set it up or start it, and a dropped connection comes back within two minutes with what you missed. Its post-connect command runs first, in the machine\'s login shell in your home folder, and Claude Code then starts in the session\'s folder with what the command exported; where the command fails or you stop it with Ctrl-C, Claude Code is not started and the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). A sudo the command calls by that name is answered with the config\'s saved sudo password through the helper, once, never typed into the terminal; a sudo that asks after that (a wrong saved password, or a second sudo on a machine that asks for every one) asks in the terminal. A post-connect command that opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach and the like), one on a Linux machine or a Mac whose login shell is outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), or one whose config saves a sudo password while the command calls no sudo by that name (its sudo is inside a script, or called by its full path (/usr/bin/sudo)) keeps the usual SSH path, which starts Claude Code inside a shell the command opened and types the saved sudo password at any sudo prompt.',
   'Its status line, its hooks (the attention mark, the Watchdog) and the Conductor\'s tools (the Agent Canvas, the browser, and image paste and Snap) go through the helper too, and no address or token of this computer is sent to the host: the session\'s own settings go in ~/.aicc on that machine and are removed when its session ends; ones left by quitting the app or by a dropped connection are removed at the next Check on the Machines page, and its message says how many sessions\' files it removed. A config that names an account starts on that account\'s sign-in on that machine (its own sign-in there, or the machine\'s own sign-in when that is the same account) and starts nothing until that account is signed in there: sign it in on that machine from the machine\'s card on the Machines page. Switch Account moves the tab to another account, with its conversation; a config with no account starts on the machine\'s own sign-in. Its status line names the account the tab runs on, and shows the weekly limits by model and extra usage when this computer holds that account and has a current reading for it; otherwise it says not available. Prompt buttons and broadcast type into it as into any Claude Code tab.',
   'A tab whose Connection is SSH ends its session when you close it or quit, and Restart on such a tab carries on with the conversation it was on (a tab you close and open again starts a new one: type /resume there to pick the earlier one up). An SSH Persistent tab (the default for a config that never chose a Connection) runs through the helper too. On a machine whose logind does not end your processes when you log out, it is kept there until you end it: close it and choose Leave running, quit the app or update it, and the next start brings it back where it was; End, in its tab\'s close question or on the Machines page, ends it. On a machine whose logind ends them, it is not kept (its card says so): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept. A config with a session still under tmux keeps the usual SSH path until that session is ended. A Terminal only tab, and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through the helper on such a machine too, whatever their Connection, and end when you close them: the machine\'s login shell, in your home folder (a partner: in the session\'s folder), with nothing typed into it. A Terminal only tab\'s post-connect command runs first in that login shell and leaves you at the shell after it; one whose config runs in a container enters it after that command (the container\'s own sudo answered the same way), and when you leave the container a line says you are back on the machine, at your shell there. Such a tab keeps the usual SSH path where the machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), or where it has a post-connect command and its config saves a sudo password while neither that command nor its container entry calls sudo by that name. A config whose Runtime settings the app does not accept (a container name or folder it refuses) keeps the usual SSH path for any tab, which refuses it and says why.',
-  'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (open an SSH tab to it once with the setting off, to accept its key). It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that: the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it. A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine\'s own Codex sign-in), with its post-connect command first as for Claude Code, its terminal, its conversation across Restart, the Conductor\'s tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name, the limits by model of its Codex account while this computer has a current reading of that account, and image paste and Snap; where the helper cannot take it, nothing starts and the tab says what to change. Every other SSH tab, and every new Claude Code or terminal tab while this is off, runs the usual way. Applies to tabs opened after the change.',
+  'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there. A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (open an SSH tab to it once with the setting off, to accept its key). It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that: the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it. A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine\'s own Codex sign-in), with its post-connect command first as for Claude Code, its terminal, its conversation across Restart, the Conductor\'s tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name, the limits by model of its Codex account while this computer has a current reading of that account, and image paste and Snap; where the helper cannot take it, nothing starts and the tab says what to change. Every other SSH tab, and every new Claude Code or terminal tab while this is off, runs the usual way. Applies to tabs opened after the change.',
 ].join('\n\n')
 
 /** Which tabs go through the helper, and why another does not (plan finding
@@ -42,7 +42,7 @@ export const REMOTE_ROUTE_POINTS: readonly string[] = [
   'With Connection set to SSH it ends when you close it. SSH Persistent (the default for a config that never chose) runs until you end it: close it and choose Leave running, quit the app, or lose the connection, and it waits there for you. Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept.',
   'A config with a session still under tmux keeps the usual SSH path until that session is ended.',
   'Each account signs in once on a machine, by its own CLI\'s sign-in (Claude Code\'s, or Codex\'s device code, which you approve in a browser), and stays signed in there. Remote Control works for Claude Code.',
-  'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and Windows machines (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (open an SSH tab to it once with the setting off, to accept its key). It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that: the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it.',
+  'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there. A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (open an SSH tab to it once with the setting off, to accept its key). It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that: the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it.',
   'A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine\'s own Codex sign-in): where the helper cannot take it, nothing starts and the tab says what to change.',
 ]
 
@@ -63,6 +63,52 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
  *  self-test; only plain terminals run through the helper there, and none is
  *  kept (machines.ts views). */
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
+
+/** 2.1.3-beta.30 (plan step L5.8; planning #531): the card's line for a
+ *  machine whose last Check passed but found no Claude Code on the PATH of
+ *  its login shell (another assistant there passed it). Its Claude Code tabs
+ *  do not go through the session helper (a tab takes the usual SSH path, or
+ *  starts nothing and says so on the tab where only the helper may take
+ *  it); the owner's rule: a fallback says why on the tab or on the card. */
+export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+/** 2.1.3-beta.30 (screens S3 and S5): where the app's folder is on a
+ *  machine, in the words its card and its answers use: under the local
+ *  application data folder on a Windows machine, ~/.aicc on any other. */
+export function remoteAiccFolder(windows: boolean): string {
+  return windows ? 'AppData\\Local\\aicc' : '~/.aicc'
+}
+
+/** The same line on a Windows machine, which has no login shell: its probe
+ *  looks on the logon's Path and in the usual install folders. */
+export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
+
+/** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
+ *  preload drops a longer one). */
+export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
+
+/**
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line above an SSH
+ * tab's terminal when its start took the usual SSH path while "Remote
+ * sessions through the session helper" is on (remote-helper/index.ts sends
+ * it on pty:usualPathNote; TerminalView shows it where a Switch account's
+ * note goes). The owner, 5 Dec 2026, on a Claude Code tab that fell back to
+ * tmux with its reason only in the log: "THe ux was prety bad doesnt tell
+ * you what was happening". `why` is the route's reason as its log line says
+ * it (route.ts ROUTE_WHY, or why a launch could not be made, such as a
+ * machine whose Check found no Claude Code). Bounded to
+ * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two. Its lead
+ * says which path the tab took, never that it started: the usual path
+ * refuses some tabs too (ROUTE_WHY.containerUnread), and says why itself.
+ */
+export function usualPathNoteOf(why: string): string {
+  const reason = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
+  const line = `This tab took the usual SSH path, not the session helper, because ${reason}.`
+  if (line.length <= REMOTE_USUAL_PATH_NOTE_MAX) return line
+  let cut = REMOTE_USUAL_PATH_NOTE_MAX - 3
+  const last = line.charCodeAt(cut - 1)
+  if (last >= 0xd800 && last <= 0xdbff) cut -= 1
+  return `${line.slice(0, cut)}...`
+}
 
 /** One added machine, for its card. */
 export interface RemoteMachineView {
@@ -115,11 +161,52 @@ export interface RemoteMachineView {
    *  last check did not read logind); absent where they are kept until
    *  ended. */
   persistentNote?: string
+  /** 2.1.3-beta.30 (screen S3): how the card shows persistentNote: `warn`
+   *  for a line that says they are not kept, or keep the usual path; `none`
+   *  (muted) for a Windows machine's line that says they are kept. Present
+   *  whenever persistentNote is. */
+  persistentTone?: 'warn' | 'none'
+  /** 2.1.3-beta.30 (screen S3): the rest of a Windows machine's not-kept
+   *  line (why, and what a tab does next), shown as its tooltip and read by
+   *  a screen reader, never as text on the card; absent on any other line. */
+  persistentMore?: string
+  /** 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell, as its system
+   *  line names it (windowsShellName); absent on any other machine. */
+  shell?: string
+  /** 2.1.3-beta.30 (plan C4): REMOTE_WSL_NOTE, on a WSL distribution added
+   *  through its own ssh server; absent anywhere else. */
+  wslNote?: string
   /** 2.1.3-beta.29 (plan decision D7): REMOTE_NO_CLI_NOTE, on a machine of a
    *  row with no vendor CLI build where its Check found neither CLI; absent
    *  anywhere else. */
   noCliNote?: string
+  /** 2.1.3-beta.30 (planning #531): REMOTE_NO_CLAUDE_NOTE, on a machine of a
+   *  row with a vendor CLI build whose last Check passed and found no Claude
+   *  Code; absent anywhere else. */
+  noClaudeNote?: string
 }
+
+/** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL
+ *  added through its own ssh server. */
+export const REMOTE_WSL_NOTE = 'This is a WSL distribution: its sessions last only while Windows keeps the distribution running.'
+
+/** 2.1.3-beta.30 (screen S3): a Windows machine's ssh shell (its OpenSSH
+ *  DefaultShell, as host-flavour.ts names it), as its card's system line
+ *  says it after "SSH shell". */
+export function windowsShellName(shell: string): string {
+  return shell === 'cmd' ? 'cmd.exe' : shell === 'powershell' ? 'Windows PowerShell' : shell === 'pwsh' ? 'PowerShell 7' : shell === 'git-bash' ? 'Git Bash' : shell
+}
+
+/** 2.1.3-beta.30 (plan C12, screen S4): the question's own lines for a
+ *  Windows machine, under "Install the session helper on <name>?". */
+export const WINDOWS_CONSENT_LEAD: readonly string[] = Object.freeze([
+  'Three files go into a private folder in your account\'s local application data folder there.',
+  'The app puts them there with PowerShell commands.',
+])
+
+/** 2.1.3-beta.30 (screen S4): the system line of the card being added when
+ *  its config's remote OS is set to Windows and no probe has read it yet. */
+export const WINDOWS_REMOTE_OS_SET = 'Remote OS set to Windows'
 
 /** planning #498: the CLIs' versions a machine's last Check found there, one
  *  for each it found, in the card's order (planning #518: each is a fact of
@@ -190,10 +277,24 @@ export interface RemoteMachinesState {
  *  asked. The card of the machine being added asks it ("Install the session
  *  helper on <config's name>?"), with `details` (2.1.3-beta.23) under
  *  Details: what goes there, each file's size, and its SHA-256
- *  (machines.ts consentDetails). */
-export type RemoteConsent =
-  | { ok: true; token: string; target: string; details: string[] }
-  | { ok: false; message: string }
+ *  (machines.ts consentDetails). 2.1.3-beta.30 (plan C12, screen S4): a
+ *  question for a Windows machine says `system` and its own lines (`lead`,
+ *  WINDOWS_CONSENT_LEAD); `systemNote` is the card's system line before any
+ *  probe (WINDOWS_REMOTE_OS_SET); a question asked again, once the machine
+ *  turned out to be the other system, says what the probe read (`seen`) and
+ *  why it is asked again (`again`). */
+export interface RemoteConsentAsk {
+  ok: true
+  token: string
+  target: string
+  details: string[]
+  system?: 'windows'
+  lead?: string[]
+  systemNote?: string
+  seen?: { kind: MachineKind; os: string; arch: string }
+  again?: string
+}
+export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each
  *  account signed in on the machine while it answers, then removes the
@@ -213,6 +314,10 @@ export interface RemoteActionResult {
    *  (nothing was signed out or removed there). The card then asks again in
    *  the not-answering words, with Remove anyway (RemoteRemoveOptions.forget). */
   notAnswering?: true
+  /** 2.1.3-beta.30 (plan C12, screen S4): an Add whose machine is not the
+   *  system its question was for: nothing was sent, and this is the question
+   *  asked again, which the card being added shows in place of the first. */
+  again?: RemoteConsentAsk
 }
 
 /** What main sends the SSH flow overlay when a tab starts through the session

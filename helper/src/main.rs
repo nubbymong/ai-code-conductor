@@ -10,18 +10,19 @@
 //! aicc-helper selftest [--nonce <32 hex>]
 //! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach]
 //! aicc-helper list --store <folder>
-//! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (macOS and Linux)
+//! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (every system; Windows from 2.1.3-beta.30)
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
 //! aicc-helper status [--store <folder>] [--session <sid>]    (the same)
 //! aicc-helper mcp --store <folder> --session <sid>
-//! aicc-helper bridge --store <folder> --session <sid>                (macOS and Linux only)
-//! aicc-helper run --nonce <32 hex> --timeout <seconds>               (macOS and Linux only)
+//! aicc-helper bridge --store <folder> --session <sid>
+//! aicc-helper run --nonce <32 hex> --timeout <seconds>
 //! aicc-helper start [--hide] --cwd <folder> -- <program> [args...]   (Windows only)
 //! aicc-helper end --pid <n> --created <t>                            (Windows only)
 //! aicc-helper console-hosts [--pid <n> --created <t>]                (Windows only)
 //! aicc-helper end-console-host --made-from <t> --made-to <t>         (Windows only)
 //! aicc-helper capture --out <folder>                                 (Windows only)
 //! aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
+//! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -48,16 +49,20 @@
 //! one connection to a session's holder over its standard input and output,
 //! byte for byte, as the app reaches a holder on another machine through
 //! `ssh -T`: it exits 0 when the holder closes the connection, 3 with no
-//! holder for the session, 2 on a usage error, and 1 otherwise and on Windows
+//! holder for the session, 2 on a usage error, and 1 otherwise
 //! (`bridge.rs`). `clip` (from 2.1.3-beta.21) is the clipboard stand-in a
 //! remote session's CLI runs as `xclip` or `wl-paste`: the session's current
 //! picture for a list or a read of its type, the real tool for anything else
 //! (`clip.rs`).
-//! `run` (from 2.1.3-beta.21, the one-shot run mode, protocol
-//! section 4) starts the one program its request on standard input names,
-//! with no shell, copies its output, ends its session, prints the result line
-//! last and exits 0; it exits 1 when it starts nothing and 2 on a usage error
-//! (`run.rs`).
+//! `run` (from 2.1.3-beta.21, on Windows from 2.1.3-beta.30; the one-shot run
+//! mode, protocol section 4) starts the one program its request on standard
+//! input names, with no shell, copies its output, ends its session (on
+//! Windows its job), prints the result line last and exits 0; it exits 1
+//! when it starts nothing and 2 on a usage error (`run.rs`). `wait` (from
+//! 2.1.3-beta.30, plan step L4.9) reads its standard input to the end, keeps
+//! none of it, prints nothing and exits 0; 1 when standard input cannot be
+//! read, 2 given any argument (`wait.rs`). It is for a script that holds its
+//! exec open for a tab's life, such as the Windows anchor (protocol section 4).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -72,7 +77,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -197,6 +202,11 @@ fn main() -> ExitCode {
     if raw.first().map_or(false, |c| c.as_os_str() == "run") {
         return cmd_run(&raw[1..]);
     }
+    // The wait mode too (wait.rs): it takes no argument, and one that is not
+    // Unicode is a usage error (2) like any other, never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == "wait") {
+        return cmd_wait(&raw[1..]);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
         Some(c) => c.as_str(),
@@ -238,6 +248,12 @@ fn main() -> ExitCode {
         // tests (`detach.rs`); not a public command.
         #[cfg(unix)]
         "__close-check" => cmd_close_check(rest),
+        // On a Windows host, a picture the holder stored put on the
+        // clipboard of its window station, for its CLI's own paste
+        // (hostclip.rs, from 2.1.3-beta.30); the holder starts it, in the
+        // picture's folder. Not a public command.
+        #[cfg(windows)]
+        "__clipboard" => aicc_helper::hostclip::command(rest),
         _ => usage(&format!("unknown command {command}")),
     }
 }
@@ -280,15 +296,25 @@ fn cmd_selftest(args: &[String]) -> ExitCode {
         Err(e) => return usage(&e),
     };
     let nonce = a.get("--nonce").map(str::to_string).unwrap_or_else(|| "0".repeat(32));
-    // Before the self-test starts anything: see `end_children_with_this_process`.
-    #[cfg(windows)]
-    end_children_with_selftest();
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return fail(&format!("cannot find this program: {e}")),
     };
+    // The job reading first (plan step L4.4): the self-test's own job, made
+    // next, lets no process leave it, and the reading is of the job the
+    // self-test was started in, as `hold --detach`'s is. Nothing else runs
+    // yet, as `spawn_detached` needs, and the copy it starts has ended
+    // before this goes on. Without a reading the result has no `job`.
+    #[cfg(windows)]
+    let job = selftest::job_reading(&exe).map_err(|e| eprintln!("aicc-helper: note: the self-test has no job reading: {e}")).ok();
+    #[cfg(not(windows))]
+    let job = None;
+    // Before the self-test starts anything else: see
+    // `end_children_with_this_process`.
+    #[cfg(windows)]
+    end_children_with_selftest();
     let checks = selftest::run(&exe);
-    let body = selftest::report(&checks);
+    let body = selftest::report(&checks, job);
     match hello::result_line(&nonce, &body) {
         Ok(line) => println!("{line}"),
         Err(e) => return fail(&format!("{}: {}", e.code, e.why)),
@@ -412,6 +438,8 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     if started.in_starters_job {
         eprintln!("aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does");
     }
+    #[cfg(windows)]
+    let job_line = detach::job_line(started.in_starters_job);
     let mut child = started.child;
     // What the holder says before it is ready: why it failed, if it does.
     let (said_tx, said) = mpsc::channel();
@@ -431,6 +459,12 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
+                // The job reading (Windows, plan step L4.4), only once the
+                // holder is ready: a start that fails gives no reading, so
+                // nothing new stands in front of the holder's reason. The
+                // second-holder test in `tests/probe_transport.rs` pins it.
+                #[cfg(windows)]
+                eprintln!("{job_line}");
                 return ExitCode::SUCCESS;
             }
         }
@@ -514,10 +548,9 @@ fn cmd_mcp(raw: &[OsString]) -> ExitCode {
     ExitCode::from(code)
 }
 
-/// The bridge (macOS and Linux): exit 2 on a command line it does not take,
-/// an argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The bridge (`bridge.rs`; on Windows too from 2.1.3-beta.30, plan step
+/// L4.3.2): exit 2 on a command line it does not take, an argument that is
+/// not Unicode included.
 fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -539,16 +572,9 @@ fn cmd_bridge(raw: &[OsString]) -> ExitCode {
     ExitCode::from(aicc_helper::bridge::run(&store_dir, sid))
 }
 
-#[cfg(windows)]
-fn cmd_bridge(_raw: &[OsString]) -> ExitCode {
-    fail("bridge runs on macOS and Linux only")
-}
-
-/// The run mode (macOS and Linux, `run.rs`): `--nonce` and `--timeout`, each
-/// once, and nothing else; exit 2 on a command line it does not take, an
-/// argument that is not Unicode included; on Windows it does not run, and
-/// exits 1 whatever it is given.
-#[cfg(unix)]
+/// The run mode (`run.rs`; on Windows from 2.1.3-beta.30): `--nonce` and
+/// `--timeout`, each once, and nothing else; exit 2 on a command line it does
+/// not take, an argument that is not Unicode included.
 fn cmd_run(raw: &[OsString]) -> ExitCode {
     let args: Vec<String> = match raw.iter().map(|a| a.to_str().map(str::to_string)).collect::<Option<Vec<String>>>() {
         Some(args) => args,
@@ -568,9 +594,17 @@ fn cmd_run(raw: &[OsString]) -> ExitCode {
     }
 }
 
-#[cfg(windows)]
-fn cmd_run(_raw: &[OsString]) -> ExitCode {
-    fail("run runs on macOS and Linux only")
+/// The wait mode (`wait.rs`, from 2.1.3-beta.30): standard input read to its
+/// end and dropped, nothing printed, exit 0; exit 1 when it cannot be read,
+/// and 2 given any argument.
+fn cmd_wait(raw: &[OsString]) -> ExitCode {
+    if !raw.is_empty() {
+        return usage("wait takes no argument");
+    }
+    match aicc_helper::wait::drain(std::io::stdin().lock()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("wait: standard input cannot be read: {e}")),
+    }
 }
 
 /// The field mode (`field.rs`): the value (`--key`) or one JSON object
@@ -639,7 +673,7 @@ mod tests {
     fn each_command_is_one_the_askpass_mode_leaves_alone() {
         let listed = super::USAGE.split(['<', '>']).nth(1).expect("the usage line lists the commands");
         let mut commands: Vec<&str> = listed.split('|').map(str::trim).collect();
-        commands.extend(["__console-parent", "__echo", "__close-check"]);
+        commands.extend(["__console-parent", "__echo", "__close-check", "__clipboard"]);
         assert!(commands.len() > 15, "{commands:?}");
         for c in commands {
             assert!(aicc_helper::askpass::HELPER_COMMANDS.contains(&c), "{c} is not on askpass.rs HELPER_COMMANDS");

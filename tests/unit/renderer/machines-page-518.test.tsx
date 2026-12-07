@@ -2,8 +2,10 @@
 //
 // Planning #518 step 1 (the approved mockup "machines-uniform" v4): the
 // Machines page in the Accounts page's row language. Each machine is one
-// full-width card; the sessions running on it are session rows in columns
-// under "Running on <it>"; each row says first whether a tab of this app
+// full-width card; the sessions running on it are session rows under
+// "Running on <it>" (2.1.3-beta.30, screens S3 and S4 v2 as approved: one
+// 40 px row of one shared grid, one under another on the card's text edge,
+// no badge); each row says first whether a tab of this app
 // shows it, names the account it runs on, and offers Go to tab while its
 // tab is open (This computer's only once main names that tab, HeldSession.tabId).
 //
@@ -20,7 +22,7 @@ import { resolveIdentityColor } from '../../../src/shared/identity-colors'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { default: RemoteMachinesSection } = await import('../../../src/renderer/components/RemoteMachinesSection')
-const { columnsThatFit, shareRows, SESSION_COLUMN_PX, SESSION_COLUMN_GAP_PX } = await import('../../../src/renderer/components/MachineRows')
+const { SESSION_ROW_COLUMNS, CARD_TEXT_EDGE, ROWS_LAST_PAD } = await import('../../../src/renderer/components/MachineRows')
 const { heldState, offersGoToTab } = await import('../../../src/renderer/utils/heldRows')
 const { keptState } = await import('../../../src/renderer/utils/keptRows')
 const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
@@ -215,53 +217,55 @@ describe('each row names the account it runs on (section 10 item 1)', () => {
 })
 
 describe('the list under "Running on this computer" (sections 6 and 7)', () => {
-  it('its heading names where they run, with the count; the badge says so on hover', async () => {
+  it('its heading names where they run, with the count; no badge on a row', async () => {
     await openPage([held({ id: 'a' }), held({ id: 'b' })])
     const heading = q('[data-testid="machines-held"] h3')!
     expect(shown(heading)).toBe('Running on this computer2')
     const list = q('[role="list"]', q('[data-testid="machines-held"]')!)!
     expect(list.getAttribute('aria-label')).toBe('Running on this computer')
-    expect(q('[title="Terminal held by the session helper on this computer"]', heldRow('a')!)).not.toBeNull()
+    expect(q('[title="Terminal held by the session helper on this computer"]', heldRow('a')!)).toBeNull()
+    expect(heldRow('a')!.querySelector('svg')).toBeNull()
   })
 
-  it('rows are shared evenly over the columns that fit, earlier columns taking the remainder', () => {
-    expect(shareRows([1, 2, 3, 4], 3)).toEqual([[1, 2], [3], [4]])
-    expect(shareRows([1, 2, 3, 4, 5], 3)).toEqual([[1, 2], [3, 4], [5]])
-    expect(shareRows([1, 2], 3)).toEqual([[1], [2]])
-    expect(shareRows([1, 2, 3, 4], 2)).toEqual([[1, 2], [3, 4]])
-    expect(shareRows([1, 2, 3], 1)).toEqual([[1, 2, 3]])
-    expect(shareRows([], 3)).toEqual([[]])
-    // As many as fit at 392 px with 32 px between, and always one.
-    expect([SESSION_COLUMN_PX, SESSION_COLUMN_GAP_PX]).toEqual([392, 32])
-    expect(columnsThatFit(0)).toBe(1)
-    expect(columnsThatFit(391)).toBe(1)
-    expect(columnsThatFit(815)).toBe(1)
-    expect(columnsThatFit(816)).toBe(2)
-    expect(columnsThatFit(1072)).toBe(2)
-    expect(columnsThatFit(1552)).toBe(3)
-  })
-
-  it('a list as wide as two columns draws two, filled down each; one list to a screen reader, its column boxes silent; it follows its width', async () => {
-    let width = 1072
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width)
-    const watching: Array<() => void> = []
-    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { watching.push(cb) } observe() {} disconnect() {} })
-    try {
-      await openPage(['a', 'b', 'c', 'd'].map((id) => held({ id, label: `tab ${id}` })))
-      const list = q('[role="list"]', q('[data-testid="machines-held"]')!)!
-      expect(list.dataset.cols).toBe('2')
-      const columns = [...list.children] as HTMLElement[]
-      expect(columns.map((c) => c.getAttribute('role'))).toEqual(['presentation', 'presentation'])
-      expect(columns.map((c) => [...c.children].map((r) => (r as HTMLElement).dataset.sessionId))).toEqual([['a', 'b'], ['c', 'd']])
-      expect(list.querySelectorAll('[role="listitem"]')).toHaveLength(4)
-      expect(list.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(min(100%, 392px), 1fr))')
-      width = 1552
-      await act(async () => { for (const cb of watching) cb() })
-      expect(list.dataset.cols).toBe('3')
-      expect([...list.children].map((c) => c.children.length)).toEqual([2, 1, 1])
-    } finally {
-      vi.unstubAllGlobals()
+  it('one column of 40 px rows on one shared grid (name 176 | account and kind | state 124 | buttons 144, 16 apart), the rule and the text on the card\'s 56 px edge, 12 px under the head', async () => {
+    await openPage(['a', 'b', 'c', 'd'].map((id) => held({ id, label: `tab ${id}` })))
+    expect(SESSION_ROW_COLUMNS).toBe('176px minmax(0, 1fr) 124px 144px')
+    expect(CARD_TEXT_EDGE).toBe('pl-14')
+    const section = q('[data-testid="machines-held"]')!
+    // The section is a part of the card: on the text edge, 4 px here and the heading's own 8 px over its words.
+    expect(section.className.split(/\s+/)).toEqual(expect.arrayContaining(['mt-1', 'pl-14']))
+    // The heading takes no edge of its own: the section's is the one.
+    expect(q('h3', section)!.className).not.toContain('pl-14')
+    const list = q('[role="list"]', section)!
+    // The rule starts on the edge: no margin of the list's own, no columns.
+    expect(list.className).toContain('border-t')
+    expect(list.className).not.toMatch(/\bm[lx]-/)
+    expect(list.style.gridTemplateColumns).toBe('')
+    const rows = [...list.children] as HTMLElement[]
+    expect(rows.map((r) => r.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem', 'listitem'])
+    expect(rows.map((r) => r.dataset.sessionId)).toEqual(['a', 'b', 'c', 'd'])
+    for (const row of rows) {
+      const grid = row.querySelector('[data-session-row]') as HTMLElement
+      expect(grid.style.gridTemplateColumns).toBe(SESSION_ROW_COLUMNS)
+      expect(grid.className.split(/\s+/)).toEqual(expect.arrayContaining(['grid', 'gap-x-4', 'h-10', 'items-center']))
+      expect(grid.className).not.toMatch(/\b(py|pl|ml|mx)-/)
+      // Its four columns, in order: the name, the account line, the state, the buttons at the right.
+      const cells = [...grid.children] as HTMLElement[]
+      expect(cells).toHaveLength(4)
+      expect(cells[0].textContent).toBe(row.dataset.sessionId ? `tab ${row.dataset.sessionId}` : '')
+      expect(cells[1].dataset.testid).toBe('machines-session-kind')
+      expect(cells[2].dataset.testid).toBe('machines-session-state')
+      expect(cells[3].className).toContain('justify-end')
     }
+    // A rule between rows, none over the first beyond the list's own.
+    expect(rows.every((r) => r.className.includes('border-t') && r.className.includes('first:border-t-0'))).toBe(true)
+    // The card ends with its rows: 8 px under the last.
+    expect(q('[data-testid="machines-this-card"]')!.className.split(/\s+/)).toContain(ROWS_LAST_PAD)
+  })
+
+  it('a card that does not end with rows keeps its padding', async () => {
+    await openPage([])
+    expect(q('[data-testid="machines-this-card"]')!.className.split(/\s+/)).not.toContain(ROWS_LAST_PAD)
   })
 })
 
@@ -317,7 +321,7 @@ describe('another machine\'s sessions', () => {
     useConfigStore.setState({ configs: [{ id: 'cfg-pi', label: 'Pi', sessionType: 'ssh', provider: 'claude', profileId: 'p2', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' } }] as never })
   })
 
-  it('under "Running on <it>" with the count, each row in the approved words, its badge saying where it runs', async () => {
+  it('under "Running on <it>" with the count, each row in the approved words, on the same grid as This computer\'s, with no badge', async () => {
     await openSection()
     const card = q('[data-testid="remote-machine"]')!
     expect(shown(q('h3', card))).toBe('Running on Pi3')
@@ -327,7 +331,19 @@ describe('another machine\'s sessions', () => {
     expect(list.querySelectorAll('[role="listitem"]')).toHaveLength(3)
     const state = (sid: string) => shown(q('[data-testid="remote-kept-state"]', keptRow(sid)!))
     expect([state(SID_OPEN), state(SID_KEPT), state(SID_NONE)]).toEqual(['In a tab', 'No tab', 'No tab, ends soon'])
-    expect(q('[title="Session running on Pi"]', keptRow(SID_OPEN)!)).not.toBeNull()
+    expect(q('[title="Session running on Pi"]', keptRow(SID_OPEN)!)).toBeNull()
+    expect(keptRow(SID_OPEN)!.querySelector('svg')).toBeNull()
+    const section = q('[data-testid="remote-kept-section"]', card)!
+    expect(section.className.split(/\s+/)).toEqual(expect.arrayContaining(['mt-1', 'pl-14']))
+    expect(q('h3', section)!.className).not.toContain('pl-14')
+    expect(list.className).not.toMatch(/\bm[lx]-/)
+    for (const row of list.querySelectorAll('[role="listitem"]')) {
+      const grid = row.querySelector('[data-session-row]') as HTMLElement
+      expect(grid.style.gridTemplateColumns).toBe(SESSION_ROW_COLUMNS)
+      expect(grid.className.split(/\s+/)).toEqual(expect.arrayContaining(['gap-x-4', 'h-10']))
+      expect(grid.children).toHaveLength(4)
+    }
+    expect(card.className.split(/\s+/)).toContain(ROWS_LAST_PAD)
   })
 
   it('names the account each runs on: its open tab\'s, else its saved config\'s; with neither it says so', async () => {
@@ -372,7 +388,7 @@ describe('another machine\'s sessions', () => {
 })
 
 describe('other machines\' cards (section 9 items 6 to 8)', () => {
-  it('stack full width, each a card with its mark, its facts on one line with the helper\'s version, Check and Remove as line buttons', async () => {
+  it('stack full width, each a card with its mark, its helper\'s version on its line of what runs there, Check and Remove as line buttons', async () => {
     await openSection(remoteState({ machines: [machine, { ...machine, did: 'e'.repeat(32), label: 'Rocky', kind: 'linux' as const, inUse: 0 }] }), { machines: [] })
     const list = q('[data-testid="remote-machine-list"]')!
     expect(list.className).toContain('flex-col')
@@ -389,7 +405,9 @@ describe('other machines\' cards (section 9 items 6 to 8)', () => {
     }
     const facts = q('[data-testid="remote-machine-helper"]', cards[0])!
     expect(facts.textContent).toBe('Helper 0.4.1')
-    expect(facts.closest('.machine-facts')).toBe(q('[data-testid="remote-machine-address"]', cards[0])!.closest('.machine-facts'))
+    // 2.1.3-beta.30 (screens S3/S4): the address beside the name, not on a facts line; the helper on the line after the system's.
+    expect(q('[data-testid="remote-machine-address"]', cards[0])!.closest('.machine-facts')).toBeNull()
+    expect(facts.closest('.machine-facts')!.previousElementSibling).toBe(q('[data-testid="remote-machine-system"]', cards[0])!.closest('.machine-facts'))
     // No raised section around them.
     expect(q('[data-testid="remote-machines"]')!.style.background).toBe('')
   })

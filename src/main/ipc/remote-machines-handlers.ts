@@ -38,7 +38,7 @@ import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exe
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
-import { loadCredential } from '../credential-store'
+import { readCredential } from '../credential-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -61,9 +61,12 @@ import { appWindowSender } from './trusted-sender'
  * its own row), and (2.1.3-beta.18, plan section 3.2) where a
  * tab's status line, hook events and tool streams go: the status strip's
  * ingest, the session signals module, and the tool host, which serves a
- * tab's tool streams as its session with no credential. Windows only:
- * elsewhere the state says so, every action is refused, and every SSH tab
- * takes the usual path.
+ * tab's tool streams as its session with no credential. On Windows, macOS
+ * and Linux alike from 2.1.3-beta.30 (planning #491; until then on Windows
+ * only). A run with no folder for the machine records (a dev or end-to-end
+ * data root that is not a full path: session-helper/install.ts
+ * instanceRecordPath) plugs in none of it: there the state says so, every
+ * action is refused, and every SSH tab takes the usual path.
  */
 
 /** A tab through the helper: its status line, hook events and tool streams. */
@@ -100,8 +103,10 @@ export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_M
  *  or two sign-outs (the machine's own sign-in and a folder left there) and
  *  its read after. */
 export const REMOTE_SIGN_OUT_TIMEOUT_MS = 3 * EXEC_TIMEOUT_MS + 2 * SIGN_OUT_EXEC_MS + 60_000
-export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper run from Windows only in this preview.'
-/** The state's answer on Windows when the list did not load (its records file
+/** The doors' answer in a run with no folder for the machine records (until
+ *  2.1.3-beta.30: off Windows), where none of it is plugged in. */
+export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper are not available in this run of the app: it has no folder to keep the list of other machines in.'
+/** The state's answer when the list did not load (its records file
  *  does not read, or no answer in time): the section stays, lists nothing and
  *  offers no Add, and says so. */
 export const REMOTE_STATE_UNREAD = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
@@ -158,26 +163,37 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       return true
     },
   })
-  if (platform === 'win32' && recordsFile) {
+  if (!recordsFile) logWarn('[machines] remote machines are not available in this run: its dev or end-to-end data root is not a full path')
+  // 2.1.3-beta.30 (planning #491, plan step L2.2): on every system; until
+  // then on Windows only.
+  if (recordsFile) {
     // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
     // password signs in with it through the app's askpass: this computer's
     // own session helper program, asked by ssh, answered by this run's
-    // askpass server (remote-helper/askpass.ts). The password is read from
-    // the credential store at each ssh and never put on a command line, in a
-    // variable or in a file.
+    // askpass server (remote-helper/askpass.ts: a named pipe on Windows, a
+    // socket in a private folder on macOS and Linux). The password is read
+    // from the credential store at each ssh and never put on a command line,
+    // in a variable or in a file. A passphrase or a password no config keeps
+    // is asked in the app window (signInDialogs), on every system.
     // One `ssh -G` per machine gives its names and whether it is reached through a jump host (no askpass then).
     const sshG = sshConfigReader((file, args, o, cb) => { execFile(file, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => sshProgram(), () => sshEnv(process.env))
     const signIn = new AskpassBroker({
       platform,
       program: () => bundledHelperPath(where),
-      password: (t) => savedPasswordFor(readConfig('configs'), t, loadCredential),
+      // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not unreadable.
+      password: (t) => savedPasswordFor(readConfig('configs'), t, readCredential),
       names: sshG.names,
       jump: sshG.jump,
-      // Probe P2: an app folder whose name has a letter outside ASCII is given to ssh by its short (8.3) name.
-      shortPath: windowsShortPath((shell, args, o, cb) => { execFile(shell, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => {
-        const root = process.env.SystemRoot
-        return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
-      }),
+      // Probe P2, Windows only: an app folder whose name has a letter outside
+      // ASCII is given to ssh by its short (8.3) name, which cmd.exe looks up.
+      ...(platform === 'win32'
+        ? {
+            shortPath: windowsShortPath((shell, args, o, cb) => { execFile(shell, args, o, (err, stdout) => cb(err, String(stdout ?? ''))) }, () => {
+              const root = process.env.SystemRoot
+              return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
+            }),
+          }
+        : {}),
       ask: (q) => signInDialogs.ask(q),
       log: logInfo,
     })

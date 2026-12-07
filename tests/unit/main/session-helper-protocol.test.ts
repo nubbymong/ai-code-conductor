@@ -18,6 +18,7 @@ import {
   MCP_CAP,
   MCP_MESSAGE_TO_APP_MAX,
   NONCE_RE,
+  PATH_FIRST_MAX,
   RAW_MAX,
   SID_RE,
   checkLaunch,
@@ -296,6 +297,28 @@ describe('session helper protocol: records, listings and endpoints (section 15)'
     }
     // Left out, the system ConPTY: the launch is as before.
     expect(checkLaunch(spec, 'windows')).toBeNull()
+  })
+
+  it('2.1.3-beta.30 (plan C11, step L6.1): the holder\'s own environment (`envBase: "own"`) is for Windows only, and `pathFirst` comes only with it, as the helper reads them', () => {
+    const spec = { argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u', env: { TERM: 'xterm-256color' }, cols: 80, rows: 24 }
+    expect(PATH_FIRST_MAX).toBe(8)
+    expect(checkLaunch({ ...spec, envBase: 'own' }, 'windows')).toBeNull()
+    expect(checkLaunch({ ...spec, argv: ['/bin/sh'], cwd: '/home/u', envBase: 'own' }, 'unix')?.code).toBe('bad-field')
+    for (const other of ['OWN', 'host', '', true, null, 1]) {
+      expect(checkLaunch({ ...spec, envBase: other } as never, 'windows')?.code, String(other)).toBe('bad-field')
+    }
+    // One to eight absolute folders; a space and letters outside ASCII are taken.
+    const folders = ['C:\\Users\\u\\bin', 'D:\\tools (x86)\\b\u00e9b\u00e9', '\\\\server\\share\\bin']
+    expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: folders }, 'windows')).toBeNull()
+    expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: Array(8).fill('C:\\x') }, 'windows')).toBeNull()
+    expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: Array(9).fill('C:\\x') }, 'windows')?.code).toBe('too-large')
+    expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: [`C:\\${'a'.repeat(4093)}`] }, 'windows')).toBeNull()
+    expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: [`C:\\${'a'.repeat(4094)}`] }, 'windows')?.code).toBe('too-large')
+    for (const bad of [[], ['bin'], ['C:\\a;C:\\b'], ['C:\\a"b'], ['C:\\a\u0000b'], [7], 'C:\\a', null]) {
+      expect(checkLaunch({ ...spec, envBase: 'own', pathFirst: bad } as never, 'windows')?.code, JSON.stringify(bad)).toBe('bad-field')
+    }
+    // Folders in front of Path without the holder's own environment: never.
+    expect(checkLaunch({ ...spec, pathFirst: ['C:\\x'] }, 'windows')?.code).toBe('bad-field')
   })
 
   it('names that differ only in case are refused on every OS (the app then starts the terminal the usual way)', () => {

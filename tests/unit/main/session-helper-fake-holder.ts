@@ -357,6 +357,10 @@ export class FakeHolder {
   readonly pictureChunks: Array<{ channel: number; bytes: Buffer }> = []
   /** Set: file.put is answered with this error code in place of being taken. */
   pasteRefusal: string | null = null
+  /** 2.1.3-beta.30 (lane L8 part 2): set, a picture taken whole is stored
+   *  and then answered with this error in place of file.stored, as a Windows
+   *  holder answers a clipboard write that failed (`io`, naming the clipboard). */
+  storedRefusal: { code: string; text: string } | null = null
   /** The picture being sent now, and the connection sending it. */
   upload: { conn: FakeConn; id: unknown; name: string; size: number; sha256: string; chunks: Buffer[]; got: number } | null = null
   /** 2.1.3-beta.26 (planning #488): the sudo asks passed on and not yet answered, by number. */
@@ -555,6 +559,7 @@ export class FakeHolder {
     if (u.got > u.size) return conn.sendJson({ t: 'error', re: u.id, code: 'too-large', text: 'a byte past size' })
     if (got !== u.sha256) return conn.sendJson({ t: 'error', re: u.id, code: 'bad-field', text: 'the SHA-256 of the bytes is not the one file.put named' })
     this.pictures.push({ name: u.name, bytes, sha256: got })
+    if (this.storedRefusal) return conn.sendJson({ t: 'error', re: u.id, code: this.storedRefusal.code, text: this.storedRefusal.text })
     conn.sendJson({ t: 'file.stored', re: u.id, sha256: got })
   }
 

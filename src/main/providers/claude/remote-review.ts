@@ -26,11 +26,17 @@ import { compareVersions } from '../../../shared/version-order'
 import { parseClaudeVersion } from './discovery'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from './managed-launch'
 import { claudeReviewArgs, parseClaudeResult } from './review'
+import { CLAUDE_CONFIG_VAR } from './remote-launch'
 
 export const claudeRemoteReview: ProviderRemoteReview = Object.freeze({
   program: 'claude',
   minVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
   parseVersion: (line: string) => parseClaudeVersion(line),
+  // 2.1.3-beta.30 (lane L8 part 2, part 1's open point 4): a Windows Check
+  // asks Claude Code itself for that line, through the session helper's run
+  // mode, in a fresh config folder (its probe there reads no version).
+  versionWords: Object.freeze(['--version']),
+  versionConfigVariable: CLAUDE_CONFIG_VAR,
   tooOld: (version: string) => compareVersions(version, CLAUDE_MIN_MANAGED_CLI_VERSION) < 0,
   args: (choice: { model?: string; effort?: string }) => claudeReviewArgs(choice),
   readOutput: (stdout: string) => {

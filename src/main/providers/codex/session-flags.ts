@@ -143,9 +143,16 @@ export function codexConductorToolFlags(preset: string, switches: ConductorToolS
 }
 
 /** One TOML string: literal (single quotes, nothing escaped) unless the text
- *  holds a single quote, then basic (JSON's escapes are TOML's). */
+ *  holds a single quote; then (lane L7 part 2f: a Windows account's profile
+ *  folder with an apostrophe, whose helper path an npm shim's cmd.exe line
+ *  carries, which refuses a double quote) a multi-line literal string (three
+ *  single quotes, nothing escaped) when it holds no three in a row and none
+ *  at either end, hooks.ts tomlString's rule; else basic (JSON's escapes are
+ *  TOML's). */
 function relayTomlString(s: string): string {
-  return s.includes("'") ? JSON.stringify(s) : `'${s}'`
+  if (!s.includes("'")) return `'${s}'`
+  if (!s.includes("'''") && !s.startsWith("'") && !s.endsWith("'")) return `'''${s}'''`
+  return JSON.stringify(s)
 }
 
 /** The two `-c` entries that start the session helper's relay as the

@@ -1,0 +1,210 @@
+/**
+ * 2.1.3-beta.30, plan lane L6 (planning #492): Claude Code's remote launch on
+ * a Windows machine through the session helper: its status line and hook
+ * commands (L5's hand-off 2), and its session files (step L6.3), written as
+ * the local Windows launch writes them. Pure: the provider's launch, from the
+ * helper commands core gives a Windows record.
+ */
+import { describe, it, expect } from 'vitest'
+import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteProgram, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
+import { HELPER_HOOK_KINDS, checkLaunch } from '../../../src/main/session-helper/protocol'
+import { remoteHelperCommands, remoteLaunchSpec, windowsStartGap } from '../../../src/main/remote-helper/session'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { RemoteLaunchOptions } from '../../../src/main/providers/types'
+
+const SHA = 'a'.repeat(64)
+const POSIX: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+}
+const WINDOWS: RemoteMachineRecord = {
+  ...POSIX, host: 'win.lan', user: 'ops', label: 'Win', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops',
+  shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe',
+  path: '', lang: null, helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+  flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+}
+const SID = `rm${'1'.repeat(30)}`
+const DEVICE = `C:\\Users\\ops\\AppData\\Local\\aicc\\${WINDOWS.did}`
+/** The same folder as Git Bash takes it. */
+const DEVICE_FWD = DEVICE.replace(/\\/g, '/')
+
+describe('L5\'s hand-off 2: the status line and hook commands take a Windows machine\'s helper path', () => {
+  it('a Windows drive path runs through Git for Windows\' bash, its backslashes made forward slashes; any other through /bin/sh', () => {
+    expect(claudeRemoteHookLauncher(remoteHelperCommands(WINDOWS, SID))).toBe('git-bash')
+    expect(claudeRemoteHookLauncher(remoteHelperCommands(POSIX, SID))).toBe('sh')
+    const settings = claudeRemoteSettings(remoteHelperCommands(WINDOWS, SID), []) as { statusLine: { command: string }; hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
+    // Lane L7 part 2b's second fix round (fact F10): a path of letters,
+    // digits and `._/:-` only is not quoted, so PowerShell, which Claude
+    // Code runs them in when Git for Windows is not there, reads it as Git
+    // Bash does (hooks/helper-hook-commands.ts).
+    const exe = `${DEVICE_FWD}/helper/${WINDOWS.helper.folder}/aicc-helper.exe`
+    expect(settings.statusLine).toEqual({ type: 'command', command: `${exe} status --store ${DEVICE_FWD}/store --session ${SID}` })
+    expect(Object.keys(settings.hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
+    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`${exe} hook --store ${DEVICE_FWD}/store --session ${SID}`)
+  })
+
+  it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, each path from its drive letter', () => {
+    const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 ok' }, SID)
+    const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
+  })
+
+  // Lane L7 part 2f (the owner's rule of 6 Dec 2026: Sean O'Brien's profile
+  // folder): a quote mark no longer keeps the Git Bash form alone, which
+  // PowerShell cannot read (fact F10); the mark goes in double quotes, which
+  // both shells read as that one character inside the word.
+  it('a profile folder with a quote mark: the form both shells read, the mark in double quotes', () => {
+    const helper = remoteHelperCommands({ ...WINDOWS, home: 'C:\\Users\\b\u00e9b\u00e9 o\'k' }, SID)
+    const settings = claudeRemoteSettings(helper, []) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store C:/Users/b'\u00e9'b'\u00e9 'o"'"k/AppData/Local/aicc/${WINDOWS.did}/store --session ${SID}`)
+  })
+
+  it('a POSIX machine\'s commands are as before', () => {
+    const settings = claudeRemoteSettings(remoteHelperCommands(POSIX, SID), []) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`'/home/dev/.aicc/${POSIX.did}/helper/${POSIX.helper.folder}/aicc-helper' status --store '/home/dev/.aicc/${POSIX.did}/store' --session ${SID}`)
+  })
+})
+
+describe('L6.3: the session\'s files on a Windows machine, named as Claude Code there takes them', () => {
+  const OPTIONS: RemoteLaunchOptions = { model: 'opus[1m]', effortLevel: 'high', reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
+  const helper = remoteHelperCommands(WINDOWS, SID)
+  const folder = `${DEVICE}\\sessions\\${SID}`
+
+  it('its settings and tools files by the session folder\'s own separator, and the tools\' relay by the helper\'s Windows path', () => {
+    const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
+    expect(launch.program).toBe(WINDOWS.claudePath)
+    expect(launch.args.slice(0, 4)).toEqual(['--settings', `${folder}\\settings.json`, '--mcp-config', `${folder}\\mcp.json`])
+    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
+    expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
+    const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
+    // From its drive letter, read alike by Git Bash and PowerShell (fact F10).
+    expect(settings.statusLine.command.startsWith(`${DEVICE_FWD}/helper/`)).toBe(true)
+    // Without the tools, the settings file alone.
+    expect(claudeRemoteLaunch.launch({ ...OPTIONS, tools: false }, WINDOWS, helper, []).args.slice(0, 3)).toEqual(['--settings', `${folder}\\settings.json`, '--effort'])
+  })
+
+  it('the launch the holder gets: an .exe by itself, an npm shim through cmd.exe\'s line, and either one the launch check takes', () => {
+    const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
+    const exe = remoteLaunchSpec(WINDOWS, launch, {}, '~\\work', 80, 24, helper.folder)
+    expect(exe.argv).toEqual([WINDOWS.claudePath, ...launch.args])
+    expect(checkLaunch(exe, 'windows')).toBeNull()
+    const shimmed: RemoteMachineRecord = { ...WINDOWS, claudePath: 'C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd' }
+    const shim = remoteLaunchSpec(shimmed, claudeRemoteLaunch.launch(OPTIONS, shimmed, helper, []), {}, '~\\work', 80, 24, helper.folder)
+    expect(shim.argv).toEqual(['C:\\Windows\\System32\\cmd.exe'])
+    expect(shim.line).toBe(`"C:\\Windows\\System32\\cmd.exe" /d /v:off /s /c ""${shimmed.claudePath}"${launch.args.map((a) => ` "${a}"`).join('')}"`)
+    expect(checkLaunch(shim, 'windows')).toBeNull()
+  })
+
+  it('a POSIX machine\'s session files are named as before', () => {
+    const posix = remoteHelperCommands(POSIX, SID)
+    expect(claudeRemoteLaunch.launch(OPTIONS, POSIX, posix, []).args.slice(0, 4)).toEqual(['--settings', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/settings.json`, '--mcp-config', `/home/dev/.aicc/${POSIX.did}/sessions/${SID}/mcp.json`])
+  })
+})
+
+// 2.1.3-beta.30 (plan lane L6; L5's hand-off 3): the note of a tab whose
+// machine's Check found no Claude Code names where that Check looked: on a
+// Windows machine, its logon's Path and the usual install folders.
+describe('a Windows machine with no Claude Code found: the sentence names where its Check looked there', () => {
+  it('its Path or the usual places on a Windows record, through the provider\'s launch; the PATH of its login shell elsewhere, as before', () => {
+    const none = { ...WINDOWS, claudePath: null }
+    const helper = remoteHelperCommands(WINDOWS, SID)
+    const options: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
+    const WIN = 'Claude Code was not found on its machine at its last Check (not on its Path or in the usual places there); install Claude Code there'
+    expect(() => claudeRemoteProgram(none)).toThrow(new Error(WIN))
+    expect(() => claudeRemoteLaunch.launch(options, none, helper, [])).toThrow(new Error(WIN))
+    expect(() => claudeRemoteProgram({ ...POSIX, claudePath: null })).toThrow(new Error('Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'))
+    expect(claudeRemoteProgram(WINDOWS)).toBe(WINDOWS.claudePath)
+  })
+})
+
+// 2.1.3-beta.30 (lane L6's fix round, review MAJOR): a Claude Code launch
+// reads settings files on the host and writes the session's own files there
+// before its CLI starts. The Windows table has no script for either yet, so a
+// launch that needs one is refused before any exec, with a sentence that
+// names what it needs (the tab keeps the usual path); a launch that needs
+// neither, and every launch on a POSIX machine, is not.
+describe('a Windows launch that needs a script the Windows table does not have yet', () => {
+  const OPTIONS: RemoteLaunchOptions = { reconnect: false, cwd: 'C:\\Users\\ops\\work', settings: null, tools: true }
+  const planOf = (m: RemoteMachineRecord, o: RemoteLaunchOptions = OPTIONS) => {
+    const helper = remoteHelperCommands(m, SID)
+    const reads = claudeRemoteLaunch.hostReads(o, m)
+    return { name: 'Claude Code', reads, first: claudeRemoteLaunch.launch(o, m, helper, reads.map((r) => ({ from: r.from, path: r.path, content: null }))) }
+  }
+
+  /** The table before lane L8 part 1: neither script. */
+  const neither = (n: string): boolean => n !== 'reads' && n !== 'files'
+  /** The table after lane L8 part 1's build and before its fix round: the session files' script alone. */
+  const noReads = (n: string): boolean => n !== 'reads'
+
+  // Lane L8 part 1's fix round (review MAJOR 1): this build's table has both
+  // scripts, so Claude Code's launch passes the scripts' gap; the record must
+  // still keep its local folder.
+  it('Claude Code\'s launch: with this build\'s table, only the local folder is asked for; a table with no host reads names them, and with neither script, both', () => {
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS))).toBe('Claude Code\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, planOf(WINDOWS))).toBeNull()
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS), noReads)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS), neither)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine and write the session\'s own files there, which it does not do on a Windows machine in this preview')
+  })
+
+  it('each alone names only itself; a provider with no name is Claude Code', () => {
+    const plan = planOf(WINDOWS)
+    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } }, noReads)).toBe('Claude Code\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first }, neither)).toBe('Other\'s launch needs the session helper to write the session\'s own files there, which it does not do on a Windows machine in this preview')
+    expect(windowsStartGap(WINDOWS, { reads: plan.reads, first: { ...plan.first, files: [] } }, noReads)).toMatch(/^Claude Code's launch needs/)
+  })
+
+  it('a launch that needs neither (a sign-in), no plan, and a POSIX machine\'s launch: none', () => {
+    const signIn = planOf(WINDOWS, { ...OPTIONS, configDir: '.aicc-accounts/p1', signIn: {} })
+    expect(signIn.reads).toEqual([])
+    expect(signIn.first.files).toEqual([])
+    expect(windowsStartGap(WINDOWS, signIn)).toBeNull()
+    expect(windowsStartGap(WINDOWS, undefined)).toBeNull()
+    expect(windowsStartGap(POSIX, planOf(POSIX, { ...OPTIONS, cwd: '/home/dev/work' }))).toBeNull()
+  })
+
+  // Lane L6's second fix round (the recheck's MINOR): the Windows table's
+  // scripts alone never lift the gate; the record must keep the local
+  // application data folder its Check read (machines.ts `local`).
+  it('with the scripts there (`has`), a record with no local folder is still refused, naming the Check; one with it is not', () => {
+    const all = (): boolean => true
+    const plan = planOf(WINDOWS)
+    expect(windowsStartGap(WINDOWS, plan, all)).toBe('Claude Code\'s launch names files in the session helper\'s folder on win.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card')
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan, all)).toBeNull()
+    // The scripts' gap is said first, with or without the folder.
+    expect(windowsStartGap({ ...WINDOWS, local: 'C:\\Users\\ops\\AppData\\Local' }, plan, noReads)).toMatch(/^Claude Code's launch needs the session helper to read its settings files/)
+    // Each needs the folder alone; a launch that names none (a sign-in) does not.
+    expect(windowsStartGap(WINDOWS, { ...plan, first: { ...plan.first, files: [] } }, all)).toMatch(/does not keep where that folder is/)
+    expect(windowsStartGap(WINDOWS, { name: 'Other', reads: [], first: plan.first }, all)).toMatch(/^Other's launch names files in the session helper's folder on win\.lan/)
+    expect(windowsStartGap(WINDOWS, planOf(WINDOWS, { ...OPTIONS, configDir: '.aicc-accounts/p1', signIn: {} }), all)).toBeNull()
+  })
+})
+
+// Lane L6's second fix round (review MINOR F10): a machine whose User Shell
+// Folders moved its local application data folder. The scripts make
+// `aicc\<did>\` where GetFolderPath finds that folder, and its Check keeps
+// that reading (`local`), so a launch names the helper, its store and the
+// session's files there, never under the profile's AppData\Local.
+describe('a Windows machine whose local application data folder was moved', () => {
+  const MOVED: RemoteMachineRecord = { ...WINDOWS, local: 'D:\\Profiles\\ops\\Local\\' }
+  const AT = `D:\\Profiles\\ops\\Local\\aicc\\${WINDOWS.did}`
+
+  it('the helper, its store and the session folder are under the record\'s local folder', () => {
+    expect(remoteHelperCommands(MOVED, SID)).toEqual({
+      helperPath: `${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`, store: `${AT}\\store`, sid: SID, folder: `${AT}\\sessions\\${SID}`,
+    })
+    // A record with none (no Check of this build): the profile's AppData\Local, as before.
+    expect(remoteHelperCommands(WINDOWS, SID).helperPath).toBe(`${DEVICE}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
+  })
+
+  it('Claude Code\'s files, tools relay and status line name that folder', () => {
+    const helper = remoteHelperCommands(MOVED, SID)
+    const launch = claudeRemoteLaunch.launch({ reconnect: false, cwd: 'D:\\work', settings: null, tools: true }, MOVED, helper, [])
+    expect(launch.args.slice(0, 4)).toEqual(['--settings', `${AT}\\sessions\\${SID}\\settings.json`, '--mcp-config', `${AT}\\sessions\\${SID}\\mcp.json`])
+    const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
+    expect(mcp.mcpServers.conductor.command).toBe(`${AT}\\helper\\${WINDOWS.helper.folder}\\aicc-helper.exe`)
+    const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
+    expect(settings.statusLine.command).toBe(`${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store ${AT.replace(/\\/g, '/')}/store --session ${SID}`)
+  })
+})

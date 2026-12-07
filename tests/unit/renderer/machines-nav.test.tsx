@@ -227,16 +227,17 @@ describe('the surface sweep for the Machines page', () => {
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
-  it('the Feature Guide reference says what the page is, that it holds This computer and, on Windows, Other machines: the Linux machines added for the remote preview, and that the helper is off by default', () => {
+  it('the Feature Guide reference says what the page is, that it holds This computer and Other machines: the machines added for the remote preview, and that the helper is off by default', () => {
     const section = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!
     expect(section).toBeTruthy()
     expect(section.title).toBe('The Machines page')
     // 2.1.3-beta.17 A2 (aicc_planning#411): Linux machines join This computer, on Windows; the remote switch decides whether a tab uses them.
     // 2.1.3-beta.23 (aicc_planning#464): the section is Other machines on the page.
     // 2.1.3-beta.29 (plan section 7.6, L6.2): Macs are added there too.
-    expect(section.body).toContain('In this release it holds This computer and, on Windows, Other machines: the Linux machines and Macs you added for Remote sessions through the session helper (a preview, below).')
+    // 2.1.3-beta.30 (plan section 7, L9), planning #491 and #492: Other machines on every system, and Windows machines in it.
+    expect(section.body).toContain('In this release it holds This computer and Other machines: the Linux machines, Macs and Windows machines you added for Remote sessions through the session helper (a preview, below), in the app on Windows, macOS and Linux alike.')
     expect(section.body).not.toContain('on Windows with Remote sessions through the session helper on')
-    expect(section.body).toContain('On Windows the Machines page also lists the Linux machines and Macs you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
+    expect(section.body).toContain('The Machines page also lists the Linux machines, Macs and Windows machines you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
     expect(section.body).not.toContain('one machine, This computer')
     expect(section.body).toContain('off by default')
     // Where the settings are is said once, for both; then each setting by name.
@@ -270,14 +271,16 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
     expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
     expect(body).toContain('filter the list by name or address, by kind (Windows, macOS, Linux or Raspberry Pi) and by status (Reachable, Not reachable or Not added yet), and sort it by Last seen (the default), Name or Kind')
-    expect(body).toContain('Add a machine there (a Linux machine or a Mac, x86-64 or arm64)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
+    expect(body).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a machine too.
     expect(body).toContain('Each machine\'s card lists your Claude Code accounts, then your Codex accounts, under Accounts, folded to one line until you open it.')
     expect(tip('tip.remote-account-sign-in').body).toContain('lists your Claude Code and Codex accounts under **Accounts**')
     expect(tip('tip.remote-account-sign-in').body).toContain('or Codex\'s device sign-in, which shows a code to enter in your browser')
     // 2.1.3-beta.29 (plan section 7.6, L6.3): a Mac is added the same way, and has a tip of its own.
-    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine or a Mac, x86-64 or arm64)')
+    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
+    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
     expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')

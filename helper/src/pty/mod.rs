@@ -34,6 +34,11 @@ pub(crate) use unix::{session_left, signal_session};
 mod windows;
 #[cfg(windows)]
 pub use windows::{end_children_with_this_process, ExitWatch, Pty};
+/// What the run mode starts its program with on Windows (`run.rs`): the
+/// environment block, this process's own variables, and a job that ends its
+/// processes when its last handle closes.
+#[cfg(windows)]
+pub(crate) use windows::{env_block, new_job, own_vars};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PtySize {
@@ -62,13 +67,17 @@ pub enum Conpty {
 /// `cwd: None` and `env: None` keep the holder's own folder and environment:
 /// the self-test and the in-process tests use that. A launch frame always
 /// gives both, and `env` is then the child's WHOLE environment: nothing of the
-/// holder's own is added, except `TERM` on Unix when `env` has none.
+/// holder's own is added, except `TERM` on Unix when `env` has none, and
+/// unless `own_env` is given.
 ///
-/// `line` and `conpty` are for Windows only. `line` is the exact command
-/// line the program reads; the program started is `argv[0]`, which then
-/// holds it alone and is never a batch file, nor a name Windows opens as
-/// another (one ending in `\` or `/`, or with a part made only of dots and
-/// spaces, such as `.` or `..`).
+/// `line`, `conpty` and `own_env` are for Windows only. `line` is the exact
+/// command line the program reads; the program started is `argv[0]`, which
+/// then holds it alone and is never a batch file, nor a name Windows opens
+/// as another (one ending in `\` or `/`, or with a part made only of dots
+/// and spaces, such as `.` or `..`). `own_env` (from 2.1.3-beta.30, plan step
+/// L4.7, ADR-030 D10) makes the child's environment the holder's own with
+/// `env` laid over it and these folders in front of its Path (`merge_env`):
+/// a Windows host has no login shell to build one.
 pub struct SpawnOptions<'a> {
     pub argv: &'a [String],
     pub cwd: Option<&'a str>,
@@ -76,6 +85,46 @@ pub struct SpawnOptions<'a> {
     pub size: PtySize,
     pub line: Option<&'a str>,
     pub conpty: Conpty,
+    pub own_env: Option<&'a [String]>,
+}
+
+/// The environment of a launch on the holder's own (`own_env`, the launch
+/// fields `envBase` and `pathFirst`, from 2.1.3-beta.30, plan step L4.7):
+/// `base`, the holder's own environment, with each of `launch`'s variables
+/// over it, then the folders of `path_first`, in their order, in front of
+/// Path. Names are compared without case, as Windows compares them: a
+/// launch's variable takes the place of the base's of the same name, under
+/// the launch's spelling. Path keeps the name it has, `Path` when there was
+/// none. A base variable that cannot be in an environment block is left out:
+/// an empty name, one with `=` (such as the `=C:` folders cmd.exe keeps) or
+/// NUL, a value with NUL; and of two base names that differ only in case,
+/// the first. Pure: the caller reads the base, and it runs on every system.
+pub fn merge_env(base: &[(String, String)], launch: &[(String, String)], path_first: &[String]) -> Vec<(String, String)> {
+    // Each variable with its name folded once, so names are compared by it.
+    let mut env: Vec<(String, String, String)> = Vec::with_capacity(base.len() + launch.len() + 1);
+    for (name, value) in base {
+        let fits = !name.is_empty() && !name.contains(['=', '\0']) && !value.contains('\0');
+        let key = name.to_uppercase();
+        if fits && !env.iter().any(|(k, _, _)| *k == key) {
+            env.push((key, name.clone(), value.clone()));
+        }
+    }
+    for (name, value) in launch {
+        let key = name.to_uppercase();
+        match env.iter().position(|(k, _, _)| *k == key) {
+            Some(at) => env[at] = (key, name.clone(), value.clone()),
+            None => env.push((key, name.clone(), value.clone())),
+        }
+    }
+    if !path_first.is_empty() {
+        let front = path_first.join(";");
+        match env.iter().position(|(k, _, _)| k.as_str() == "PATH") {
+            Some(at) if env[at].2.is_empty() => env[at].2 = front,
+            Some(at) => env[at].2 = format!("{front};{}", env[at].2),
+            None => env.push(("PATH".to_string(), "Path".to_string(), front)),
+        }
+    }
+    env.into_iter().map(|(_, name, value)| (name, value)).collect()
 }
 
 pub(crate) fn check_argv(argv: &[String]) -> io::Result<()> {
@@ -112,11 +161,18 @@ pub fn is_renamed_by_windows(program: &str) -> bool {
 /// The Windows fields, checked again here as the last line: refused on
 /// macOS and Linux, and on Windows a line is never empty or split by a NUL,
 /// never comes with arguments that would say something else, and is never
-/// given to a program whose name Windows changes or to a batch file.
+/// given to a program whose name Windows changes or to a batch file; a
+/// folder for the front of Path is never empty and holds no `;`, `"` or NUL.
 pub(crate) fn check_windows_fields(opts: &SpawnOptions) -> io::Result<()> {
     let invalid = |what: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, what.to_string()));
     if cfg!(not(windows)) && (opts.line.is_some() || opts.conpty != Conpty::System) {
         return invalid("an exact command line and the bundled ConPTY are for Windows only");
+    }
+    if cfg!(not(windows)) && opts.own_env.is_some() {
+        return invalid("the holder's own environment as a launch's base is for Windows only");
+    }
+    if opts.own_env.is_some_and(|folders| folders.iter().any(|f| f.is_empty() || f.contains(['\0', ';', '"']))) {
+        return invalid("a folder for the front of Path is empty or holds a ; \" or NUL character");
     }
     if let Some(line) = opts.line {
         if line.is_empty() || line.contains('\0') {
@@ -171,11 +227,17 @@ mod tests {
     #[test]
     fn the_windows_fields_are_checked_again_before_a_start() {
         fn passes(argv: &[String], line: Option<&str>, conpty: Conpty) -> bool {
-            check_windows_fields(&SpawnOptions { argv, cwd: None, env: None, size: PtySize::default(), line, conpty }).is_ok()
+            check_windows_fields(&SpawnOptions { argv, cwd: None, env: None, size: PtySize::default(), line, conpty, own_env: None }).is_ok()
         }
         let one = vec!["C:\\Windows\\System32\\cmd.exe".to_string()];
         let two = vec![one[0].clone(), "/c".to_string()];
         assert!(passes(&two, None, Conpty::System), "an argument list as before");
+        // The holder's own environment as the base (step L4.7), with these
+        // folders in front of Path.
+        let on_own = |folders: &[&str]| {
+            let folders: Vec<String> = folders.iter().map(|f| f.to_string()).collect();
+            check_windows_fields(&SpawnOptions { argv: &two, cwd: None, env: None, size: PtySize::default(), line: None, conpty: Conpty::System, own_env: Some(folders.as_slice()) }).is_ok()
+        };
         if cfg!(windows) {
             assert!(passes(&one, Some("cmd /c ver"), Conpty::Bundled));
             assert!(!passes(&two, Some("cmd /c ver"), Conpty::System), "a line with arguments");
@@ -186,10 +248,62 @@ mod tests {
             let batch = vec!["C:\\Users\\u\\AppData\\Roaming\\npm\\tool.cmd".to_string()];
             assert!(!passes(&batch, Some("tool.cmd resume"), Conpty::System), "a line for a batch file");
             assert!(passes(&batch, None, Conpty::System), "a batch file with an argument list, as before");
+            assert!(on_own(&[]) && on_own(&["C:\\a", "C:\\b c"]));
+            for bad in ["", "C:\\a;C:\\b", "C:\\a\"", "C:\\a\0"] {
+                assert!(!on_own(&["C:\\x", bad]), "{bad:?} in front of Path");
+            }
         } else {
             assert!(!passes(&one, Some("/bin/sh -c true"), Conpty::System));
             assert!(!passes(&one, None, Conpty::Bundled));
+            assert!(!on_own(&[]), "the holder's own environment as a base off Windows");
         }
+    }
+
+    fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
+    }
+
+    /// The merge of step L4.7 (`merge_env`), on every system: the base, the
+    /// launch's variables over it by name without case, then the folders in
+    /// front of Path.
+    #[test]
+    fn a_launch_on_the_holders_own_environment_lays_its_variables_over_it_and_its_folders_before_path() {
+        let base = vars(&[("Path", "C:\\Windows;C:\\tools"), ("SystemRoot", "C:\\Windows"), ("ComSpec", "C:\\Windows\\system32\\cmd.exe"), ("HOLDER", "kept")]);
+        let launch = vars(&[("comspec", "C:\\other\\cmd.exe"), ("AICC_X", "1")]);
+        let folders = vec!["C:\\first".to_string(), "C:\\second".to_string()];
+        let mut got = merge_env(&base, &launch, &folders);
+        got.sort();
+        let mut want = vars(&[("Path", "C:\\first;C:\\second;C:\\Windows;C:\\tools"), ("SystemRoot", "C:\\Windows"), ("comspec", "C:\\other\\cmd.exe"), ("HOLDER", "kept"), ("AICC_X", "1")]);
+        want.sort();
+        assert_eq!(got, want);
+        // No folders: the base with the launch over it, Path as it was.
+        let mut got = merge_env(&base, &launch, &[]);
+        got.sort();
+        let mut want = vars(&[("Path", "C:\\Windows;C:\\tools"), ("SystemRoot", "C:\\Windows"), ("comspec", "C:\\other\\cmd.exe"), ("HOLDER", "kept"), ("AICC_X", "1")]);
+        want.sort();
+        assert_eq!(got, want);
+        // The launch's own Path takes the base's place, and the folders go in
+        // front of it; its spelling stays.
+        let got = merge_env(&base, &vars(&[("PATH", "C:\\mine")]), &folders);
+        assert!(got.contains(&("PATH".to_string(), "C:\\first;C:\\second;C:\\mine".to_string())), "{got:?}");
+        assert_eq!(got.iter().filter(|(n, _)| n.eq_ignore_ascii_case("path")).count(), 1, "{got:?}");
+        // No Path at all, or an empty one: the folders alone, as Path.
+        assert_eq!(merge_env(&[], &[], &folders), vars(&[("Path", "C:\\first;C:\\second")]));
+        assert_eq!(merge_env(&vars(&[("path", "")]), &[], &folders), vars(&[("path", "C:\\first;C:\\second")]));
+        // Nothing at all.
+        assert!(merge_env(&[], &[], &[]).is_empty());
+    }
+
+    /// A base variable that cannot be in a block is left out, so the merged
+    /// environment always passes `check_env`: Windows keeps each drive's
+    /// folder for cmd.exe in names such as `=C:`, which `std::env::vars_os`
+    /// gives. Of two base names that differ only in case, the first is kept.
+    #[test]
+    fn a_base_variable_no_block_can_hold_is_left_out_and_a_repeated_name_kept_once() {
+        let base = vars(&[("=C:", "C:\\work"), ("", "x"), ("A=B", "x"), ("N\0", "x"), ("V", "a\0b"), ("Kept", "first"), ("KEPT", "second")]);
+        let got = merge_env(&base, &vars(&[("L", "1")]), &[]);
+        assert_eq!(got, vars(&[("Kept", "first"), ("L", "1")]));
+        assert!(check_env(&got).is_ok());
     }
 
     #[cfg(windows)]
@@ -197,7 +311,7 @@ mod tests {
     fn a_batch_file_is_known_by_its_name_as_windows_reads_it() {
         let with_line = |program: &str| {
             let argv = vec![program.to_string()];
-            check_windows_fields(&SpawnOptions { argv: &argv, cwd: None, env: None, size: PtySize::default(), line: Some("x"), conpty: Conpty::System }).is_ok()
+            check_windows_fields(&SpawnOptions { argv: &argv, cwd: None, env: None, size: PtySize::default(), line: Some("x"), conpty: Conpty::System, own_env: None }).is_ok()
         };
         // Any case, and the trailing dots and spaces Windows drops from a name.
         for name in ["C:\\x\\a.bat", "C:\\x\\a.CMD", "C:\\x\\a.Bat", "C:\\x\\a.cmd.", "C:\\x\\a.bat . .", "\\\\?\\C:\\x\\a.cmd"] {

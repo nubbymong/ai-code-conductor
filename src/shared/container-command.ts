@@ -27,7 +27,9 @@ import type { SshRuntime } from './types'
 // ssh-shim.ts) — a second boundary, but deliberately not a second COPY of the
 // charset, which could drift from this one.
 export const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
-// Same conservative charset the SSH remotePath uses: letters/digits _ . / - ~
+// The conservative charset the SSH remotePath used before lane L7 part 2g
+// (letters/digits _ . / - ~, written bare); the session folder now takes the
+// shared rule's set, quoted (shared/remote-names.ts), and this one stays narrow.
 const CONTAINER_DIR_RE = /^[A-Za-z0-9_./~-]+$/
 // The entry nonce is interpolated into a shell line (inside single quotes, as a
 // printf ARGUMENT and an env-var VALUE). randomId() is lowercase hex; anything

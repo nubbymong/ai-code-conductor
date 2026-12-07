@@ -81,9 +81,9 @@
  * A machine's first connection
  * from a config that keeps no password (an Add from a key config) never takes
  * a saved password, whatever another config of that machine keeps. Where a
- * saved password cannot be used now (no askpass program, one in a folder whose
- * name has a letter outside ASCII and no short name, an ssh older than 8.4:
- * the app's own problem, which asks nothing of the user either; configs that
+ * saved password cannot be used now (no askpass program, on Windows one in a
+ * folder whose name has a letter outside ASCII and no short name, an ssh older
+ * than 8.4: the app's own problem, which asks nothing of the user either; configs that
  * keep different passwords, one that does not read or is too long: that
  * machine's problem), no saved password goes to that ssh and the reason is the
  * note a Permission denied shows (SignInAnswer `keyOnly`); with the app's own
@@ -102,7 +102,10 @@
  * Windows ssh client never starts an askpass in a folder whose name has a
  * letter outside ASCII, so such a path is given by its short (8.3) name,
  * looked up once (deps.shortPath, windowsShortPath); a folder with no ASCII
- * short name keeps password sign-in off, and says why.
+ * short name keeps password sign-in off, and says why. That is the Windows
+ * ssh client's limit alone: on macOS and Linux the program is given to ssh
+ * as it is, whatever letters its folder's name has (2.1.3-beta.30, planning
+ * #491; deps.needsAsciiProgram).
  *
  * This file imports nothing of Electron.
  */
@@ -247,6 +250,12 @@ export interface AskpassDeps {
   ask?: (q: RemoteSignInQuestion) => Promise<RemoteSignInReply | null>
   /** A path's short (8.3) name, or null (windowsShortPath). */
   shortPath?: (file: string) => Promise<string | null>
+  /** Whether the ssh client cannot start the askpass program from a folder
+   *  whose name has a letter outside plain ASCII (probe P2): the Windows ssh
+   *  client's limit, and no other's. Default: `platform === 'win32'`. Where it
+   *  is false the program is given to ssh as it is. Tests set it to try the
+   *  rule on a host that is not Windows, with that host's own endpoint kind. */
+  needsAsciiProgram?: boolean
   log: (message: string) => void
   /** Each ssh's end, for the tests and the log: whether its password was released and refused. */
   observe?: (e: { target: SshTarget; released: boolean; refusedPrompts: number; failed: boolean }) => void
@@ -268,10 +277,16 @@ export const PASSWORD_SIGN_IN_ABSENT = 'this run of the app has no password sign
 /** Plain sentences, each after "it ..." or as a failure's reason. */
 export const ASKPASS_TEXT = {
   noProgram: 'this build of the app has no session helper program on this computer to answer ssh\'s password prompt',
+  /** Only ever given on Windows (probe P2): macOS and Linux have no such rule, so no one there reads these Windows words. */
   nonAscii: 'the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, and the Windows ssh client cannot start a program from such a folder to ask it for a password',
   oldSsh: (v: [number, number]) => `the ssh on this computer (OpenSSH ${v[0]}.${v[1]}) is older than 8.4, which a password sign-in through the session helper needs`,
   differ: 'two or more of its saved configs for that machine keep different passwords, so none is used; make them the same, or remove the wrong one',
   unreadable: 'its saved password could not be read on this computer (the credential store did not open it); save it again in the config',
+  /** 2.1.3-beta.30 (lane L8 part 2, item E): its config says it keeps a
+   *  password and this computer's credential store has none for it (a config
+   *  copied or restored without its password, or one whose save did not
+   *  finish): none saved, not unreadable. */
+  notSaved: 'no password is saved for it on this computer; save one in the config',
   tooLong: 'its saved password is longer than 1024 bytes or holds a line break, which ssh\'s password prompt cannot take',
   refusedBefore: 'the machine refused that password at an earlier try this run, so the app does not send it again by itself; correct it in the config, or press Check on the Machines page to try it again',
   /** A Permission denied on an ssh that signed in by key because its machine's saved password could not be used. */
@@ -404,7 +419,8 @@ export class AskpassBroker implements SshSignIn {
     // Probe P2: the Windows ssh client never starts an askpass in a folder
     // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
     // short path all start): such a path goes by its short name, and until
-    // that is looked up (warm) it counts as none.
+    // that is looked up (warm) it counts as none. Only on Windows: elsewhere
+    // the program goes to ssh as it is (askpassProgram).
     if (this.askpassProgram(program) === null) {
       this.lookUpShort(program)
       return ASKPASS_TEXT.nonAscii
@@ -418,10 +434,10 @@ export class AskpassBroker implements SshSignIn {
     return null
   }
 
-  /** Look up the askpass program's short name now, where it needs one (start-up). */
+  /** Look up the askpass program's short name now, where it needs one (start-up): never off Windows. */
   async warm(): Promise<void> {
     const program = this.d.program()
-    if (!program || plainAscii(program)) return
+    if (!program || !this.asciiProgramOnly() || plainAscii(program)) return
     this.lookUpShort(program)
     await this.shortLookup
   }
@@ -430,10 +446,17 @@ export class AskpassBroker implements SshSignIn {
     return this.d.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
   }
 
-  /** The askpass program as ssh is given it: its own path in plain ASCII, or
-   *  its short name; null while that is not looked up, or when it has none. */
+  /** Whether ssh needs the askpass program's path in plain ASCII: the Windows
+   *  ssh client does (probe P2); the ssh of macOS and Linux does not. */
+  private asciiProgramOnly(): boolean {
+    return this.d.needsAsciiProgram ?? this.d.platform === 'win32'
+  }
+
+  /** The askpass program as ssh is given it: its own path where that is in
+   *  plain ASCII or where ssh does not mind (not Windows), or its short name;
+   *  null while that is not looked up, or when it has none. */
   private askpassProgram(program: string): string | null {
-    if (plainAscii(program)) return program
+    if (!this.asciiProgramOnly() || plainAscii(program)) return program
     return this.short && this.short.from === program ? this.short.use : null
   }
 
@@ -972,23 +995,35 @@ export function sshNames(execFileFn: SshGExec, sshPath: () => string, env: () =>
   return sshConfigReader(execFileFn, sshPath, env).names
 }
 
+/** What `load` gives for a config: the password, or (as loadCredential)
+ *  null when it did not read; or (2.1.3-beta.30, lane L8 part 2, item E, the
+ *  credential store's readCredential) which of the two it was: none saved
+ *  (`missing`) or a store that could not be read (`failed`). */
+export type SavedPasswordRead = string | null | { password: string } | { missing: true } | { failed: true }
+
 /** The configs' saved password for a target: each SSH config whose host,
  *  port and user are the target's and that keeps a password (`hasPassword`),
  *  read by `load` (the credential store) by its id. One password among them:
- *  it; none kept: key sign-in; different ones: none, and why. */
-export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => string | null): SavedPassword {
+ *  it; none kept: key sign-in; different ones: none, and why. A config whose
+ *  password is not saved on this computer says so (`notSaved`), and only a
+ *  read that failed says it could not be read (`unreadable`), which comes
+ *  first when both are found. */
+export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
   if (!Array.isArray(configs)) return { none: true }
   const found = new Set<string>()
   let unreadable = false
+  let notSaved = false
   for (const c of configs as Array<{ id?: unknown; sessionType?: unknown; sshConfig?: { host?: unknown; port?: unknown; username?: unknown; hasPassword?: unknown } }>) {
     const s = c && c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || typeof c.id !== 'string' || s.hasPassword !== true) continue
     if (s.host !== target.host || (s.port ?? 22) !== target.port || s.username !== target.user) continue
-    const p = load(c.id)
+    const read = load(c.id)
+    const p = typeof read === 'string' ? read : read !== null && typeof read === 'object' && 'password' in read ? read.password : null
     if (typeof p === 'string' && p !== '') found.add(p)
+    else if (read !== null && typeof read === 'object' && 'missing' in read) notSaved = true
     else unreadable = true
   }
   if (found.size > 1) return { problem: ASKPASS_TEXT.differ }
   if (found.size === 1) return { password: [...found][0] }
-  return unreadable ? { problem: ASKPASS_TEXT.unreadable } : { none: true }
+  return unreadable ? { problem: ASKPASS_TEXT.unreadable } : notSaved ? { problem: ASKPASS_TEXT.notSaved } : { none: true }
 }

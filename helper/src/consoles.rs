@@ -83,8 +83,14 @@
 //!   - made at least `NEW_HOST_WAIT` (6 s) before this mode (`old_enough`):
 //!     node-pty gives a terminal's program 5 s to start in its pseudoconsole,
 //!     and until it has, a running terminal's host has no program;
-//!   - the console host of no process that still runs (`host_pid_of`): a
-//!     host that still has a program is never ended.
+//!   - the console host of no process that still runs and was made no earlier
+//!     than the host (`keeps_host`): a host that still has a program of its
+//!     terminal is never ended. A terminal's program, and what it starts,
+//!     are made after its host, so a process made before the host is not
+//!     one of them: its answer is a pid that has passed on to the host, or a
+//!     maker's pid (a process with no console names the process that made
+//!     it), or it attached from outside the terminal, and none of those
+//!     keeps the host.
 //! Each is held open from its check to its end, so its pid cannot pass to
 //! another process in between. Each one passes every rule by itself, so two
 //! terminals started in that time whose programs have both ended have both
@@ -333,11 +339,74 @@ pub fn old_enough(made: u64, self_made: u64) -> bool {
 /// which are flags, cleared. For a program attached to a console it is its
 /// console host's pid. A process with no console does not always answer 0: on
 /// Windows 11 build 26320 it answers the pid of the process that made it, with
-/// flag bit 0 clear. `end-console-host` counts that pid too: it can only keep a
-/// host, never end one. 0: it names no process (a value too big for a pid
-/// names none either).
+/// flag bit 0 clear. `keeps_host` reads the order in which the process and the
+/// host were made, not those bits. 0: it names no process (a value too big
+/// for a pid names none either).
 pub fn host_pid_of(value: usize) -> u32 {
     u32::try_from(value & !3).unwrap_or(0)
+}
+
+/// What one running process answered for its console host
+/// (`ProcessConsoleHostProcess`), as `end-console-host` reads it before it
+/// ends anything (`keeps_host`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostAnswer {
+    /// The process that answered.
+    pub pid: u32,
+    /// When it was made, in steps of 100 ns since 1601 (UTC); None when that
+    /// could not be read.
+    pub made: Option<u64>,
+    /// What Windows answered, its two flag bits included. Flag bit 0 is set
+    /// for a program attached to a console, whose host the answer names (read
+    /// on each CI Windows runner by `helper/tests/console_hosts.rs`), and
+    /// clear for a process with no console, whose answer names the process
+    /// that made it (read on the dev PC, `host_pid_of`). A process started
+    /// with no console of its own (`DETACHED_PROCESS`) answers 1 on the CI
+    /// runners: no pid. `keeps_host` does not read the bits.
+    pub value: usize,
+}
+
+/// Whether `answer` keeps the console host `host` (its pid), made at
+/// `host_made` (steps of 100 ns since 1601, UTC): the pid it names
+/// (`host_pid_of`) is the host's, and not the answering process's own, and the
+/// answering process was not made before the host. Only that order is read,
+/// never the flag bits or the age.
+///
+/// A process made before the host never keeps it, whatever it answers:
+///   - Its answer can be a stale pid. The console host a process was attached
+///     to can have gone while the process runs on (measured on a dev PC, build
+///     26320: 3 running processes named, with flag bit 0 set, a console host
+///     pid that no process had), and Windows can then give that pid to a new
+///     host. Windows gives a pid to no process while another has it, so the
+///     host the process named while it ran, which was not this one, had gone
+///     before this one was made; and the process was made before it named
+///     that host: it is older than this host.
+///   - Its answer can be a maker's pid (flag bit 0 clear; a process with no
+///     console names the process that made it, read on the dev PC). That maker
+///     was running when it made the process, so a host made after the process
+///     is not that maker.
+///   - It can have attached to the host's console after its own start, from
+///     outside the terminal. A terminal's program is made after its host (the
+///     pseudoconsole, and with it the host, is made first), and so is
+///     everything the program starts, so none of the terminal's own is older
+///     than its host. Such a process is not one the host was made for, and by
+///     its answer it cannot be told from a stale one (the same pid, the same
+///     flag bit): `end-console-host` is given a time, not the terminal's
+///     program or job.
+///
+/// A process made at the same time as the host (creation times are in clock
+/// ticks, so the order inside one tick is not known), after it, or at a time
+/// that could not be read keeps it. One made after the host named the pid
+/// while the host ran, and the host has run since it was made, so the pid is
+/// the host's: a terminal's program, something it started, or something the
+/// host itself made. So a host that still has a program of its terminal is
+/// never ended.
+pub fn keeps_host(answer: &HostAnswer, host: u32, host_made: u64) -> bool {
+    let named = host_pid_of(answer.value);
+    if named == 0 || named == answer.pid || named != host {
+        return false;
+    }
+    !answer.made.is_some_and(|made| made < host_made)
 }
 
 /// A mode's answer, or why it has none, as its output and exit status.
@@ -420,8 +489,8 @@ pub use self::win::{console_parent, end_one, run};
 #[cfg(windows)]
 mod win {
     use super::{
-        before_boot, bound_from_pid_owner, host_image_ok, host_pid_of, is_host_name, left_by_old_run, made_by_start, old_enough, Answer, ConsoleHostsRequest, PidOwner, StartTime,
-        HOST_NAMES,
+        before_boot, bound_from_pid_owner, host_image_ok, is_host_name, keeps_host, left_by_old_run, made_by_start, old_enough, Answer, ConsoleHostsRequest, HostAnswer, PidOwner,
+        StartTime, HOST_NAMES,
     };
     use crate::start::{app_created, list_step, ListStep};
     use crate::winproc::{close, creation_time, exit_code, exit_code_within, os_error};
@@ -594,29 +663,29 @@ mod win {
         Ok((parent, parent_made))
     }
 
-    /// The pid the process behind `process` names as its console host
-    /// (`host_pid_of`, which says what a process with no console answers), or
-    /// the status Windows gave when it cannot be read.
-    fn console_host_of(process: usize) -> Result<u32, i32> {
+    /// What the process behind `process` answers for its console host
+    /// (`ProcessConsoleHostProcess`, its two flag bits included: `host_pid_of`
+    /// says what a process with no console answers), or the status Windows
+    /// gave when it cannot be read.
+    fn console_host_answer(process: usize) -> Result<usize, i32> {
         let mut value: usize = 0;
         let size = std::mem::size_of::<usize>() as u32;
         let status = unsafe { NtQueryInformationProcess(process as HANDLE, PROCESS_CONSOLE_HOST_PROCESS, (&mut value as *mut usize).cast(), size, std::ptr::null_mut()) };
         if status < 0 {
             return Err(status);
         }
-        Ok(host_pid_of(value))
+        Ok(value)
     }
 
-    /// The pids that running processes name as their console host
-    /// (`host_pid_of`): the console host of each process in `list` that still
-    /// runs, and for a process with no console whatever pid Windows answers in
-    /// its place. A process that cannot be opened is not read (a terminal's
-    /// program is this user's, and can be). One that has exited, still listed
-    /// while a handle to it is open, has left its host. Err, saying why, when
-    /// a process that still runs, and could be opened, cannot be read: then no
-    /// host can be said to have no program.
-    fn hosts_with_a_program(list: &[(u32, u32, String)]) -> Result<Vec<u32>, String> {
-        let mut hosts: Vec<u32> = Vec::new();
+    /// What each process in `list` that still runs answers for its console
+    /// host, with when it was made (`HostAnswer`), for `keeps_host`. A process
+    /// that cannot be opened is not read (a terminal's program is this
+    /// user's, and can be). One that has exited, still listed while a handle
+    /// to it is open, has left its host. Err, saying why, when a process that
+    /// still runs, and could be opened, cannot be read: then no host can be
+    /// said to have no program.
+    fn host_answers(list: &[(u32, u32, String)]) -> Result<Vec<HostAnswer>, String> {
+        let mut answers: Vec<HostAnswer> = Vec::new();
         for (pid, _, _) in list {
             if *pid == 0 {
                 continue;
@@ -627,22 +696,19 @@ mod win {
                 Ok(Some(_)) => continue,
                 Err(e) => return Err(format!("whether process {pid} still runs could not be read ({e})")),
             }
-            let host = match console_host_of(p.0) {
-                Ok(host) => host,
+            let value = match console_host_answer(p.0) {
+                Ok(value) => value,
                 // Read again with the full right to read a process, for a
                 // Windows that asks for it; one that cannot be opened with it
                 // is not read.
                 Err(_) => match open(*pid, PROCESS_QUERY_INFORMATION) {
-                    Ok(full) => console_host_of(full.0).map_err(|status| format!("the console host of process {pid} could not be read (status {status:#x})"))?,
+                    Ok(full) => console_host_answer(full.0).map_err(|status| format!("the console host of process {pid} could not be read (status {status:#x})"))?,
                     Err(_) => continue,
                 },
             };
-            // No console host, or one that names itself.
-            if host != 0 && host != *pid {
-                hosts.push(host);
-            }
+            answers.push(HostAnswer { pid: *pid, made: creation_time(p.0).ok(), value });
         }
-        Ok(hosts)
+        Ok(answers)
     }
 
     /// See `end-console-host` in the module comment.
@@ -658,8 +724,9 @@ mod win {
         let answer = |ended: u32| Answer { pid: parent, created: app_created(parent_made), ended };
         let conhost = system_conhost()?;
 
-        // Each one held open from its check to its end, so its pid cannot pass on.
-        let mut found: Vec<(u32, Owned)> = Vec::new();
+        // Each one held open from its check to its end, so its pid cannot pass
+        // on; with when it was made, for `keeps_host`.
+        let mut found: Vec<(u32, u64, Owned)> = Vec::new();
         for (pid, its_parent, name) in &list {
             if *its_parent != parent || *pid == me_pid || *pid == 0 || !name.eq_ignore_ascii_case(HOST_NAMES[0]) {
                 continue;
@@ -687,33 +754,34 @@ mod win {
                 notes.push(format!("the console host made in that time (process {pid}) was made less than 6 s ago, so it was not ended"));
                 continue;
             }
-            found.push((*pid, host));
+            found.push((*pid, made, host));
         }
         if found.is_empty() {
             return Ok((answer(0), notes));
         }
         // The time can hold the host of a terminal that still runs (the app's
-        // clock is not quite Windows' one): a host that still has a program is
-        // never ended.
-        let in_use = match hosts_with_a_program(&list) {
-            Ok(hosts) => hosts,
+        // clock is not quite Windows' one): a host that still has a program of
+        // its terminal is never ended.
+        let answers = match host_answers(&list) {
+            Ok(answers) => answers,
             Err(why) => {
                 notes.push(format!("{why}, so no console host was ended"));
                 return Ok((answer(0), notes));
             }
         };
-        found.retain(|(pid, _)| {
-            let has_program = in_use.contains(pid);
-            if has_program {
-                notes.push(format!("the console host made in that time (process {pid}) still has a program, so it was not ended"));
+        found.retain(|(pid, made, _)| match answers.iter().find(|a| keeps_host(a, *pid, *made)) {
+            Some(a) => {
+                // Which process kept it goes in the note, for the app's log.
+                notes.push(format!("the console host made in that time (process {pid}) still has a program (process {}), so it was not ended", a.pid));
+                false
             }
-            !has_program
+            None => true,
         });
         // Each one left has passed every rule by itself: two terminals started
         // together whose programs have both ended have both hosts ended.
         let until = Instant::now() + FAILED_END_WAIT;
         let mut ended: u32 = 0;
-        for (pid, host) in &found {
+        for (pid, _, host) in &found {
             if unsafe { TerminateProcess(host.0 as HANDLE, 1) } != 0 {
                 ended += 1;
             } else if !matches!(exit_code_within(host.0, ms_until(until)), Ok(Some(_))) {
@@ -1003,6 +1071,105 @@ mod tests {
         assert_eq!(host_pid_of(4244 | 2), 4244);
         assert_eq!(host_pid_of(4244 | 3), 4244);
         assert_eq!(host_pid_of(u32::MAX as usize), u32::MAX - 3);
+    }
+
+    /// A host made at 100 s (steps of 100 ns), with pid 4244.
+    const HOST: u32 = 4244;
+    const HOST_MADE: u64 = 100 * 10_000_000;
+
+    fn answer(pid: u32, made: Option<u64>, value: usize) -> HostAnswer {
+        HostAnswer { pid, made, value }
+    }
+
+    #[test]
+    fn a_process_naming_the_host_keeps_it_only_when_made_no_earlier_than_it() {
+        // A program in the host's console (flag bit 0 set), made after it, as
+        // a terminal's program is: kept.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize | 1), HOST, HOST_MADE));
+        // Made at the host's time, or at a time that could not be read: kept
+        // too, so a host that still has a program of its terminal is never
+        // ended.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize | 1), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, None, HOST as usize | 1), HOST, HOST_MADE));
+        // One made before the host is not its terminal's: not kept (see
+        // `a_process_made_before_the_host_never_keeps_it`).
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE - 1), HOST as usize | 1), HOST, HOST_MADE));
+        // Another host's program, no host at all, or the host's own answer:
+        // none of them keeps it.
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), (HOST as usize + 4) | 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), 0), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(900, Some(HOST_MADE + 1), 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(HOST, Some(HOST_MADE), HOST as usize | 1), HOST, HOST_MADE));
+        assert!(!keeps_host(&answer(HOST, Some(HOST_MADE), HOST as usize), HOST, HOST_MADE));
+    }
+
+    #[test]
+    fn a_makers_pid_keeps_a_host_when_the_host_could_be_that_maker() {
+        // A process with no console names the process that made it (flag bit
+        // 0 clear). Made after the host, at the same time, or at a time that
+        // could not be read, the host may be its maker: kept, so a host that
+        // still has a program of its terminal is never ended.
+        assert!(keeps_host(&answer(900, Some(HOST_MADE + 1), HOST as usize), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, Some(HOST_MADE), HOST as usize), HOST, HOST_MADE));
+        assert!(keeps_host(&answer(900, None, HOST as usize), HOST, HOST_MADE));
+    }
+
+    #[test]
+    fn a_makers_pid_from_a_process_made_before_the_host_does_not_keep_it() {
+        // CI run 47511657396 (windows-2025): an ended terminal's host,
+        // process 708, was kept as one that "still has a program" though its
+        // program had exited. A process with no console names the process
+        // that made it (flag bit 0 clear), and that maker ran when it made
+        // it. A host made after that process is not its maker: most likely
+        // (the log did not name the process that answered) the pid it names
+        // had passed on from a maker that had gone, to the host.
+        assert!(!keeps_host(&answer(600, Some(HOST_MADE - 1), 708), 708, HOST_MADE));
+        assert!(!keeps_host(&answer(600, Some(1), 708), 708, HOST_MADE));
+    }
+
+    #[test]
+    fn a_stale_attached_answer_from_a_process_made_before_the_host_does_not_keep_it() {
+        // Measured on the dev PC (build 26320): running processes that name,
+        // with flag bit 0 set, a console host pid that no process has, because
+        // their own host has gone. A host made later with that pid is not
+        // theirs: such an answer is older than the host, since a pid is one
+        // process's at a time and the process was made while its own host ran.
+        // Process 600 is outside the terminal; the terminal's own program
+        // (process 900) is made after its host.
+        let stale = answer(600, Some(HOST_MADE - 1), HOST as usize | 1);
+        let program = answer(900, Some(HOST_MADE + 1), HOST as usize | 1);
+        assert!(!keeps_host(&stale, HOST, HOST_MADE));
+        // With only the stale answer, nothing keeps the ended terminal's host.
+        assert!(![stale].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+        // The terminal's own program still keeps it, listed after or before.
+        assert!([stale, program].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+        assert!([program, stale].iter().any(|a| keeps_host(a, HOST, HOST_MADE)));
+    }
+
+    #[test]
+    fn a_process_made_before_the_host_never_keeps_it() {
+        // Whatever its flag bits say: attached to a console (bit 0), or a
+        // maker's pid (bit 0 clear), however far before the host it was made.
+        for flags in 0..=3usize {
+            for before in [1, 10_000_000, HOST_MADE - 1] {
+                let a = answer(600, Some(HOST_MADE - before), HOST as usize | flags);
+                assert!(!keeps_host(&a, HOST, HOST_MADE), "made {before} before the host, flags {flags}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_process_made_with_or_after_the_host_keeps_it_whatever_its_flag_bits() {
+        // A terminal's program, and what it starts, are made after its host,
+        // however long ago: only the order against the host is read.
+        let host_made: u64 = 20 * 24 * 3600 * 10_000_000;
+        for flags in 0..=3usize {
+            for after in [0, 1, 156_250, 3600 * 10_000_000] {
+                let a = answer(900, Some(host_made + after), HOST as usize | flags);
+                assert!(keeps_host(&a, HOST, host_made), "made {after} after the host, flags {flags}");
+            }
+            assert!(keeps_host(&answer(900, None, HOST as usize | flags), HOST, host_made), "no time read, flags {flags}");
+        }
     }
 
     #[test]

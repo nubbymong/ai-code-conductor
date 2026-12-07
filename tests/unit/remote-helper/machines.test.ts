@@ -19,10 +19,10 @@ import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
+import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, type LeaseOptions, type SavedPassword, type SshSignIn } from '../../../src/main/remote-helper/askpass'
-import { KEY_SIGN_IN_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { KEY_SIGN_IN_REFUSED, USER_BACKSLASH_REFUSED, newNonce, runScript, sshFailure, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteSignInQuestion } from '../../../src/shared/remote-sign-in'
 
 const SHA = 'a'.repeat(64)
@@ -217,27 +217,26 @@ describe('remote machines: the records file', () => {
 })
 
 describe('remote machines: the Add list', () => {
-  it('offers each saved SSH config, and says why a password, Windows or broken one cannot be added', () => {
+  it('offers each saved SSH config, and says why a password or broken one cannot be added (from 2.1.3-beta.30 a Windows one is offered)', () => {
     const c = machines(new FakeSsh(linuxHost())).candidates(CONFIGS)
-    expect(c.map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', false], ['cfg-win', false], ['cfg-bad', false]])
+    expect(c.map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', false], ['cfg-win', true], ['cfg-bad', false]])
     expect(c[1].why).toMatch(/password/)
-    expect(c[2].why).toMatch(/Windows/)
+    expect(c[2].why).toBeUndefined()
     expect(c[3].why).toMatch(/host name/)
   })
 
-  // 2.1.3-beta.29 (lead's call, L7.2 review): the preview takes Linux and Mac
-  // machines, so a Windows host's refusal says so, in the words route.ts uses
-  // for its own Windows refusal. The same config with a Unix remote is
-  // addable, so its remote OS is what stops the Windows one; Add asks the list
-  // first, so the refusal comes before anything reaches the machine.
-  it('a key sign-in config whose remote OS is Windows is refused, in words that name Linux and Mac machines; the same config on a Unix remote is addable', async () => {
+  // 2.1.3-beta.30 (plan step L5.4): a config whose remote OS is Windows is
+  // offered as any other; its question is for a Windows machine (plan C12),
+  // so a build that carries no Windows helper says so at prepare, before
+  // anything reaches the machine. The same config on a Unix remote asks the
+  // question for a Linux machine or a Mac.
+  it('a key sign-in config whose remote OS is Windows is offered; a build with no Windows helper says so before anything reaches the machine', async () => {
     const config = (remoteOs: string) => [{ id: 'cfg-host', label: 'Host', sessionType: 'ssh', sshConfig: { host: 'host.lan', port: 22, username: 'dev', remoteOs } }]
-    const WHY = 'Its remote OS is set to Windows. This preview adds Linux and Mac machines only.'
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: false, why: WHY })
+    expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
     expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
-    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: WHY })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' })
     expect(ssh.calls).toEqual([])
     expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
   })
@@ -253,7 +252,7 @@ describe('remote machines: a config that keeps a password (2.1.3-beta.26, planni
     const ssh = new FakeSsh(linuxHost())
     ssh.signIn = signInOf([])
     const m = machines(ssh)
-    expect(m.candidates(CONFIGS).map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', true], ['cfg-win', false], ['cfg-bad', false]])
+    expect(m.candidates(CONFIGS).map((x) => [x.configId, x.addable])).toEqual([['cfg-key', true], ['cfg-pass', true], ['cfg-win', true], ['cfg-bad', false]])
     const q = await m.prepare(CONFIGS, 'cfg-pass')
     if (!q.ok) throw new Error(q.message)
     expect((await m.add(q.token)).ok).toBe(true)
@@ -1567,8 +1566,101 @@ describe('a machine where neither CLI is found', () => {
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
   })
 
+  // 2.1.3-beta.30 (plan step L5.8; planning #531): a Check that passes on a row
+  // with a vendor CLI build but finds no Claude Code says so on the card, in one
+  // quiet line, as its Claude Code tabs then do not go through the helper (the
+  // owner's rule: a fallback says why on the tab or on the card).
+  it('a machine on a row with a vendor CLI build whose Check passed and found no Claude Code says so on its card', async () => {
+    const otherOnly = { 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-codex': '/home/dev/.npm-global/bin/codex', 'il-codex-version': 'codex-cli 0.157.1' }
+    const { m, ssh } = await addedOn('x86_64', HELPER, otherOnly)
+    expect(m.list()[0]).toMatchObject({ claudePath: null, check: { ok: true } })
+    const v = m.views(() => SHA)[0]
+    expect(v).toMatchObject({ checked: true, noClaudeNote: REMOTE_NO_CLAUDE_NOTE })
+    expect(v.noCliNote).toBeUndefined()
+    expect(REMOTE_NO_CLAUDE_NOTE).toBe('Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.')
+    // No file of this build for its row, or another file there: its Check is not this build's, no line.
+    expect(m.views(() => null)[0].noClaudeNote).toBeUndefined()
+    expect(m.views(() => 'b'.repeat(64))[0].noClaudeNote).toBeUndefined()
+    // A Check that did not pass says its own reason, not this line.
+    ssh.sshPath = () => { throw new Error('ssh was not found in a folder PATH names (ssh.exe).') }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
+  })
+
+  it('a machine where Claude Code is found has no such line, and a machine on the row with no vendor CLI build has its own line only', async () => {
+    const found = await addedOn('x86_64', HELPER, { 'il-path': '/home/dev/.local/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.local/bin/claude' })
+    expect(found.m.list()[0].claudePath).toBe('/home/dev/.local/bin/claude')
+    expect(found.m.views(() => SHA)[0]).toMatchObject({ checked: true })
+    expect(found.m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
+    const none = await addedOn(ARCH, NO_CLI)
+    expect(none.m.views(() => SHA)[0]).toMatchObject({ checked: true, noCliNote: REMOTE_NO_CLI_NOTE })
+    expect(none.m.views(() => SHA)[0].noClaudeNote).toBeUndefined()
+  })
+
   it('the card line names what runs there and that none of it is kept', () => {
     expect(REMOTE_NO_CLI_NOTE).toMatch(/^Claude Code and \S+ have no build for this system\. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes\.$/)
     expect(REMOTE_NO_CLI_NOTE).not.toContain(String.fromCharCode(0x2014))
+  })
+})
+
+// 2.1.3-beta.30 (plan lane L1; planning #492): a Windows record's Codex path is
+// a Windows path, as its other host paths are (host-flavour.ts); the rest of
+// what a Windows record holds is machines-windows-record.test.ts's.
+describe('a Windows record\'s Codex is read with the Windows path rules', () => {
+  const WIN_REC = {
+    did: 'b'.repeat(32), host: 'win.lan', port: 22, user: 'dev', label: 'Win box', addedAt: 1, os: 'Windows', arch: 'AMD64',
+    home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false, claudePath: null, path: '', lang: null,
+    helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows',
+  }
+  const listOf = (rec: Record<string, unknown>): RemoteMachineRecord[] => {
+    const store = { value: { v: 1, installId: 'f'.repeat(32), machines: [rec] } as unknown, read: () => store.value, write: (v: unknown) => { store.value = v } }
+    return new RemoteMachines({ runner: new FakeSsh({ answer: () => ({ code: 1 }) }), store, bundled: async () => ({ ok: false, why: 'none' }), inUse: () => 0, log: () => {} }).list()
+  }
+
+  it('a Windows path reads; a POSIX one, or one written with /, is dropped and the record still reads', () => {
+    const codex = { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.157.1' }
+    expect(listOf({ ...WIN_REC, codex })[0].codex).toEqual(codex)
+    for (const path of ['/usr/bin/codex', 'C:/Users/dev/codex.cmd', 'C:\\Users\\dev\\codex.cmd.']) {
+      const [rec] = listOf({ ...WIN_REC, codex: { ...codex, path } })
+      expect(rec, path).toBeDefined()
+      expect(rec.codex, path).toBeUndefined()
+    }
+  })
+
+  it('a POSIX record\'s Codex path is read as before: a Windows path there is dropped', () => {
+    const posix = { ...WIN_REC, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', path: '/usr/bin', helper: { ...WIN_REC.helper, path: 'linux-x64/aicc-helper' }, flavour: undefined }
+    expect(listOf({ ...posix, codex: { path: '/usr/bin/codex', version: null } })[0].codex).toEqual({ path: '/usr/bin/codex', version: null })
+    expect(listOf({ ...posix, codex: { path: 'C:\\Users\\dev\\codex.cmd', version: null } })[0].codex).toBeUndefined()
+  })
+})
+
+describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.1.3-beta.30, C14)', () => {
+  const CORP = [{ id: 'cfg-corp', label: 'Corp', sessionType: 'ssh', sshConfig: { host: 'corp.lan', port: 22, username: 'CORP\\dev' } }]
+
+  it('Add asks its question with an ssh before 10.6, and with 10.6 says why in the app\'s words, reaching nothing', async () => {
+    const old = new FakeSsh(linuxHost())
+    old.version = async () => [10, 5]
+    expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
+    const ssh = new FakeSsh(linuxHost())
+    ssh.version = async () => [10, 6]
+    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.` })
+    expect(ssh.calls).toEqual([])
+  })
+
+  it('a Check of such a machine after ssh was updated to 10.6 fails with those words, not a thrown error', async () => {
+    const ssh = new FakeSsh(linuxHost())
+    const m = machines(ssh)
+    const q = await m.prepare(CORP, 'cfg-corp')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    const calls = ssh.calls.length
+    ssh.version = async () => [10, 6]
+    const did = m.list()[0].did
+    const r = await m.check(did)
+    expect(r.ok).toBe(false)
+    expect(r.message.endsWith(` did not pass its check: corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.`), r.message).toBe(true)
+    expect(m.list()[0].check).toMatchObject({ ok: false, detail: `corp.lan could not be reached: ${USER_BACKSLASH_REFUSED}.` })
+    expect(ssh.calls).toHaveLength(calls)
   })
 })

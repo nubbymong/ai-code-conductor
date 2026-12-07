@@ -159,8 +159,34 @@ function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 
   return { pty, spec, sudo, out: () => shown[id] }
 }
 
+/** The rc file's line: the job's rc step makes it the first line of the
+ *  account's rc file (ci.yml, "Give the account rc files as a real one
+ *  has"), so every shell that reads that file prints it as it starts. */
+const RC_LINE = `rc file: hello from ${LEG.rcFile}`
+
+/**
+ * Whether the shell after a Terminal only tab's post-connect command is up
+ * and waiting for a line, in what the tab showed (`text`): the rc file's
+ * line after `mark` (the command's own last output), then that shell's
+ * prompt at the end. Only that shell prints the line there: the login shell
+ * printed it before the command, and POST_CONNECT_WRAPPER
+ * (src/main/remote-helper/session.ts) starts the shell after (`exec "$0"
+ * -i`, which reads the rc file) only once the command has returned. A line
+ * for that shell is typed only then. Typed while the command's sudo still
+ * runs its program, it is read by sudo, which runs the program on a
+ * terminal of its own (use_pty: sudo-rs's default, and sudo's from 1.9.14)
+ * and hands it what is typed, so a program that reads none (docker ps)
+ * ends with the line, as in any terminal: run 47729342473, where the line
+ * typed at BOX was echoed by that terminal and never run.
+ */
+function shellAfterUp(text: string, mark: string): boolean {
+  const at = text.indexOf(mark)
+  const rc = at < 0 ? -1 : text.indexOf(RC_LINE, at + mark.length)
+  return rc >= 0 && /[$#] $/.test(text.slice(rc + RC_LINE.length))
+}
+
 /** Types `line` every 3 s until `ok`: a line typed while the container's
- *  engine starts or ends may be read by it, not by the shell it is meant for. */
+ *  engine starts may be read by it, not by the shell it is meant for. */
 async function typeUntil(pty: RemoteHelperPty, line: string, what: string, ok: () => boolean, ms = 60_000): Promise<void> {
   const start = Date.now()
   let sent = 0
@@ -246,6 +272,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
       expect(tab.spec.env.AICC_SUDO_TOKEN).toBe(tab.sudo?.token)
       expect(JSON.stringify(tab.spec)).not.toContain(password)
       await until('the command\'s sudo to run docker', () => tab.out().includes(`BOX:${box}`))
+      await until('the shell after the command to start', () => shellAfterUp(tab.out(), `BOX:${box}`))
       tab.pty.write('echo "AFTER:${AICC_SUDO_TOKEN-unset}:${SUDO_ASKPASS-unset}:${aicc_sudo-unset}:$(command -v sudo)"\r')
       await until('the shell after the command to answer', () => /AFTER:unset:unset:unset:\/\S*\/sudo/.test(tab.out()))
     } finally {
@@ -270,7 +297,9 @@ describe('sudo and containers through the session helper (planning #488)', () =>
       await typeUntil(tab.pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => tab.out().includes('inside-the-box'))
       const inside = tab.out().length
       tab.pty.write('exit\r')
-      await typeUntil(tab.pty, 'echo "WHERE:$([ -e /aicc-e2e-mark ] && echo box || echo machine):$(command -v sudo)"\r', 'the machine\'s shell after the container', () => /WHERE:machine:\/\S*\/sudo/.test(tab.out().slice(inside)))
+      await until('the shell after the container to start', () => shellAfterUp(tab.out().slice(inside), '[Back on the machine, outside the container.]'))
+      tab.pty.write('echo "WHERE:$([ -e /aicc-e2e-mark ] && echo box || echo machine):$(command -v sudo)"\r')
+      await until('the machine\'s shell after the container', () => /WHERE:machine:\/\S*\/sudo/.test(tab.out().slice(inside)))
     } finally {
       await closeTab(tab.pty)
       inUse = 0
@@ -296,6 +325,7 @@ describe('sudo and containers through the session helper (planning #488)', () =>
       await until('sudo\'s prompt in the terminal', () => PROMPT.test(tab.out()))
       tab.pty.write(`${password}\r`)
       await until('the command to end', () => /SUDO-STATUS:\d/.test(tab.out()))
+      await until('the shell after the command to start', () => shellAfterUp(tab.out(), 'SUDO-STATUS:'))
       tab.pty.write('echo "UP:$((2+3))"\r')
       await until('the shell after it', () => tab.out().includes('UP:5'))
     } finally {

@@ -5202,6 +5202,21 @@ describe('installer: the app-running check closes only this user\'s copies from 
       'StrCpy $R1 "$PROGRAMFILES64"',
       '${EndIf}',
       '!endif',
+      // The arm64 app (2.1.3-beta.30, plan L10.4): the rule above already
+      // gives it the 64-bit Program Files on a Windows on Arm PC (the x86
+      // installer's RunningX64 is true there), exactly as multiUser.nsh does,
+      // so it adds no branch of its own; it only refuses an arm64-only
+      // installer, in which both would pick the 32-bit one. The per-machine
+      // install on windows-11-arm (ci.yml release-windows-install, release.yml
+      // install-windows) proves multiUser.nsh's own folder (HKLM, under
+      // ProgramW6432), not this copy of the rule: a runner is an
+      // administrator, so that install starts no elevated inner instance and
+      // this block does not run there.
+      '!ifdef APP_ARM64',
+      '!ifndef APP_64',
+      '!error "build/installer.nsh: an arm64 app without the x64 app is not built: multiUser.nsh would install it under the 32-bit Program Files"',
+      '!endif',
+      '!endif',
       '!ifdef MENU_FILENAME',
       'StrCpy $R1 "$R1\\${MENU_FILENAME}"',
       '!endif',
@@ -5286,6 +5301,38 @@ describe('installer: the app-running check closes only this user\'s copies from 
       '${If} $R0 != ""',
       'StrCpy $INSTDIR $R0',
       '${endif}',
+    ])
+    // 2.1.3-beta.30 (plan L10.4, C13): the installer carries the x64 app and
+    // the arm64 app, so APP_64 is defined whenever APP_ARM64 is, and the
+    // template installs the arm64 package exactly when the PC is natively
+    // arm64 (identify_package). The folder is the APP_64 rule's on such a PC
+    // too: identify_package's own `${OrIf} ${IsNativeARM64}` beside
+    // RunningX64 is there for a 64-bit installer, where RunningX64 is not a
+    // WOW64 read; this installer is x86, whose RunningX64 (NSIS x64.nsh:
+    // IsWow64Process2 or IsWow64Process) is true under emulation on arm64.
+    const pkgJson = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')) as { build: { win: { target: Array<{ target: string; arch: string[] }> } } }
+    expect(pkgJson.build.win.target.filter((t) => t.target === 'nsis').flatMap((t) => t.arch)).toEqual(['x64', 'arm64'])
+    const extract = readFileSync(join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'include', 'extractAppPackage.nsh'), 'utf-8').replace(/\r\n/g, '\n').split('\n').map((l) => stripComment(l).trim()).filter((c) => c !== '')
+    const ident = extract.indexOf('!macro identify_package')
+    expect(extract.slice(ident, ident + 18)).toEqual([
+      '!macro identify_package',
+      '!ifdef APP_32',
+      'StrCpy $packageArch "32"',
+      '!endif',
+      '!ifdef APP_64',
+      '${if} ${RunningX64}',
+      '${OrIf} ${IsNativeARM64}',
+      'StrCpy $packageArch "64"',
+      '${endif}',
+      '!endif',
+      '!ifdef APP_ARM64',
+      '${if} ${IsNativeARM64}',
+      'StrCpy $packageArch "ARM64"',
+      '${endif}',
+      '!endif',
+      '!macroend',
+      '!macro compute_files_for_current_arch',
+      '${if} $packageArch == "ARM64"',
     ])
     // And the inner instance passes that page (multiUserUi.nsh: inner and admin, setInstallModePerAllUsers).
     const ui = readFileSync(join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'multiUserUi.nsh'), 'utf-8').replace(/\r\n/g, '\n').split('\n').map((l) => stripComment(l).trim()).filter((c) => c !== '')

@@ -3,13 +3,14 @@
 //! argument, `AICC_ASKPASS_TOKEN` and `AICC_ASKPASS_ENDPOINT` set. It sends
 //! one line to the app's server at that endpoint and prints the answer with
 //! a line end (exit 0), or prints nothing (exit 1) when the server says no,
-//! is not there, or (Linux) sits in a folder other users may open. With the
-//! token set, a helper command is still that command.
+//! is not there, or (macOS and Linux) sits in a folder other users may open.
+//! With the token set, a helper command is still that command.
 //!
 //! The server here stands in for the app's (src/main/remote-helper/
-//! askpass.ts): a Unix socket in a private folder on Linux, a named pipe of
-//! this user's on Windows. Not on macOS: the mode does not run there.
-#![cfg(any(windows, target_os = "linux"))]
+//! askpass.ts): a Unix socket in a private folder on macOS and Linux
+//! (2.1.3-beta.30 step L4.1 opened the mode to macOS), a named pipe of this
+//! user's on Windows.
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -53,7 +54,7 @@ fn serve_one<S: Read + Write>(mut s: S, reply: &str) -> String {
     String::from_utf8_lossy(&got).into_owned()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod server {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
@@ -66,9 +67,21 @@ mod server {
         pub listener: UnixListener,
     }
 
+    /// Where the test's folders go: the temporary folder on Linux; /tmp on
+    /// macOS, where the app falls back to as well, because the temporary
+    /// folder there (under /var/folders) leaves a socket path close to the
+    /// askpass's bound on an endpoint (`askpass.rs` `valid_endpoint`).
+    fn base() -> PathBuf {
+        if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        }
+    }
+
     impl Server {
         pub fn new(name: &str, mode: u32) -> Server {
-            let dir = std::env::temp_dir().join(format!("aicc-askpass-test-{name}-{}", std::process::id()));
+            let dir = base().join(format!("aicc-askpass-test-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir(&dir).expect("a folder");
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).expect("its mode");
@@ -179,7 +192,7 @@ fn an_endpoint_the_app_does_not_make_is_never_reached() {
     assert_eq!((out.as_str(), code), ("", Some(1)));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn a_socket_in_a_folder_other_users_may_open_is_never_reached() {
     let server = server::Server::new("open", 0o755);

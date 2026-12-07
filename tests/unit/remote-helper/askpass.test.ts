@@ -67,8 +67,34 @@ describe('ssh\'s own password prompt', () => {
     expect(passwordPromptHost("dev@rocky.lan's password:", 'dev')).toBe('rocky.lan')
     expect(passwordPromptHost("dev@Rocky.LAN's password: ", 'dev')).toBe('rocky.lan')
     expect(passwordPromptHost("dev@10.0.0.5's password: ", 'dev')).toBe('10.0.0.5')
-    // A user name that holds an @ (USER_RE allows one).
+    // A user name that holds an @ (user@domain; the shared user name rule, remoteUserNameProblem
+    // in src/shared/remote-names.ts, takes one past the name's first character).
     expect(passwordPromptHost("dev@corp@rocky.lan's password: ", 'dev@corp')).toBe('rocky.lan')
+  })
+
+  // 2.1.3-beta.30 (plan C14, step L5.7): a user name may hold a space, a
+  // letter outside ASCII and one backslash. ssh prints the prompt in UTF-8
+  // with the name as it was given.
+  it('reads the prompt of a user name with a space, a letter outside ASCII or a backslash, for that name only', () => {
+    const accented = 'aicc-\u00e9l\u00e9ve'
+    const decomposed = 'aicc-e\u0301le\u0301ve'
+    expect(passwordPromptHost("aicc sp@127.0.0.1's password: ", 'aicc sp')).toBe('127.0.0.1')
+    expect(passwordPromptHost(`${accented}@127.0.0.1's password: `, accented)).toBe('127.0.0.1')
+    // A domain account: DOMAIN, one backslash, the name.
+    const corp = (name: string) => `CORP${String.fromCharCode(92)}${name}`
+    expect(corp('dev')).toHaveLength(8)
+    expect(passwordPromptHost(`${corp('dev')}@Build.LAN's password:`, corp('dev'))).toBe('build.lan')
+    expect(passwordPromptHost(`${corp('aicc sp')}@build.lan's password: `, corp('aicc sp'))).toBe('build.lan')
+    // Another name that shares a start, or the same letters in another form, is not this one's prompt.
+    expect(passwordPromptHost("aicc@127.0.0.1's password: ", 'aicc sp')).toBeNull()
+    expect(passwordPromptHost("aicc sp@127.0.0.1's password: ", 'aicc')).toBeNull()
+    expect(passwordPromptHost("sp@127.0.0.1's password: ", 'aicc sp')).toBeNull()
+    expect(passwordPromptHost(`${decomposed}@127.0.0.1's password: `, accented)).toBeNull()
+    expect(passwordPromptHost("dev@build.lan's password: ", corp('dev'))).toBeNull()
+    expect(passwordPromptHost("CORPdev@build.lan's password: ", corp('dev'))).toBeNull()
+    expect(passwordPromptHost(`${corp('dev')}@build.lan's password: `, 'dev')).toBeNull()
+    // The host part still holds no space, quote or @, whatever the name holds.
+    expect(passwordPromptHost("aicc sp@build lan's password: ", 'aicc sp')).toBeNull()
   })
 
   it('is nothing else: another user, a passphrase, a host key question, a code, keyboard-interactive, more text', () => {
@@ -116,6 +142,17 @@ describe('which saved password a machine gets', () => {
     expect(savedPasswordFor([ssh('missing')], T, load)).toEqual({ problem: ASKPASS_TEXT.unreadable })
     expect(savedPasswordFor([ssh('e')], T, load)).toEqual({ problem: ASKPASS_TEXT.unreadable })
     expect(savedPasswordFor([ssh('missing'), ssh('a')], T, load)).toEqual({ password: 'one' })
+  })
+
+  // 2.1.3-beta.30 (lane L8 part 2, item E): the credential store's own read
+  // (readCredential) tells none saved from a store that does not read.
+  it('a read that says none is saved is none saved, not unreadable; one that failed stays unreadable, and comes first', () => {
+    const read = (id: string) => (id === 'a' ? { password: 'one' } : id === 'gone' ? { missing: true as const } : { failed: true as const })
+    expect(savedPasswordFor([ssh('gone')], T, read)).toEqual({ problem: ASKPASS_TEXT.notSaved })
+    expect(savedPasswordFor([ssh('bad')], T, read)).toEqual({ problem: ASKPASS_TEXT.unreadable })
+    expect(savedPasswordFor([ssh('gone'), ssh('bad')], T, read)).toEqual({ problem: ASKPASS_TEXT.unreadable })
+    expect(savedPasswordFor([ssh('gone'), ssh('a')], T, read)).toEqual({ password: 'one' })
+    expect(savedPasswordFor([ssh('a')], T, () => ({ password: '' }))).toEqual({ problem: ASKPASS_TEXT.unreadable })
   })
 })
 
@@ -295,7 +332,8 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({ exists: () => false }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
     expect(await broker({ program: () => null }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.noProgram))
     const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
-    expect(await broker({ program: () => nonAscii }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    // Probe P2 is the Windows ssh client's limit: the rule is switched on here, whatever host runs this (needsAsciiProgram).
+    expect(await broker({ program: () => nonAscii, needsAsciiProgram: true }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
     expect(await broker().b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
     expect(await broker().b.lease(T, [8, 4])).toHaveProperty('env')
   })
@@ -319,7 +357,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(broker({}, { password: 'x'.repeat(1025) }).b.problem(T)).toBe(ASKPASS_TEXT.tooLong)
     expect(broker({}, { none: true }).b.problem(T)).toBeNull()
     expect(broker({ exists: () => false }).b.problem()).toBe(ASKPASS_TEXT.noProgram)
-    expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe` }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe`, needsAsciiProgram: true }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     const { b } = broker()
     b.noteVersion([8, 1])
     expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
@@ -371,6 +409,57 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
       expect(auto.end(denied), why).toBe(ASKPASS_TEXT.notSent(why))
       expect(asked, why).toEqual(['passphrase', 'password'])
     }
+  })
+})
+
+// 2.1.3-beta.30 (planning #491, plan step L2, fix round 1): probe P2 is the
+// Windows ssh client's limit and no other's. Until this round the rule was
+// applied on every system, which L2.2 made reachable on macOS and Linux: an
+// app under a folder with a letter outside ASCII in its name was refused
+// password and passphrase sign-in, with a reason that blamed Windows. The
+// lease that carries the path to ssh there is askpass-socket-folder.test.ts's
+// (its fake server runs on every host).
+describe('an askpass program in a folder whose name has a letter outside ASCII: the Windows ssh client\'s limit alone', () => {
+  const OUTSIDE = String.fromCodePoint(0xfc)
+  const UNIX_PROGRAM = `/opt/J${OUTSIDE}rgen's apps/AI Code Conductor/resources/helper/aicc-helper`
+  const WIN_PROGRAM = `C:\\Users\\J${OUTSIDE}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+
+  it('on macOS and Linux the program goes to ssh as it is: no refusal, no short-name lookup, and the next reason is the ssh version\'s', async () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      const looked: string[] = []
+      const { b } = broker({ platform, program: () => UNIX_PROGRAM, shortPath: async (f) => { looked.push(f); return null } })
+      expect(b.problem(), platform).toBeNull()
+      expect(b.problem(T), platform).toBeNull()
+      await b.warm()
+      expect(looked, platform).toEqual([])
+      expect(b.problem(), platform).toBeNull()
+      b.noteVersion([8, 1])
+      expect(b.problem(), platform).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+      // The words that blame Windows are never the reason there.
+      expect(await b.lease(T, [8, 1]), platform).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
+    }
+  })
+
+  it('on Windows the same kind of path is refused until its short name is looked up (the default follows the system)', async () => {
+    const looked: string[] = []
+    const { b } = broker({ platform: 'win32', program: () => WIN_PROGRAM, shortPath: async (f) => { looked.push(f); return 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE' } })
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    await b.warm()
+    expect(looked).toEqual([WIN_PROGRAM])
+    expect(b.problem()).toBeNull()
+  })
+
+  it('needsAsciiProgram overrides the system: off on Windows asks for nothing, on on macOS looks the name up', async () => {
+    const lookedOff: string[] = []
+    const off = broker({ platform: 'win32', program: () => WIN_PROGRAM, needsAsciiProgram: false, shortPath: async (f) => { lookedOff.push(f); return null } })
+    expect(off.b.problem()).toBeNull()
+    await off.b.warm()
+    expect(lookedOff).toEqual([])
+    const lookedOn: string[] = []
+    const on = broker({ platform: 'darwin', program: () => UNIX_PROGRAM, needsAsciiProgram: true, shortPath: async (f) => { lookedOn.push(f); return null } })
+    expect(on.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    await on.b.warm()
+    expect(lookedOn).toEqual([UNIX_PROGRAM])
   })
 })
 

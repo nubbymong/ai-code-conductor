@@ -3,7 +3,8 @@
  * plan section A2, with plan-review finding 5). Every other tab takes the usual
  * SSH path unchanged, and the log says why in one line.
  *
- * Through the helper: the switch is on (Windows), the tab is a Claude Code
+ * Through the helper: the switch is on (in the app on Windows, macOS or
+ * Linux from 2.1.3-beta.30, planning #491), the tab is a Claude Code
  * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
  * (or, from 2.1.3-beta.26, with its config's saved password: below),
  * has no container (a Terminal only tab may, from 2.1.3-beta.26: below) and no
@@ -127,13 +128,32 @@
  * Terminal only tab's container entry alone is the app's composed entry,
  * which calls sudo by name or none, so the usual path would type nothing.
  *
+ * 2.1.3-beta.30 (plan lane L1; planning #492): two reasons a tab on a
+ * Windows machine keeps the usual path are named here, ahead of the rules
+ * that give them, so the lanes that add those rules share one set of words.
+ * `windowsSudo` (given from plan step L6.5): a config that saves a sudo
+ * password and has a post-connect command of its own on a Windows machine,
+ * whose sudo answer is an sh function the Windows wrappers do not have;
+ * `windowsShell` (plan C1, section 12 and question Q8; given by no rule
+ * yet), a Windows machine whose ssh shell is one held by name in this build.
+ *
+ * 2.1.3-beta.30 (plan C7, step L6.5): on a Windows machine a post-connect
+ * command runs in its ssh shell, cmd.exe or Windows PowerShell
+ * (postConnectShell), and the opens-a-shell rule reads it as that shell
+ * does (post-connect-shape.ts windowsCommandOpensShell). Any other ssh shell
+ * there keeps the usual path (`windowsPostCommandShell`), as does a
+ * Terminal only tab's container entry (sh text: `windowsContainer`). A CLI
+ * tab's command that cmd.exe would let take the CLI's start with it keeps
+ * the usual path (`windowsCmdLine`).
+ *
  * This file imports nothing of Electron.
  */
 import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import type { HostPair } from './manifest'
-import { callsSudoByName, postCommandOpensShell } from '../../shared/post-connect-shape'
+import { callsSudoByName, cmdCommandTakesTheLine, postCommandOpensShell, windowsCommandOpensShell, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
+import { hostFlavour } from './host-flavour'
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
@@ -181,6 +201,9 @@ export interface PersistentStanding {
 }
 
 export interface RouteInput {
+  /** The system the app runs on. From 2.1.3-beta.30 (planning #491) no rule
+   *  reads it: a tab takes the session helper from the app on Windows, macOS
+   *  and Linux alike. */
   platform: NodeJS.Platform
   switchOn: boolean
   ssh: SSHOptions
@@ -216,7 +239,6 @@ export interface RouteInput {
 /** Why each tab takes the usual path, as the log line says it. */
 export const ROUTE_WHY = {
   off: 'the remote sessions switch is off',
-  platform: 'remote sessions through the session helper run from Windows only in this preview',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
   /** planning #489: a restored tab with no mark (PersistentStanding.restoredUnmarked). */
   restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
@@ -239,12 +261,46 @@ export const ROUTE_WHY = {
    *  it does not know: shared/container-command.ts composeRuntimeCommand),
    *  which the usual path refuses to start, saying why, where the helper
    *  would start it on the machine itself. */
-  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), so the usual SSH path refuses it and says why',
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), and the usual SSH path refuses to start it too, saying why in the tab',
   /** 2.1.3-beta.26 (planning #485; #486 for a CLI tab's, D8): a post-connect
    *  command, or (planning #488) a Terminal only tab's container entry, on a
    *  machine whose login shell is not of the sh family (fish, tcsh), as the
    *  machine's Check reads it (machines.ts shellIsSh). */
   postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
+  /** 2.1.3-beta.30 (plan C7, step L6.5; lane L6's fix round): a post-connect
+   *  command on a Windows machine whose ssh shell (its OpenSSH DefaultShell,
+   *  as its last Check read it) the session helper cannot run one in there
+   *  (postConnectShell). Lane L6's second fix round (review MAJOR F5(b)):
+   *  PowerShell 7 and Git Bash run one when the record keeps their program,
+   *  so this is a record that does not (one of an earlier build, until its
+   *  next Check). */
+  windowsPostCommandShell: 'its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell',
+  /** 2.1.3-beta.30 (lane L6's second fix round, review MAJOR F5(b)): a CLI
+   *  tab's post-connect command on a Windows machine whose ssh shell is Git
+   *  Bash. The command itself would run there (a Terminal only tab's does),
+   *  but the CLI's start after it would not be the CLI's own: Git Bash
+   *  rewrites a value that looks like a folder, and starts a command file
+   *  (a .cmd) through cmd.exe by its own quoting. Named without the CLI's
+   *  name: Claude Code's tab and the other CLI's read it alike. */
+  windowsGitBashCli: 'its post-connect command would run in Git Bash, its Windows machine\'s ssh shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there in this preview',
+  /** 2.1.3-beta.30 (plan step L6.5; lane L6's fix round): a Terminal only
+   *  tab's container entry on a Windows machine. The entry the app composes
+   *  is sh text, which no Windows wrapper runs. */
+  windowsContainer: 'it enters a container, and the session helper enters none on a Windows machine in this preview',
+  /** 2.1.3-beta.30 (plan C7, step L6.5): a CLI tab's post-connect command on
+   *  a Windows machine whose ssh shell is cmd.exe, which cmd.exe would let
+   *  take the CLI's start, on the same line after it, with it
+   *  (post-connect-shape.ts cmdCommandTakesTheLine). Named without the
+   *  CLI's name: Claude Code's tab and Codex's read it alike. Lane L6's
+   *  fix round (review MINOR): its words name everything that reader reads,
+   *  with the lines cmd.exe refuses whole. */
+  windowsCmdLine: 'its post-connect command holds rem, if, for, a label or a line end, leaves a quote, a bracket or the line open, closes a bracket it did not open, or has an empty command or a redirection with no file, which on a Windows machine whose ssh shell is cmd.exe keeps the session helper from starting the CLI after it in this preview',
+  /** 2.1.3-beta.30 (lane L6's fix round, review MAJOR): any tab's
+   *  post-connect command that holds `%`, on a Windows machine whose ssh
+   *  shell is cmd.exe: the helper's cmd.exe wrappers expand the variable
+   *  that carries it once (session.ts CMD_TAKE_COMMAND), so a %NAME% in it
+   *  is not expanded, where the usual path's typed line expands it. */
+  windowsCmdPercent: 'its post-connect command holds %, and on a Windows machine whose ssh shell is cmd.exe the session helper runs it without expanding a %NAME% in it in this preview',
   /** 2.1.3-beta.26 (planning #486; D8, D14): a CLI tab's post-connect command
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
@@ -262,7 +318,20 @@ export const ROUTE_WHY = {
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
-  windowsHost: 'its remote OS is Windows; the session helper runs on Linux and Mac machines only in this preview',
+  /** 2.1.3-beta.30 (plan step L6.5; named by lane L1, given by no rule
+   *  yet): on a Windows machine, a config that saves a sudo password and
+   *  has a post-connect command of its own, whether or not the command
+   *  names sudo: the session helper's answer to sudo is an sh function
+   *  (session.ts SUDO_STEP), which the cmd.exe and PowerShell wrappers do
+   *  not have, and the usual path types the saved password at the prompt.
+   *  Never given to a helper-only tab or a kept one, which go through the
+   *  helper all the same (as sudoNotByName). */
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path types the saved password at the prompt)',
+  /** 2.1.3-beta.30 (plan C1, section 12 and question Q8; named by lane L1,
+   *  given by no rule yet): a Windows machine whose ssh shell (its OpenSSH
+   *  DefaultShell, as its last Check read it: machines.ts outerShell) is one
+   *  the session helper does not run through in this build, held by name. */
+  windowsShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview',
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
   noHelper: 'this build of the app carries no session helper for its machine\'s system and architecture',
@@ -282,6 +351,9 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
   /** planning #488's review: never given to a helper-only tab (it goes
    *  through the helper all the same), worded for one all the same. */
   sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
+  /** 2.1.3-beta.30: never given to a helper-only tab (it goes through the
+   *  helper all the same), worded for one all the same. */
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview',
 }
 
 /** 2.1.3-beta.26 (planning #485): why a plain terminal (a Terminal only tab
@@ -296,7 +368,6 @@ export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
  *  (a kept one's is MARKED_STEP's). */
 export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
   off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
-  platform: 'start it from the app on Windows, or use a config that runs on this computer',
   sessionUnderTmux: 'End that session, then Restart',
   restoredUnmarked: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
@@ -308,7 +379,13 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
-  windowsHost: 'point its config at a Linux or Mac machine, then Restart',
+  windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
+  windowsPostCommandShell: 'press Check on the Machines page, then Restart',
+  windowsGitBashCli: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart',
+  windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
+  windowsCmdPercent: 'write its config\'s post-connect command without %, or remove it, then Restart',
+  windowsCmdLine: 'make its config\'s post-connect command one line without rem, if, for or a label, with its quotes and brackets closed and each command and redirection whole, or remove it, then Restart',
+  windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
   noHelper: 'use a machine whose system and architecture this build carries a session helper for',
@@ -324,6 +401,26 @@ export const MARKED_STEP = {
    *  is left to End it on, and no Check can mend it. */
   removed: 'close this tab and choose End, then open its config again',
 } as const
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5): the shell that runs a post-connect
+ * command through the session helper on machine `m`: on a Windows machine
+ * its ssh shell (its OpenSSH DefaultShell, else cmd.exe, as its last Check
+ * read it: the record's `outerShell`) when that is cmd.exe or Windows
+ * PowerShell, the two whose program the record keeps
+ * (session.ts windowsOuterShellProgram); elsewhere its login shell when
+ * that is of the sh family. None otherwise: such a tab keeps the usual path
+ * (`postCommandShell`). Lane L6's second fix round (review MAJOR F5(b)):
+ * PowerShell 7 and Git Bash too, when the record keeps that shell's program
+ * (machines.ts outerShellPath; none: `windowsPostCommandShell`, press Check).
+ */
+export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'shellIsSh' | 'outerShellPath'>): 'sh' | WindowsPostConnectShell | undefined {
+  if (hostFlavour(m) === 'windows') {
+    if (m.outerShell === 'cmd' || m.outerShell === 'powershell') return m.outerShell
+    return (m.outerShell === 'pwsh' || m.outerShell === 'git-bash') && !!m.outerShellPath ? m.outerShell : undefined
+  }
+  return m.shellIsSh ? 'sh' : undefined
+}
 
 export function routeSshTab(i: RouteInput): Route {
   const ssh = i.ssh
@@ -342,7 +439,6 @@ export function routeSshTab(i: RouteInput): Route {
     return helperOnly ? { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] } : { via: 'today', why }
   }
   if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
-  if (i.platform !== 'win32') return today('platform')
   // planning #489: what the machine's last Check read of logind, where one is added.
   const cleanUp = i.machine ? logoutCleanUp(i.machine) : undefined
   if (persistent && !marked) {
@@ -376,18 +472,62 @@ export function routeSshTab(i: RouteInput): Route {
     const problem = i.passwordSignIn === undefined ? PASSWORD_SIGN_IN_ABSENT : i.passwordSignIn
     if (problem !== null) return today('password', MARKED_STEP.end, problem)
   }
-  if (ssh.remoteOs === 'windows') return today('windowsHost')
+  // 2.1.3-beta.30 (plan step L5.6): a Windows machine is read from its
+  // record, not from its config's remote OS: its Check read the system, the
+  // ssh shell (a record keeps only one the form table has) and whether a
+  // holder there outlives its connection (logoutCleanUp, from its job
+  // reading), which the rules below use as they use any machine's.
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
   const bundled = i.bundledSha256(i.machine)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
-  // The post-connect wrappers are sh text (session.ts POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER).
-  if (postCommand && !i.machine.shellIsSh) return today('postCommandShell')
+  // The post-connect wrappers are the machine's shell's own (session.ts
+  // POST_CONNECT_WRAPPER and POST_CONNECT_CLI_WRAPPER for the sh family; from
+  // 2.1.3-beta.30, plan C7 and step L6.5, the cmd.exe and Windows PowerShell
+  // ones on a Windows machine, by its ssh shell: postConnectShell). A
+  // container entry the app composes is sh text, so a Terminal only tab
+  // that enters one on a Windows machine keeps the usual path too. Lane L6's
+  // fix round: each Windows case with words of its own, so a POSIX machine's
+  // are as before.
+  const runsIn = postConnectShell(i.machine)
+  const windows = hostFlavour(i.machine) === 'windows'
+  if (container && windows) return today('windowsContainer')
+  if (postCommand && runsIn === undefined) return today(windows ? 'windowsPostCommandShell' : 'postCommandShell')
+  // Lane L6's second fix round (review MAJOR F5(b)): Git Bash runs a
+  // Terminal only tab's command; a CLI tab's keeps the usual path, since the
+  // CLI's start after it would not be the CLI's own (`windowsGitBashCli`).
+  // 2.1.3-beta.30, lane L8 part 1 (item D): kept, for exactly this case (a
+  // CLI tab, a command that is not blank, Git Bash as the ssh shell; with no
+  // command the CLI starts by itself, as on any Windows machine). Git Bash
+  // starts the CLI after the command through its own runtime, which rewrites
+  // an argument that looks like a POSIX folder and builds the program's
+  // command line by its own rules. Its switches that stop the rewrite
+  // (MSYS_NO_PATHCONV, MSYS2_ARG_CONV_EXCL) are read from the environment
+  // the CLI then inherits, with everything it starts (Claude Code's own Bash
+  // tool runs Git Bash there), so they cannot hold for that start alone; and
+  // a command file's exact cmd.exe line (the run mode's and the launch's
+  // `line`, plan step L4.10) cannot pass through bash, which quotes each
+  // argument again. Lifting it needs the helper to start the CLI after the
+  // command itself, a helper step of its own.
+  if (postCommand && !i.shellOnly && runsIn === 'git-bash') return today('windowsGitBashCli')
   // D8 runs a CLI tab's command as a step before the CLI: one that opens a
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.
-  if (postCommand && !i.shellOnly && postCommandOpensShell(ssh.postCommand ?? '')) return today('postCommandOpens')
+  // 2.1.3-beta.30 (plan step L6.5): read as the shell that runs it reads it.
+  const own = ssh.postCommand ?? ''
+  if (postCommand && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
+  // 2.1.3-beta.30 (plan step L6.5): cmd.exe runs a CLI tab's command and the
+  // CLI's start on one line (session.ts windowsCmdCliLine), and a command
+  // that takes the rest of that line with it would leave the CLI unstarted
+  // with nothing said: it keeps the usual path.
+  if (postCommand && !i.shellOnly && runsIn === 'cmd' && cmdCommandTakesTheLine(own)) return today('windowsCmdLine')
+  // Lane L6's fix round (review MAJOR): both cmd.exe wrappers run the
+  // command as `%AICC_POST_CONNECT%`, which cmd.exe expands once
+  // (session.ts CMD_TAKE_COMMAND), so a %NAME% inside it is never expanded,
+  // where the usual path's typed line expands it: a command that holds `%`
+  // keeps the usual path, for any tab.
+  if (postCommand && runsIn === 'cmd' && own.includes('%')) return today('windowsCmdPercent')
   // planning #488's review: the helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command. A tab with no usual path (Codex,
@@ -400,6 +540,12 @@ export function routeSshTab(i: RouteInput): Route {
   // path would type nothing either.
   const command = helperPostConnect(ssh, i.shellOnly && i.partner !== true)
   const ownCommand = !!ssh.postCommand && ssh.postCommand.trim() !== ''
+  // 2.1.3-beta.30 (plan step L6.5): on a Windows machine the helper answers
+  // no sudo (its answer is an sh function, SUDO_STEP), so a config that
+  // saves a sudo password and has a post-connect command of its own keeps
+  // the usual path, whether or not the command names sudo; a tab with no
+  // usual path goes through the helper all the same, as above.
+  if (!helperOnly && !marked && !!ssh.sudoPassword && ownCommand && hostFlavour(i.machine) === 'windows') return today('windowsSudo')
   if (!helperOnly && !marked && !!ssh.sudoPassword && ownCommand && command !== undefined && !callsSudoByName(command)) return today('sudoNotByName')
   // A new SSH Persistent session is kept only on a machine that keeps it
   // past a logout; a marked one is held there already, and its holder

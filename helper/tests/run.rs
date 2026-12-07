@@ -6,8 +6,8 @@
 //! alone, with no shell, in its folder, with its environment alone; its
 //! output copied up to the cap, its errors up to theirs; its whole session
 //! ended when it exits, at the timeout, at the cap and when the exec closes;
-//! the result line last; nothing started for a request it refuses. macOS and
-//! Linux only: on Windows the mode does not run.
+//! the result line last; nothing started for a request it refuses. On macOS
+//! and Linux; the same on Windows is `tests/run_windows.rs`.
 #![cfg(unix)]
 
 use aicc_helper::json::{self, Value};
@@ -268,6 +268,27 @@ fn a_request_it_refuses_starts_nothing() {
         assert!(r.err.starts_with("aicc-helper: run: "), "{what}: {}", r.err);
     }
     assert!(!mark.exists(), "a refused request started the program");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plan step L4.10: the exact command line field (`line`) is for Windows
+/// only, where it is given to cmd.exe from the system folder alone. On macOS
+/// and Linux a request with one is refused, with its own words, and nothing
+/// starts.
+#[test]
+fn a_line_is_for_windows_only_and_starts_nothing() {
+    let dir = scratch("line");
+    let mark = dir.join("started");
+    let make = format!("echo started > {}", mark.display());
+    let line = format!("/bin/sh -c {make:?}");
+    let mut input = Value::obj(vec![("argv", Value::strs(&["/bin/sh"])), ("cwd", Value::str("/")), ("env", Value::Obj(Vec::new())), ("line", Value::str(&line))]).to_json().into_bytes();
+    input.push(b'\n');
+    let r = run("60", input);
+    assert_eq!(r.code, Some(1), "{}", r.err);
+    assert!(r.out.is_empty(), "{:?}", String::from_utf8_lossy(&r.out));
+    assert!(r.err.starts_with("aicc-helper: run: "), "{}", r.err);
+    assert!(r.err.contains("line is for Windows only"), "{}", r.err);
+    assert!(!mark.exists(), "a refused line started the program");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

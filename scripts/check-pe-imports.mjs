@@ -16,26 +16,36 @@
 // later, but a static build imports none of them either, so seeing one means
 // the build was not static. A name without `.dll` counts too: Windows adds the
 // extension to a module name that has none. It also fails a program that is
-// not x64, the only Windows build the installer ships (package.json
-// build.win.target). It only reads the file; it never runs it, so it is safe
-// on any OS and on any copy.
+// not of the machine type it is checked for: x64 unless `--machine` names
+// another. From 2.1.3-beta.30 (plan step L3.3, planning #530) the arm64
+// Windows host helper is checked with `--machine arm64`, and (plan step
+// L10.3, choice C13) the one Windows installer ships an x64 app and an arm64
+// app (package.json build.win.target), so verify-bundled-helper.mjs checks
+// each app's own helper for its package's machine type; the import rules
+// are the same for both. It only reads
+// the file; it never runs it, so it is safe on any OS and on any copy, and an
+// x64 runner can check the arm64 file.
 //
 // It also fails a program whose import table (not its delay-load table) names
-// a window-manager DLL (user32, gdi32, shcore; WINDOW_MANAGER_DLL): only the
-// helper's capture mode calls them, and helper/.cargo/config.toml delay-loads
-// them so that no other mode loads them at its start (2.1.3-beta.14 C6).
+// a window-manager DLL (user32, gdi32, shcore; WINDOW_MANAGER_DLL): only two of
+// the helper's modes call them (the capture mode, and from 2.1.3-beta.30 the
+// clipboard mode, which calls user32 alone, in its own short-lived process),
+// and helper/.cargo/config.toml delay-loads them so that no other mode loads
+// them at its start (2.1.3-beta.14 C6).
 //
 // scripts/verify-bundled-helper.mjs applies the same rules (importProblems) to
 // the packaged, signed copy of the helper.
 //
-//   node scripts/check-pe-imports.mjs <program.exe> [<program.exe> ...]
+//   node scripts/check-pe-imports.mjs [--machine x64|arm64] <program.exe> [<program.exe> ...]
 //
-// Exit 0: every file is an x64 PE image that names at least one imported DLL,
-//         no C runtime DLL, and no window-manager DLL in its import table.
+// Exit 0: every file is a PE image of the machine type checked for (x64 unless
+//         --machine names arm64) that names at least one imported DLL, no C
+//         runtime DLL, and no window-manager DLL in its import table.
 // Exit 1: a file imports a C runtime DLL, imports a window-manager DLL at load
-//         time, names no DLL at all (the check would prove nothing), is not
-//         x64, or cannot be read as a PE image.
-// Exit 2: no file was given.
+//         time, names no DLL at all (the check would prove nothing), is not of
+//         the machine type checked for, or cannot be read as a PE image.
+// Exit 2: no file was given, or the arguments are not ones it takes (a
+//         machine type other than x64 or arm64, another option).
 
 import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -44,7 +54,8 @@ import { fileURLToPath } from 'node:url'
 /**
  * A window-manager DLL: user32, gdi32 or shcore, by its own name or an API set
  * name that leads to it (api-ms-win-shcore-*, and the ntuser and gdi sets that
- * lead to user32 and gdi32). Only the helper's capture mode calls them, so
+ * lead to user32 and gdi32). Only the helper's capture mode (all three) and its
+ * clipboard mode (user32, since 2.1.3-beta.30) call them, so
  * helper/.cargo/config.toml delay-loads them: imported at load time, they would
  * load before main in every mode and make each helper process a
  * window-manager client at its start (2.1.3-beta.14 section C6).
@@ -69,9 +80,16 @@ export function isVcRuntimeDll(name) {
   return isCrtDll(name) && !UNIVERSAL_CRT.test(name)
 }
 
-/** The only machine type the Windows installer ships (package.json build.win.target arch x64). */
+/** The machine type checked for unless another is named: the only one the Windows installer ships the app in (package.json build.win.target arch x64). */
 const X64 = 0x8664
 const MACHINES = { 0x8664: 'x64', 0x14c: 'x86', 0xaa64: 'arm64', 0x1c4: 'arm' }
+/**
+ * The machine types a check may be asked for, by the name `--machine` takes
+ * (2.1.3-beta.30, plan step L3.3): x64, and arm64 for the arm64 Windows host
+ * helper (planning #530). There is no 32-bit Windows row, so x86 and arm are
+ * never asked for.
+ */
+export const CHECKED_MACHINES = Object.freeze({ x64: X64, arm64: 0xaa64 })
 
 /** A COFF machine type, as a name. */
 export function machineName(machine) {
@@ -190,13 +208,15 @@ const allImports = (found) => [...found.imports, ...found.delayImports.map((d) =
 
 /**
  * What is wrong with one program's imports, as sentences that follow its name;
- * an empty list when it passes: an x64 program that names at least one
- * imported DLL, no C runtime DLL, and no window-manager DLL in its import
- * table (delay-loaded is right).
+ * an empty list when it passes: a program of the machine type checked for
+ * (`machine`, x64 unless given) that names at least one imported DLL, no C
+ * runtime DLL, and no window-manager DLL in its import table (delay-loaded is
+ * right). The import rules are the same for every machine type.
  * @param {{ machine: number, imports: string[], delayImports: string[] }} found what readImports returned
+ * @param {number} [machine] the COFF machine type the program must be (CHECKED_MACHINES)
  * @returns {string[]}
  */
-export function importProblems(found) {
+export function importProblems(found, machine = X64) {
   const names = [...found.imports, ...found.delayImports]
   const all = allImports(found)
   const problems = []
@@ -210,15 +230,47 @@ export function importProblems(found) {
   // The import table only: a delay-loaded window-manager DLL is the fix.
   const windowManager = found.imports.filter(isWindowManagerDll)
   if (windowManager.length > 0) {
-    problems.push(`loads ${windowManager.join(', ')} before main, in every mode: only the capture mode calls the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when that mode runs. All its imports: ${all.join(', ')}.`)
+    problems.push(`loads ${windowManager.join(', ')} before main, in every mode: only the capture and clipboard modes call the window-manager DLLs, so they must be delay-loaded (helper/.cargo/config.toml, /DELAYLOAD) and load only when one of those modes runs. All its imports: ${all.join(', ')}.`)
   }
   if (names.length === 0) problems.push('names no imported DLL, so this check would prove nothing about it.')
-  if (found.machine !== X64) problems.push(`is built for ${machineName(found.machine)}, not x64: the Windows installer ships an x64 helper only (package.json build.win.target).`)
+  if (found.machine !== machine) problems.push(`is built for ${machineName(found.machine)}, not ${machineName(machine)}, the machine type it is checked for.`)
   return problems
 }
 
+const USAGE = 'usage: node scripts/check-pe-imports.mjs [--machine x64|arm64] <program.exe> [<program.exe> ...]'
+
 /**
- * @param {string[]} argv the files to check
+ * The machine type and the files the arguments name: `--machine <name>` or
+ * `--machine=<name>` (x64 or arm64, CHECKED_MACHINES; x64 when not given),
+ * then at least one file. Anything else that starts with `-` is refused, so a
+ * mistyped option is never read as a file that is then reported as missing.
+ * @param {string[]} argv
+ * @returns {{ machine: number, files: string[] } | { problem: string }}
+ */
+export function parseArgs(argv) {
+  let machine = X64
+  let named = false
+  const files = []
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--machine' || a.startsWith('--machine=')) {
+      const value = a === '--machine' ? argv[++i] : a.slice('--machine='.length)
+      if (named) return { problem: '--machine is given more than once' }
+      if (!Object.hasOwn(CHECKED_MACHINES, value ?? '')) return { problem: `--machine takes x64 or arm64, not ${value === undefined ? 'nothing' : JSON.stringify(value)}` }
+      machine = CHECKED_MACHINES[value]
+      named = true
+    } else if (a.startsWith('-')) {
+      return { problem: `it takes no option ${JSON.stringify(a)}` }
+    } else {
+      files.push(a)
+    }
+  }
+  if (files.length === 0) return { problem: 'no file was given' }
+  return { machine, files }
+}
+
+/**
+ * @param {string[]} argv `--machine` and the files to check
  * @param {{ readFile?: (file: string) => Uint8Array, log?: (s: string) => void, error?: (s: string) => void }} io
  * @returns {number} the exit code
  */
@@ -226,12 +278,15 @@ export function main(argv = process.argv.slice(2), io = {}) {
   const readFile = io.readFile || ((file) => readFileSync(file))
   const log = io.log || ((s) => console.log(s))
   const error = io.error || ((s) => console.error(s))
-  if (argv.length === 0) {
-    error('usage: node scripts/check-pe-imports.mjs <program.exe> [<program.exe> ...]')
+  const args = parseArgs(argv)
+  if ('problem' in args) {
+    // No argument at all prints the usage alone, as before 2.1.3-beta.30.
+    error(argv.length === 0 ? USAGE : `[check-pe-imports] ${args.problem}. ${USAGE}`)
     return 2
   }
+  const { machine, files } = args
   let failed = 0
-  for (const file of argv) {
+  for (const file of files) {
     let found
     try {
       found = readImports(readFile(file))
@@ -241,7 +296,7 @@ export function main(argv = process.argv.slice(2), io = {}) {
       continue
     }
     const named = `${file} (${found.format}, ${machineName(found.machine)})`
-    const problems = importProblems(found)
+    const problems = importProblems(found, machine)
     if (problems.length > 0) {
       for (const p of problems) error(`[check-pe-imports] FAIL: ${named} ${p}`)
       if ([...found.imports, ...found.delayImports].some(isCrtDll)) error(`[check-pe-imports] ${HINT}`)
