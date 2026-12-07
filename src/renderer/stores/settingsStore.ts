@@ -4,6 +4,7 @@ import { DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { migrateTypography } from './migrateTypography'
 import { parseFooterHiddenEntry } from '../../shared/usage-labels'
 import { isProviderId } from '../../shared/providers/ids'
+import { accountContextOf, accountViewsOf, type AccountContext, type AccountView } from '../../shared/account-views'
 import type { AskConductorProvider } from '../../shared/ask-conductor-provider'
 import { effectiveUpdateChannel } from '../../shared/build-identity'
 
@@ -349,12 +350,24 @@ export interface AppSettings {
   /** 2.1.3-beta.20 (nubbymong/aicc_planning#445): the Account usage page's
    *  sort, '5h' | 'weekly' | 'name' | 'reset' (Resets soonest), kept per user
    *  like the other page choices here. Absent = 5h left. Read through resolveUsageSort
-   *  (utils/accountUsageGrid.ts), never directly. */
+   *  (utils/accountUsageGrid.ts), never directly.
+   *  @deprecated 2.1.3-beta.31 (#534): replaced by `accountViews` and
+   *  `accountContext`; migrateAccountViews drops it at hydrate. Kept in the
+   *  type only until the page that reads it moves to the new keys. */
   accountUsageSort?: string
   /** The Account usage page's provider filter: 'all' or a provider id.
    *  Absent = All. Read through resolveUsageProviderFilter, which reads a
-   *  provider that is off now as All and leaves this value as it is. */
+   *  provider that is off now as All and leaves this value as it is.
+   *  @deprecated 2.1.3-beta.31 (#534): as `accountUsageSort`. */
   accountUsageProvider?: string
+  /** 2.1.3-beta.31 (#534): the Accounts page's saved views, each a name and
+   *  rules that must all hold (shared/account-views.ts). Read through
+   *  accountViewsOf. Absent = none saved. */
+  accountViews?: AccountView[]
+  /** 2.1.3-beta.31 (#534): the context the Accounts page shows (Availability,
+   *  All or a saved view), its "Hide in use" switch and the pressed overview
+   *  tile. Read through accountContextOf. Absent = Availability. */
+  accountContext?: AccountContext
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys
@@ -616,6 +629,33 @@ export function migrateFooterHiddenBuckets(settings: AppSettings): { settings: A
   return changed ? { settings: { ...settings, footerHiddenUsageBuckets: out }, changed } : { settings, changed: false }
 }
 
+/**
+ * 2.1.3-beta.31 (nubbymong/aicc_planning#534; plan section 3.1): the Accounts
+ * page's saved views and context (`accountViews`, `accountContext`) replace
+ * its sort and provider filter (`accountUsageSort`, `accountUsageProvider`).
+ * The two old keys are dropped; the new ones, when saved, are read as
+ * shared/account-views.ts reads them (a rule this build does not read is
+ * dropped, never its view; a context naming a view that is gone reads as
+ * Availability). Idempotent: settings with nothing to change are left
+ * untouched, and nothing is added that was not saved.
+ */
+export function migrateAccountViews(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  const { accountUsageSort: _sort, accountUsageProvider: _provider, ...rest } = settings
+  let next: AppSettings = rest
+  let changed = Object.hasOwn(settings, 'accountUsageSort') || Object.hasOwn(settings, 'accountUsageProvider')
+  if (Object.hasOwn(settings, 'accountViews')) {
+    const views = accountViewsOf(settings.accountViews)
+    if (JSON.stringify(views) !== JSON.stringify(settings.accountViews)) changed = true
+    next = { ...next, accountViews: views }
+  }
+  if (Object.hasOwn(settings, 'accountContext')) {
+    const context = accountContextOf(settings.accountContext, next.accountViews ?? [])
+    if (JSON.stringify(context) !== JSON.stringify(settings.accountContext)) changed = true
+    next = { ...next, accountContext: context }
+  }
+  return changed ? { settings: next, changed } : { settings, changed: false }
+}
+
 /** An account's id in an account key, as main's rule has it. */
 const TK_ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
 /** Most accounts the Tokenomics figures leave out, as main's rule has it. */
@@ -675,8 +715,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const gpu = migrateGpuDefaultOn(font.settings)
     const codex = migrateCodexAnswer(gpu.settings)
     const footer = migrateFooterHiddenBuckets(codex.settings)
-    const migrated = footer.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed) {
+    const views = migrateAccountViews(footer.settings)
+    const migrated = views.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
