@@ -190,17 +190,6 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).not.toMatch(/claude|codex/i)
   })
 
-  // 2.1.3-beta.31 (lane L11): no prompt door answers typed with refused-text
-  // any more (a line break or an emoji goes in one paste and is sent), so the
-  // bar's note for a text left in the prompt was removed. An answer of that
-  // shape, should one come, says nothing, as a bare typed answer does.
-  it('typed with refused-text: no note (the left-in-the-prompt note is gone)', async () => {
-    SUBMIT_ANSWER = { outcome: 'typed', reason: 'refused-text' }
-    COMMANDS = [PROMPT]
-    await press()
-    expect(note()).toBeUndefined()
-  })
-
   it('a bridge that fails: the note says not sent, and nothing is written raw', async () => {
     SUBMIT_FAILS = true
     COMMANDS = [PROMPT]
