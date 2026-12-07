@@ -159,6 +159,12 @@ export interface HelperPtyDriver {
   /** What the holder's `term.launched` said of that socket (`wayland`, as it
    *  came: the driver reads it), for a launch that asked; never otherwise. */
   waylandLaunched?(answer: unknown): void
+  /** 2.1.3-beta.31 (planning #536): the launch on `conn` asks its holder to
+   *  keep the session's canvas decisions (`inbox`: true). Only true for a
+   *  connection that acked `inbox` (so its holder takes the field), for a
+   *  session whose provider reads a hook's reply. False or absent: the frame
+   *  as before. */
+  launchInbox?(conn: HolderConnection): boolean
   /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
    *  whose holder was gone when it went to attach again (its connection had
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
@@ -713,6 +719,12 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    let inbox = false
+    try {
+      inbox = conn.inbox && this.driver.launchInbox?.(conn) === true
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -737,6 +749,10 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
         // data-control socket, to a holder that takes it.
         ...(wayland ? { wayland: true } : {}),
+        // 2.1.3-beta.31 (planning #536): only for a launch that asks its
+        // holder to keep the session's canvas decisions, on a connection that
+        // acked `inbox`.
+        ...(inbox ? { inbox: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
       if (wayland) {
