@@ -99,6 +99,7 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       ['files', '--dist', 'dist'],
     ]) expect(parseArgs(bad), bad.join(' ')).toHaveProperty('problem')
     expect(versionOfInstaller('C:\\a\\AI-Code-Conductor-2.1.3-beta.30.exe')).toBe('2.1.3-beta.30')
+    expect(versionOfInstaller('C:/a/AI-Code-Conductor-2.1.3-beta.30.exe')).toBe('2.1.3-beta.30')
     expect(versionOfInstaller('AI-Code-Conductor-2.1.3-beta.30-store.appx')).toBeNull()
   })
 

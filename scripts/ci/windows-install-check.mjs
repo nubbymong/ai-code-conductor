@@ -128,7 +128,7 @@ export function parseArgs(argv) {
 
 /** The version an installer's file name carries (AI-Code-Conductor-<version>.exe), or null. */
 export function versionOfInstaller(file) {
-  const m = /^AI-Code-Conductor-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\.exe$/.exec(basename(String(file)))
+  const m = /^AI-Code-Conductor-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\.exe$/.exec(win32.basename(String(file)))
   return m ? m[1] : null
 }
 
