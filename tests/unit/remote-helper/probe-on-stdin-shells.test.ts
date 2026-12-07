@@ -17,7 +17,12 @@
  *   of standard input): a start of it, and a rest of it from a top-level read,
  *   each run by /bin/sh, dash and bash as `sh -s` reads it, print no answer at
  *   all: an unclosed brace group, or a closing brace with none open, is a
- *   syntax error found before any of the line runs.
+ *   syntax error found before any of the line runs. Fix round (review of lane
+ *   L19): that is read from the shell's own end, not from the lack of an answer
+ *   (a rest whose pieces ran would print none either, and exit non-zero with
+ *   `r: not found`): a rest ends with a syntax error and no "not found" line,
+ *   a start with a stop and no "not found" line (./probe-cuts.ts parserStopped,
+ *   whose reading is pinned in probe-on-stdin.test.ts where it can run anywhere).
  * - cmd.exe (a Windows machine's ssh shell when none is set): the line as sent
  *   now, with the text on standard input, prints nothing, names no word as not
  *   recognized, says it cannot find /bin/sh's path, ends with an exit other
@@ -25,7 +30,8 @@
  *   names a word of the probe's text (lane L18's live reading: 'return').
  * - Git Bash (a Windows ssh shell a user can set): the same answers as the
  *   text run by sh from a file (the line before, without its quoting through
- *   the Windows command line), and a start of the text prints nothing.
+ *   the Windows command line), and a start of the text, and the rest from a read,
+ *   print no answer and end at the shell's parser (parserStopped).
  *
  * Each system's block is registered on that system only. The probe writes
  * nothing; its login shell run (`$S -ilc`) reads the test's own HOME.
@@ -36,6 +42,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { scriptCommand, scriptInput, scriptText } from '../../../src/main/remote-helper/scripts'
+import { parserStopped, type Cut } from './probe-cuts'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -142,14 +149,17 @@ if (POSIX) describe('the probe on the sh family, as ssh starts it (lane L19)', (
     it(`${reader} -s: a start of the text, cut anywhere, prints no answer (the brace group is not closed)`, () => {
       for (const k of startCuts(60, 40)) {
         const r = run(reader, ['-s', ...VALUES], TEXT.slice(0, k))
-        expect(r.stdout, `cut at ${k}: ${JSON.stringify(TEXT.slice(Math.max(0, k - 30), k))}`).not.toContain('AICC-RESULT')
+        const where = `cut at ${k}: ${JSON.stringify(TEXT.slice(Math.max(0, k - 30), k))}`
+        expect(r.stdout, where).not.toContain('AICC-RESULT')
+        expect(parserStopped('start', r.status, r.stderr), where).toBeNull()
       }
     }, 120_000)
     it(`${reader} -s: the rest of the text from any of its reads prints no answer (a closing brace with none open)`, () => {
       for (const k of restCuts()) {
         const r = run(reader, ['-s', ...VALUES], TEXT.slice(k))
-        expect(r.stdout, `from ${k}: ${JSON.stringify(TEXT.slice(k, k + 30))}`).not.toContain('AICC-RESULT')
-        expect(r.status, `from ${k}`).not.toBe(0)
+        const where = `from ${k}: ${JSON.stringify(TEXT.slice(k, k + 30))}`
+        expect(r.stdout, where).not.toContain('AICC-RESULT')
+        expect(parserStopped('rest', r.status, r.stderr), where).toBeNull()
       }
     }, 120_000)
   }
@@ -211,13 +221,14 @@ if (WIN) describe('the probe on a Windows machine\'s ssh shells (lane L19)', () 
   if (fs.existsSync(GIT_SH)) {
     it('Git for Windows\' sh -s: a start of the text, and the rest from a read, print no answer', () => {
       const env = { ...process.env, HOME: base } as Record<string, string>
-      const pieces: Array<[string, string]> = [
-        ...startCuts(12, 8).map((k): [string, string] => [TEXT.slice(0, k), `cut at ${k}`]),
-        ...restCuts().slice(0, 12).map((k): [string, string] => [TEXT.slice(k), `from ${k}`]),
+      const pieces: Array<[Cut, string, string]> = [
+        ...startCuts(12, 8).map((k): [Cut, string, string] => ['start', TEXT.slice(0, k), `cut at ${k}`]),
+        ...restCuts().slice(0, 12).map((k): [Cut, string, string] => ['rest', TEXT.slice(k), `from ${k}`]),
       ]
-      for (const [piece, where] of pieces) {
+      for (const [cut, piece, where] of pieces) {
         const r = spawnSync(GIT_SH, ['-s', ...VALUES], { cwd: base, env, input: piece, encoding: 'utf8', windowsHide: true, timeout: 60_000 })
         expect(r.stdout, where).not.toContain('AICC-RESULT')
+        expect(parserStopped(cut, r.status, r.stderr), where).toBeNull()
       }
     }, 300_000)
   }

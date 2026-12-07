@@ -21,14 +21,20 @@
  * come on standard input. The real shells' run of it is
  * probe-on-stdin-shells.test.ts's (CI only), and the Windows machine's, over
  * its own sshd, the live file's 4b rows (tests/live/remote-windows-host.live.ts).
+ *
+ * Fix round (review of lane L19): the input carries none of the exec's values
+ * (so a copy of it echoed back is read as no answer), and how a shell's end
+ * is read for a cut of the text (./probe-cuts.ts, used by the CI-only real-shell
+ * rows) is pinned here, where it can run anywhere and be seen to fail.
  */
 import { describe, it, expect } from 'vitest'
 import type { ChildProcess } from 'child_process'
 import { SCRIPT_NAMES, STDIN_COMMAND_RE, scriptCommand, scriptInput, scriptText, stdinCommandLine } from '../../../src/main/remote-helper/scripts'
 import { hostScriptCommand } from '../../../src/main/remote-helper/host-scripts'
 import { windowsScriptCommand } from '../../../src/main/remote-helper/scripts-windows'
-import { openScriptStream, runScript, type SpawnFn, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import { openScriptStream, readScriptLines, readScriptResult, runScript, type SpawnFn, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeChild, FakeSsh, parseStdinCommand, result, stdinScript } from './fake-ssh'
+import { parserStopped } from './probe-cuts'
 
 const T = { host: 'rocky.lan', port: 2222, user: 'dev' }
 const N = '0123456789abcdef'.repeat(2)
@@ -159,6 +165,74 @@ describe('the probe\'s standard input (scripts.ts scriptInput, lane L19)', () =>
   it('the probe is the only script sent so: every other one keeps its text on its command line and its standard input for its own data', () => {
     expect(SCRIPT_NAMES.filter((n) => scriptInput(n) !== null)).toEqual(['probe'])
     expect(scriptCommand('remove', [N, D, I])).toBe(`/bin/sh -c '${scriptText('remove')}' aicc ${N} ${D} ${I}`)
+  })
+
+  // ADR-009 note (planning #546, review of lane L19): a host, or a login file, that echoes the
+  // exec's standard input back puts the probe's text in front of its answer. Nothing in that text
+  // is read as an answer: it takes no values (scriptInput(name) has none), so none of the nonce,
+  // the device id or the install id (each 32 hex digits) is in it, and its one line starts with
+  // `{ `, not `AICC-RESULT`.
+  it('carries none of the exec\'s values: a copy of it echoed back reads as no answer, and one in front of a real answer changes nothing', () => {
+    const text = scriptInput('probe')!.toString('utf8')
+    expect(text).not.toMatch(/[0-9a-f]{32}/i)
+    expect(text.split('\n').some((l) => l.startsWith('AICC-RESULT'))).toBe(false)
+    // A real answer, as the probe prints it, and the same with a copy of the text before it.
+    const answer = result(N, { os: 'Linux', arch: 'x86_64' })
+    for (const echoed of [text, `${text}${text}`, text.replace(/\n$/, '\r\n')]) {
+      expect(readScriptLines(echoed, N), 'echo alone').toEqual({ values: new Map(), end: null })
+      expect(readScriptResult(echoed, N), 'echo alone').toBeNull()
+      expect(readScriptResult(`${echoed}${answer}`, N)).toEqual(readScriptResult(answer, N))
+    }
+    expect(readScriptResult(answer, N)).toMatchObject({ ok: true })
+    expect(readScriptResult(answer, N)!.values.get('os')).toBe('Linux')
+    // The check can fail: a text that did hold the nonce, on a line of its own, would be read.
+    const baked = `AICC-RESULT ${N} end ok\n${text}`
+    expect(readScriptResult(baked, N)).not.toBeNull()
+  })
+
+  it('holds neither "not found" nor "syntax error", so a shell that prints the line it stopped at puts neither there (probe-cuts.ts)', () => {
+    const text = scriptInput('probe')!.toString('utf8')
+    expect(text).not.toMatch(/not found/i)
+    expect(text).not.toMatch(/syntax error/i)
+  })
+})
+
+// How the CI-only real-shell rows (probe-on-stdin-shells.test.ts) read a shell's end for a cut of the
+// text. The words are each shell's own, as measured (bash 5.2) or as its source has them (dash).
+describe('a cut of the probe\'s text is stopped by the shell\'s parser: how its end is read (probe-cuts.ts, lane L19 fix round)', () => {
+  const dashRest = 'sh: 1: Syntax error: "}" unexpected\n'
+  const bashRest = "sh: line 1: syntax error near unexpected token `}'\nsh: line 1: `r os \"$(uname -s)\"; r arch \"$(uname -m)\"; }'\n"
+  const bashEof = 'sh: line 2: syntax error: unexpected end of file\n'
+  const bashQuote = "sh: line 1: unexpected EOF while looking for matching `\"'\n"
+  const dashQuote = 'sh: 1: Syntax error: Unterminated quoted string\n'
+
+  it('a rest the parser stopped: a syntax error, a non-zero exit and no piece run', () => {
+    for (const err of [dashRest, bashRest]) expect(parserStopped('rest', 2, err), err).toBeNull()
+  })
+
+  it('a start the parser stopped: a non-zero exit and its words, a syntax error or not', () => {
+    for (const err of [bashEof, bashQuote, dashQuote, dashRest]) expect(parserStopped('start', 2, err), err).toBeNull()
+  })
+
+  it('a rest whose pieces ran is told apart: its first read would have found no "r" (the cut took its definition away)', () => {
+    // Both print no answer and exit non-zero; neither is a parser's stop.
+    for (const err of ['sh: 1: r: not found\n', 'sh: line 1: r: command not found\n', `${dashRest}sh: 1: r: not found\n`]) {
+      expect(parserStopped('rest', 127, err), err).toMatch(/ran a piece/)
+      expect(parserStopped('start', 127, err), err).toMatch(/ran a piece/)
+    }
+  })
+
+  it('a rest that is not stopped as a syntax error is told apart, whatever else it said', () => {
+    expect(parserStopped('rest', 1, 'sh: line 1: unexpected EOF while looking for matching `"\'\n')).toMatch(/not a syntax error/)
+    expect(parserStopped('rest', 1, 'something else\n')).toMatch(/not a syntax error/)
+  })
+
+  it('a shell that ran the cut text to its end, said nothing, or was killed is no parser\'s stop', () => {
+    expect(parserStopped('rest', 0, dashRest)).toMatch(/exit 0/)
+    expect(parserStopped('start', 0, '')).toMatch(/exit 0/)
+    expect(parserStopped('rest', 2, '')).toMatch(/said nothing/)
+    expect(parserStopped('start', 2, '  \n')).toMatch(/said nothing/)
+    expect(parserStopped('rest', null, dashRest)).toMatch(/did not end by itself/)
   })
 })
 
