@@ -2119,9 +2119,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  // planning #533 (plan D32): a spawn that starts a new conversation resumes
-  // none, so no target folder is gated (fresh-conversation.ts).
-  const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId))
+  const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId)) // planning #533: a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -2672,10 +2670,6 @@ function spawnPtyResolved(
      */
     loggingEnabled?: boolean
     useResumePicker?: boolean
-    /** planning #533 (plan D32): start a new conversation, resuming none.
-     *  Read only through resumeUnlessFresh (fresh-conversation.ts), so it can
-     *  only remove a resume, never add one. */
-    freshConversation?: boolean
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
     // Widened to string — the IPC schema's charset guard (/^[a-zA-Z0-9_-]+$/) is the real contract.
@@ -6341,15 +6335,11 @@ function spawnPtyResolved(
       // silently retarget home).
       let resumeUuid: string | undefined = undefined
       let claudeCwd = resolvedCwd
-      // Precedence: app-relaunch persisted target wins over the self-captured
-      // one. The self-captured target is consumed unconditionally below so it
-      // can never apply to a later, unrelated spawn of this sessionId.
+      // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
+      // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
       const selfCapturedTarget = getLastResumeTarget(sessionId)
       clearLastResumeTarget(sessionId)
-      // planning #533 (plan D32): a spawn that starts a new conversation
-      // resumes none, a restored tab's target included; the self-captured
-      // one is still consumed above (fresh-conversation.ts).
       const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
