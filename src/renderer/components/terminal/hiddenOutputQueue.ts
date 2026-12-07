@@ -28,12 +28,27 @@
  * chunk at once for SCREEN_READ_LIVE_MS, so the reads that follow (the gates
  * poll) see it as current as a visible terminal. A chunk written at once
  * (visible, or live after a read) is not waited for: that is how every
- * terminal was read before batching.
+ * terminal was read before batching. A batch xterm has not reported parsed
+ * PARSE_WAIT_MAX_MS after it was handed over no longer holds reads back
+ * (2.1.3-beta.31, planning #536: a report that never came left a tab with
+ * no screen to read for good).
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 
 /** How long after a screen read a hidden terminal writes each chunk at once. */
 export const SCREEN_READ_LIVE_MS = 3000
+
+/**
+ * 2.1.3-beta.31 (planning #536, RC1 candidate c): how long a batch handed to
+ * xterm holds screen reads back while xterm has not reported it parsed. A
+ * report that never comes (a write callback xterm dropped, a terminal reset
+ * or re-created under a batch) used to answer "no screen" to every read of
+ * the tab from then on, so no marker was typed and no paste's placeholder
+ * was seen while the tab sat idle. Past this bound the batch is either parsed
+ * or lost, and reads go on with the screen as it is (one console line says
+ * so, with no output text).
+ */
+export const PARSE_WAIT_MAX_MS = 5000
 
 export interface HiddenOutputQueueOptions {
   /** Writes output to the terminal (the caller's full per-chunk write path:
@@ -63,24 +78,41 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   let queued = ''
   let timer: ReturnType<typeof setTimeout> | null = null
   let liveUntil = Number.NEGATIVE_INFINITY
-  /** Batches handed to the terminal that xterm has not reported parsed. */
-  let unparsed = 0
+  /** Batches handed to the terminal that xterm has not reported parsed, each
+   *  by when it was handed over (a steady clock). */
+  const unparsed = new Map<object, number>()
   let disposed = false
   /** A refused batch has been logged. */
   let warned = false
+  /** A batch past PARSE_WAIT_MAX_MS has been logged. */
+  let warnedUnparsed = false
+
+  /** Whether a batch handed over less than PARSE_WAIT_MAX_MS ago is still
+   *  not parsed. An older one stops counting (RC1 candidate c). */
+  const behind = (): boolean => {
+    const now = performance.now()
+    let waiting = false
+    for (const [batch, at] of unparsed) {
+      if (now - at < PARSE_WAIT_MAX_MS) { waiting = true; continue }
+      unparsed.delete(batch)
+      if (!warnedUnparsed) {
+        warnedUnparsed = true
+        console.warn(`[hiddenOutputQueue] a batch was not reported parsed within ${PARSE_WAIT_MAX_MS} ms; screen reads no longer wait for it`)
+      }
+    }
+    return waiting
+  }
 
   const flush = (): void => {
     if (timer !== null) { clearTimeout(timer); timer = null }
     if (disposed || queued === '') return
     const chunk = queued
     queued = ''
-    let settled = false
+    const batch = {}
     const parsed = (): void => {
-      if (settled) return
-      settled = true
-      unparsed -= 1
+      unparsed.delete(batch)
     }
-    unparsed += 1
+    unparsed.set(batch, performance.now())
     try {
       opts.write(chunk, parsed)
     } catch (err) {
@@ -116,11 +148,12 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS
       flush()
-      return { behind: unparsed > 0 }
+      return { behind: behind() }
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
       queued = ''
+      unparsed.clear()
       disposed = true
     },
   }
