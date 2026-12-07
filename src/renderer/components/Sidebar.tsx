@@ -324,7 +324,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
   const [sessionDropMark, setSessionDropMark] = useState<DropMark | null>(null)
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set())
-  const [focusedSessionIndex, setFocusedSessionIndex] = useState(-1)
+  // planning #542: the keyboard ring is a CARD, not a place in a list. The list
+  // it walks (the cards on screen) changes under it: a launch into a group
+  // drawn above, a collapse, a mouse drag. A number would then sit on another
+  // card, and Delete closes the card it sits on.
+  const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
   const sectionRenameRef = useRef<HTMLInputElement>(null)
@@ -876,6 +880,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     ...(unsectionedLooseHeaded && ungroupedSessionsCollapsed[''] ? [] : unsectionedUngroupedSessions),
   ]
   const visibleSessionIndex = new Map(visibleSessions.map((s, i) => [s.id, i]))
+  // The ringed card, when it is on screen: a ring on a card a collapse hides,
+  // or one that was closed, has nothing to act on and nothing to draw (the
+  // ring comes back with the card if its list is expanded again).
+  const ringedSessionId = focusedSessionId !== null && visibleSessionIndex.has(focusedSessionId) ? focusedSessionId : null
 
   // Collapsed mode: just show the icon rail
   if (collapsed) {
@@ -1134,7 +1142,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // (a local read in main), for the menu's web-session item.
         onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY }) }}
         isSelected={selectedSessionIds.has(session.id)}
-        isFocused={focusedSessionIndex === visibleSessionIndex.get(session.id)}
+        isFocused={ringedSessionId === session.id}
         ordinal={sessionOrdinals.get(session.id)}
         draggable={sessionScopes.keyOf.has(session.id)}
         onDragStart={(e) => handleSessionDragStart(e, session.id)}
@@ -1583,7 +1591,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         className="flex-1 overflow-y-auto px-2 space-y-0.5 pb-2"
         tabIndex={0}
         onKeyDown={(e) => {
+          if (sessions.length === 0) return
+          if (e.key === 'Escape') {
+            // Even with every list collapsed: the selection bar stays up until this.
+            setSelectedSessionIds(new Set())
+            setFocusedSessionId(null)
+            return
+          }
           if (visibleSessions.length === 0) return
+          const ringAt = ringedSessionId === null ? -1 : visibleSessionIndex.get(ringedSessionId)!
           if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
             // Alt+Up / Alt+Down (planning #542) move the focused card inside
             // its own list: the card that has the focus itself, else the one
@@ -1592,33 +1608,30 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             const own = e.target !== e.currentTarget
               ? (e.target as HTMLElement).closest?.('[data-session-id]')?.getAttribute('data-session-id')
               : undefined
-            const id = own ?? visibleSessions[focusedSessionIndex]?.id
-            const step = e.key === 'ArrowUp' ? -1 : 1
-            const at = id ? visibleSessionIndex.get(id) : undefined
-            if (!id || at === undefined || !moveSession(id, step)) return
-            // A list is drawn as one block, so the card moved one place on
-            // screen: the ring follows it. A card that had the focus keeps it
-            // (React puts the focus back on an element it moves).
-            setFocusedSessionIndex(at + step)
+            const id = own ?? ringedSessionId
+            if (!id || !moveSession(id, e.key === 'ArrowUp' ? -1 : 1)) return
+            // The ring follows the card it moved. A card that had the focus
+            // keeps it (React puts the focus back on an element it moves).
+            setFocusedSessionId(id)
           } else if (e.key === 'ArrowDown') {
             e.preventDefault()
-            setFocusedSessionIndex(prev => Math.min(prev + 1, visibleSessions.length - 1))
+            setFocusedSessionId(visibleSessions[Math.min(ringAt + 1, visibleSessions.length - 1)].id)
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
-            setFocusedSessionIndex(prev => Math.max(prev - 1, 0))
-          } else if (e.key === 'Enter' && focusedSessionIndex >= 0 && focusedSessionIndex < visibleSessions.length) {
+            setFocusedSessionId(visibleSessions[Math.max(ringAt - 1, 0)].id)
+          } else if (e.key === 'Enter' && ringedSessionId !== null) {
             e.preventDefault()
-            const s = visibleSessions[focusedSessionIndex]
-            setActiveSession(s.id)
+            setActiveSession(ringedSessionId)
             onViewChange('sessions')
-          } else if (e.key === 'Delete' && focusedSessionIndex >= 0 && focusedSessionIndex < visibleSessions.length) {
+          } else if (e.key === 'Delete' && ringedSessionId !== null) {
             e.preventDefault()
-            const s = visibleSessions[focusedSessionIndex]
-            requestCloseSession(s.id)
-            setFocusedSessionIndex(prev => Math.min(prev, visibleSessions.length - 2))
-          } else if (e.key === 'Escape') {
-            setSelectedSessionIds(new Set())
-            setFocusedSessionIndex(-1)
+            // The ring goes to the card next to the closed one on screen: the
+            // one after it, or the one before it at the end of the list.
+            const next = (visibleSessions[ringAt + 1] ?? visibleSessions[ringAt - 1])?.id ?? null
+            requestCloseSession(ringedSessionId)
+            // A card that waits for its close dialog (a persistent SSH session)
+            // is still there, and keeps the ring.
+            if (!useSessionStore.getState().sessions.some((s) => s.id === ringedSessionId)) setFocusedSessionId(next)
           }
         }}
       >

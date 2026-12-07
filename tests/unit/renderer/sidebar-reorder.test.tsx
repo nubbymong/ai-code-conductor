@@ -31,11 +31,12 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   return { useAppMetaStore }
 })
 vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
-;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') } }
+;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useSshCloseStore } = await import('../../../src/renderer/stores/sshCloseStore')
 
 const cfg = (id: string, extra: Record<string, unknown> = {}) =>
   ({ id, label: `cfg ${id}`, workingDirectory: 'C:\\w', color: '#fff', sessionType: 'local', provider: 'claude', ...extra }) as any
@@ -374,6 +375,115 @@ describe('Sidebar Alt+Up and Alt+Down: the Running tab (planning #542)', () => {
     key(list(), 'ArrowDown', { altKey: true, shiftKey: true })
     key(list(), 'ArrowDown', { altKey: true, ctrlKey: true })
     expect(stored()).toEqual(['s1', 'w1', 's2', 'l1', 's3'])
+  })
+
+  // The ring is a card, not a place in a list: the list it walks changes
+  // under it (a launch, a collapse, a mouse drag), and Enter, Delete and
+  // Alt+Up/Down act on the card the ring is drawn on.
+  const row = (id: string) => container.querySelector(`[data-testid="running-tab"] [data-session-id="${id}"]`)!
+  // From the top: Escape clears the ring, then the arrow keys walk down to the card (bounded).
+  const ringTo = (id: string) => {
+    key(list(), 'Escape')
+    for (let n = 0; n < 12 && ring() !== id; n++) key(list(), 'ArrowDown')
+    expect(ring(), `ring walked to ${id}`).toBe(id)
+  }
+
+  it('the ring stays on its card when a session launches into a group drawn above it', () => {
+    render()
+    ringTo('w1')
+    // c1 is launched again: the new session joins Home, which is drawn above Work.
+    act(() => { useSessionStore.getState().addSession(sess('s4', 'c1')) })
+    expect(drawn()).toEqual(['s1', 's2', 's3', 's4', 'w1', 'l1'])
+    expect(ring()).toBe('w1')
+    key(list(), 'Enter')
+    expect(useSessionStore.getState().activeSessionId).toBe('w1')
+    // ArrowDown goes on from the ringed card, not from the number it had.
+    key(list(), 'ArrowDown')
+    expect(ring()).toBe('l1')
+  })
+
+  it('the ring stays on its card across a mouse drag inside the ringed card\'s own group', () => {
+    render()
+    ringTo('s2')
+    fire(row('s3'), 'dragstart'); fire(row('s1'), 'dragover', TOP); fire(row('s1'), 'drop', TOP); fire(row('s3'), 'dragend')
+    expect(drawn()).toEqual(['s3', 's1', 's2', 'w1', 'l1'])
+    expect(ring()).toBe('s2')
+    // Alt+Up acts on the card the ring is on (s2), not on the card at the number it had (s1).
+    key(list(), 'ArrowUp', { altKey: true })
+    expect(drawn()).toEqual(['s3', 's2', 's1', 'w1', 'l1'])
+    expect(ring()).toBe('s2')
+  })
+
+  it('the ring stays on its card when a list above it is collapsed, and is not drawn on a card the collapse hides', () => {
+    render()
+    ringTo('w1')
+    const toggle = () => container.querySelectorAll<HTMLButtonElement>('[data-testid="running-tab"] button[aria-label="Collapse group"], [data-testid="running-tab"] button[aria-label="Expand group"]')[0]
+    act(() => toggle().click())
+    expect(drawn()).toEqual(['w1', 'l1'])
+    expect(ring()).toBe('w1')
+    act(() => toggle().click())
+    expect(ring()).toBe('w1')
+
+    // A ring inside the list that is collapsed has no card to be drawn on: Enter
+    // does nothing, the arrow keys start again from the top, and expanding the
+    // list brings the ring back to the same card.
+    ringTo('s2')
+    act(() => toggle().click())
+    expect(ring()).toBeNull()
+    useSessionStore.setState({ activeSessionId: null })
+    key(list(), 'Enter')
+    expect(useSessionStore.getState().activeSessionId).toBeNull()
+    key(list(), 'ArrowDown')
+    expect(ring()).toBe('w1')
+    ringTo('l1')
+    act(() => toggle().click())
+    expect(ring()).toBe('l1')
+  })
+
+  it('Delete closes the card with the ring and hands the ring to the card after it on screen, or before it at the end', () => {
+    render()
+    ringTo('s2')
+    key(list(), 'Delete')
+    expect(stored()).toEqual(['s1', 'w1', 'l1', 's3'])
+    expect(drawn()).toEqual(['s1', 's3', 'w1', 'l1'])
+    expect(ring()).toBe('s3')
+    ringTo('l1')
+    key(list(), 'Delete')
+    expect(drawn()).toEqual(['s1', 's3', 'w1'])
+    expect(ring()).toBe('w1')
+  })
+
+  it('Delete on a card that waits for the close dialog (a persistent SSH card) leaves the ring on it', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), { ...sess('s2', 'c2'), sessionType: 'ssh', sshTmuxPersistent: true }, sess('s3', 'c3')] })
+    render()
+    ringTo('s2')
+    key(list(), 'Delete')
+    expect(useSshCloseStore.getState().pending?.sessionId).toBe('s2')
+    expect(stored()).toEqual(['s1', 's2', 's3'])
+    expect(ring()).toBe('s2')
+    act(() => useSshCloseStore.getState().clear())
+  })
+
+  it('Delete on the only card leaves no ring', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1')] })
+    render()
+    ringTo('s1')
+    key(list(), 'Delete')
+    expect(drawn()).toEqual([])
+    expect(ring()).toBeNull()
+  })
+
+  it('Escape clears a multi-selection even when every list is collapsed', () => {
+    render()
+    const ctrlClick = (id: string) => act(() => { row(id).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })) })
+    const selectedText = () => container.querySelector('[data-testid="running-tab"]')!.textContent ?? ''
+    ctrlClick('s1'); ctrlClick('s2')
+    expect(selectedText()).toContain('2 selected')
+    const collapseAll = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="running-tab"] button[aria-label^="Collapse"]'))
+    act(() => { for (const b of collapseAll) b.click() })
+    expect(drawn()).toEqual([])
+    key(list(), 'Escape')
+    expect(selectedText()).not.toContain('selected')
   })
 
   it('the cards say their keys', () => {
