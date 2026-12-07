@@ -79,8 +79,12 @@ Every finding of the independent review, fixed in new commits:
   Esc; a closed input settles it at once.
 - A queued prompt a UserPromptSubmit hook blocks no longer strands the prompts after it (the
   program, its input ended, waited on them for ever).
-- A hook that times out is ended with what it started (its process group on Unix, its process
-  tree on Windows), and its output is read for no longer than 2 s past its time.
+- A hook that times out is ended with what it started (its process group on Unix, a job object on
+  Windows), and its output is read for no longer than 2 s past its time; the hook's record says
+  whether both pipes were read to their end (`pipesClosed`). The first attempt on Windows,
+  `taskkill /T`, left the hook's background program running (run 47897102957 on 9022ff44c: the
+  stand-in moved on, but the test run took 21.6 s, held by that program), so Windows now uses the
+  job object, with `taskkill /T` only when the job cannot be made.
 - The fake CLI's first row names its run (eight characters of its session id), so the row's
   ready check after each restart reads that run's screen and not the replaced run's; it records
   a `resize` when its terminal's size changes.
@@ -106,7 +110,9 @@ and no `src/` file changes. The fake CLI is a test binary (built by the Helper a
 never in the app's package or the helper manifest); its mode runs only the hooks a settings file
 it is given names, as the real CLI does, and makes no network call. The fix round adds, to that
 binary alone, a process-group `kill` (Unix; one `unsafe` call with its SAFETY comment, on a group
-the binary itself made) and a `taskkill /T` (Windows) for a hook that timed out. The row's readings hold why
+the binary itself made) and a job object (Windows; the same crate's `windows-sys` calls the helper
+already makes, each with its SAFETY comment, over a job holding only the hook it started) for a
+hook that timed out. The row's readings hold why
 words, counts, the fake CLI's own records of test data, and the main process's session helper, canvas, marker, decision record and paste lines (which
 carry no screen row, A15). Only when a wait for the fake CLI's ready prompt fails do the readings
 keep its last rows, as the file's other waits do: the stand-in's own test screen.
