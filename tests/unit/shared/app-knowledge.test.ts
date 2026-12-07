@@ -22,6 +22,7 @@ import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollba
 import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
+import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 
 describe('app knowledge is publishable', () => {
   it('has unique, stable-looking ids and a title and body for every section', () => {
@@ -3759,5 +3760,101 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(knowledge).toContain(NEW)
     expect(tip).toContain(NEW)
     expect(guide).toContain(NEW)
+  })
+})
+
+// aicc_planning #544 part 1: a Claude Code config's extra CLI arguments take a
+// channel right after --channels or --dangerously-load-development-channels.
+// The Feature Guide (and Ask Conductor, which reads the same text) said a word
+// that starts with an address is refused, with no exception, so it would have
+// told a user channels cannot be used. What it says now, and a tip for a
+// feature a user would not find alone (neither option is in claude --help).
+// Every example either gives is checked against the rule itself, so the text
+// cannot advertise a value the dialog refuses.
+describe('channels in a Claude Code session, where the Feature Guide, Ask Conductor and a tip read them (#544)', () => {
+  const sessions = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
+  const tip = () => TIPS_LIBRARY.find((t) => t.id === 'tip.claude-channels')
+  const SAID = [
+    'A word that starts with an address is taken in one place: right after --channels or --dangerously-load-development-channels, where it names a Claude Code channel.',
+    'A channel is an MCP server that can push messages into the conversation, so messages can arrive in the session that nobody typed; load only channels you trust.',
+    "Give each one as server:<name> (a server in the session's MCP settings) or plugin:<name>@<marketplace>, several separated by spaces, such as --channels plugin:telegram@claude-plugins-official, or one after an = sign.",
+    "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
+    "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
+    'Either option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+  ]
+
+  it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
+    const s = sessions()
+    for (const said of SAID) expect(s).toContain(said)
+    // The exception follows the rule it is an exception to, before the
+    // sentence both assistants share.
+    const rule = s.indexOf('a word that starts with an address, a name and a colon as a web address does')
+    const exception = s.indexOf(SAID[0])
+    expect(rule).toBeGreaterThan(-1)
+    expect(exception).toBeGreaterThan(rule)
+    expect(s.indexOf('For either assistant, a value its rule refuses is not saved')).toBeGreaterThan(exception)
+    expect(s).not.toMatch(/—/)
+  })
+
+  it('every channel the Sessions section gives as an example is one the rule takes, and what it says stays refused is refused', () => {
+    const s = sessions()
+    const example = /such as (--channels \S+?), or one after an = sign\./.exec(s)
+    expect(example).not.toBeNull()
+    const [option, channel] = example![1].split(' ')
+    for (const v of [
+      example![1],
+      `${option}=${channel}`, // one after an = sign
+      `${option} ${channel} plugin:discord@claude-plugins-official`, // several separated by spaces
+      '--dangerously-load-development-channels server:agent-orchestration', // a server of your own
+    ]) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    // Taken in one place only, spelled exactly, and every other --dangerously option refused.
+    for (const v of [channel, `--verbose ${channel}`, `--Channels ${channel}`, '--dangerously-skip-permissions']) {
+      expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    }
+  })
+
+  it('each app control the Sessions section says a refusal names is one a refusal does name', () => {
+    const s = sessions()
+    for (const [control, refused] of [
+      ['Starting model', '--model=x'],
+      ['Starting effort', '--effort=high'],
+      ['Permission mode', '--permission-mode=plan'],
+      ['Working directory (Remote directory over SSH)', '--worktree'],
+      ['the resume list a session opens with', '--resume'],
+      ['Restart', '--continue'],
+    ] as const) {
+      expect(s).toContain(control)
+      expect(claudeExtraArgsProblem(refused), refused).toContain(control)
+    }
+  })
+
+  it('a tip says how to load a channel, carries the Claude Code mark and is offered on every system, in the same words', () => {
+    const t = tip()
+    expect(t).toBeDefined()
+    expect(t!.provider).toBe('claude')
+    expect(t!.platforms).toBeUndefined()
+    expect(t!.requires).toBeUndefined()
+    const p = t!.variants.primary
+    for (const k of ['bodyMac', 'bodyWin', 'focusHintMac', 'focusHintWin'] as const) expect(p[k], k).toBeUndefined()
+    for (const said of [
+      'A **channel** is an MCP server that can push messages into a Claude Code conversation',
+      'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
+      "Put it in the config's **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
+      '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
+      "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
+    ]) expect(p.body).toContain(said)
+    expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
+    // Its focus hint names the dialog's own section and field.
+    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SessionDialog.tsx'), 'utf8')
+    expect(dialog).toContain("sectionHead('Session startup', 'Claude Code only'")
+    expect(dialog).toContain('>Extra CLI arguments</label>')
+  })
+
+  it('every channel the tip gives as an example is one the rule takes', () => {
+    const examples = [...tip()!.variants.primary.body.matchAll(/`(--(?:channels|dangerously-load-development-channels) [^`]+)`/g)].map((m) => m[1])
+    expect(examples.length).toBeGreaterThanOrEqual(2)
+    for (const v of examples) expect(claudeExtraArgsProblem(v), v).toBeNull()
   })
 })
