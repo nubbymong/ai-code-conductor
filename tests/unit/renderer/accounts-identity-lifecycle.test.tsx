@@ -64,7 +64,9 @@ const accountProfiles = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   providerAccounts: pa,
   accountProfiles,
-  config: { save: vi.fn().mockResolvedValue(undefined) },
+  // The real save answers true once the file is written; an undefined answer
+  // read as a failed save and logged "NOT persisted" on every colour click.
+  config: { save: vi.fn().mockResolvedValue(true) },
   accountWeb: {
     status: vi.fn().mockResolvedValue({ ok: false, error: 'not under test' }),
     signIn: vi.fn().mockResolvedValue({ ok: false, error: 'not under test' }),
