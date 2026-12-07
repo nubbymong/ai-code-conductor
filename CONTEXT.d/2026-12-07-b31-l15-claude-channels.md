@@ -98,12 +98,13 @@ order.test.ts (the real SSH branch's line: POSIX host bare, reconnect, tmux; Win
 remote-launch.test.ts (the helper's arguments and argv), extra-args-guard.test.ts (schema and
 restore), the session dialog's extra-arguments test under tests/unit/renderer (the dialog),
 extra-args.test.ts (the rule).
-Ten mutants, one per family, each turned its pins red, then seven more for the review fixes (the
-spelling reason, the cut-short names, the bare stem, a smuggled option read as a value, the
-backslash ending a list, its reason generic, its reason never the option's own): the rule's eight (the channel branch,
+Ten mutants, one per family, each turned its pins red: the rule's eight (the channel branch,
 the name shape, the value place, the exact spelling, the shortened spelling, the exact-name
 exception, the reasons, the longest stem), the local line's word quoting and the helper's one
-argument per word. The SSH lines are built in pty-manager.ts and providers/claude/ssh-shim.ts,
+argument per word. Seven more covered the review fixes: the spelling reason, the cut-short names,
+the bare stem, the list running past a word that starts with a hyphen (pins: the options that end
+a list are taken), the backslash ending a list, its reason generic, and its reason never the
+option's own. The SSH lines are built in pty-manager.ts and providers/claude/ssh-shim.ts,
 inside the SSH status line's blast radius, which this lane does not touch even for a mutant:
 their new pins in pty-ssh-continue-order.test.ts were not shown red here. The real-shell file is
 skipped on Windows, so a Windows-only CI run does not run it; it runs where ubuntu and macOS
