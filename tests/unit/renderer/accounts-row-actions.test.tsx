@@ -466,6 +466,16 @@ describe('the page\'s own links', () => {
     expect(update).toHaveBeenCalledWith({ accountViews: [view] })
   })
 
+  it('a view that could not be deleted says so (never an unhandled rejection)', async () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings')
+    update.mockClear()
+    update.mockRejectedValueOnce(new Error('EBUSY'))
+    expect(await A().deleteView('v-0123456789abcdef')).toBe('The view was not deleted. Try again.')
+    update.mockResolvedValueOnce(undefined as never)
+    expect(await A().deleteView('v-0123456789abcdef')).toBeNull()
+    expect(update).toHaveBeenCalledTimes(2)
+  })
+
   it('a throw anywhere is a quiet refusal, never an unhandled rejection', async () => {
     api.providerAccounts.setDefault.mockRejectedValueOnce(new Error('x'))
     expect(await A().makeDefault(registry(1))).toEqual({ ok: false, message: 'That did not work; try again.' })

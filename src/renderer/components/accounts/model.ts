@@ -166,8 +166,9 @@ export interface AccountsPageActions {
   /** A view saved: added, or put in place of the one with its id. Null, or
    *  the reason it was not. */
   saveView(view: SavedView): Promise<string | null>
-  /** A saved view deleted (the context goes back to Availability when it was shown). */
-  deleteView(id: string): Promise<void>
+  /** A saved view deleted (the context goes back to Availability when it
+   *  was shown). Null, or the reason it was not. */
+  deleteView(id: string): Promise<string | null>
   /** An account marked a throwaway with its day (`until`, YYYY-MM-DD, or
    *  none entered), or the mark cleared. Null, or main's reason. */
   setThrowaway(key: AccountKey, throwaway: boolean, until?: string): Promise<string | null>

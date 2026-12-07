@@ -208,7 +208,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       deleteView: async (id) => {
         const views = src().data.views ?? []
-        await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) })
+        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return 'The view was not deleted. Try again.' }
+        return null
       },
 
       setThrowaway: async (key, on, until) => {

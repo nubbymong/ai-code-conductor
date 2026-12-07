@@ -383,10 +383,13 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     setContext({ ...context, kind: 'view', viewId: view.id })
     return null
   }
-  const deleteView = (id: string) => {
-    void actions.deleteView(id)
+  // Not deleted: the editor stays open on the view and says why.
+  const deleteView = async (id: string): Promise<string | null> => {
+    const why = await actions.deleteView(id)
+    if (why) return why
     closeBar()
     if (context.kind === 'view' && context.viewId === id) setContext({ ...context, kind: 'availability', viewId: undefined })
+    return null
   }
   const providerScoped = context.providerId ? items.filter((i) => i.providerId === context.providerId) : items
   // The bar: its head, then its body, for the mode it is in.
@@ -533,7 +536,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                     </div>
                   )}
                   {settled && visible.length === 0 && items.length > 0 && (
-                    <p className={`py-4 ${ACCOUNT_GUTTER} text-[12px] leading-5`} style={{ color: MUTED }} data-testid="accounts-context-empty">No account matches this view.</p>
+                    <p className={`py-4 ${ACCOUNT_GUTTER} text-[12px] leading-5`} style={{ color: MUTED }} data-testid="accounts-context-empty">No account matches.</p>
                   )}
                 </div>
               </>

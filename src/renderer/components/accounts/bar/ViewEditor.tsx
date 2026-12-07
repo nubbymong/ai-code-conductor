@@ -140,7 +140,8 @@ export interface ViewEditorProps {
   /** The name as it is typed, for the bar's head. */
   onName: (name: string) => void
   onSave: (view: SavedView) => Promise<string | null>
-  onDelete: (id: string) => void
+  /** Null once deleted (the page closes the bar), or the reason it was not. */
+  onDelete: (id: string) => Promise<string | null>
   onClose: () => void
 }
 
@@ -218,7 +219,15 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
           {saved && (
             <button
               type="button"
-              onClick={() => { if (window.confirm(`Delete the view "${view.name}"?`)) onDelete(view.id) }}
+              onClick={() => {
+                if (busy || !window.confirm(`Delete the view "${view.name}"?`)) return
+                setBusy(true)
+                setError(null)
+                void onDelete(view.id)
+                  .then((why) => { if (why) setError(why) }, () => setError('The view was not deleted. Try again.'))
+                  .finally(() => setBusy(false))
+              }}
+              disabled={busy}
               className="h-8 px-3 rounded-[7px] text-[12.5px] focus-ring"
               style={{ color: 'var(--status-danger)' }}
               data-testid="accounts-view-delete"

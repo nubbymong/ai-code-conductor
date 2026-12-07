@@ -338,6 +338,28 @@ describe('the saved view editor (#534 point 3)', () => {
     expect(kinds(sel)).toEqual(['inUse', 'weeklyLeft', 'provider', 'throwaway', 'expiresWithin', 'active'])
   })
 
+  it('a view that could not be deleted: its reason in the editor, which stays open on it', async () => {
+    const view: SavedView = { id: 'v-2', name: 'Throwaways', rules: [{ kind: 'throwaway', is: true }] }
+    const actions = fakeActions({ deleteView: vi.fn(async () => 'The view was not deleted. Try again.') })
+    await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-2' } }), actions)
+    await click(one('accounts-context-view-v-2'))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      await click(one('accounts-view-delete'))
+      await act(async () => { await Promise.resolve() })
+    } finally { confirm.mockRestore() }
+    expect(actions.deleteView).toHaveBeenCalledWith('v-2')
+    expect(one('accounts-view-error')?.textContent).toBe('The view was not deleted. Try again.')
+    expect(one('accounts-bar-host')?.dataset.mode).toBe('view')
+    expect(actions.setContext).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'availability' }))
+  })
+
+  it('a view that matches no account says so in plain words', async () => {
+    const view: SavedView = { id: 'v-3', name: 'None', rules: [{ kind: 'weeklyLeft', op: 'atLeast', percent: 100 }, { kind: 'weeklyLeft', op: 'atMost', percent: 0 }] }
+    await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-3' } }))
+    expect(one('accounts-context-empty')?.textContent).toBe('No account matches.')
+  })
+
   it('a saved view, pressed again, opens in the editor with Delete view at the far end from Save view', async () => {
     const view: SavedView = { id: 'v-2', name: 'Throwaways', rules: [{ kind: 'throwaway', is: true }] }
     await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-2' } }))
