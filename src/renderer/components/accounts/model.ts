@@ -125,6 +125,12 @@ export interface AccountsPageData {
    *  (settings.accountContext). Absent: none saved, Availability. */
   views?: readonly SavedView[]
   context?: AccountContext
+  /** @deprecated 2.1.3-beta.31 (#534): the Provider and Sort controls are
+   *  gone and nothing reads these. One caller outside the Accounts page still
+   *  passes them (MachineRows.tsx useRowAccounts: `sort: undefined, provider:
+   *  undefined`); they go once it stops. */
+  sort?: unknown
+  provider?: unknown
 }
 
 /** A tab that holds an account, as a refusal names it (with Go to). */
