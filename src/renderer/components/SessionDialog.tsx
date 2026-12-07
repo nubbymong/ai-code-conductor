@@ -14,7 +14,8 @@ import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { parseDockerPostCommand } from '../../shared/container-command'
-import { remoteFolderRefusal } from '../../shared/remote-names'
+import { configFolderRefusal, type MachineSystem } from '../../shared/remote-os'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -433,9 +434,20 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // a folder Save takes is one the door takes, refused in the door's own
   // sentence, which names the character. 2.1.3-beta.30 (lane L7 part 2g, the
   // orchestrator's decision of 6 Dec 2026): letters of any script, digits,
-  // spaces, an apostrophe and . _ - ~ /, and on a machine the config names
-  // Windows \ and a drive letter with its colon at the start; nothing else.
-  const remotePathProblem = (p: string): string | null => remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === 'windows')
+  // spaces, an apostrophe and . _ - ~ /, and on a Windows machine \ and a
+  // drive letter with its colon at the start; nothing else.
+  // 2.1.3-beta.31 (plan steps L10.3 and L10.4, planning #543): a Windows
+  // machine is the one the door reads (shared/remote-os.ts): the config's own
+  // Remote OS when it says Windows, else the machine added on the Machines
+  // page at the user, host and port typed in this form (its card's kind),
+  // so a config made here for an added Windows machine takes a drive path.
+  // A drive path typed for a machine not added yet is held with one
+  // sentence (decision D25): add the machine first. No new control.
+  const machineViews = useHostAccountsStore((s) => s.machines)
+  const remotePathProblem = (p: string): string | null => {
+    const systems: MachineSystem[] = machineViews.map((m) => ({ target: m.target, windows: m.kind === 'windows' }))
+    return configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs, username: sshUser.trim() || 'root', host: sshHost.trim(), port: sshPort }, systems)
+  }
 
   // The footer's validation slot: names the next step in a fixed order instead
   // of letting Save silently no-op (the old dialog's worst habit).

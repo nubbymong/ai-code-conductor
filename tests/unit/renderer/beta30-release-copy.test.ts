@@ -171,7 +171,10 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     // a drive path only for a config marked Windows, which no control sets.
     expect(folders).toContain('On a Windows machine, give it under your home folder there, as in ~/My Work: a drive path such as C:\\Users\\me is refused for now, since a session config cannot yet mark its machine as Windows.')
     expect(folders).not.toContain('a drive path such as C:\\Users\\me\\My Work')
-    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === \'windows\')')
+    // 2.1.3-beta.31 (plan step L10.3, planning #543): the dialog's rule now
+    // reads the machine added at the target typed in the form too, so this
+    // beta.30 sentence is history; its source pin follows the code.
+    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs,')
     expect(folders).toContain('with a sentence that names it, for example: The remote directory cannot hold & (U+0026).')
     expect(folders).toContain('A folder of dots alone (. or ..) is now refused')
     expect(folders).toContain('there a folder such as ~bob/x is now a folder named ~bob in your home folder, as the session helper reads it, not the home folder of a user named bob.')
@@ -541,7 +544,10 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
     // keeps its sign-in with Windows' data protection.
     expect(said).not.toMatch(/data protection (the|that) sign-in is kept with/)
     expect(said).not.toMatch(/remote OS names|Remote OS\*\* set to Windows|with its Remote OS set|may be a drive path|a drive path such as C:\\Users\\me\\My Work|may be a Windows path that starts with a drive letter/)
-    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === \'windows\')')
+    // 2.1.3-beta.31 (plan steps L10.2 and L10.3, planning #543): both rules
+    // read the remote OS of the machine added at the config's target too
+    // (shared/remote-os.ts); the pins follow the code.
+    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs,')
     expect(read('src/main/ipc/pty-handlers.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === \'windows\')')
   })
 })
