@@ -1519,7 +1519,9 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(k).not.toContain("one already waiting for Codex's prompt when its session ends is dropped without that notice.")
     expect(k).toContain('A canvas decision can reach the agent later than the end of its turn.')
     expect(k).toContain('Every other tab gets it at the session\'s idle prompt instead')
-    expect(k).toContain('in this release that does not change it, and the decision still goes in at the idle prompt.')
+    // 2.1.3-beta.31 lane L11 fix round 1: the note's advice works for a tab
+    // the session helper holds, and changes nothing for any other tab here.
+    expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).toContain('What held four decisions at Claude Code\'s prompt on 6 December is not known yet')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })
