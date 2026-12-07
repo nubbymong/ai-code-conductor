@@ -363,6 +363,25 @@ describe('a change in the bar shows on the line at once', () => {
     await act(async () => { await Promise.resolve() })
     expect(one('accounts-line-name', line(RESEARCH)!)?.textContent).toBe('Research')
     expect(one('accounts-row-message-text')?.textContent).toContain('That name is taken.')
+    expect(name.value).toBe('Research')
+  })
+
+  it('a rename refused while its field keeps the focus (Enter) puts the field back with the line, and can be tried again', async () => {
+    const actions = fakeActions({ rename: vi.fn(async () => 'That name is taken.') })
+    await draw(seed(), actions)
+    await click(line(RESEARCH))
+    const name = one('accounts-bar-name') as HTMLInputElement
+    const enter = async () => { await act(async () => { name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) }); await act(async () => { await Promise.resolve() }) }
+    name.focus()
+    await type(name, 'Other')
+    await enter()
+    expect(actions.rename).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(name)
+    expect(one('accounts-line-name', line(RESEARCH)!)?.textContent).toBe('Research')
+    expect(name.value).toBe('Research')
+    await type(name, 'Other')
+    await enter()
+    expect(actions.rename).toHaveBeenCalledTimes(2)
   })
 })
 

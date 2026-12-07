@@ -248,14 +248,13 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
     setMessage(null)
     void op().then((r) => show(r, where, verb), () => show({ ok: false, message: 'That did not work; try again.' }, where)).finally(() => setBusy(false))
   }
-  /** A name, colour or throwaway change: on the line at once, undone when refused. */
-  const edit = (patch: LineEdit, op: () => Promise<string | null>) => {
+  /** A name, colour or throwaway change: on the line at once, undone when
+   *  refused (`undo`: what else goes back with it). */
+  const edit = (patch: LineEdit, op: () => Promise<string | null>, undo?: () => void) => {
     onEdited(item.key, patch)
     setMessage(null)
-    void op().then(
-      (why) => { if (why) { onEdited(item.key, undefined); setMessage({ text: why, tone: 'danger', where: 'account' }) } },
-      () => { onEdited(item.key, undefined); setMessage({ text: 'That did not work; try again.', tone: 'danger', where: 'account' }) },
-    )
+    const refused = (text: string) => { onEdited(item.key, undefined); undo?.(); setMessage({ text, tone: 'danger', where: 'account' }) }
+    void op().then((why) => { if (why) refused(why) }, () => refused('That did not work; try again.'))
   }
 
   // A registry account is named through its identity: until it has one there
@@ -273,9 +272,15 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, menuSl
   const commitName = () => {
     if (!editable) return
     const next = name.trim()
-    if (!next || next === committed.current.trim()) { if (!next) setName(committed.current); return }
+    const was = committed.current
+    if (!next || next === was.trim()) { if (!next) setName(was); return }
     committed.current = next
-    edit({ name: next }, () => actions.rename(key, next))
+    // Refused: the field goes back with the line (unless it has been changed
+    // since), so the two agree and the same name can be tried again.
+    edit({ name: next }, () => actions.rename(key, next), () => {
+      if (committed.current === next) committed.current = was
+      setName((cur) => (cur.trim() === next ? was : cur))
+    })
   }
   const pickColour = (k: IdentityColorKey) => {
     if (!colourable || k === item.colourKey) return
