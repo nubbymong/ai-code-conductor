@@ -468,6 +468,37 @@ describe('the cap', () => {
     expect(written[0].line).toBe('m3')
     expect(written[written.length - 1].line).toBe(`m${MARKER_QUEUE_MAX + 2}`)
   })
+
+  // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): a dropped marker
+  // is told, oldest first, with its canvas, so its decision is kept with a
+  // reason and handed on again (canvas-marker-delivery.ts). Mutant: drop it
+  // silently (no overflowed call).
+  it('tells each marker it drops, the oldest first, with its canvas; a report that throws breaks nothing', () => {
+    const dropped: Array<[string, string, string | undefined]> = []
+    const out: string[] = []
+    const q = new CanvasMarkerQueue({
+      write: (_s, line) => { out.push(line) },
+      setTimer: () => () => {},
+      overflowed: (sessionId, line, canvasId) => {
+        dropped.push([sessionId, line, canvasId])
+        if (dropped.length === 2) throw new Error('the report broke')
+      },
+    })
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    for (let i = 0; i < MARKER_QUEUE_MAX + 3; i++) q.deliver(SID, `m${i}`, i === 0 ? 'c1' : undefined)
+    expect(dropped).toEqual([[SID, 'm0', 'c1'], [SID, 'm1', undefined], [SID, 'm2', undefined]])
+    expect(q.pendingCount(SID)).toBe(MARKER_QUEUE_MAX)
+  })
+
+  it('tells the marker a hold again pushes out', () => {
+    const dropped: string[] = []
+    const q = new CanvasMarkerQueue({ write: () => {}, setTimer: () => () => {}, overflowed: (_s, line) => { dropped.push(line) } })
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    for (let i = 0; i < MARKER_QUEUE_MAX; i++) q.deliver(SID, `Review #${i}`)
+    expect(dropped).toEqual([])
+    expect(q.holdAgain(SID, APPROVAL)).toBe(true)
+    expect(dropped).toHaveLength(1)
+  })
 })
 
 // ── Repetition must not evict the thing this module exists to save ──────────

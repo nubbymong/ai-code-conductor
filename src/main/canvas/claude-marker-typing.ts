@@ -542,6 +542,11 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
   const giveBack = (): boolean => back !== null
     && (mine.typed !== typedBefore || mine.givenBack !== givenBackBefore || mine.turnsBegun !== turnsBegunBefore)
     && live() && back(sessionId, line, canvasId) === true
+  // Fix round 1 (review MINOR): its canvas was told it is still held past
+  // the bound. Its typing later is the record's change (typed, its reason
+  // cleared), which onDecisionInboxChanged tells the tab and the canvas; the
+  // log says so here.
+  let toldLate = false
   const run = async (): Promise<void> => {
     let result: ClaudeMarkerOutcome = 'gone'
     try {
@@ -562,6 +567,7 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
             }
           : {}),
         late: () => {
+          toldLate = true
           logWarn(`[canvas-marker] ${sessionId}: a marker for Claude Code is still held: its prompt did not read ready and empty within ${CLAUDE_MARKER_HOLD_MS} ms; it is typed when it does`)
           try { theDoor?.late(sessionId, line, canvasId, LATE_REASON) } catch { /* the record's own */ }
           reportDropped(tell, sessionId, canvasId, line, LATE_REASON)
@@ -595,10 +601,11 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         }
       }
       try { theDoor?.typed(sessionId, line, canvasId) } catch { /* the record's own */ }
+      if (toldLate) logInfo(`[canvas-marker] ${sessionId}: a marker its canvas was told is still held was typed after all; the decision record says so`)
       return
     }
     if (result === 'delivered') {
-      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)`)
+      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)${toldLate ? '; its canvas was told it is still held, and the decision record says it arrived' : ''}`)
       return
     }
     if (result === 'given-back') {

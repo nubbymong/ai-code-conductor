@@ -10,6 +10,7 @@ import { CLAUDE_MARKER_REFUSED } from '../../../src/shared/canvas-marker-line'
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 
 const T = await import('../../../src/main/canvas/claude-marker-typing')
+const { DecisionInbox, decisionKeyOf } = await import('../../../src/main/canvas/decision-inbox')
 
 beforeEach(() => {
   T._resetClaudeMarkerTypingForTest()
@@ -536,6 +537,37 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 5_000)
     expect(r.typed).toEqual(['s1:Approved v2'])
     expect(t).toHaveLength(1)
+  })
+
+  // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): the canvas was
+  // told the marker is still held; its typing later is the record's change
+  // (the tab's notice and the canvas read the record: lane L7). Mutant: the
+  // door's typed not recording it, or its late reason kept after the typing.
+  it('told late, then typed: the record says why while held, and says delivered (no reason) once typed, each as a change', async () => {
+    vi.useFakeTimers()
+    const r = renderer()
+    told()
+    const changes: string[] = []
+    const record = new DecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => true, changed: (sid) => { changes.push(sid) } })
+    const key = decisionKeyOf('canvasA', 'Approved v2 on the canvas')
+    record.file('s1', 'Approved v2 on the canvas', 'canvasA')
+    T.setClaudeMarkerDoor({
+      claim: async (sid) => record.claim(sid, key),
+      typed: (sid) => record.delivered(sid, key, 'typed'),
+      release: (sid, _l, _c, reason) => record.release(sid, key, reason),
+      settled: (sid) => record.settled(sid, key),
+      late: (sid, _l, _c, reason) => record.setReason(sid, key, reason),
+    })
+    T.queueClaudeMarkerLine('s1', 'Approved v2 on the canvas', () => true, 'canvasA')
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS + 5_000)
+    expect(record.get('s1', key)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    const before = changes.length
+    r.ready = true
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 5_000)
+    expect(r.typed).toEqual(['s1:Approved v2 on the canvas'])
+    expect(record.get('s1', key)?.state).toBe('typed')
+    expect(record.get('s1', key)?.reason).toBeUndefined()
+    expect(changes.length).toBeGreaterThan(before)
   })
 
   it('ready in time: typed, and nothing told', async () => {

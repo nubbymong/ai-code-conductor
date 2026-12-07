@@ -5,9 +5,17 @@
 //  - a marker whose write answered not delivered (the composer door of a
 //    provider that reads no hook reply) is kept and written again at the
 //    session's next Stop, never dropped, and the record keeps the reason;
-//  - a session's end keeps what was not delivered, with the reason, and its
-//    next SessionStart hands it to the typing again;
-//  - Send again hands one kept decision to the typing again.
+//  - a session's end keeps what was not delivered, with the reason, ENDED:
+//    its next SessionStart (a Restart's new conversation under the same tab)
+//    hands none of it to the typing (fix round 1, review BLOCKER 2: the
+//    session teardown invariant of sessions/launch-bindings.ts); only the
+//    user's Send again, or a take-over of the session kept running, brings
+//    it back;
+//  - Send again hands one kept decision to the typing again, and for the
+//    composer door it is written once (fix round 1, review MINOR);
+//  - a marker the queue's cap pushed out keeps its reason and goes again at
+//    the next Stop; a Stop writes again none the record has delivered (fix
+//    round 1, review MINOR).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
@@ -94,40 +102,121 @@ describe('a marker whose write answered not delivered is never dropped', () => {
 })
 
 describe('a session\'s end and its next start', () => {
-  it('the end keeps what was not delivered, with the reason; the next SessionStart hands it to the typing again', async () => {
+  // Fix round 1 (review BLOCKER 2). Mutant: hand what the record keeps to the
+  // typing at a SessionStart (the builder's handAgain there): a Restart's new
+  // conversation, under the same tab id, is typed a decision on work it has
+  // never seen.
+  it('the end keeps what was not delivered, ENDED, with the reason; the next SessionStart hands none of it on, and claims none', async () => {
     const out: string[] = []
     const { inbox } = started((_s, l) => { out.push(l) })
     emit!(SID, 'UserPromptSubmit')
     expect(delivery.deliverCanvasMarker(SID, R1, CANVAS)).toBe('queued')
     expect(delivery.deliverCanvasMarker(SID, R2, CANVAS)).toBe('queued')
     delivery.forgetCanvasMarkers(SID)
-    expect(inbox.list(SID).map((i) => [i.key, i.state, i.reason])).toEqual([[`${CANVAS}:R1`, 'waiting', 'session-gone'], [`${CANVAS}:R2`, 'waiting', 'session-gone']])
+    expect(inbox.list(SID).map((i) => [i.key, i.state, i.reason, i.ended])).toEqual([[`${CANVAS}:R1`, 'waiting', 'session-gone', true], [`${CANVAS}:R2`, 'waiting', 'session-gone', true]])
     expect(out).toEqual([])
     emit!(SID, 'SessionStart')
-    expect(out).toEqual([R1, R2])
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([])
+    await expect(inbox.claim(SID, `${CANVAS}:R1`)).resolves.toBe('wait')
   })
 
-  it('a delivered decision is not handed again at the next SessionStart', async () => {
+  it('Send again for one that ended: written into the run now, once; the other stays ended', async () => {
     const out: string[] = []
     const { inbox } = started((_s, l) => { out.push(l) })
+    emit!(SID, 'UserPromptSubmit')
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
-    await inbox.claim(SID, `${CANVAS}:R1`)
-    inbox.delivered(SID, `${CANVAS}:R1`, 'typed')
+    delivery.deliverCanvasMarker(SID, R2, CANVAS)
+    delivery.forgetCanvasMarkers(SID)
     emit!(SID, 'SessionStart')
+    expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R2`)).toBe(true)
+    expect(out).toEqual([R2])
+    await expect(inbox.claim(SID, `${CANVAS}:R2`)).resolves.toBe('go')
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ ended: true, reason: 'session-gone' })
+  })
+
+  it('a take-over of the session kept running brings its ended decisions back to the typing', async () => {
+    const out: string[] = []
+    const { inbox } = started((_s, l) => { out.push(l) })
+    emit!(SID, 'UserPromptSubmit')
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    delivery.forgetCanvasMarkers(SID)
+    expect(out).toEqual([])
+    // The take-over's holder: it does not list R1 (the app took it back to
+    // type it before it quit), so the record puts it there again.
+    const items = new Map<string, string>()
+    const port: inboxMod.InboxHolderPort = {
+      put: async (key, line) => { items.set(key, line); return [...items.keys()].map((k) => ({ key: k, state: 'held' as const, offers: 0 })) },
+      take: async (keys) => keys.map((key) => ({ key, was: 'none' as const })),
+      list: async () => [...items.keys()].map((k) => ({ key: k, state: 'held' as const, offers: 0 })),
+      routed: () => true,
+      adopted: true,
+    }
+    await inbox.attachHolder(SID, port)
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R1`)?.ended).toBeUndefined()
     expect(out).toEqual([R1])
   })
 })
 
 describe('Send again', () => {
-  it('hands one kept decision to the typing again; refused for one delivered or not kept', async () => {
+  it('hands one kept decision to the typing again, whose claim lets one typing through; refused for one delivered or not kept', async () => {
     const out: string[] = []
     const { inbox } = started((_s, l) => { out.push(l) })
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
     expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+    // The typing chain folds a line it holds into the one it holds (its own
+    // tests); this stand-in write counts the hand-ons. The record's claim
+    // lets one of them type.
     expect(out).toEqual([R1, R1])
-    await inbox.claim(SID, `${CANVAS}:R1`)
+    await expect(inbox.claim(SID, `${CANVAS}:R1`)).resolves.toBe('go')
+    await expect(inbox.claim(SID, `${CANVAS}:R1`)).resolves.toBe('wait')
     inbox.delivered(SID, `${CANVAS}:R1`, 'typed')
     expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(false)
     expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R9`)).toBe(false)
+  })
+
+  // Fix round 1 (review MINOR). Mutant: the composer door writes whatever it
+  // is handed (no claimHere): a Send again while the first write is on its
+  // way submits the decision twice.
+  it('the composer door: a Send again while the write is on its way writes nothing more; one after it answered not delivered writes once', async () => {
+    const out: string[] = []
+    const answers: Array<(v: { delivered: boolean; reason?: string }) => void> = []
+    const { inbox } = started((_s, l) => { out.push(l); return new Promise((r) => { answers.push(r) }) }, false)
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    expect(out).toEqual([R1])
+    expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+    expect(out).toEqual([R1])
+    answers[0]({ delivered: false, reason: 'busy-timeout' })
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+    expect(out).toEqual([R1, R1])
+    answers[1]({ delivered: true })
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
+    // The Stop's write again for the first answer: delivered since, so not written.
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([R1, R1])
+  })
+})
+
+describe('the queue\'s cap (fix round 1, review MINOR)', () => {
+  // Mutant: drop the overflowed wiring: the decision waits with no reason in
+  // the record and nothing hands it on again.
+  it('a marker the cap pushed out keeps its decision in the record with the reason, and goes again at the main agent\'s next Stop', async () => {
+    const out: string[] = []
+    const { inbox } = started((_s, l) => { out.push(l) })
+    const { MARKER_QUEUE_MAX } = await import('../../../src/main/canvas/canvas-marker-queue')
+    emit!(SID, 'UserPromptSubmit')
+    const lines = Array.from({ length: MARKER_QUEUE_MAX + 1 }, (_, i) => `Review #${i + 1} - 1 note · canvas_review R${i + 1}`)
+    for (const l of lines) delivery.deliverCanvasMarker(SID, l, CANVAS)
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'queue-full' })
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out.slice(0, MARKER_QUEUE_MAX)).toEqual(lines.slice(1))
+    expect(out.filter((l) => l === lines[0])).toEqual([lines[0]])
   })
 })
