@@ -76,6 +76,7 @@ import { createHash } from 'crypto'
 import type { InboxStateItem, InboxTook } from '../session-helper/protocol'
 import { INBOX_ITEMS_MAX, INBOX_KEY_RE, INBOX_LINE_MAX, INBOX_OFFERS_MAX } from '../session-helper/protocol'
 import { compareVersions } from '../../shared/version-order'
+import { markerRefOf } from '../../shared/canvas-marker-line'
 
 /** Where a tab's hooks go, which decides who has its decisions. */
 export type DecisionRoute =
@@ -277,8 +278,12 @@ const VERSION_ID = /^v[0-9]{1,9}$/
  * (`canvas_review R3`), or the canvas id, the version and its verdict
  * (`Approved v7 ...`), joined by `:`. Taken from `ref` when the caller named
  * them (fix round 1: the canvas's own fields), otherwise read out of the
- * line. A marker that names neither is keyed by a digest of its words.
- * Always within INBOX_KEY_RE.
+ * line: first as the shapes the canvas builds since beta.31
+ * (shared/canvas-marker-line.ts markerRefOf: `Review R3 · 5 notes · canvas
+ * <id>`, `Approved v3 · canvas <id>`, lane L7's fix round: the old regexes
+ * below do not read the new review line), for the canvas it is filed on
+ * only, then by the older words. A marker that names neither is keyed by a
+ * digest of its words. Always within INBOX_KEY_RE.
  */
 export function decisionKeyOf(canvasId: string | undefined, line: string, ref?: DecisionRef): string {
   const canvas = typeof canvasId === 'string' && CANVAS_IN_KEY.test(canvasId) ? canvasId : 'nocanvas'
@@ -286,6 +291,11 @@ export function decisionKeyOf(canvasId: string | undefined, line: string, ref?: 
   if (ref && typeof ref.versionId === 'string' && VERSION_ID.test(ref.versionId) && typeof ref.verdict === 'string') {
     const verdict = ref.verdict.toLowerCase()
     if ((VERDICTS as readonly string[]).includes(verdict)) return `${canvas}:${ref.versionId}:${verdict}`
+  }
+  const named = markerRefOf(line)
+  if (named && named.canvasId === canvas) {
+    if (named.reviewId) return `${canvas}:${named.reviewId}`
+    if (named.versionId && named.verdict) return `${canvas}:${named.versionId}:${named.verdict}`
   }
   const review = REVIEW_IN_LINE.exec(line)
   if (review) return `${canvas}:${review[1]}`

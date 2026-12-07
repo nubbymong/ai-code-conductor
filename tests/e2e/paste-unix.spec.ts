@@ -90,6 +90,15 @@
  * the PNG's own bytes), and the readings use the same format written here
  * (review round 1, N5).
  * A red press is diagnosed from its readings, never retried.
+ * SETUP (2.1.3-beta.31, lane L7; readings run 47843649536): the copied-file
+ * press's own copy is confirmed before its key. In that run osascript's copy
+ * exited 0 and `clipboard info` then read nothing, so the key met a clipboard
+ * with no file and the row read as the app's placeholder failing. The copy
+ * counts once osascript exits 0 and `clipboard info` names a file URL
+ * («class furl»); it is made again up to COPY_TRIES times, COPY_RETRY_MS
+ * apart, and one that never takes fails its row as SETUP, with no key
+ * pressed. That repeats the test's own copy, never the app's press, and no
+ * check on the app changes.
  *   READ, readings run 46141950185 (c0b48d82), every press green. macOS:
  *     Codex and Claude Code each took Option+V in the terminal (59 and
  *     121 ms to "[Image #N]", nothing typed after it), Option+V from outside
@@ -500,11 +509,20 @@ function osClipboardReading(): string {
   return `${(r.stdout ?? '').trim().split('\n').join(',')}${r.stderr ? ` [stderr] ${r.stderr.trim()}` : ''}`
 }
 
-/** macOS: a PNG file copied to the clipboard as Finder leaves one (a file URL). */
+/** macOS: a PNG file copied to the clipboard as Finder leaves one (a file URL).
+ *  Its reading is osascript's exit status ("0" when it ran), then its stderr. */
 function copyFileOnMac(file: string): string {
   const r = spawnSync('/usr/bin/osascript', ['-e', `set the clipboard to POSIX file "${file}"`], { env: minimalEnv(), encoding: 'utf8', timeout: 30_000 })
   return `${r.status}${r.stderr ? ` [stderr] ${r.stderr.trim()}` : ''}`
 }
+
+/** The copied-file press's own setup, confirmed before its key (see SETUP in
+ *  the header): how many copies at most, and the wait between them. */
+const COPY_TRIES = 3
+const COPY_RETRY_MS = 1_000
+/** The test's own copy took: osascript exited 0, and `clipboard info` then
+ *  names a file URL. */
+const copyTook = (copied: string, osBefore: string): boolean => /^0(\s|$)/.test(copied) && /«class furl»/.test(osBefore)
 
 const placeholders = async (): Promise<number> => ((await screenOf(ctx!.page)).match(IMAGE_RE) ?? []).length
 /** What stands after the newest placeholder on its row, the composer's (the
@@ -611,11 +629,22 @@ async function appPress(cli: 'claude' | 'codex', how: 'image-focused' | 'image-o
   if (how === 'copied-file') {
     const file = path.join(ctx!.dataDir, `copied-${seed}.png`)
     fs.writeFileSync(file, png)
-    r.copied = copyFileOnMac(file)
+    // SETUP (header): the copy is confirmed before the key and made again
+    // while it has not taken; one that never takes ends the press here, with
+    // no key pressed, for the row's SETUP check to name.
+    for (let tries = 1; ; tries++) {
+      r.copied = copyFileOnMac(file)
+      r.osBefore = osClipboardReading()
+      r.copyTries = tries
+      if (copyTook(r.copied as string, r.osBefore as string)) break
+      if (tries >= COPY_TRIES) { r.copyTook = false; return r }
+      await sleep(COPY_RETRY_MS)
+    }
+    r.copyTook = true
   } else {
     r.write = await writeInMain(ctx!.app, formatsFor('app', png))
+    r.osBefore = osClipboardReading()
   }
-  r.osBefore = osClipboardReading()
   const before = await placeholders()
   const from = standInEvents.length
   if (how === 'image-focused') { await focusTerminal(); r.key = await pressImageKey(ctx!.page) }
@@ -725,6 +754,9 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
         console.log(`[paste-e2e] reading ${JSON.stringify(r)}`)
       }
       for (const r of mine) {
+        // The test's own setup first (header, SETUP), so a copy that never
+        // took is never read as the app's placeholder failing.
+        if (r.how === 'copied-file') expect(r.copyTook, `SETUP, not the app: ${cli} copied-file: the test's own copy of a file to the macOS clipboard (osascript) did not take in ${COPY_TRIES} tries (osascript ${JSON.stringify(r.copied)}, clipboard info ${JSON.stringify(r.osBefore)}), so the key was not pressed`).toBe(true)
         expect(r.placeholderMs, `${cli} ${r.how}: "[Image #N]" within the app's wait`).not.toBeNull()
         expect(r.turnCarriedPicture, `${cli} ${r.how}: the turn carried the picture, by its pixels`).toBe(true)
         if (r.how === 'image-focused' || r.how === 'text-chord') expect(r.typedAfterKey, `${cli} ${r.how}: nothing typed after the key on the composer's row`).toBe('')

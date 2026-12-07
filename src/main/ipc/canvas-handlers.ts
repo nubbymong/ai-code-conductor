@@ -19,6 +19,7 @@ import {
   getCanvasStateForSession,
   isSameCanvasProject,
   listAllCanvases,
+  listCanvasesForLibrary,
   onCanvasChanged,
   renderVersion,
   reopenVersionForReview,
@@ -43,8 +44,10 @@ import {
 } from '../canvas/canvas-evidence'
 import { setCanvasFrameNavigatedSink } from '../canvas/ccc-ux-protocol'
 import { deliverCanvasMarker } from '../canvas/canvas-marker-delivery'
+import { closedTabDecisionNoticesFor, decisionNoticesFor, dismissDecisionNotice, sendDecisionNoticeAgain, undeliveredReviewsByCanvas } from '../canvas/decision-notices'
+import { onDecisionInboxChanged } from '../canvas/decision-inbox'
 import { resolveClaudeMarkerAnswer, setClaudeMarkerSender } from '../canvas/claude-marker-typing'
-import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE } from '../../shared/canvas-marker-line'
+import { CANVAS_MARKER_MAX_LINE, MARKER_CONTROL_CHARS_RE, markerRefOf } from '../../shared/canvas-marker-line'
 import {
   MAX_SKETCH_PNG_BYTES,
   clearComposerDraft,
@@ -333,6 +336,11 @@ const renderSourceSchema = z.discriminatedUnion('mode', [
 ])
 
 const getStateSchema = z.object({ sessionId: sessionIdSchema }).strict()
+/** 2.1.3-beta.31 (planning #536, RC2): one of the session's decisions, by the
+ *  record's key (session-helper/protocol.ts INBOX_KEY_RE). */
+const decisionNoticeSchema = z
+  .object({ sessionId: sessionIdSchema, key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/) })
+  .strict()
 
 /**
  * The tiles the user currently has open, as the renderer sees them.
@@ -682,8 +690,8 @@ const reviewSubmitSchema = z
  * other renderer string that reaches a terminal.
  *
  * `canvasId` is REQUIRED, and it is the ownership binding (adversarial review,
- * 2026-09-01). The marker names a verdict ("Approved v7 on the canvas ·
- * canvas_version_verdict recorded") and is the ONLY thing that tells the agent
+ * 2026-09-01). The marker names a verdict ("Approved v7 · canvas <id>", built
+ * by shared/canvas-marker-line.ts) and is the ONLY thing that tells the agent
  * one was filed — a clean approval creates no review record at all. Without a
  * canvas in the payload there was nothing to check the claim against: any
  * session id plus any 400 characters was accepted, so the channel delivered an
@@ -701,6 +709,15 @@ const agentMarkerSchema = z
       .max(CANVAS_MARKER_MAX_LINE)
       .transform((s) => s.replace(MARKER_CONTROL_CHARS_RE, ' ').trim())
       .refine((s) => s.length > 0, { message: 'marker line is empty' }),
+    // 2.1.3-beta.31 (planning #536, lane L7): the decision the line tells,
+    // from the canvas's own fields, so the app's decision record keys it by
+    // its canvas and review (or version) and not by the line's words.
+    ref: z
+      .union([
+        z.object({ reviewId: z.string().regex(/^R[0-9]{1,9}$/) }).strict(),
+        z.object({ versionId: z.string().regex(/^v[0-9]{1,9}$/), verdict: z.literal('approved') }).strict(),
+      ])
+      .optional(),
   })
   .strict()
 
@@ -881,6 +898,9 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // Resolved HERE from main's own spawn record, never accepted from the
     // renderer, so a caller cannot ask to see another project by naming it.
     const projectCwd = canvasCwdForSession(sessionId)
+    // 2.1.3-beta.31 (planning #536, RC2): a round whose decision has not
+    // reached the agent is worded so ("not yet with the agent").
+    const undelivered = undeliveredReviewsByCanvas()
     return buildLibraryRows({
       askingSessionId: sessionId,
       ...(projectCwd ? { projectCwd } : {}),
@@ -890,6 +910,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
       ...(filter ? { filter } : {}),
       configNameOf,
       spawnLabelOf: canvasConfigNameForSession,
+      undeliveredReviewsOf: (canvasId) => undelivered.get(canvasId),
     })
   })
 
@@ -1105,15 +1126,33 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
    * own window, its main frame, as every channel here does (above), checked
    * before the payload is read; that refusal is reported in the same shape.
    */
+  /** Whether the renderer's ref names the decision the line names. */
+  const sameDecision = (ref: { reviewId?: string; versionId?: string; verdict?: string }, named: { reviewId?: string; versionId?: string; verdict?: string }): boolean =>
+    named.reviewId !== undefined
+      ? ref.reviewId === named.reviewId && ref.versionId === undefined
+      : ref.reviewId === undefined && ref.versionId === named.versionId && ref.verdict === named.verdict
+
   ipcMain.handle(IPC.CANVAS_AGENT_MARKER, async (e, args: unknown) => {
     if (!trusted(e)) return refused('agent marker', { delivery: 'refused' as const, reason: 'not-app-window' })
-    const { sessionId, canvasId, line } = agentMarkerSchema.parse(args)
+    const { sessionId, canvasId, line, ref } = agentMarkerSchema.parse(args)
     const allowed = canvasArtifactMutationAllowed(sessionId, canvasId)
     if (!allowed.ok) return { delivery: 'refused' as const, reason: allowed.reason }
+    // 2.1.3-beta.31 (planning #536): a line that names a canvas names the one
+    // this marker is filed on, which its session owns (checked above): never
+    // a claim about another canvas. Its review or version is the record's key
+    // when the renderer named none.
+    const named = markerRefOf(line)
+    if (named && named.canvasId !== canvasId) return { delivery: 'refused' as const, reason: 'canvas-mismatch' }
+    // Fix round 1 (review MINOR): the renderer's ref keys the record, so it
+    // must name what the line itself names when the line names anything: a
+    // ref and a line that disagree would file one decision under the key of
+    // another.
+    if (ref && named && !sameDecision(ref, named)) return { delivery: 'refused' as const, reason: 'ref-mismatch' }
+    const decision = ref ?? (named ? (named.reviewId ? { reviewId: named.reviewId } : { versionId: named.versionId, verdict: named.verdict }) : undefined)
     // WP2 PR 4, P4.1: the canvas rides along, so a Codex session's marker the
     // submit primitive could not deliver can be shown on the review it
     // belongs to (canvas-marker-delivery.ts).
-    return { delivery: deliverCanvasMarker(sessionId, line, canvasId) }
+    return { delivery: decision ? deliverCanvasMarker(sessionId, line, canvasId, decision) : deliverCanvasMarker(sessionId, line, canvasId) }
   })
 
   ipcMain.handle(IPC.CANVAS_VERSION_REOPEN, async (e, args: unknown) => {
@@ -1505,5 +1544,57 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.on(IPC.CANVAS_CLAUDE_MARKER_ANSWER, (e, answer: unknown) => {
     if (!trusted(e)) return refused('claude marker answer', undefined)
     resolveClaudeMarkerAnswer(answer)
+  })
+
+  // 2.1.3-beta.31 (planning #536, RC2; plan section 3.4): the visible failure.
+  // The session's decisions that have not reached its agent, read from the
+  // app's record; Send again (it types a line into a live session, after a
+  // claim, so the app window's main frame only, as every channel here); and
+  // Dismiss after Copy. Both act only on a decision the notice lists for that
+  // session (canvas/decision-notices.ts); the line typed is the record's, never
+  // the renderer's.
+  ipcMain.handle(IPC.CANVAS_DECISION_NOTICES, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision notices read', [])
+    const { sessionId } = getStateSchema.parse(args)
+    return decisionNoticesFor(sessionId)
+  })
+
+  // Fix round 1 (review MAJOR 3; plan section 3.4, "If that tab has ended,
+  // the canvas says so and offers Copy"): the ENDED decisions of closed tabs,
+  // for the canvas front page of this project's other tabs. A read; the
+  // project and the liveness are main's own (the spawn record and the PTY
+  // registry, as the Library reads them), never the renderer's, and only a
+  // canvas this session's Library shows counts.
+  ipcMain.handle(IPC.CANVAS_CLOSED_DECISION_NOTICES, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('closed decision notices read', [])
+    const { sessionId } = getStateSchema.parse(args)
+    const isSessionLive = canvasLivenessQuery().isSessionLive
+    const projectCwd = canvasCwdForSession(sessionId)
+    const visible = new Set(
+      listCanvasesForLibrary({ askingSessionId: sessionId, ...(projectCwd ? { projectCwd } : {}), isSessionLive }).map((c) => c.state.canvasId),
+    )
+    return closedTabDecisionNoticesFor(sessionId, isSessionLive, (canvasId) => visible.has(canvasId))
+  })
+
+  ipcMain.handle(IPC.CANVAS_DECISION_SEND_AGAIN, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision send again', { sent: false })
+    const { sessionId, key } = decisionNoticeSchema.parse(args)
+    return { sent: sendDecisionNoticeAgain(sessionId, key) }
+  })
+
+  ipcMain.handle(IPC.CANVAS_DECISION_DISMISS, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('decision dismiss', { dismissed: false })
+    const { sessionId, key } = decisionNoticeSchema.parse(args)
+    return { dismissed: await dismissDecisionNotice(sessionId, key) }
+  })
+
+  onDecisionInboxChanged((sessionId) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    try {
+      win.webContents.send(IPC.CANVAS_DECISION_NOTICES_CHANGED, { sessionId })
+    } catch {
+      /* window gone */
+    }
   })
 }

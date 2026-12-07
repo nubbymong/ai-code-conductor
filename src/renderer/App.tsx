@@ -17,6 +17,7 @@ import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './st
 import { useExcalidrawStore } from './stores/excalidrawStore'
 import { setupCanvasListener } from './stores/canvasStore'
 import { setupCodexMarkerNoticeListener } from './stores/codexMarkerNoticeStore'
+import { setupCanvasDecisionNoticeListener } from './stores/canvasDecisionNoticeStore'
 import { setupCanvasReviewListener } from './stores/canvasReviewStore'
 import { setupCanvasSnapshotHost } from './canvas/canvas-snapshot-host'
 import { setupClaudeMarkerHost } from './lib/claudePrompt'
@@ -803,6 +804,7 @@ export default function App() {
       // WP2 PR 4, P4.1 (review A-1): canvas markers a session did not get (Codex
       // or Claude Code), kept while the canvas page is closed.
       setupCodexMarkerNoticeListener()
+      setupCanvasDecisionNoticeListener()
       setupCanvasReviewListener()
       setupCanvasSnapshotHost()
       // A canvas marker into a Claude Code session is typed

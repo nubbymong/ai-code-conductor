@@ -95,7 +95,10 @@ export interface WriteSessionSettingsOptions {
  * caught that. The UX problem it was added for — a 37 KB document flooding the
  * approval prompt — is already fixed by `htmlPath` being one line.
  */
-const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review']
+// 2.1.3-beta.31 (planning #536): canvas_inbox too. It takes no argument but
+// the session the connection is bound to, and lists that session's own canvas
+// decisions not yet with the agent, so the agent can always pull one.
+const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
 
 /**
  * The sessions whose latest launch got no status line from the app: the

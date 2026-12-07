@@ -1250,7 +1250,14 @@ export interface RunScreenTyping {
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
   | { outcome: 'placeholder' | 'sent' }
-  | { outcome: 'session-gone' | 'busy' | 'no-placeholder' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
+  /** 2.1.3-beta.31 (planning #536, plan S28): `why`, when the last reading
+   *  found no prompt, says why in the provider's own word (Claude Code's
+   *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
+   *  hint's words. A plain word here: provider core names no provider's
+   *  module (tests/wp1/dependency-boundaries.test.ts R1); a word the
+   *  hint's words do not know adds nothing (shared/clipboard-paste.ts). */
+  | { outcome: 'no-placeholder'; why?: string }
+  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

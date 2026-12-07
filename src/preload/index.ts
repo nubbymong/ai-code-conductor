@@ -597,11 +597,21 @@ export interface ElectronAPI {
      *  approve auto-completes when nothing else is owed. */
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) => Promise<CanvasState | { error: string }>
     /** #580: the chat line that tells the agent a verdict/review was filed. Queued while the agent's turn is open. */
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
     /** WP2 PR 4 (P4.1): a queued marker the submit primitive could not deliver,
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+     *  have not reached its agent; Send again; Dismiss after Copy; and the
+     *  push after a change of that session's decisions. */
+    decisionNotices: (args: { sessionId: string }) => Promise<unknown>
+    decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
+    decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
+    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+     *  project's canvases, for the canvas front page (Copy, Dismiss). */
+    closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void
@@ -1377,8 +1387,13 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_REVIEW_SUBMIT, args),
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) =>
       ipcRenderer.invoke(IPC.CANVAS_VERSION_VERDICT, args),
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, cb),
+    decisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_NOTICES, args),
+    decisionSendAgain: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_SEND_AGAIN, args),
+    decisionDismiss: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_DISMISS, args),
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => onChannel(IPC.CANVAS_DECISION_NOTICES_CHANGED, cb),
+    closedDecisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_CLOSED_DECISION_NOTICES, args),
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => onChannel(IPC.CANVAS_CLAUDE_MARKER_ASK, cb),
     answerClaudeMarker: (answer: ClaudeMarkerAnswer) => ipcRenderer.send(IPC.CANVAS_CLAUDE_MARKER_ANSWER, answer),
     sessionGuidance: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_SESSION_GUIDANCE, args),

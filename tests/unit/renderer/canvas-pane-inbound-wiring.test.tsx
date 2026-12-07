@@ -258,3 +258,42 @@ describe('the not-delivered notices are told the open canvas (P4.1 review RA-2)'
     await act(async () => root.unmount())
   })
 })
+
+// 2.1.3-beta.31 (planning #536, RC2; lane L7): a decision the app's record
+// lists as not reached is shown once, by the record's notice (with Send again
+// and Copy); the pushed "did not get" line for the same decision is let go,
+// so it is neither shown twice nor left behind once the record delivers it.
+// Mutant this must catch: the pane keeping the pushed line beside the notice.
+const { useCanvasDecisionNoticeStore, _resetCanvasDecisionNoticesForTest } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
+
+describe('the record\'s notice and the pushed line for the same decision', () => {
+  const MINE = 'Approved v1 on THIS canvas'
+  const ELSEWHERE = 'Approved v2 on THIS canvas, not in the record'
+  afterEach(() => {
+    _resetCodexMarkerNoticesForTest()
+    _resetCanvasDecisionNoticesForTest()
+    delete (window.electronAPI.canvas as unknown as Record<string, unknown>).decisionNotices
+    useSessionStore.setState({ sessions: [] })
+  })
+
+  it('[host] on an open canvas: the record\'s notice shows it once; another pushed line stays', async () => {
+    await act(async () => {
+      useSessionStore.setState({ sessions: [{ id: SID, provider: 'claude', createdAt: 1 } as never] })
+      useCodexMarkerNoticeStore.getState().add({ sessionId: SID, canvasId: STATE.canvasId, line: MINE, reason: 'busy-timeout' })
+      useCodexMarkerNoticeStore.getState().add({ sessionId: SID, canvasId: STATE.canvasId, line: ELSEWHERE, reason: 'busy-timeout' })
+    })
+    ;(window.electronAPI.canvas as unknown as Record<string, unknown>).decisionNotices = vi.fn(async () => [
+      { key: `${STATE.canvasId}:v1:approved`, line: MINE, reason: 'busy-timeout', ended: false, canvasId: STATE.canvasId },
+    ])
+    await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh(SID) })
+    await act(async () => { await Promise.resolve() })
+    const record = Array.from(container.querySelectorAll('[data-testid="canvas-decision-notice"]')).map((el) => el.textContent ?? '')
+    expect(record).toHaveLength(1)
+    expect(record[0]).toContain(MINE)
+    const pushed = Array.from(container.querySelectorAll('[data-testid="codex-canvas-undelivered"]')).map((el) => el.textContent ?? '')
+    expect(pushed).toHaveLength(1)
+    expect(pushed[0]).toContain(ELSEWHERE)
+    expect(useCodexMarkerNoticeStore.getState().byCanvasId[STATE.canvasId]?.map((u) => u.line)).toEqual([ELSEWHERE])
+    await act(async () => root.unmount())
+  })
+})

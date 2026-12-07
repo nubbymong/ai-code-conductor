@@ -4,6 +4,9 @@ import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import CanvasEmptyState from './CanvasEmptyState'
 import CodexCanvasNotices from './CodexCanvasNotices'
+import { CanvasDecisionNotices } from './CanvasDecisionNotices'
+import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { useCodexMarkerNoticeStore } from '../stores/codexMarkerNoticeStore'
 import { CanvasLibrary, clearCanvasReadonlyView, useCanvasReadonlyRequest } from './CanvasLibrary'
 import CanvasFiledStrip from './CanvasFiledStrip'
 import CanvasNotesPanel from './CanvasNotesPanel'
@@ -351,6 +354,24 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
     void refresh(sessionId)
   }, [sessionId, refresh])
 
+  // 2.1.3-beta.31 (planning #536, RC2): a decision the app's record lists as
+  // not reached (CanvasDecisionNotices, with Send again and Copy) is shown
+  // there, once: the pushed "did not get" line for the same decision (same
+  // session, canvas and line) is let go, so it is neither shown twice nor left
+  // behind once the record delivers it.
+  const decisionNotices = useCanvasDecisionNotices(sessionId)
+  const pushedLines = useCodexMarkerNoticeStore((s) => s.byCanvasId)
+  useEffect(() => {
+    if (decisionNotices.length === 0) return
+    const pushed = useCodexMarkerNoticeStore.getState()
+    for (const n of decisionNotices) {
+      if (!n.canvasId) continue
+      for (const u of pushed.byCanvasId[n.canvasId] ?? []) {
+        if (u.sessionId === sessionId && u.line === n.line) pushed.dismiss(u)
+      }
+    }
+  }, [decisionNotices, pushedLines, sessionId])
+
   // Seeing the pane IS seeing the render: the button's attention pulse ends
   // here, including for a version that arrives while the pane is already up.
   useEffect(() => {
@@ -497,6 +518,7 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
       <div className="flex-1 flex flex-col min-h-0 pane-fade-in" data-testid="canvas-pane-root">
         <CanvasFiledStrip sessionId={sessionId} />
         <CodexCanvasNotices sessionId={sessionId} canvasId={canvasState?.canvasId} />
+        {/* The front page shows the decision notices itself (CanvasEmptyState). */}
         {draftPending && (
           <div
             className="shrink-0 px-3 py-1.5 text-[11px] border-b"
@@ -523,6 +545,7 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
           the first thing read. */}
       <CanvasFiledStrip sessionId={sessionId} />
       <CodexCanvasNotices sessionId={sessionId} canvasId={canvasState.canvasId} />
+      <CanvasDecisionNotices sessionId={sessionId} />
       <CanvasSurface
         // Keyed by CANVAS (quality MED-2): a Library "open here" swaps the
         // canvas under a mounted surface, and every per-version mechanism

@@ -77,6 +77,7 @@ import {
   getCanvasStateById,
   getCanvasStateForSession,
   getLastCompletedCanvasStateForSession,
+  getOwnCanvasStateById,
   setVersionVerdict,
 } from './canvas-store'
 import {
@@ -2378,15 +2379,24 @@ export interface ReviewPayloadResult {
 }
 
 /** Everything the canvas_review tool needs, or a throw whose message the tool
- *  maps to an operator-authored refusal. Draft reviews are not fetchable (D10). */
-export function getReviewPayload(sessionId: string, reviewId: string): ReviewPayloadResult {
+ *  maps to an operator-authored refusal. Draft reviews are not fetchable (D10).
+ *  `canvasId` (2.1.3-beta.31, planning #536, RC3): the canvas the review is
+ *  on, as the marker line names it; only one this session owns (current,
+ *  completed or earlier) answers, and a foreign or unknown id answers "no
+ *  canvas", so the read never reaches another session's reviews. */
+export function getReviewPayload(sessionId: string, reviewId: string, canvasId?: string): ReviewPayloadResult {
   // #573: a fetch outlives sign-off — an approval's own notes arrive after the
   // auto-complete detached the session pointer, so fall back to the session's
   // completed canvas. Reads only; the mutating paths above and below do not.
   // Boundary: the fallback exists only while the session has NO live canvas.
   // Render a new subject and the old approval's reviews are out of reach again
   // — deliberate (one open canvas per session); fetch before rendering anew.
-  const canvas = canvasForSession(sessionId) ?? completedCanvasForSession(sessionId)
+  // A canvas named by id is read by id instead, with no fallback: review ids
+  // repeat across canvases, so the newest completed one may not be it.
+  const named = canvasId === undefined ? undefined : getOwnCanvasStateById(sessionId, canvasId)
+  const canvas = canvasId === undefined
+    ? canvasForSession(sessionId) ?? completedCanvasForSession(sessionId)
+    : named ? toSessionCanvas(named) : null
   if (!canvas) throw new Error('no canvas for session')
   requireHealthy(canvas.canvasId)
   if (typeof reviewId !== 'string' || !CANVAS_REVIEW_ID_RE.test(reviewId)) throw new Error('invalid review id')

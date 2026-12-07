@@ -118,7 +118,8 @@ describe('a tab through the session helper on its machine', () => {
   it('a holder screen with no prompt box (a question up): no placeholder within the wait, and nothing typed after the key', async () => {
     const { id, run } = helperTab()
     h.screens.set(id, [question])
-    expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE))).toEqual({ outcome: 'no-placeholder' })
+    // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt.
+    expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE))).toEqual({ outcome: 'no-placeholder', why: 'blocking-words' })
     expect(datas(run)).toEqual([CTRL_V])
     expect(h.asks).toEqual([])
   })

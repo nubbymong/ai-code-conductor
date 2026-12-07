@@ -18,6 +18,10 @@ import { verdictOutcomeOf, type CanvasLibraryRow, type CanvasLibraryTab, type Li
 import { CanvasLibrary } from './CanvasLibrary'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
 import { DismissButton } from './ui/DismissButton'
+import { CanvasDecisionNotices, ClosedTabDecisionNotices } from './CanvasDecisionNotices'
+import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { resumeWarningText } from '../../shared/canvas-decision-notice'
+import { inFlightRowOf } from '../lib/resumeWarning'
 import heroUrl from '../assets/aicc-agent-canvas.svg'
 
 interface Props {
@@ -209,10 +213,7 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
   const live = useMemo(() => rows.filter((r) => !r.archived), [rows])
 
   // The one thing owed. Own, in play, and main says something is outstanding.
-  const inFlight = useMemo(
-    () => live.find((r) => r.ownedByThisSession && !r.completed && !!r.owed) ?? null,
-    [live],
-  )
+  const inFlight = useMemo(() => inFlightRowOf(live), [live])
 
   // A plan the project has already agreed. Offered as a jump, not an action:
   // the approved plan is the thing you re-read while the work happens.
@@ -265,8 +266,24 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
     [sessionId, refreshCanvas, openTiles],
   )
 
+  // 2.1.3-beta.31 (planning #536; plan section 3.4): Resume warns while this
+  // tab has a canvas in flight (its own, with something owed) or a decision
+  // that has not reached its agent. Resume puts the picked canvas on this tab,
+  // and the conversation running here has not seen it: it does not know that
+  // canvas's plan. The warning says so and asks once (Resume anyway, behind
+  // the double-click guard, or Cancel); with nothing in flight Resume runs as
+  // before.
+  const decisionNotices = useCanvasDecisionNotices(sessionId)
+  const [resumeWarnFor, setResumeWarnFor] = useState<string | null>(null)
+  const resumeConfirm = useArmedConfirm(resumeWarnFor)
+  const resumeWarning = useCallback(
+    (row: ResumableRow) => resumeWarningText({ resumeTitle: row.title, inFlightTitle: inFlight?.title ?? null, undelivered: decisionNotices.length }),
+    [inFlight, decisionNotices.length],
+  )
+
   const onResume = useCallback(
     async (row: ResumableRow) => {
+      setResumeWarnFor(null)
       setBusy(row.canvasId)
       setNotice(null)
       const res = await resumeCanvas(sessionId, row, openTiles())
@@ -344,6 +361,12 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
   return (
     <div className="canvas-landing relative flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)]">
       {chrome}
+      {/* 2.1.3-beta.31 (planning #536, RC2): a decision that has not reached
+          the agent, with why, Send again and Copy. */}
+      <CanvasDecisionNotices sessionId={sessionId} />
+      {/* Fix round 1 (planning #536): a closed tab's decision on this
+          project's canvases, with Copy and Dismiss. */}
+      <ClosedTabDecisionNotices sessionId={sessionId} />
 
       {/* The stage. `canvas-stage` makes this a container query root so the
           page answers to the PANE's width, not the window's. */}
@@ -474,15 +497,46 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
                           {row.configName ? ` · ${row.configName}` : ''}
                         </div>
                         <div className="cfp-rc-actions">
-                          <button
-                            className="cfp-rc-resume focus-ring"
-                            onClick={() => void onResume(row)}
-                            disabled={busy !== null}
-                            data-testid="canvas-resume-action"
-                            title="Take this canvas over in this session, with its versions and notes"
-                          >
-                            {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
-                          </button>
+                          {resumeWarnFor === row.canvasId ? (
+                            <>
+                              <button
+                                ref={resumeConfirm.confirmRef}
+                                className="cfp-rc-resume focus-ring"
+                                onClick={resumeConfirm.guarded(() => void onResume(row))}
+                                disabled={busy !== null}
+                                data-testid="canvas-resume-anyway"
+                                title="Take this canvas over in this session all the same"
+                              >
+                                {busy === row.canvasId ? 'Resuming…' : 'Resume anyway'}
+                              </button>
+                              <button
+                                className="cfp-rc-dismiss focus-ring"
+                                onClick={() => setResumeWarnFor(null)}
+                                disabled={busy !== null}
+                                data-testid="canvas-resume-cancel"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="cfp-rc-resume focus-ring"
+                              onClick={() => {
+                                if (resumeWarning(row)) {
+                                  setResumeWarnFor(row.canvasId)
+                                  setConfirmingDismiss(null)
+                                  setNotice(null)
+                                } else {
+                                  void onResume(row)
+                                }
+                              }}
+                              disabled={busy !== null}
+                              data-testid="canvas-resume-action"
+                              title="Take this canvas over in this session, with its versions and notes"
+                            >
+                              {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
+                            </button>
+                          )}
                           {confirmingDismiss === row.canvasId ? (
                             <button
                               ref={dismissConfirm.confirmRef}
@@ -497,7 +551,7 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
                           ) : (
                             <button
                               className="cfp-rc-dismiss focus-ring"
-                              onClick={() => { setConfirmingDismiss(row.canvasId); setNotice(null) }}
+                              onClick={() => { setConfirmingDismiss(row.canvasId); setResumeWarnFor(null); setNotice(null) }}
                               disabled={busy !== null}
                               data-testid="canvas-resume-dismiss"
                               title="Discard this canvas — its versions, notes and evidence go with it"
@@ -506,6 +560,11 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
                             </button>
                           )}
                         </div>
+                        {resumeWarnFor === row.canvasId && (
+                          <p className="m-0 cfp-rc-note" role="alert" data-testid="canvas-resume-warning">
+                            {resumeWarning(row)}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>

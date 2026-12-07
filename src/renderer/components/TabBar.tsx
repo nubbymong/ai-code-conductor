@@ -10,6 +10,7 @@ import { PAGE_TAB_META } from '../page-tab-meta'
 import { BrandMark } from './BrandMark'
 import { useCanvasQueue } from '../lib/canvasQueue'
 import { useCanvasTotalsStore } from '../stores/canvasTotalsStore'
+import { CanvasDecisionTabMark } from './CanvasDecisionNotices'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 
 /** The session's display name: user-assigned work name, else the config label. */
@@ -258,6 +259,9 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                 <TabGlyph kind={session.kind} color={color} />
                 <span className="truncate max-w-[120px] relative z-10">{name}</span>
                 <TabCanvasQueueMark sessionId={session.id} />
+                {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                    has not reached this session's agent. */}
+                <CanvasDecisionTabMark sessionId={session.id} />
               </button>
             )}
             {/* Close button is a sibling of the tab button, absolutely positioned
