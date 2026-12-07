@@ -91,6 +91,12 @@ can only remove a resume, never add one.
   launch question of a local tab on the other CLI, and a new conversation is asked for only by
   a Claude Code tab (the Switch Account question and the account prompt's end note). Nothing was changed
   there.
+- Known edge, left as built: on a tab on another machine the ask stays until that tab has a
+  conversation of its own. So if a new-conversation start is refused, the notice is dismissed and
+  the user then switches with Carry, the switch still asks Carry or New, but Carry starts a new
+  conversation too (before this lane it carried on with --continue). A local tab in the same state
+  is not asked, because it is on no conversation. Nothing is lost: the conversation the user chose
+  not to carry on stays on that machine and can be resumed by id.
 
 ### Files outside the lane's first list
 

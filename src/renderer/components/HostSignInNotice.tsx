@@ -188,7 +188,7 @@ function NoticeDialog({ notice }: { notice: HostNotice }) {
     // switch answered "Start a new conversation" starts a new one there. One
     // that carries it notes where the tab came from, as the direct switch does
     // (planning #533, L5.4: Switch back at the end note).
-    switchHelperTabNoted(session, other, restart,notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
+    switchHelperTabNoted(session, other, restart, notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
   }
   // Round 2 (R2-1): Adopt the account's folder there (and, when the machine
   // says every such folder may be this computer's own, all of them): the
@@ -287,7 +287,7 @@ function HostRunner({ run }: { run: HostRun }) {
     } else {
       // planning #533: a switch answered "Start a new conversation" starts a new
       // one; one that carries it notes where the tab came from (L5.4, Switch back).
-      switchHelperTabNoted(session, run.profileId, restart,run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
+      switchHelperTabNoted(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
     }
   })
   return null
