@@ -38,8 +38,9 @@ export function extraArgsBaseProblem(v: unknown): string | null {
  *  a hyphen (`--model-x`). Stems: `permission` (--permission-mode,
  *  --permission-prompt-tool, --permission-prompts), `plugin` (--plugin-dir,
  *  --plugin-dir-no-mcp, --plugin-url), `dangerously`
- *  (--dangerously-skip-permissions, --dangerously-load-development-channels),
- *  `agent` (--agent, whose definition can carry its own tools and permission
+ *  (--dangerously-skip-permissions and every other dangerously- option; only
+ *  --dangerously-load-development-channels, by its exact name, is taken, see
+ *  CLAUDE_CHANNEL_LONG), `agent` (--agent, whose definition can carry its own tools and permission
  *  mode, and the teammate options --agent-id, --agent-name, --agent-type,
  *  --agent-color), `deep-link` (its -origin, -cwd-b64, -repo and -last-fetch),
  *  `await` (-claim, -initialize), `prefill` (and -b64), `watch-artifact` (and
@@ -55,7 +56,7 @@ const CLAUDE_MANAGED_LONG = [
   'model', 'effort', 'permission', 'settings', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'agents', 'plugin',
   // the conversation a launch runs, its agent, a team it joins, and what is pushed into it or put in its input
   'resume', 'continue', 'session-id', 'fork-session', 'from-pr', 'teleport', 'rewind-files', 'reply-on-resume',
-  'agent', 'team-name', 'teammate-mode', 'parent-session-id', 'channels', 'watch-artifact', 'messaging-socket-path', 'prefill',
+  'agent', 'team-name', 'teammate-mode', 'parent-session-id', 'watch-artifact', 'messaging-socket-path', 'prefill',
   // where it runs: the folder, the terminal, the machine
   'worktree', 'tmux', 'cloud', 'remote', 'environment', 'pool', 'attach-serve', 'background', 'bg', 'routine', 'desktop',
   'deep-link', 'handle-uri',
@@ -89,8 +90,59 @@ const CLAUDE_COMMAND_WORD_RE = /^(?:[a-z][a-z0-9-]*|\/[^/]*)$/
  *  (cc://, cc+unix://) as a connect address, which selects the server the
  *  session runs on; every scheme is refused, so one a later build adds is too.
  *  A drive letter (one letter and a colon, C:\...) is a folder and passes; an
- *  option's value after an = sign is the option's, not a word of its own. */
+ *  option's value after an = sign is the option's, not a word of its own, and
+ *  so is a channel in the value place of a channel option (below). */
 const CLAUDE_ADDRESS_WORD_RE = /^[a-z][a-z0-9+.-]+:/
+
+// -- Channels (aicc_planning #544) --------------------------------------------
+// A channel is an MCP server that pushes messages into the running session
+// (Claude Code's channels, a research preview). Claude Code takes them as
+//   --channels <entry...>                                (on Anthropic's allowlist)
+//   --dangerously-load-development-channels <entry...>   (off it, after a prompt)
+// each entry `plugin:<name>@<marketplace>` or `server:<name>` (a server in the
+// session's MCP config), several entries space-separated; neither option is in
+// `claude --help`. Its option parser also takes `--option=value`, which gives
+// one entry and ends the list there. So a channel is taken only in the value
+// place of one of these two options, spelled exactly, and only in that shape:
+// each name of letters, digits, dot, underscore and hyphen, never first a dot
+// or a hyphen, at most 64 characters. No shell, PowerShell or cmd.exe gives any
+// of those characters a meaning, so a channel reaches Claude Code as typed, one
+// argument, on every launch path. A word in that shape anywhere else is an
+// address word, refused above; every other dangerously- option stays refused.
+
+/** The two channel options, by their exact names. */
+const CLAUDE_CHANNEL_LONG: ReadonlySet<string> = new Set(['channels', 'dangerously-load-development-channels'])
+/** A channel name: a plugin's, a marketplace's or an MCP server's. */
+const CLAUDE_CHANNEL_NAME = '[A-Za-z0-9_][A-Za-z0-9._-]{0,63}'
+/** One channel, as typed (case kept, no backslash). */
+export const CLAUDE_CHANNEL_RE = new RegExp(`^(?:server:${CLAUDE_CHANNEL_NAME}|plugin:${CLAUDE_CHANNEL_NAME}@${CLAUDE_CHANNEL_NAME})$`)
+const CLAUDE_CHANNEL_SHAPE = 'a channel is server:<name> or plugin:<name>@<marketplace>, each name up to 64 letters, digits, dots, underscores and hyphens, not starting with a dot or a hyphen'
+
+/** Why a channel option at `words[i]` is refused, or the index of its last
+ *  value word when it is taken. `name` is the word's option name, matched
+ *  (backslashes removed, lower case). Only the exact spelling is taken: a
+ *  POSIX shell drops a backslash and Claude Code matches case, so another
+ *  spelling would not reach Claude Code as the option the rule checked. */
+function claudeChannelOption(words: readonly string[], i: number, name: string): { problem: string } | { last: number } {
+  const word = words[i]
+  const eq = word.indexOf('=')
+  const option = eq < 0 ? word : word.slice(0, eq)
+  if (option !== `--${name}`) return { problem: `"${word}": give a channel option exactly as --channels or --dangerously-load-development-channels` }
+  if (eq >= 0) {
+    const value = word.slice(eq + 1)
+    if (value === '') return { problem: `"${word}" needs a channel after the = sign; ${CLAUDE_CHANNEL_SHAPE}` }
+    if (!CLAUDE_CHANNEL_RE.test(value)) return { problem: `"${value}" after ${option}= is not a channel; ${CLAUDE_CHANNEL_SHAPE}` }
+    return { last: i }
+  }
+  // Its value place: every word up to the next one that starts with a hyphen
+  // (as its parser reads a list), each one a channel.
+  let j = i + 1
+  for (; j < words.length && !words[j].replace(/\\/g, '').startsWith('-'); j++) {
+    if (!CLAUDE_CHANNEL_RE.test(words[j])) return { problem: `"${words[j]}" after ${option} is not a channel; ${CLAUDE_CHANNEL_SHAPE}` }
+  }
+  if (j === i + 1) return { problem: `"${word}" needs at least one channel after it; ${CLAUDE_CHANNEL_SHAPE}` }
+  return { last: j - 1 }
+}
 
 const CLAUDE_MANAGED_REASON = 'is set by the app, or changes the conversation, where or how it runs, its permission mode or the settings it reads'
 
@@ -100,9 +152,13 @@ const CLAUDE_MANAGED_REASON = 'is set by the app, or changes the conversation, w
  *  changes the conversation, where or how it runs, its permission mode or the
  *  settings it reads), in any spelling; a short option that is not one letter
  *  alone; a word PowerShell would expand (a leading `@` splats a variable); a
- *  word that starts with an address; a word Claude would read as a command. */
+ *  word that starts with an address; a word Claude would read as a command.
+ *  A channel option is taken with its channels (claudeChannelOption); any
+ *  other spelling of one, shortened or extended, is refused. */
 function claudeExtraArgWordsProblem(v: string): string | null {
-  for (const word of v.split(' ').filter((w) => w !== '')) {
+  const words = v.split(' ').filter((w) => w !== '')
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
     const w = word.replace(/\\/g, '').toLowerCase()
     if (w.startsWith(',') || w.endsWith(',')) {
       return `"${word}": a word may not start or end with a comma; give a comma only inside a word, such as --allowedTools=Bash,Edit`
@@ -111,8 +167,19 @@ function claudeExtraArgWordsProblem(v: string): string | null {
       const name = w.slice(2).split('=')[0]
       if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return `"${word}" is not an option name`
       if (CLAUDE_KEPT_LONG.has(name)) continue
+      if (CLAUDE_CHANNEL_LONG.has(name)) {
+        const channel = claudeChannelOption(words, i, name)
+        if ('problem' in channel) return channel.problem
+        i = channel.last
+        continue
+      }
       if (CLAUDE_MANAGED_LONG.some((m) => m.startsWith(name) || name.startsWith(`${m}-`))) {
         return `"${word}" ${CLAUDE_MANAGED_REASON}`
+      }
+      // --channels shortened or extended (`--chan`, `--channels-x`): not
+      // the option, so not taken.
+      if ('channels'.startsWith(name) || name.startsWith('channels-')) {
+        return `"${word}": give a channel option exactly as --channels or --dangerously-load-development-channels`
       }
     } else if (w.startsWith('-')) {
       const letters = w.slice(1)

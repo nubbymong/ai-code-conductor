@@ -40,7 +40,7 @@ describe('every option that changes the conversation, where or how it runs, its 
     // what the conversation hears and is: its agent, a team it joins, messages pushed into it, text put into its input
     conversation: [
       '--agent=reviewer', '--agent-id=x', '--agent-name=x', '--agent-type=x', '--agent-color=red', '--team-name=x',
-      '--teammate-mode=tmux', '--parent-session-id=x', '--channels=x', '--watch-artifact=x', '--watch-artifact-no-autoreact=x',
+      '--teammate-mode=tmux', '--parent-session-id=x', '--watch-artifact=x', '--watch-artifact-no-autoreact=x',
       '--messaging-socket-path=x', '--prefill=x', '--prefill-b64=eA', '--reply-on-resume',
     ],
     // the folder, the terminal or the machine it runs in
@@ -220,4 +220,122 @@ describe('the character guard comes first', () => {
     expect(extraArgsRefineOk('--verbose \\')).toBe(false)
     for (const v of [7, null, ['--verbose'], {}]) expect(claudeExtraArgsProblem(v), JSON.stringify(v)).not.toBeNull()
   })
+})
+
+// aicc_planning #544: a Claude Code channel (an MCP server that pushes
+// messages into the session) is taken in the value place of --channels or
+// --dangerously-load-development-channels, in Claude Code's own syntax: each
+// entry server:<name> or plugin:<name>@<marketplace>, several space-separated,
+// or one after an = sign. Nothing else gets looser.
+describe('a channel option is taken with its channels', () => {
+  const ok = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official',
+    '--dangerously-load-development-channels=server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--dangerously-load-development-channels server:webhook plugin:yourplugin@yourmarketplace server:Agent_2.v1',
+    '--channels server:webhook',
+    '--dangerously-load-development-channels plugin:fakechat@claude-plugins-official',
+    // with the user's other words around it, the channel option first or last
+    '--verbose --dangerously-load-development-channels server:agent-orchestration',
+    '--dangerously-load-development-channels server:agent-orchestration --verbose --add-dir=docs',
+    '--channels plugin:a@b -d',
+    '--channels plugin:a@b --dangerously-load-development-channels server:c',
+    // a name of 64 characters, and one that starts with an underscore or a digit
+    `--channels server:${'a'.repeat(64)}`, `--channels plugin:${'b'.repeat(64)}@${'c'.repeat(64)}`, '--channels server:_x', '--channels server:9',
+  ]
+  for (const v of ok) it(`takes ${JSON.stringify(v)}`, () => taken(v))
+})
+
+describe('a channel is refused outside the value place, in another shape, or with another spelling of its option', () => {
+  const NOT = /is not a channel; a channel is server:<name> or plugin:<name>@<marketplace>, each name up to 64 letters, digits, dots, underscores and hyphens, not starting with a dot or a hyphen$/
+  const notChannel: Array<[string, string]> = [
+    ['--dangerously-load-development-channels server:', 'server:'],
+    ['--channels plugin:x@', 'plugin:x@'],
+    ['--channels plugin:a@b@c', 'plugin:a@b@c'],
+    ['--channels server:-x', 'server:-x'],
+    ['--channels server:.x', 'server:.x'],
+    ['--channels plugin:-a@b', 'plugin:-a@b'],
+    ['--channels plugin:a@-b', 'plugin:a@-b'],
+    ['--channels plugin:a', 'plugin:a'],
+    ['--channels server:a@b', 'server:a@b'],
+    ['--channels mcp:a', 'mcp:a'],
+    ['--channels SERVER:a', 'SERVER:a'],
+    ['--channels a', 'a'],
+    [`--channels server:${'a'.repeat(65)}`, `server:${'a'.repeat(65)}`],
+    [`--channels plugin:a@${'c'.repeat(65)}`, `plugin:a@${'c'.repeat(65)}`],
+    // a character the launch line's charset holds but a channel name does not
+    ['--channels server:a/b', 'server:a/b'], ['--channels server:a\\b', 'server:a\\b'], ['--channels server:a=b', 'server:a=b'],
+    ['--channels server:a,b', 'server:a,b'], ['--channels server:a+b', 'server:a+b'], ['--channels server:a:b', 'server:a:b'],
+    // a word after the channels is in the value place too, as Claude Code reads a list
+    ['--channels plugin:a@b docs', 'docs'], ['--dangerously-load-development-channels server:a mcp', 'mcp'],
+    ['--channels plugin:a@b ,x', ',x'],
+    // the = form: one channel, in the same shape
+    ['--channels=server:-x', 'server:-x'], ['--channels==server:a', '=server:a'], ['--channels=server:a@b', 'server:a@b'],
+  ]
+  for (const [v, value] of notChannel) {
+    it(`refuses ${JSON.stringify(v)}: ${JSON.stringify(value)} is not a channel`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(NOT)
+      expect(claudeExtraArgsProblem(v)!.startsWith(`"${value}" after --`)).toBe(true)
+    })
+  }
+
+  for (const v of ['--channels', '--dangerously-load-development-channels', '--channels --verbose', '--channels -d server:a',
+    '--verbose --dangerously-load-development-channels', '--channels \\-d']) {
+    it(`refuses the option with no channel after it: ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(/" needs at least one channel after it; a channel is server:<name>/)
+    })
+  }
+  for (const v of ['--channels=', '--dangerously-load-development-channels=']) {
+    it(`refuses the = form with nothing after the = sign: ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(/" needs a channel after the = sign; a channel is server:<name>/)
+    })
+  }
+
+  // A channel with no channel option before it is an address word, as before.
+  for (const v of ['server:agent-orchestration', 'plugin:telegram@claude-plugins-official', '--verbose server:a',
+    '--channels=plugin:a@b server:c', '--dangerously-load-development-channels=server:a server:b', '--channels plugin:a@b --verbose server:c']) {
+    it(`refuses a channel outside the value place: ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(/starts with an address/)
+    })
+  }
+
+  // Only the exact spelling: another case, a backslash a POSIX shell drops, a
+  // shortened or extended --channels.
+  for (const v of ['--CHANNELS plugin:a@b', '--Channels=plugin:a@b', '--chan\\nels plugin:a@b', '\\--channels plugin:a@b',
+    '--channels\\=server:a', '--Dangerously-Load-Development-Channels server:a', '--dangerously-load-development-channel\\s server:a',
+    '--cha plugin:a@b', '--chan', '--channel=server:a', '--channels-x plugin:a@b', '--channels-dev=server:a']) {
+    it(`refuses another spelling of a channel option: ${JSON.stringify(v)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toMatch(/": give a channel option exactly as --channels or --dangerously-load-development-channels$/)
+    })
+  }
+
+  // Every other dangerously- option, and the development option shortened or
+  // extended, is refused as before.
+  for (const v of ['--dangerously-skip-permissions', '--dangerously-load-development-channels-x server:a', '--dangerously-load-development',
+    '--dangerously-load', '--dangerously', '--dangerously-anything-else', '--allow-dangerously-skip-permissions',
+    '--dangerously-load-development-channels server:a --dangerously-skip-permissions']) {
+    it(`still refuses ${JSON.stringify(v)}`, () => refused(v))
+  }
+
+  // Shell characters never reach the word rule: the launch line's charset refuses them first.
+  for (const c of [';', '&', '|', '$', '`', '(', ')', '<', '>', "'", '"']) {
+    const v = `--dangerously-load-development-channels server:a${c}b`
+    it(`refuses a channel holding ${JSON.stringify(c)}`, () => {
+      refused(v)
+      expect(claudeExtraArgsProblem(v)).toBe('they hold a character other than letters, digits, spaces and _ - = . / \\ : @ , +')
+    })
+  }
+
+  // A value that smuggles another option after a channel: the option is checked as its own word.
+  for (const v of ['--dangerously-load-development-channels server:a --resume x', '--channels plugin:a@b --permission-mode=bypassPermissions',
+    '--channels=plugin:a@b --settings=x.json', '--channels plugin:a@b -r', '--channels plugin:a@b \\--resume x']) {
+    it(`refuses an option smuggled after a channel: ${JSON.stringify(v)}`, () => refused(v))
+  }
 })
