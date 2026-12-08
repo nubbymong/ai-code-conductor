@@ -837,9 +837,9 @@ async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok:
 /** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6,
  *  planning #551): Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
  *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id.
- *  With Password, Add's first contact takes no saved password (lane L5, plan D56: the askpass gives a machine's first
- *  connection none it does not own), so ssh's question comes up in the app window and `password` is typed there, as a
- *  user does; Add then keeps it under the new machine's id. */
+ *  With Password, `password` is typed in the Add panel's own password field (step L5.5, planning #551), as a user does:
+ *  Connect's first contact gives it to ssh through the askpass, so ssh's own question never comes up (a question that
+ *  does fails the run); Add then keeps it under the new machine's id. */
 async function addMachine(page: Page, configId: string, what: string, password?: string): Promise<string> {
   await openPage(page, 'machines')
   const section = page.locator('[data-testid="remote-machines"]')
@@ -860,6 +860,12 @@ async function addMachine(page: Page, configId: string, what: string, password?:
   }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)
   await item.click()
   note(`${what}-fill`, { address: await panel.locator('[data-testid="machines-add-address"] [data-copy="data"]').textContent({ timeout: 5_000 }), password: await panel.locator('[data-testid="machines-add-sign-in-password"]').getAttribute('aria-pressed') })
+  if (password !== undefined) {
+    // Step L5.5: the Add panel's own password field, on the Password side (Fill from config chose it for this config).
+    const field = panel.locator('[data-testid="machines-add-password"]')
+    await expect(field, `${what}: the Add panel shows no password field`).toBeVisible({ timeout: 5_000 })
+    await field.fill(password)
+  }
   await panel.locator('[data-testid="machines-add-submit"]').click()
   const consent = page.locator('[data-testid="remote-consent"]')
   const refused = panel.locator('[data-testid="machines-add-reason"], [data-testid="machines-add-duplicate"]')
@@ -868,11 +874,8 @@ async function addMachine(page: Page, configId: string, what: string, password?:
     await expect(consent.or(refused).or(signIn).first(), `${what}: Add said nothing and asked nothing within 120 s`).toBeVisible({ timeout: 120_000 })
     const asked = (await signIn.count()) > 0
     note(`${what}-sign-in-asked`, asked)
-    if (asked) {
-      await signIn.locator('[data-testid="remote-sign-in-value"]').fill(password)
-      await signIn.locator('[data-testid="remote-sign-in-send"]').click()
-      await expect(signIn).toHaveCount(0, { timeout: 10_000 })
-    }
+    // The password typed in the panel answers ssh's prompt: ssh's own question must not come up.
+    if (asked) throw new Error(`${what}: ssh's own password question came up although the password was typed in the Add panel`)
   }
   await expect(consent.or(refused).first(), `${what}: Add said nothing within 120 s`).toBeVisible({ timeout: 120_000 })
   if (await refused.count()) throw new Error(`${what}: Add did not ask to install: ${(await refused.first().innerText()).replace(/\s+/g, ' ')}`)
