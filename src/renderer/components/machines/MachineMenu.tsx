@@ -64,8 +64,14 @@ export function MachineMenu({ items, label, testId }: {
 
   const enabled = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])]
 
+  // The first item that can be pressed takes the focus; a menu whose every
+  // item is refused ("2 tabs open") takes it itself, so Escape and Tab still
+  // close it from the keyboard.
   useLayoutEffect(() => {
-    if (open && pos) enabled()[0]?.focus()
+    if (!open || !pos) return
+    const first = enabled()[0]
+    if (first) first.focus()
+    else menuRef.current?.focus()
   }, [open, pos])
 
   useEffect(() => {
@@ -111,7 +117,18 @@ export function MachineMenu({ items, label, testId }: {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); if (open) close(false); else setOpen(true) }}
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // Escape on the trigger closes its open menu; with the menu shut it
+          // is the bar's to route (it closes the bar, as from any control in it).
+          if (e.key === 'Escape') {
+            if (!open) return
+            e.preventDefault()
+            e.stopPropagation()
+            close(true)
+            return
+          }
+          e.stopPropagation()
+        }}
         className="w-6 h-[22px] rounded-[6px] inline-grid place-items-center shrink-0 focus-ring transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] hover:text-[var(--text-primary)]"
         style={{ color: open ? 'var(--text-primary)' : 'var(--text-muted)' }}
         data-testid={testId}
@@ -123,9 +140,10 @@ export function MachineMenu({ items, label, testId }: {
           ref={menuRef}
           role="menu"
           aria-label={label}
+          tabIndex={-1}
           onKeyDown={onKey}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-[60] rounded-[9px] border p-1 shadow-xl"
+          className="fixed z-[60] rounded-[9px] border p-1 shadow-xl outline-none"
           style={{
             minWidth: MIN_WIDTH,
             top: pos?.top ?? 0,
