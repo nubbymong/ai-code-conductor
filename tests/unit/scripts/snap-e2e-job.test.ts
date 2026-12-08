@@ -24,9 +24,9 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string }
+type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string; 'continue-on-error'?: unknown }
 type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { matrix: Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
-type Input = { type?: string; default?: unknown; required?: boolean }
+type Input = { type?: string; default?: unknown; required?: boolean; description?: string }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['snap-e2e']
 
@@ -129,6 +129,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(JSON.stringify(job.env ?? {})).not.toContain('runner.')
   })
 
+  // continue-on-error is a key of the step, never text of its command: a
+  // red or retried Playwright run, or the step that fails the job on one,
+  // with that key set leaves the job green (aicc_planning#555 review).
+  it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
+    for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
+  })
+
   it('builds the helper in release with the lock file and checks its imports, installs as the Windows test jobs do, and builds the app, before Playwright runs', () => {
     const build = step('Build the helper')
     expect(build.run).toBe('cargo build --locked --release --bin aicc-helper')
@@ -151,7 +158,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     // The JSON report the next step reads is written where it reads it.
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(step('Fail a run Playwright retried').env?.REPORT)
@@ -200,11 +207,20 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
     // two, 70 with the paste probes, 75 with the paste gate (95 until
-    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459).
+    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459). The
+    // Accounts layout check (a hook and three tests at the config's 30 s:
+    // 2 min) and the window motion check (the bounds its spec sets) were not
+    // in that sum; with them it is 56, 81 and 86 (aicc_planning#555), each
+    // the old figure plus those bounds, rounded up.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
-    expect(minutes('')).toBe(45)
-    expect(minutes('probe')).toBe(70)
-    expect(minutes('gate')).toBe(75)
+    const motionBounds = [...read('tests/e2e/window-motion.spec.ts').matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+    expect(motionBounds, 'the motion spec\'s own bounds: its hook, then its two tests').toEqual([150_000, 180_000, 180_000])
+    const motion = motionBounds.reduce((a, b) => a + b, 0) / 60_000
+    const accounts = 2
+    expect(minutes('')).toBe(Math.ceil(45 + accounts + motion))
+    expect(minutes('probe')).toBe(Math.ceil(70 + accounts + motion))
+    expect(minutes('gate')).toBe(Math.ceil(74.6 + accounts + motion))
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([56, 81, 86])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -262,7 +278,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf('Run the Accounts page layout check'))
@@ -281,5 +297,106 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     expect(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).not.toBe(step('Run the Snap end-to-end check').env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf('Fail a layout run Playwright retried or reported flaky')).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+})
+
+// nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and F3): the
+// same dispatch runs the window's motion spec against the built app, after
+// the checks above and whatever they answered, with retries off, and fails on
+// a retried or flaky test as they do; its readings and its report go into the
+// folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () => {
+  const MOTION_SPEC = 'tests/e2e/window-motion.spec.ts'
+  const RUN = 'Run the window motion check'
+  const CHECK = 'Fail a motion run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the app is built, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${MOTION_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a layout run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.MOTION_E2E_OUT ?? '')
+    expect(out, 'MOTION_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(read(MOTION_SPEC)).toContain('process.env.MOTION_E2E_OUT')
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named, with the Accounts check, in the text of the dispatch input that starts it', () => {
+    const text = String(ci.on.workflow_dispatch.inputs.snap_e2e.description)
+    expect(text).toContain('Account usage page\'s layout check')
+    expect(text).toContain('window\'s motion check')
+  })
+})
+
+// nubbymong/aicc_planning#555 (review of the motion step): every `playwright
+// test` run clears its output folder when it starts, test-results unless
+// --output names another (Playwright 1.63, runner/tasks: "clear output"), and
+// the job uploads test-results at its end. A run that shares a folder with
+// an earlier one therefore deletes that run's own failure files (its error
+// context and attachments) before they are uploaded. So the Snap run keeps
+// test-results, and each run after it writes its own folder inside the
+// uploaded one.
+describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check']
+  // The folder a run writes its Playwright files to: its --output, read
+  // through the step's env (a shell line may not hold an expression), or the
+  // default.
+  const outputOf = (name: string): string => {
+    const run = step(name)
+    const cmd = String(run.run).trim()
+    const flags = cmd.match(/--output\b/g) ?? []
+    if (flags.length === 0) return 'test-results'
+    expect(flags, `${name}: --output more than once`).toHaveLength(1)
+    const m = / --output "\$([A-Z][A-Z_]*)"$/.exec(cmd)
+    expect(m, `${name}: --output is not the last flag, as a quoted env variable: ${cmd}`).not.toBeNull()
+    const dir = String(run.env?.[m![1]] ?? '')
+    expect(dir, `${name}: ${m![1]} is not set in the step's env`).not.toBe('')
+    return dir
+  }
+
+  it('gives no two runs one output folder, and each run after the Snap run its own folder inside the uploaded one', () => {
+    const snapOut = String(step(RUNS[0]).env?.SNAP_E2E_OUT)
+    const dirs = RUNS.map(outputOf)
+    expect(new Set(dirs).size, JSON.stringify(dirs)).toBe(RUNS.length)
+    expect(dirs[0], 'the Snap run keeps the default folder').toBe('test-results')
+    for (const [i, dir] of dirs.entries()) {
+      if (i > 0) expect(dir.startsWith(`${snapOut}/`), `${RUNS[i]}: ${dir}`).toBe(true)
+      expect(dir, RUNS[i]).not.toBe(snapOut)
+    }
+    // Not the folder the motion spec writes its own readings to, and neither inside the other.
+    expect(dirs).not.toContain(String(step(RUNS[2]).env?.MOTION_E2E_OUT))
+    expect(dirs[1].startsWith(`${dirs[2]}/`) || dirs[2].startsWith(`${dirs[1]}/`)).toBe(false)
+  })
+
+  it('still uploads the folder the Snap run writes to by default, and the uploaded folder holds the others', () => {
+    const upload = String(step('Upload the readings').with?.path)
+    expect(upload).toContain('test-results')
+    expect(upload).toContain(String(step(RUNS[0]).env?.SNAP_E2E_OUT))
   })
 })

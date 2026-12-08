@@ -128,9 +128,10 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const asleep =
     isAgentSession &&
     isAsleep({ silentSince, dismissedAt, needsAttention: needsAttention || session.needsAttention === true, now: Date.now() })
-  // Active (owner call, 2026-08-27): a subtle green sweep on the context bar
-  // while this agent session's PTY output is moving: the inverse of the moon.
-  // Precedence ATTENTION > ACTIVE > SLEEP > idle: attention and sleep both
+  // Active (owner call, 2026-08-27): the working chip while this agent
+  // session's PTY output is moving: the inverse of the moon. A still state
+  // (#555, plan 2.1.3-beta.32 D12): the chip holds, and the context bar's sweep
+  // is gone. Precedence ATTENTION > ACTIVE > SLEEP > idle: attention and sleep both
   // suppress it (sleep can't co-occur anyway: moving vs. 120s silent). Agent
   // sessions only, like the moon (P3.10, row 46: Codex's too).
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id))
@@ -377,9 +378,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
           data-testid="context-meter-row"
         >
           <div
-            className={`meter-fill ${meterClass(shownPct)}${showActive ? ' meter-active' : ''}`}
+            className={`meter-fill ${meterClass(shownPct)}`}
             style={{ width: `${pct}%` }}
-            data-active={showActive || undefined}
             data-testid="context-meter-fill"
           />
         </div>

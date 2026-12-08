@@ -497,48 +497,11 @@ input[type="range"] {
 .meter-warn    { background: var(--status-warning); }
 .meter-danger  { background: var(--status-danger); }
 
-/* Active session (owner call, 2026-08-27): the inverse of the sleep moon — a
-   subtle green highlight sweeps across the context fill while a Claude session's
-   PTY output is moving. Rides OVER the fill so the neutral/warn/danger context
-   colour stays readable underneath. Same translateX sweep idiom (compositor-only)
-   as .statusline-pending-track above; gated in SessionRow (Claude-only, and
-   suppressed under sleep/attention). Respects prefers-reduced-motion — the fill
-   stays, the sweep stops. */
-.meter-fill.meter-active { position: relative; overflow: hidden; }
-.meter-fill.meter-active::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 50%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--color-green) 78%, transparent),
-    transparent
-  );
-  animation: meter-active-sweep 1.8s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes meter-active-sweep {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(200%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .meter-fill.meter-active::after { animation: none; opacity: 0.4; width: 100%; }
-}
-
-/* Working pill (owner call, 2026-08-27): a gentle opacity pulse on the green
-   play chip while a Claude session is producing output. Same chip weight as the
-   other badges — the MOTION is the "live" signal, not extra colour or size.
-   Respects prefers-reduced-motion (the chip just holds). */
-.working-pill { animation: working-pill-pulse 1.6s ease-in-out infinite; }
-@keyframes working-pill-pulse {
-  0%, 100% { opacity: 0.55; }
-  50%      { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .working-pill { animation: none; }
-}
+/* Working is a still state (#555, plan 2.1.3-beta.32 D12). The context bar's
+   green sweep and the play chip's endless pulse are gone: with eight busy tabs
+   they kept the window drawing a frame on every screen refresh. The chip holds
+   at full strength and eases in and out over 200ms with its FadeSlot below:
+   motion on a change, never as a loop. */
 
 /* Remote Resumable card (SSH Persistent Phase 3). The base fill is set inline
    per card (`--rr-card-bg`) because a gone card carries a danger tint the
@@ -606,13 +569,15 @@ input[type="range"] {
 /* Footer Update pill: gentle attention pulse when an update is available.
    The pill is now the single update affordance (the big green sidebar toast
    was removed in UAT R2), so a subtle slow pulse draws the eye without
-   nagging. Respects prefers-reduced-motion -- no animation when reduced. */
+   nagging. Respects prefers-reduced-motion -- no animation when reduced.
+   Three pulses, then it holds (#555, D14): it asks for the user, so it pulses
+   again each time the window gets focus back (D58, the window rules below). */
 @keyframes footer-update-pulse {
   0%, 100% { opacity: 1; }
   50%      { opacity: 0.55; }
 }
 .footer-update-pulse {
-  animation: footer-update-pulse 1.8s ease-in-out infinite;
+  animation: footer-update-pulse 1.8s ease-in-out 3;
 }
 @media (prefers-reduced-motion: reduce) {
   .footer-update-pulse { animation: none; }
@@ -627,10 +592,24 @@ input[type="range"] {
    Deliberately calm: 1.6s, low contrast, no colour. It sits next to live meters
    whose fill colour carries meaning (green->red), so the placeholder must never
    look like a reading. Respects prefers-reduced-motion -- the track stays, the
-   sweep stops. */
+   sweep stops.
+
+   Six sweeps, about 10s, then it rests (#555, D14): its rest state is the
+   overlay's own style, the faint glow across the whole track that reduced
+   motion shows, so the sweep ends on it and holds it. The sweep is that glow
+   squeezed to half its width and carried across: the squeeze and the move are
+   one transform, so no layout runs while it plays. When the last sweep ends
+   off the track, the glow fades in over 300ms (a second animation, delayed by
+   the sweeps' 9.6s, with no fill), so the rest state arrives gently and never
+   as a cut. It reports progress, so a change of focus never starts it again
+   (D58: not in the window rules). */
 @keyframes statusline-pending-sweep {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(200%); }
+  0%   { transform: translateX(-75%) scaleX(0.5); opacity: 1; }
+  100% { transform: translateX(75%) scaleX(0.5); opacity: 1; }
+}
+/* From no glow onto the overlay's own opacity (no `to`: the rest is its own). */
+@keyframes statusline-pending-settle {
+  from { opacity: 0; }
 }
 .statusline-pending-track {
   position: relative;
@@ -640,17 +619,17 @@ input[type="range"] {
   content: '';
   position: absolute;
   inset: 0;
-  width: 50%;
+  opacity: 0.35;
   background: linear-gradient(
     90deg,
     transparent,
     color-mix(in srgb, var(--text-muted) 45%, transparent),
     transparent
   );
-  animation: statusline-pending-sweep 1.6s ease-in-out infinite;
+  animation: statusline-pending-sweep 1.6s ease-in-out 6, statusline-pending-settle 300ms ease-out 9.6s;
 }
 @media (prefers-reduced-motion: reduce) {
-  .statusline-pending-track::after { animation: none; opacity: 0.35; width: 100%; }
+  .statusline-pending-track::after { animation: none; }
 }
 
 /* Footer multi-account "+N" overflow popover. Anchored above the runtime
@@ -731,6 +710,80 @@ input[type="range"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .cct-jump-flash { animation: none; }
+}
+
+/* The browser button's two signals (WebviewButton, #555 D14). A page that is
+   ready holds a still dot. A watch that starts loading pulses its dot three
+   times, then holds: it reports progress, so a change of focus never starts it
+   again (D58). "A page is waiting" pings three times from behind its dot, then
+   rests with the halo gone; it asks for the user, so it pings again each time
+   the window gets focus back (the window rules below). */
+@keyframes browser-loading-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
+}
+.browser-loading-pulse { animation: browser-loading-pulse 2s ease-in-out 3; }
+@keyframes browser-page-waiting {
+  0%       { transform: scale(1); opacity: 1; }
+  75%, 100% { transform: scale(2); opacity: 0; }
+}
+.browser-page-waiting {
+  opacity: 0;
+  animation: browser-page-waiting 1s cubic-bezier(0, 0, 0.2, 1) 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-loading-pulse,
+  .browser-page-waiting { animation: none; }
+}
+
+/* The usage index's spinner (tokenomics IndexingState). It turns while the
+   index the user asked for is built: an allow-listed loop (#555, L1.4). Set
+   here, not as an inline style, because a stylesheet rule cannot stop an
+   animation set inline and the window rules below must reach it. */
+@keyframes indexing-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.indexing-spin { animation: indexing-spin 1.4s linear infinite; }
+
+/* The window's motion state (#555; plan 2.1.3-beta.32 L1.1, D15, D58), set on
+   <html> by src/renderer/lib/windowMotion.ts from the window's own visibility
+   and focus events. Two rules, no !important, and they touch no transition.
+
+   Hidden or minimised: every animation pauses. Nothing is on screen, so a held
+   frame hides nothing. `:not(#window-motion-none)` matches every element (no
+   element has that id); it lifts the rule above any rule written with classes,
+   whose `animation` shorthand would otherwise set the state back to running.
+
+   Shown without focus: the allow-listed loops and the three signals that ask
+   for the user (needs-you, the update pill, "a page is waiting") take
+   `animation: none`, never a pause, so each shows its rest state and nothing is
+   held on an invisible first frame. When focus returns the rule lifts and each
+   asking signal runs its three pulses again. One-shot entries and exits and the
+   progress signals (the pending meter, the nav dot, the browser button's
+   loading pulses) are not named: a chip, a moon or a tint that appears while
+   the user watches from another window is seen, and a signal that already ran
+   is not started again. The loops: the host-check dot, Tailwind's endless
+   utilities (each use is a spinner or a dot shown while an operation the user
+   started runs, or a page they opened loads), the usage index's spinner and
+   the tour's own art. tests/unit/renderer/window-motion.test.ts holds the two
+   rules and motion-census.test.ts every animation they can reach. */
+html[data-window-motion='hidden'] :not(#window-motion-none),
+html[data-window-motion='hidden'] :not(#window-motion-none)::before,
+html[data-window-motion='hidden'] :not(#window-motion-none)::after {
+  animation-play-state: paused;
+}
+html[data-window-motion='unfocused'] .rr-host-check,
+html[data-window-motion='unfocused'] .animate-pulse,
+html[data-window-motion='unfocused'] .animate-ping,
+html[data-window-motion='unfocused'] .animate-spin,
+html[data-window-motion='unfocused'] .indexing-spin,
+html[data-window-motion='unfocused'] .ob-root .sv-wd-dot,
+html[data-window-motion='unfocused'] .ob-root .sv-caret,
+html[data-window-motion='unfocused'] .attention-pulse-bg,
+html[data-window-motion='unfocused'] .footer-update-pulse,
+html[data-window-motion='unfocused'] .browser-page-waiting {
+  animation: none;
 }
 
 /* Logs v2 transcript markdown body. No typography plugin is installed (the

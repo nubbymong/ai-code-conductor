@@ -21,6 +21,7 @@ import { setupCanvasDecisionNoticeListener } from './stores/canvasDecisionNotice
 import { setupCanvasReviewListener } from './stores/canvasReviewStore'
 import { setupCanvasSnapshotHost } from './canvas/canvas-snapshot-host'
 import { setupClaudeMarkerHost } from './lib/claudePrompt'
+import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
 import UsageDashboard from './components/UsageDashboard'

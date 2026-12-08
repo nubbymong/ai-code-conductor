@@ -73,7 +73,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check and the window''s motion check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -1818,13 +1818,21 @@ jobs:
   # (scripts/ci/playwright-no-retry.mjs). A red run is answered by its cause,
   # never by a retry, a longer timer or a looser bound.
   #
+  # Each `playwright test` run clears its output folder when it starts
+  # (test-results unless --output names another), so the Snap run keeps
+  # test-results and the Accounts and motion runs each write theirs under the
+  # uploaded folder: a later run never deletes the failure files of an
+  # earlier one before the upload takes them.
+  #
   # It runs ONLY on a dispatch that names it (`snap_e2e`), never on a pull
   # request or a push. It is section evidence, like a test-machine line: it is
   # not one of the checks a PR waits for, not in release.yml and not read by
   # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
   # the actions pinned by commit. What is uploaded as snap-e2e-<os> is the
   # readings, Playwright's report, its pictures of the app's own windows and
-  # D12's pictures of the Snap menu's box (cut from the runner's own screen).
+  # D12's pictures of the Snap menu's box (cut from the runner's own screen),
+  # then the Accounts layout check's and the window motion check's reports and
+  # readings, each with its own Playwright files.
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
   # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)
@@ -1850,12 +1858,17 @@ jobs:
   # test's bound (9 min) and close (2 min), so 70; `gate` adds two groups,
   # each its start (3.5 min), 8 presses of 70 s (9.3 min) and its close
   # (2 min), so 45 + 2 x 14.8, rounded up to 75 (95 with the path route's
-  # third group). Never raised to answer a red run.
+  # third group). The Accounts layout check (a hook and three tests, each
+  # bound 30 s: 2 min) and the window motion check (a hook bound 150 s and
+  # two tests bound 180 s: 8.5 min) were not in that sum; each adds its bound,
+  # 10.5 min together, so 56, 81 and 86 (45, 70 and 74.6, each plus 10.5,
+  # rounded up). Raised for those two bounds (aicc_planning#555), never to
+  # answer a red run.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 75 || inputs.snap_e2e_paste == 'probe' && 70 || 45 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 86 || inputs.snap_e2e_paste == 'probe' && 81 || 56 }}
     permissions:
       contents: read
     strategy:
@@ -1975,13 +1988,36 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
-        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json
+          ACCOUNTS_RESULTS: ${{ runner.temp }}/snap-e2e/accounts-page-results
+        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ACCOUNTS_RESULTS"
 
       - name: Fail a layout run Playwright retried or reported flaky
         if: ${{ !cancelled() }}
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and
+      # F3): the window's motion in the same built app, eight working tabs on
+      # a CLI stand-in, part 1 focused and part 2 shown without focus, each
+      # with its mutant in the same run, whatever the checks above answered.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      # Its readings go into the folder that is uploaded.
+      - name: Run the window motion check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+          MOTION_E2E_OUT: ${{ runner.temp }}/snap-e2e/window-motion
+          MOTION_RESULTS: ${{ runner.temp }}/snap-e2e/window-motion-results
+        run: npx playwright test tests/e2e/window-motion.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$MOTION_RESULTS"
+
+      - name: Fail a motion run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/window-motion-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Upload the readings and the report
