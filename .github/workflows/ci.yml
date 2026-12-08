@@ -1831,8 +1831,9 @@ jobs:
   # the actions pinned by commit. What is uploaded as snap-e2e-<os> is the
   # readings, Playwright's report, its pictures of the app's own windows and
   # D12's pictures of the Snap menu's box (cut from the runner's own screen),
-  # then the Accounts layout check's and the window motion check's reports and
-  # readings, each with its own Playwright files.
+  # then the Accounts layout check's report and the window motion check's
+  # report and readings, each with its own Playwright files (the Accounts
+  # check writes no readings).
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
   # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)
@@ -1853,22 +1854,27 @@ jobs:
   # until 2.1.3-beta.22 also C2 on the path route behind the test switch, its
   # control, which went with the route: ADR-032, aicc_planning#459). The
   # job's timeout is set from the press count times each test's bound plus
-  # the build: 45 minutes for the build and parts one and two; `probe` adds
-  # PW2 (2 min) and two PW1 groups, each its start (3.5 min) and its one
-  # test's bound (9 min) and close (2 min), so 70; `gate` adds two groups,
-  # each its start (3.5 min), 8 presses of 70 s (9.3 min) and its close
-  # (2 min), so 45 + 2 x 14.8, rounded up to 75 (95 with the path route's
-  # third group). The Accounts layout check (a hook and three tests, each
-  # bound 30 s: 2 min) and the window motion check (a hook bound 150 s and
-  # two tests bound 180 s: 8.5 min) were not in that sum; each adds its bound,
-  # 10.5 min together, so 56, 81 and 86 (45, 70 and 74.6, each plus 10.5,
-  # rounded up). Raised for those two bounds (aicc_planning#555), never to
-  # answer a red run.
+  # the build, and every beforeAll, afterAll and test counts: Playwright gives
+  # each its own slot at the project timeout (30 s, playwright.config.ts)
+  # unless the spec sets one. 45 minutes for the build and parts one and two;
+  # `probe` adds PW2 (a 60 s start, its 120 s test and its close at 30 s:
+  # 3.5 min) and two PW1 groups, each its start (3.5 min), its one test's
+  # bound (9 min) and its close (2 min), 14.5 min, so 45 + 3.5 + 2 x 14.5 =
+  # 77.5; `gate` adds two groups, each its start (3.5 min), 8 presses of 70 s
+  # (9.3 min) and its close (2 min), so 45 + 2 x 14.8, which was rounded up
+  # to 75 (95 with the path route's third group). The Accounts layout check
+  # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
+  # window motion check (a start hook bound 150 s, two tests bound 180 s and
+  # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
+  # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
+  # rounded up). Raised for those slots (aicc_planning#555), never to answer
+  # a red run. tests/unit/scripts/snap-e2e-job.test.ts reads these figures
+  # from the specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 86 || inputs.snap_e2e_paste == 'probe' && 81 || 56 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 87 || inputs.snap_e2e_paste == 'probe' && 89 || 57 }}
     permissions:
       contents: read
     strategy:

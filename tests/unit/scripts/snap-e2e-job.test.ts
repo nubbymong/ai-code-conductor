@@ -206,21 +206,62 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   it('has a job timeout, which no step raises', () => {
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
-    // two, 70 with the paste probes, 75 with the paste gate (95 until
-    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459). The
-    // Accounts layout check (a hook and three tests at the config's 30 s:
-    // 2 min) and the window motion check (the bounds its spec sets) were not
-    // in that sum; with them it is 56, 81 and 86 (aicc_planning#555), each
-    // the old figure plus those bounds, rounded up.
+    // two, then what the paste part adds (aicc_planning#459 took its path-route
+    // group out of `gate`). Playwright gives every beforeAll, afterAll and test
+    // a slot of its own at the project timeout unless it sets one (worker
+    // timeSlot, 1.63), so a close hook counts. The Accounts layout check and
+    // the window motion check were not in the sum; each adds its slots
+    // (aicc_planning#555). Every figure below is read from the specs.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
-    const motionBounds = [...read('tests/e2e/window-motion.spec.ts').matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
-    expect(motionBounds, 'the motion spec\'s own bounds: its hook, then its two tests').toEqual([150_000, 180_000, 180_000])
-    const motion = motionBounds.reduce((a, b) => a + b, 0) / 60_000
-    const accounts = 2
-    expect(minutes('')).toBe(Math.ceil(45 + accounts + motion))
-    expect(minutes('probe')).toBe(Math.ceil(70 + accounts + motion))
-    expect(minutes('gate')).toBe(Math.ceil(74.6 + accounts + motion))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([56, 81, 86])
+    const MIN = 60_000
+    const config = Number(/^\s*timeout:\s*(\d[\d_]*)/m.exec(read('playwright.config.ts'))?.[1]?.replace(/_/g, ''))
+    expect(config, 'the project timeout in playwright.config.ts').toBe(30_000)
+    // One spec file: its hooks and tests, and the bounds they set themselves.
+    const slots = (file: string) => {
+      const src = read(file)
+      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(|\.configure\(\{[^}]*timeout/)
+      const hooks = (src.match(/^\s*test\.(beforeAll|afterAll)\(/gm) ?? []).length
+      const tests = (src.match(/^\s*test\(/gm) ?? []).length
+      const own = [...src.matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+      expect(own.length, `${file}: more bounds than slots`).toBeLessThanOrEqual(hooks + tests)
+      return { hooks, tests, own, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * config }
+    }
+    const accounts = slots('tests/e2e/accounts-page.spec.ts')
+    expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
+    expect(accounts.ms / MIN).toBe(2.5)
+    const motion = slots('tests/e2e/window-motion.spec.ts')
+    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its two tests; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 2, own: [150_000, 180_000, 180_000] })
+    expect(motion.ms / MIN).toBe(9)
+
+    // Part three (the paste part) is read from snap-windows.spec.ts: its
+    // constants, and the expressions that use them, which must still be there.
+    const whole = read(SPEC)
+    const snap = whole.slice(whole.indexOf("test.describe('PW2:"))
+    expect(snap.length, 'the spec has a PW2 group, and the groups after it are part three').toBeLessThan(whole.length)
+    const num = (name: string) => Number(new RegExp(`^const ${name} = (\\d[\\d_]*)\\b`, 'm').exec(whole)?.[1]?.replace(/_/g, ''))
+    const [LAUNCH, CODEX_START, PRESS, CODEX_TURN, CLAUDE_TURN, PLACEHOLDER] = ['LAUNCH_MS', 'CODEX_START_MS', 'PRESS_TEST_MS', 'CODEX_TURN_MS', 'CLAUDE_TURN_MS', 'PW1_PLACEHOLDER_BOUND_MS'].map(num)
+    const presses = (/^const GRADES = \[([\d, ]+)\]/m.exec(whole)?.[1] ?? '').split(',').length
+    for (const expr of ['test.setTimeout(LAUNCH_MS + 30_000)', 'test.setTimeout(4 * 2 * (PW1_PLACEHOLDER_BOUND_MS + CLAUDE_TURN_MS + 25_000) + 60_000)', 'test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)', 'test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)']) expect(snap, expr).toContain(expr)
+    expect(snap.match(/test\.setTimeout\(LAUNCH_MS \+ CODEX_START_MS \+ 60_000\)/g), 'a start hook of PW1 and of each gate group').toHaveLength(3)
+    expect(snap.match(/test\.afterAll\(async \(\) => \{\n\s*test\.setTimeout\(120_000\)/g), 'a close hook of PW1 and of each gate group').toHaveLength(3)
+    expect(presses, 'the gate\'s presses per group').toBe(8)
+    const start = LAUNCH + CODEX_START + 60_000
+    const close = 120_000
+    // PW2: its start hook, its test, and its close hook at the config's timeout.
+    const pw2 = LAUNCH + 30_000 + 120_000 + config
+    // A PW1 group: start hook, its one test, close hook.
+    const pw1 = start + 4 * 2 * (PLACEHOLDER + CLAUDE_TURN + 25_000) + 60_000 + close
+    // The gate's two groups: start hook, eight presses, close hook.
+    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
+    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_780_000])
+
+    const build = 45 * MIN
+    const checks = accounts.ms + motion.ms
+    expect(checks / MIN).toBe(11.5)
+    expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
+    expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
+    expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([57, 89, 87])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
