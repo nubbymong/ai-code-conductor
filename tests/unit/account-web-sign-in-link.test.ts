@@ -14,6 +14,8 @@ const openedExternal: string[] = []
 const permissionHandlers: any[] = []
 const clearing = new Set<string>()
 
+let nextWebContentsId = 100
+
 class FakeWindow {
   webContents: any
   loaded: string[] = []
@@ -24,6 +26,7 @@ class FakeWindow {
     const handlers: Record<string, Function> = {}
     const sessionEvents: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
       setWindowOpenHandler: (fn: Function) => { handlers.__open = fn },
@@ -58,7 +61,8 @@ vi.mock('../../src/main/account-web/sign-in', () => ({
   WEB_SESSION_CLEARING_REASON: "this account's web session is being cleared",
 }))
 
-const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, signInLinkFitsAccountWindow, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
+const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, signInLinkFitsAccountWindow, signInWindowMayUse, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
+const { denyPartitionPermissions, _resetPartitionPermissionsForTest } = await import('../../src/main/account-web/partition-permissions')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
 const { onRemoteSignInDone, notifyRemoteSignInDone, _resetRemoteSignInDoneForTest } = await import('../../src/main/account-web/remote-sign-in-done')
 const { logInfo, logError } = await import('../../src/main/debug-logger')
@@ -70,6 +74,7 @@ beforeEach(() => {
   created.length = 0; openedExternal.length = 0; permissionHandlers.length = 0
   clearing.clear()
   _resetSignInLinkWindowsForTest()
+  _resetPartitionPermissionsForTest()
   vi.mocked(logInfo).mockClear()
   vi.mocked(logError).mockClear()
 })
@@ -159,6 +164,58 @@ describe('the sign-in address opens in its account\'s own window', () => {
     }
     expect(signInLinkNavAllowed('https://claude.ai/')).toBe(true)
     expect(signInLinkNavAllowed('http://claude.ai/')).toBe(false)
+  })
+
+  // The fixer round's MINOR 4: the CLI's code page has a Copy button
+  // (navigator.clipboard.writeText: clipboard-sanitized-write). This window,
+  // and only it, may write the clipboard, from Anthropic's own https pages.
+  it('grants its own webContents a clipboard write from Anthropic\'s https pages, and nothing else', () => {
+    openSignInLink('profile-la14', SIGN_IN, { known: true })
+    const { win } = created[0]
+    const ask = (wc: unknown, permission: string, requestingUrl: string): boolean => {
+      const cb = vi.fn()
+      permissionHandlers[permissionHandlers.length - 1](wc, permission, cb, { requestingUrl })
+      return cb.mock.calls[0][0]
+    }
+    const own = win.webContents
+    expect(ask(own, 'clipboard-sanitized-write', 'https://platform.claude.com/oauth/code/callback?code=x')).toBe(true)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://console.anthropic.com/oauth/code/callback?code=x')).toBe(true)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://claude.ai/oauth/authorize?x')).toBe(true)
+    // Never a read, never another permission, never another host or scheme.
+    expect(ask(own, 'clipboard-read', 'https://platform.claude.com/oauth/code/callback')).toBe(false)
+    expect(ask(own, 'media', 'https://claude.ai/')).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://login.microsoftonline.com/x')).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://claude.ai.example.org/x')).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://notclaude.ai/x')).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', 'http://platform.claude.com/x')).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', 'https://platform.claude.com:8443/x')).toBe(false)
+    // Another surface on the same partition (the artifacts window, the pane): nothing.
+    expect(ask({ id: 99_999 }, 'clipboard-sanitized-write', 'https://claude.ai/')).toBe(false)
+  })
+
+  it('keeps that grant when another surface installs the partition\'s handler after it, and loses it when it closes', () => {
+    openSignInLink('profile-la15', SIGN_IN, { known: true })
+    const { win } = created[0]
+    const ses = win.webContents.session
+    // The artifacts window (or the pane, or the in-app sign-in) opens on the same account.
+    denyPartitionPermissions(ses)
+    const latest = (): ((wc: unknown, p: string, cb: (ok: boolean) => void, d: unknown) => void) => permissionHandlers[permissionHandlers.length - 1]
+    const write = (): boolean => {
+      const cb = vi.fn()
+      latest()(win.webContents, 'clipboard-sanitized-write', cb, { requestingUrl: 'https://platform.claude.com/oauth/code/callback' })
+      return cb.mock.calls[0][0]
+    }
+    expect(write()).toBe(true)
+    closeSignInLinkWindow('profile-la15')
+    expect(write()).toBe(false)
+  })
+
+  it('signInWindowMayUse: the one permission, from the sign-in\'s own sites', () => {
+    expect(signInWindowMayUse('clipboard-sanitized-write', 'https://www.claude.ai/x')).toBe(true)
+    expect(signInWindowMayUse('clipboard-sanitized-write', 'https://claude.com/x')).toBe(true)
+    expect(signInWindowMayUse('clipboard-sanitized-write', 'https://user@claude.ai/x')).toBe(false)
+    expect(signInWindowMayUse('clipboard-sanitized-write', 'not a url')).toBe(false)
+    expect(signInWindowMayUse('notifications', 'https://claude.ai/')).toBe(false)
   })
 
   it('shows claude.ai a plain Chrome user agent, as the in-app sign-in window does', () => {

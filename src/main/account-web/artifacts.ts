@@ -19,6 +19,7 @@ import { logError, logInfo } from '../debug-logger'
 import { webPartitionForProfile } from '../../shared/account-web-session'
 import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
+import { denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message. */
@@ -128,8 +129,10 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
 
   // Deny every permission request. Electron grants by default, and a window
   // holding a live claude.ai session has no business reaching a camera, a
-  // microphone, or the clipboard on a page's say-so.
-  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  // microphone, or the clipboard on a page's say-so. Through the partition's
+  // one handler (partition-permissions.ts), which grants this window nothing
+  // and keeps the sign-in link window's own grant.
+  denyPartitionPermissions(win.webContents.session)
   // And no download: every window on an account's partition blocks them, so a
   // page here never hands the OS an unmediated Save-As. Installed by this
   // window itself, whichever surface opened the partition first; the log

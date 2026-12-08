@@ -27,8 +27,12 @@
  *     machine's output chooses the address, so nothing else of it reaches the
  *     account's partition (isClaudeSignInHref).
  *   - The window is sandboxed, context-isolated, no preload, no node, no
- *     webview; every permission is denied; downloads are blocked on the
- *     partition; a page cannot hold the window open (its beforeunload).
+ *     webview; every permission is denied but one, a clipboard WRITE from an
+ *     https page on Anthropic's own sites, for the code page's Copy button
+ *     (signInWindowMayUse, granted to this window's webContents only through
+ *     the partition's one handler: partition-permissions.ts); downloads are
+ *     blocked on the partition; a page cannot hold the window open (its
+ *     beforeunload).
  *   - It is an auth flow, as the in-app sign-in window is: a top-level https
  *     navigation is allowed (claude.ai may hop to an identity provider and
  *     back, and the code page is on another Anthropic host); anything else is
@@ -51,6 +55,7 @@ import { logError, logInfo } from '../debug-logger'
 import { webPartitionForProfile, type CliAuthMethod } from '../../shared/account-web-session'
 import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost, toChromeUserAgent } from './in-app-sign-in'
+import { allowPartitionPermissions, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 
 /** The hosts the CLI's sign-in address is on (fact F11: `claude.ai`). */
@@ -74,6 +79,28 @@ export function isClaudeSignInHref(href: string): boolean {
 /** PURE: may the window follow this top-level navigation? https only (the in-app sign-in window's rule). */
 export function signInLinkNavAllowed(url: string): boolean {
   try { return new URL(url).protocol === 'https:' } catch { return false }
+}
+
+/** The sites the sign-in's own pages are on: claude.ai (the address), and
+ *  the code page's host (platform.claude.com; console.anthropic.com before). */
+const ANTHROPIC_SITES = ['claude.ai', 'claude.com', 'anthropic.com']
+
+/**
+ * PURE: the one permission the sign-in window is granted. The CLI's code page
+ * shows the code with a Copy button (navigator.clipboard.writeText, the
+ * `clipboard-sanitized-write` permission), and the code is what the user
+ * pastes into the sign-in tab. Only that permission, only from an https page
+ * on one of Anthropic's own sites at its default port: an identity provider's
+ * page, or anything else the window was sent to, is granted nothing. Reading
+ * the clipboard is never granted.
+ */
+export function signInWindowMayUse(permission: string, url: string): boolean {
+  if (permission !== 'clipboard-sanitized-write') return false
+  let u: URL
+  try { u = new URL(url) } catch { return false }
+  if (u.protocol !== 'https:' || u.port !== '' || u.username !== '' || u.password !== '') return false
+  const host = u.hostname.toLowerCase().replace(/\.$/, '')
+  return ANTHROPIC_SITES.some((site) => host === site || host.endsWith(`.${site}`))
 }
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message (it carries the address). */
@@ -144,15 +171,25 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
     return { ok: false, error: (err as Error)?.message ?? 'the window did not open' }
   }
   windows.set(profileId, win)
-  win.on('closed', () => { if (windows.get(profileId) === win) windows.delete(profileId) })
+  // The code page's Copy button: this window, and only it, may write the
+  // clipboard from Anthropic's own https pages (signInWindowMayUse). Granted
+  // by its webContents' id, through the partition's one handler, so no other
+  // surface opening on the account later takes it away; gone with the window.
+  const wcId = (win.webContents as { id?: unknown }).id
+  const forgetGrant = typeof wcId === 'number' ? allowPartitionPermissions(wcId, signInWindowMayUse) : () => {}
+  win.on('closed', () => {
+    forgetGrant()
+    if (windows.get(profileId) === win) windows.delete(profileId)
+  })
   try {
     const ses = win.webContents.session
     // claude.ai flags Electron's own user agent; the in-app sign-in window
     // shows it a plain Chrome one, and so does this one.
     try { ses.setUserAgent(toChromeUserAgent(ses.getUserAgent())) } catch { /* non-fatal */ }
-    // Every window on an account's partition denies every permission and
-    // blocks downloads (the artifacts window, the sign-in window, the pane).
-    ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    // Every window on an account's partition denies every permission request
+    // (the artifacts window, the sign-in windows, the pane), through the one
+    // handler that knows this window's grant, and blocks downloads.
+    denyPartitionPermissions(ses)
     blockPartitionDownloads(ses, 'account-web')
     win.webContents.on('will-prevent-unload', (e: { preventDefault: () => void }) => { e.preventDefault() })
     const guard = (e: { preventDefault: () => void }, url: string): void => {

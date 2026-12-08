@@ -61,6 +61,7 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 
 const { runInAppSignIn, toChromeUserAgent, closeInAppSignInWindow } = await import('../../src/main/account-web/in-app-sign-in')
+const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 const { logError } = await import('../../src/main/debug-logger')
 const { webSessionFromElectronCookies } = await import('../../src/main/account-web/cookie-harvest')
 
@@ -154,6 +155,19 @@ describe('runInAppSignIn — window flow', () => {
     const pcb = vi.fn()
     permHandlers[0](null, 'media', pcb)
     expect(pcb).toHaveBeenCalledWith(false)
+    // Plan 2.1.3-beta.32 L9: the partition's ONE handler (partition-permissions.ts):
+    // another window's own grant holds through it, and this window gets none.
+    const forget = allowPartitionPermissions(4242, () => true)
+    try {
+      const yes = vi.fn()
+      permHandlers[0]({ id: 4242 }, 'clipboard-sanitized-write', yes, { requestingUrl: 'https://platform.claude.com/x' })
+      expect(yes).toHaveBeenCalledWith(true)
+      const no = vi.fn()
+      permHandlers[0]({ id: 4243 }, 'clipboard-sanitized-write', no, { requestingUrl: 'https://claude.ai/' })
+      expect(no).toHaveBeenCalledWith(false)
+    } finally {
+      forget()
+    }
     // https allowed (IdP hop), non-https blocked
     for (const ev of ['will-navigate', 'will-redirect']) {
       const okE = { preventDefault: vi.fn() }
