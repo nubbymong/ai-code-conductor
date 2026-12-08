@@ -29,18 +29,22 @@
 // joined only when their id, title and detail are all the same, never by id.
 //
 // 2.1.3-beta.31 (owner, 2026-12-08: the Accounts page carries no paragraph of
-// explanation): the notice is ONE line in the account's details, in the right
-// bar, and only for what the user must act on (a refused or unchecked
-// launch); each finding whole, with its action, is the line's tooltip. The
-// page has no foot, so nothing draws AccountIsolationChanges now. Rule 2
-// gains a case: the details move between accounts with the line mounted, so
-// a reading is drawn only under the account it was read for.
+// explanation): the notice is ONE short line in the account's details, in the
+// right bar, and only for what the user must act on (a refused or unchecked
+// launch): whether the session started, and What to do, a button that opens
+// each finding whole with its action. A button, not a tooltip: a tooltip on a
+// line of text reaches a mouse only, and what to do is the reason the line is
+// there. The page has no foot, so nothing draws AccountIsolationChanges now.
+// Rule 2 gains a case: the details move between accounts with the line
+// mounted, so a reading is drawn only under the account it was read for, and
+// the line the user opened for one account is closed for the next.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import {
   AccountIsolationChanges, AccountIsolationNotice, ALL_CLAUDE_ACCOUNTS, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED,
+  ISOLATION_WHAT_TO_DO,
 } from '../../../src/renderer/components/settings/AccountIsolationNotice'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -98,6 +102,12 @@ const notice = (profileId = P1) => find(`account-isolation-notice-${profileId}`)
 /** The findings the line carries, by id, in its order. */
 const findingIds = (profileId = P1) => notice(profileId)?.dataset.findings?.split(' ') ?? []
 const drain = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+const lead = () => find('account-isolation-lead') as HTMLElement | null
+const whatToDo = () => find('account-isolation-what-to-do') as HTMLButtonElement | null
+/** Opens (or closes) the line's What to do. */
+const toggle = () => act(async () => { whatToDo()!.click() })
+/** Each finding the opened line shows, whole, in its order. */
+const shown = () => [...container.querySelectorAll('[data-testid^="account-isolation-finding-"]')].map((li) => li.textContent)
 
 describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta.31)', () => {
   it("asks for ONE profile's reports, by id", async () => {
@@ -121,19 +131,46 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     expect(notice()).toBeNull()
   })
 
-  it('a blocked finding: ONE line that says the session did not start and names it; its detail and what to do are its tooltip', async () => {
+  it('a blocked finding: ONE short line that says the session did not start, and What to do', async () => {
     mockApi([report(P1, 2, [blocked('cli-below-floor')])])
     await mount()
     const line = notice()!
     expect(line).not.toBeNull()
-    // One line: a paragraph of text, no box, no list.
-    expect(line.tagName).toBe('P')
-    expect(line.childElementCount).toBe(0)
+    // One short line: whether it started, and the button. No title repeated
+    // after the lead, no box, no list until it is asked for.
+    expect(lead()!.textContent).toBe(ISOLATION_DID_NOT_START)
+    expect(lead()!.getAttribute('role')).toBe('status')
+    expect(whatToDo()!.textContent).toBe(ISOLATION_WHAT_TO_DO)
+    expect(line.textContent).toBe(`${ISOLATION_DID_NOT_START}${ISOLATION_WHAT_TO_DO}`)
+    expect(line.textContent).not.toContain('T cli-below-floor')
     expect(container.querySelectorAll('ul, li')).toHaveLength(0)
-    expect(line.getAttribute('role')).toBe('status')
-    expect(line.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor.`)
-    expect(line.getAttribute('title')).toBe('T cli-below-floor. D cli-below-floor A cli-below-floor')
     expect(findingIds()).toEqual(['cli-below-floor'])
+  })
+
+  it('what to do is behind a button, never a mouse-only tooltip: a keyboard reaches it, and it says when it is open', async () => {
+    mockApi([report(P1, 2, [blocked('cli-below-floor')])])
+    await mount()
+    // Nothing in the line is said only to a mouse.
+    expect(container.querySelectorAll('[title]')).toHaveLength(0)
+    const button = whatToDo()!
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.getAttribute('type')).toBe('button')
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.hasAttribute('aria-controls')).toBe(false)
+    await toggle()
+    // Open: the button names what it opened, and the finding is whole, with
+    // what to do; the button reads the same open and closed.
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const list = find('account-isolation-findings')!
+    expect(list.id).not.toBe('')
+    expect(button.getAttribute('aria-controls')).toBe(list.id)
+    expect(button.textContent).toBe(ISOLATION_WHAT_TO_DO)
+    expect(shown()).toEqual(['T cli-below-floor. D cli-below-floor A cli-below-floor'])
+    await toggle()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(find('account-isolation-findings')).toBeNull()
   })
 
   it('CLEARS once the newest launch for that profile is clean', async () => {
@@ -192,9 +229,10 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     expect(line, 'a warning-only report rendered nothing').not.toBeNull()
     expect(findingIds()).toEqual(['project-settings-not-scanned'])
     expect(find('isolation-info-toggle')).toBeNull()
-    expect(line!.textContent).toBe(`${ISOLATION_STARTED_UNCHECKED}: T project-settings-not-scanned.`)
+    expect(lead()!.textContent).toBe(ISOLATION_STARTED_UNCHECKED)
     expect(line!.textContent).not.toContain('did not start')
-    expect(line!.getAttribute('title')).toContain('A project-settings-not-scanned')
+    await toggle()
+    expect(shown()).toEqual(['T project-settings-not-scanned. D project-settings-not-scanned A project-settings-not-scanned'])
   })
 
   it('a BLOCKED finding says the session DID NOT START, even when a warning is beside it', async () => {
@@ -204,11 +242,12 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     mockApi([report(P1, 2, [warning('project-settings-not-scanned'), blocked('repository-settings-refused')])])
     await mount()
     const line = notice()!
-    expect(line.textContent).toBe(`${ISOLATION_DID_NOT_START}: T repository-settings-refused. And 1 more.`)
+    expect(lead()!.textContent).toBe(ISOLATION_DID_NOT_START)
     expect(line.textContent).not.toContain(ISOLATION_STARTED_UNCHECKED)
     expect(findingIds()).toEqual(['repository-settings-refused', 'project-settings-not-scanned'])
-    // Each whole, with what to do, in the tooltip.
-    expect(line.getAttribute('title')!.split('\n\n')).toEqual([
+    // Each whole, with what to do, once opened, the refusal first.
+    await toggle()
+    expect(shown()).toEqual([
       'T repository-settings-refused. D repository-settings-refused A repository-settings-refused',
       'T project-settings-not-scanned. D project-settings-not-scanned A project-settings-not-scanned',
     ])
@@ -218,8 +257,12 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     mockApi([report(P1, 3, [blocked('cli-below-floor'), blocked('cli-below-floor'), blocked('host-control-missing')])])
     await mount()
     expect(findingIds()).toEqual(['cli-below-floor', 'host-control-missing'])
-    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor. And 1 more.`)
-    expect(notice()!.getAttribute('title')!.split('\n\n')).toHaveLength(2)
+    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}${ISOLATION_WHAT_TO_DO}`)
+    await toggle()
+    expect(shown()).toEqual([
+      'T cli-below-floor. D cli-below-floor A cli-below-floor',
+      'T host-control-missing. D host-control-missing A host-control-missing',
+    ])
   })
 
   it('a launch that checked nothing says nothing: an info-only report draws no line (#517)', async () => {
@@ -236,8 +279,10 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     mockApi([report(P1, 2, [blocked('cli-below-floor'), info('ambient-authority-stripped')])])
     await mount()
     expect(findingIds()).toEqual(['cli-below-floor'])
-    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor.`)
-    expect(notice()!.getAttribute('title')).not.toContain('ambient-authority-stripped')
+    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}${ISOLATION_WHAT_TO_DO}`)
+    await toggle()
+    expect(shown()).toEqual(['T cli-below-floor. D cli-below-floor A cli-below-floor'])
+    expect(container.textContent).not.toContain('ambient-authority-stripped')
     expect(find('isolation-info-toggle')).toBeNull()
   })
 
@@ -268,6 +313,32 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     await act(async () => { root.render(createElement(AccountIsolationNotice, { profileId: P1 })) })
     await drain()
     expect(findingIds(P1)).toEqual(['cli-below-floor'])
+  })
+
+  it('opened for one account, the line is closed for the next, and closed again when the details come back', async () => {
+    // What to do of one account, left open while the details move on, would
+    // read as the next account's (MAJOR 5).
+    const P2 = 'p2'
+    ;(globalThis as any).window.electronAPI = {
+      accountProfiles: {
+        managedLaunchReports: vi.fn((profileId: string) => Promise.resolve(profileId === P1
+          ? [report(P1, 2, [blocked('cli-below-floor')])]
+          : [report(P2, 3, [warning('project-settings-not-scanned')])])),
+      },
+    }
+    await mount(P1)
+    await toggle()
+    expect(shown()).toEqual(['T cli-below-floor. D cli-below-floor A cli-below-floor'])
+    await act(async () => { root.render(createElement(AccountIsolationNotice, { profileId: P2 })) })
+    await drain()
+    expect(findingIds(P2)).toEqual(['project-settings-not-scanned'])
+    expect(whatToDo()!.getAttribute('aria-expanded')).toBe('false')
+    expect(shown()).toEqual([])
+    await act(async () => { root.render(createElement(AccountIsolationNotice, { profileId: P1 })) })
+    await drain()
+    expect(findingIds(P1)).toEqual(['cli-below-floor'])
+    expect(whatToDo()!.getAttribute('aria-expanded')).toBe('false')
+    expect(shown()).toEqual([])
   })
 
   it('survives an IPC failure without breaking the Accounts panel', async () => {

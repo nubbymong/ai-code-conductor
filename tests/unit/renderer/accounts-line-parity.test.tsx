@@ -29,7 +29,8 @@
 // are edited in place; the identity editor keeps the group and the links.
 // Then the page dropped its explanations (owner, 2026-12-08: "It reads like a
 // word document not a dashboard"): the isolation notice is one line in the
-// account's details, and the macOS note is the Feature Guide's alone.
+// account's details, its What to do a button that opens each finding whole,
+// and the macOS note is the Feature Guide's alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -226,9 +227,12 @@ describe("a Claude Code account's isolation notice", () => {
     expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
     const notice = one(`account-isolation-notice-${pid('w0rk')}`, one('accounts-bar-running')!)
     expect(notice).not.toBeNull()
-    expect(notice!.textContent).toBe('A session started unchecked: This session started without its project settings files being checked.')
-    // What to do, whole, in its tooltip.
-    expect(notice!.title).toBe('This session started without its project settings files being checked. The folder is on a network path. Check those two files yourself.')
+    // One short line: whether it started, and What to do.
+    expect(notice!.textContent).toBe('A session started uncheckedWhat to do')
+    // What to do opens the finding whole, with its action.
+    await click(one('account-isolation-what-to-do', notice!)!)
+    expect(one('account-isolation-finding-project-settings-not-scanned', notice!)!.textContent)
+      .toBe('This session started without its project settings files being checked. The folder is on a network path. Check those two files yourself.')
     // Nothing in the list: no slot under a line, and the bar's is the only one.
     expect(one('accounts-isolation')).toBeNull()
     expect(anyNotice(one('accounts-scroll')!)).toBeNull()

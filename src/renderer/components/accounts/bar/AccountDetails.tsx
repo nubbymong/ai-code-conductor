@@ -6,12 +6,12 @@
 // "Last reading N ago"; sign-in and web session with their actions (the
 // SignInLayers rows); the sessions running on it with their machine and "Go
 // to tab", and, for a Claude Code account whose newest launch was refused or
-// started with something unchecked, one line that says so
+// started with something unchecked, one line that says so, with What to do
 // (AccountIsolationNotice: it was under the account's line until the page
 // dropped its explanations, owner 2026-12-08); the Throwaway tick with its
-// day. The "..." in its head keeps the
-// rare actions the ledger line's menu had. A change here shows on the line
-// at once (the page applies it before main answers: onEdited).
+// day. The "..." in its head keeps the rare actions the ledger line's menu
+// had. A change here shows on the line at once (the page applies it before
+// main answers: onEdited).
 //
 // Everything the old ledger's open line held stays (the owner's rule: a redesign moves an
 // ability, it never drops one): the accounts linked with it, why it cannot run

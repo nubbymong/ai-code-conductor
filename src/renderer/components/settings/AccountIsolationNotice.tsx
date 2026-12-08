@@ -21,7 +21,7 @@
 // (nubbymong/aicc_planning#517: one change once, under the names of the
 // accounts it is about; a line under one account read as that account's, and
 // the same change showed under every account it touched).
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
 import { joinNames } from '../../../shared/host-accounts'
 
@@ -76,17 +76,26 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
 /** What the line says first: whether the session started. */
 export const ISOLATION_DID_NOT_START = 'A session did not start'
 export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
+/** The line's one control: it opens each finding whole, with what to do. */
+export const ISOLATION_WHAT_TO_DO = 'What to do'
 
 /** In one account's details: its newest launch, when it was refused or
- *  started with something unchecked, as ONE line (whether it started, and the
- *  first finding's title; each finding whole, with what to do, in its
- *  tooltip). Nothing else: a launch that went ahead says nothing, and neither
- *  does an `info` finding, which has nothing to act on (#517). */
+ *  started with something unchecked, as ONE short line (whether it started,
+ *  and What to do, a button that opens each finding whole: its title, its
+ *  detail and what to do). A button, not a tooltip, so what to do reaches a
+ *  keyboard and a screen reader as well as a mouse. Nothing else: a launch
+ *  that went ahead says nothing, and neither does an `info` finding, which
+ *  has nothing to act on (#517). */
 export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   // The findings with the account they were read for. The details stay
   // mounted when they move to another account, and a reading for the one
   // they showed before is never drawn under the next (MAJOR 5, above).
   const [read, setRead] = useState<{ profileId: string; blocked: PreflightFinding[]; warnings: PreflightFinding[] } | null>(null)
+  // Open for one account only, for the same reason: the next account's line
+  // starts closed, and so does this one's when the details come back to it.
+  const [openFor, setOpenFor] = useState<string | null>(null)
+  useEffect(() => { setOpenFor(null) }, [profileId])
+  const listId = useId()
 
   useEffect(() => {
     let cancelled = false
@@ -105,24 +114,43 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   if (prominent.length === 0) return null
   // A refusal beside an unchecked check still reads as a refusal.
   const lead = read.blocked.length > 0 ? ISOLATION_DID_NOT_START : ISOLATION_STARTED_UNCHECKED
-  const more = prominent.length - 1
-  const whole = prominent.map((f) => [`${f.title}.`, f.detail, f.action].filter(Boolean).join(' ')).join('\n\n')
+  const open = openFor === profileId
 
   return (
-    <p
-      role="status"
-      title={whole}
-      className="text-[12px] leading-5 mt-1.5"
-      style={{ color: 'var(--status-warning)' }}
+    <div
+      className="mt-1.5 text-[12px] leading-5"
       data-testid={`account-isolation-notice-${profileId}`}
       data-findings={prominent.map((f) => f.id).join(' ')}
     >
-      {`${lead}: ${prominent[0].title}.${more > 0 ? ` And ${more} more.` : ''}`}
-    </p>
+      <div className="flex flex-wrap items-baseline gap-x-2 min-w-0">
+        <span role="status" style={{ color: 'var(--status-warning)' }} data-testid="account-isolation-lead">{lead}</span>
+        <button
+          type="button"
+          data-testid="account-isolation-what-to-do"
+          className="hover:underline focus-ring-strong rounded"
+          style={{ color: 'var(--text-secondary)' }}
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          onClick={() => setOpenFor(open ? null : profileId)}
+        >
+          {ISOLATION_WHAT_TO_DO}
+        </button>
+      </div>
+      {open && (
+        <ul id={listId} className="mt-1 space-y-1.5" data-testid="account-isolation-findings">
+          {prominent.map((f) => (
+            <li key={f.id} style={{ color: 'var(--text-secondary)' }} data-testid={`account-isolation-finding-${f.id}`}>
+              <span style={{ color: 'var(--text-primary)' }}>{f.title}.</span> {f.detail}
+              {f.action && <> <span style={{ color: 'var(--text-primary)' }}>{f.action}</span></>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
-/** The accounts the foot names when a change touched every one of them. */
+/** The accounts an entry names when a change touched every one of them. */
 export const ALL_CLAUDE_ACCOUNTS = 'All Claude Code accounts'
 
 /** One change isolation made, with the accounts it was made for. */
@@ -138,8 +166,9 @@ interface ChangeGroup {
 }
 
 /**
- * Each account's info findings, grouped for the foot. Findings are grouped
- * only when their id, title and detail are all the same, never by id alone:
+ * Each account's info findings, grouped into one entry per change. Findings
+ * are grouped only when their id, title and detail are all the same, never by
+ * id alone:
  * the detail can name one account's own stripped settings keys or variables,
  * and two accounts' different details under one heading would show one
  * account's detail as the other's (the per-home merge's MAJOR 5, above). Each
@@ -171,8 +200,8 @@ export function isolationChangeGroups(
 /**
  * What account isolation changed for the sessions of each Claude Code
  * account (the info findings of its newest launch), said once behind one
- * link. It was the Accounts page's foot until 2.1.3-beta.31, which took the
- * foot away; no page draws it now. Each account's reports
+ * link. It sat at the end of the Accounts page until 2.1.3-beta.31, which
+ * took that text off the page; no page draws it now. Each account's reports
  * are asked for on their own, through the channel scoped to that account,
  * and one that fails leaves the others. Nothing at all when no account's
  * newest launch changed anything.
@@ -181,7 +210,7 @@ export function AccountIsolationChanges({ accounts }: { accounts: ReadonlyArray<
   const [findingsOf, setFindingsOf] = useState<ReadonlyMap<string, readonly PreflightFinding[]>>(() => new Map())
   const [open, setOpen] = useState(false)
   // The list opens downward at the very end of the page: brought into view,
-  // or with the page scrolled to its foot only its first entry shows and the
+  // or with the page scrolled to its end only its first entry shows and the
   // click seems to do nothing (#517 UX review).
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => { if (open) list.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
