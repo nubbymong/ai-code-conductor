@@ -425,3 +425,47 @@ describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s 
     expect(rows).toEqual([])
   })
 })
+
+describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick Start)', () => {
+  const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  const raised = (t: Theme): Rgb => hex(decl(t, '--surface-raised'))
+
+  it('a name at rest, running, off and under the pointer; a reason; a running count; the fold\'s count', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      const cases: [string, string, Rgb][] = [
+        ['a name', 'var(--text-primary)', panel(t)],
+        ['a running name', ruleValue('.q2-row[data-state="running"]', '--name'), panel(t)],
+        ['an off name', 'var(--text-muted)', panel(t)],
+        ['a name under the pointer', 'var(--text-primary)', raised(t)],
+        ['a reason', 'var(--text-secondary)', solid(t, ruleValue('.q2-why', 'background-color'), panel(t))],
+        ['a running count', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), panel(t))],
+        ['a running count under the pointer', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), raised(t))],
+        ['the fold\'s count', 'var(--text-muted)', panel(t)],
+      ]
+      for (const [what, ink, bg] of cases) {
+        const r = contrast(solid(t, ink, bg), bg)
+        if (r < TEXT) rows.push(`${t} ${what}: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('each harness logo, the start control\'s glyph and a refused one\'s read at 3:1', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const h of ['--color-peach', '--color-mauve', '--color-sky']) {
+        for (const under of [panel(t), raised(t)]) {
+          const bg = solid(t, `color-mix(in oklab, var(${h}) 16%, transparent)`, under)
+          const r = contrast(solid(t, decl(t, h), bg), bg)
+          if (r < MARK) rows.push(`${t} ${h}: ${r.toFixed(2)}`)
+        }
+      }
+      for (const ink of ['--text-secondary', '--text-muted']) {
+        const r = contrast(solid(t, decl(t, ink), panel(t)), panel(t))
+        if (r < MARK) rows.push(`${t} start glyph ${ink}: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})
