@@ -199,8 +199,11 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'helper-updating': { place: 'helper-update', line: 'Updating helper' },
   'helper-update-failed': { place: 'helper-update', line: 'Helper update failed', action: 'Retry' },
   // Adding a machine. 'Added already.' (candidates), and Connect's duplicate
-  // (D40), which offers Open on the machine already added.
-  'added-already': { place: 'add', line: 'Added already', action: 'Open' },
+  // (D40), which offers Open on the machine already added. Step L0.1 (D4): the
+  // approved mockup draws Connect's duplicate "Already added as <name>", Open.
+  // The line keeps to the words all four slots can carry; Connect's slot adds
+  // " as <name>" from RemoteConnectAnswer.existing.name.
+  'added-already': { place: 'add', line: 'Already added', action: 'Open' },
   // 'It cannot be added: <targetProblem>.' (candidates), and Connect's own
   // check of the same patterns: the problem follows as data.
   'target-refused': { place: 'add', state: 'Not available', line: 'Address, user or port refused', withData: true },
@@ -358,9 +361,13 @@ export const MACHINE_WORDS = Object.freeze({
   done: Object.freeze({ check: 'Checked', remove: 'Removed', add: 'Added', end: 'Ended', signOut: 'Signed out', rename: 'Renamed' } as const),
 } as const)
 
-/** "Last Check 08:15", under Not reachable (the time as the page formats it). */
+/** "Last seen 08:15": a machine's Software row, with Check, and so its time
+ *  under Not reachable (the time as the page formats it). The time is when
+ *  the machine last answered (RemoteMachineView.lastSeen). Step L0.1 (D4):
+ *  the approved Accounts and Machines mockup v3 draws "Last seen" where the
+ *  plan wrote "Last Check"; the function keeps the plan's name. */
 export function lastCheckLine(time: string): string {
-  return `Last Check ${time}`
+  return `Last seen ${time}`
 }
 
 /** How old a machine's stamps are: "Checked yesterday", "Seen 3 Dec". */
