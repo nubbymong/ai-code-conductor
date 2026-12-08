@@ -23,10 +23,8 @@
 //     asks for that profile's reports alone, and renders per account row.
 //
 // nubbymong/aicc_planning#517: the row notice keeps only a refused or
-// unchecked launch. What isolation changed (the `info` findings) is said once
-// for the page, at its foot (AccountIsolationChanges), each change under the
-// names of the accounts it is about. Its grouping keeps rule 2: findings are
-// joined only when their id, title and detail are all the same, never by id.
+// unchecked launch. What isolation changed (the `info` findings) was said once
+// for the page, at its foot (AccountIsolationChanges), until 2.1.3-beta.31.
 //
 // 2.1.3-beta.31 (owner, 2026-12-08: the Accounts page carries no paragraph of
 // explanation): the notice is ONE short line in the account's details, in the
@@ -34,17 +32,20 @@
 // launch): whether the session started, and What to do, a button that opens
 // each finding whole with its action. A button, not a tooltip: a tooltip on a
 // line of text reaches a mouse only, and what to do is the reason the line is
-// there. The page has no foot, so nothing draws AccountIsolationChanges now.
-// Rule 2 gains a case: the details move between accounts with the line
+// there. The page has no foot, and AccountIsolationChanges went with it: a
+// component no page draws is not kept exported and tested behind no screen
+// (the last case below). Rule 2 gains a case: the details move between accounts with the line
 // mounted, so a reading is drawn only under the account it was read for, and
 // the line the user opened for one account is closed for the next.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+import * as notices from '../../../src/renderer/components/settings/AccountIsolationNotice'
 import {
-  AccountIsolationChanges, AccountIsolationNotice, ALL_CLAUDE_ACCOUNTS, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED,
-  ISOLATION_WHAT_TO_DO,
+  AccountIsolationNotice, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED, ISOLATION_WHAT_TO_DO,
 } from '../../../src/renderer/components/settings/AccountIsolationNotice'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -228,7 +229,6 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     const line = notice()
     expect(line, 'a warning-only report rendered nothing').not.toBeNull()
     expect(findingIds()).toEqual(['project-settings-not-scanned'])
-    expect(find('isolation-info-toggle')).toBeNull()
     expect(lead()!.textContent).toBe(ISOLATION_STARTED_UNCHECKED)
     expect(line!.textContent).not.toContain('did not start')
     await toggle()
@@ -271,7 +271,6 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     mockApi([report(P1, 2, [info('settings-copy-not-evaluated'), info('ambient-authority-stripped')])])
     await mount()
     expect(notice()).toBeNull()
-    expect(find('isolation-info-toggle')).toBeNull()
     expect(container.textContent).toBe('')
   })
 
@@ -283,7 +282,6 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     await toggle()
     expect(shown()).toEqual(['T cli-below-floor. D cli-below-floor A cli-below-floor'])
     expect(container.textContent).not.toContain('ambient-authority-stripped')
-    expect(find('isolation-info-toggle')).toBeNull()
   })
 
   it('moved to another account, it never shows the first account\'s finding under the next, even before the next one\'s reports land', async () => {
@@ -354,143 +352,33 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
   })
 })
 
-describe('AccountIsolationChanges: what isolation changed, once, at the foot (#517)', () => {
-  const WORK = { profileId: 'p-work', name: 'Work' }
-  const STUDIO = { profileId: 'p-studio', name: 'Studio' }
-  const LAB = { profileId: 'p-lab', name: 'Lab' }
-  const infoAs = (id: string, detail: string) => ({ id, severity: 'info' as const, title: `T ${id}`, detail })
-  let calls: string[] = []
-  /** Each profile's own reports; a profile named in `fails` rejects. */
-  function mockEach(byProfile: Record<string, unknown>, fails: string[] = []) {
-    calls = []
-    ;(globalThis as any).window.electronAPI = {
-      accountProfiles: {
-        managedLaunchReports: vi.fn((profileId: string) => {
-          calls.push(profileId)
-          return fails.includes(profileId) ? Promise.reject(new Error('ipc down')) : Promise.resolve(byProfile[profileId] ?? [])
-        }),
-      },
-    }
+describe('what this module exports, a screen draws', () => {
+  // The review of lane L2f: after 2.1.3-beta.31 took the Accounts page's foot
+  // away, AccountIsolationChanges stayed exported, with its own tests and two
+  // source-reading pins, all green over a list no page drew. The WP1 evidence
+  // records the same failure once before for this file: a component imported
+  // and never rendered, and no test caught it.
+  const RENDERER = path.resolve(__dirname, '../../../src/renderer')
+  const MODULE = path.join(RENDERER, 'components', 'settings', 'AccountIsolationNotice.tsx')
+  /** Every .tsx under src/renderer but this module (a small, known tree). */
+  function sources(dir: string): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) return sources(p)
+      return e.name.endsWith('.tsx') && p !== MODULE ? [p] : []
+    })
   }
-  async function mountChanges(accounts: Array<{ profileId: string; name: string }>) {
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => { root.render(createElement(AccountIsolationChanges, { accounts })) })
-    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
-  }
-  const entries = () => [...container.querySelectorAll('li')].map((li) => ({
-    who: li.querySelector('[data-testid="isolation-finding-accounts"]')!.textContent,
-    text: li.lastElementChild!.textContent,
-  }))
 
-  it('keeps info findings behind one link rather than dropping them; the link reads the same open and closed', async () => {
-    // The ambient strip is wide and changes how a session behaves relative to
-    // the user's own shell; a change nobody can see is what this panel exists
-    // to end. Quiet, not absent.
-    mockEach({ [WORK.profileId]: [report(WORK.profileId, 2, [info('ambient-authority-stripped')])] })
-    await mountChanges([WORK])
-    const toggle = find('isolation-info-toggle') as HTMLButtonElement
-    expect(toggle.textContent).toBe('What account isolation changed')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(find('isolation-finding-ambient-authority-stripped')).toBeNull()
-    await act(async () => { toggle.click() })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(toggle.textContent).toBe('What account isolation changed')
-    expect(entries()).toEqual([{ who: 'Work', text: 'T ambient-authority-stripped. D ambient-authority-stripped' }])
-    await act(async () => { toggle.click() })
-    expect(find('isolation-finding-ambient-authority-stripped')).toBeNull()
-  })
-
-  // #517 UX review: the list opens downward at the very end of the page.
-  // Opened with the page scrolled to its foot, only its first entry showed,
-  // so it is brought into view; its sentences keep a readable measure.
-  it('opening the list brings it into view, and its lines are at most 720 px wide', async () => {
-    mockEach({ [WORK.profileId]: [report(WORK.profileId, 2, [info('ambient-authority-stripped')])] })
-    const into = vi.fn()
-    const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: into })
-    try {
-      await mountChanges([WORK])
-      expect(into).not.toHaveBeenCalled()
-      await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-      const list = find('accounts-isolation-changes-list')!
-      expect(into).toHaveBeenCalledTimes(1)
-      expect(into.mock.contexts[0]).toBe(list)
-      expect(into).toHaveBeenCalledWith({ block: 'nearest' })
-      expect(list.className.split(' ')).toContain('max-w-[720px]')
-      // Closing it moves nothing.
-      await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-      expect(into).toHaveBeenCalledTimes(1)
-    } finally {
-      if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had)
-      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  it('every component it exports is drawn by another renderer file, and the notice is drawn in the account details', () => {
+    const components = Object.entries(notices)
+      .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
+      .map(([name]) => name)
+    expect(components).toContain('AccountIsolationNotice')
+    const text = sources(RENDERER).map((f) => fs.readFileSync(f, 'utf8'))
+    for (const name of components) {
+      expect(text.some((t) => t.includes(`<${name} `) || t.includes(`<${name}>`)), `${name} is exported, and no screen draws it`).toBe(true)
     }
-  })
-
-  it('two accounts with the same finding id but different detail: two entries, each under its own name, never one', async () => {
-    // The detail can name one account's own stripped keys: merged by id, one
-    // account's detail would show under the other's name (MAJOR 5).
-    mockEach({
-      [WORK.profileId]: [report(WORK.profileId, 2, [infoAs('settings-keys-stripped', 'Removed apiKeyHelper.')])],
-      [STUDIO.profileId]: [report(STUDIO.profileId, 2, [infoAs('settings-keys-stripped', 'Removed env.')])],
-    })
-    await mountChanges([WORK, STUDIO])
-    await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-    expect(entries()).toEqual([
-      { who: 'Work', text: 'T settings-keys-stripped. Removed apiKeyHelper.' },
-      { who: 'Studio', text: 'T settings-keys-stripped. Removed env.' },
-    ])
-  })
-
-  it('the same words: one entry naming each account in the page\'s order, or all of them', async () => {
-    const shared = infoAs('ambient-authority-stripped', 'Removed 3 variables.')
-    const some = infoAs('settings-keys-stripped', 'Removed env.')
-    mockEach({
-      [WORK.profileId]: [report(WORK.profileId, 2, [shared, some])],
-      [STUDIO.profileId]: [report(STUDIO.profileId, 2, [shared])],
-      [LAB.profileId]: [report(LAB.profileId, 2, [shared, some])],
-    })
-    await mountChanges([WORK, STUDIO, LAB])
-    await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-    expect(entries()).toEqual([
-      { who: ALL_CLAUDE_ACCOUNTS, text: 'T ambient-authority-stripped. Removed 3 variables.' },
-      { who: 'Work and Lab', text: 'T settings-keys-stripped. Removed env.' },
-    ])
-    expect(ALL_CLAUDE_ACCOUNTS).toBe('All Claude Code accounts')
-  })
-
-  it('one account alone is named, never "All Claude Code accounts"', async () => {
-    mockEach({ [WORK.profileId]: [report(WORK.profileId, 2, [info('ambient-authority-stripped')])] })
-    await mountChanges([WORK])
-    await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-    expect(entries().map((e) => e.who)).toEqual(['Work'])
-  })
-
-  it('asks each account for its own reports; one that fails leaves the others', async () => {
-    mockEach({ [STUDIO.profileId]: [report(STUDIO.profileId, 2, [info('ambient-authority-stripped')])] }, [WORK.profileId])
-    await mountChanges([WORK, STUDIO])
-    expect([...calls].sort()).toEqual([STUDIO.profileId, WORK.profileId].sort())
-    await act(async () => { (find('isolation-info-toggle') as HTMLButtonElement).click() })
-    expect(entries().map((e) => e.who)).toEqual(['Studio'])
-  })
-
-  it('nothing at all when no account\'s newest launch changed anything; a refusal is the line\'s, not the foot\'s', async () => {
-    mockEach({
-      [WORK.profileId]: [report(WORK.profileId, 2, [])],
-      [STUDIO.profileId]: [report(STUDIO.profileId, 2, [blocked('cli-below-floor')])],
-    })
-    await mountChanges([WORK, STUDIO])
-    expect(find('accounts-isolation-changes')).toBeNull()
-    expect(container.textContent).toBe('')
-  })
-
-  it('the same accounts in another order ask for nothing again', async () => {
-    mockEach({ [WORK.profileId]: [report(WORK.profileId, 2, [info('ambient-authority-stripped')])] })
-    await mountChanges([WORK, STUDIO])
-    expect(calls).toHaveLength(2)
-    await act(async () => { root.render(createElement(AccountIsolationChanges, { accounts: [STUDIO, WORK] })) })
-    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
-    expect(calls).toHaveLength(2)
+    const details = fs.readFileSync(path.join(RENDERER, 'components', 'accounts', 'bar', 'AccountDetails.tsx'), 'utf8')
+    expect(details).toContain('<AccountIsolationNotice profileId={item.account.id} />')
   })
 })

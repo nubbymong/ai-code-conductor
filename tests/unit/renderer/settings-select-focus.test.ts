@@ -204,9 +204,9 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       // line's and the page's buttons, each a LineButton (checked below).
       // planning #518: the LineButton is the Machines page's too, in the shared row parts.
       ['rows/RowParts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
-      ['settings/AccountIsolationNotice.tsx', 'data-testid="isolation-info-toggle"', 1, 'focus-ring-strong'],
       // 2.1.3-beta.31: What to do, on a refused or unchecked launch's line in
-      // the account's details.
+      // the account's details (What account isolation changed, the toggle
+      // this case pinned before, went with the Accounts page's foot).
       ['settings/AccountIsolationNotice.tsx', 'data-testid="account-isolation-what-to-do"', 1, 'focus-ring-strong'],
       // The shortcut capture boxes, focused by the app when a capture starts.
       ['SettingsPage.tsx', 'data-shortcut-capture', 2, 'focus-ring-strong'],
