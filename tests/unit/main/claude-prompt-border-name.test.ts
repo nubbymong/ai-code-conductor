@@ -39,7 +39,7 @@ vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ wr
 const input = await import('../../../src/main/session-input')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
 const { holderMarkerReader } = await import('../../../src/main/providers/claude/run-screen')
-const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
+const { answerClaudeMarkerAsk, typeAtClaudePrompt, CLAUDE_NOT_AT_PROMPT, CLAUDE_TEXT_IN_PROMPT } = await import('../../../src/renderer/lib/claudePrompt')
 const { broadcastPrompt } = await import('../../../src/renderer/lib/commandBroadcast')
 const { readClaudeScreenWhy } = await import('../../../src/shared/claude-screen')
 const S = await import('../shared/claude-screens')
@@ -166,6 +166,19 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
     expect(read).toEqual({ requestId: 'r3', ok: true, images: 0 })
   })
 
+  it("the status strip's Compact, model and effort (typeAtClaudePrompt): typed at the empty prompt, held back at one holding text", () => {
+    const typed: string[] = []
+    const deps = (rows: S.Row[]) => ({ ...viewDeps(rows), write: (_id: string, data: string) => { typed.push(data) } })
+    const NL = String.fromCharCode(10)
+    expect(typeAtClaudePrompt('s-strip-1', `/compact${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typeAtClaudePrompt('s-strip-2', `/model opus${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typed).toEqual([`/compact${NL}`, `/model opus${NL}`])
+    // The prompt holding text is held back as at any prompt, with its own words, not the not-found ones.
+    expect(typeAtClaudePrompt('s-strip-3', `/compact${NL}`, deps(OWNER))).toEqual({ typed: false, reason: CLAUDE_TEXT_IN_PROMPT })
+    expect(typed).toHaveLength(2)
+    expect(CLAUDE_NOT_AT_PROMPT).not.toBe(CLAUDE_TEXT_IN_PROMPT)
+  })
+
   it('nothing is logged as not up', async () => {
     const id = fresh('own-log')
     startRun(id, OWNER)
@@ -233,6 +246,19 @@ describe('a refusal names what was read: its why word beside the reason, and in 
     expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
     expect(run.writes).toEqual([])
     expect(logs.find((l) => l.includes(id) && /prompt box was not up/.test(l))).toMatch(/: no-rows \(no answer from the session's view\)$/)
+  })
+
+  it("a held tab whose holder's screen cannot be read: not sent, why no-rows, and the log names the holder, not the view", async () => {
+    const id = fresh('hz-')
+    const run = startRun(id, S.READY)
+    run.screenRead = async () => { throw new Error('the holder is gone') }
+    const answer = input.submitPrompt(id, 'hello', 'send')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
+    expect(run.writes).toEqual([])
+    const line = logs.find((l) => l.includes(id) && /prompt box was not up/.test(l))
+    expect(line).toMatch(/: no-rows \(no reading of its holder's screen\)$/)
+    expect(line).not.toMatch(/view/)
   })
 
   it('a view that never shows a screen: not sent, why no-rows', async () => {

@@ -119,10 +119,12 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
 /** The refusal for a reading that is not up (null: nothing answered), and
  *  its one log line: the why word and the row counts, never any screen text
  *  (claudeScreenWhyLog). No answer, and an answer with no why word, are told
- *  as no-rows: nothing was read. */
-function promptNotUp(sessionId: string, read: PromptReading | null): PromptButtonResult {
+ *  as no-rows: nothing was read. `held` is whether the read was on a held
+ *  tab's holder's screen: the log names the door that gave no reading (a
+ *  holder's screen that cannot be read is not a view that did not answer). */
+function promptNotUp(sessionId: string, read: PromptReading | null, held: boolean): PromptButtonResult {
   const why: ClaudeNotReadyWhy = read?.why ?? 'no-rows'
-  const what = read === null ? 'no-rows (no answer from the session\'s view)'
+  const what = read === null ? `no-rows (${held ? 'no reading of its holder\'s screen' : 'no answer from the session\'s view'})`
     : read.why === null ? 'no-rows (an answer with no why word)'
       : claudeScreenWhyLog(read.why, read)
   logInfo(`[prompt-button] ${sessionId}: Claude Code's prompt box was not up, so nothing was typed: ${what}`)
@@ -154,6 +156,7 @@ function promptNotUp(sessionId: string, read: PromptReading | null): PromptButto
  * why word, and every refusal logs it (promptNotUp).
  */
 export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
+  const held = typing.heldScreen !== undefined
   let left = false
   let last: PromptReading | null = null
   for (let i = 0; i < CLAUDE_PROMPT_READS; i++) {
@@ -161,16 +164,16 @@ export async function claudePromptRefusal(sessionId: string, typing: RunScreenTy
     if (!typing.live()) return PROMPT_GONE
     const r = await readPromptOnce(sessionId, typing)
     if (!typing.live()) return PROMPT_GONE
-    if (!r) return promptNotUp(sessionId, null)
+    if (!r) return promptNotUp(sessionId, null, held)
     if (r.up) return null
     last = r
     if (r.why === 'scrolled-back' && typing.leave !== '') {
       if (!left) { typing.write(typing.leave); left = true }
       continue
     }
-    if (r.why !== 'no-rows') return promptNotUp(sessionId, r)
+    if (r.why !== 'no-rows') return promptNotUp(sessionId, r, held)
   }
-  return promptNotUp(sessionId, last)
+  return promptNotUp(sessionId, last, held)
 }
 
 /**
