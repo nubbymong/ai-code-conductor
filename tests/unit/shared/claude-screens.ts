@@ -690,6 +690,17 @@ export const namedBorderScreen = (name: string, width: number, top = namedTopBor
 /** The top border with a name longer than the row, as measured. */
 export const cutTopBorder = (name: string, width: number): string => ` ${name.slice(0, width - 4)}${ELLIPSIS} ${H}`
 
+// Lane L18b's review (capture run 48139820044, the same leg, names of
+// `width - 2` to `width - 11` characters set with --name; the recordings are in
+// tests/fixtures/b32-capture/linux-x64-border-fit/): a name that fits leaves
+// `width - length - 3` rules before it, down to none at `width - 3` (a space,
+// the whole name, a space, one rule); a longer one is cut as above.
+
+/** Claude Code 2.1.332's top border for a session named `name` on a row of
+ *  `width` columns, as measured at every length from `width - 2` to
+ *  `width - 11`: namedTopBorder while the name fits, cutTopBorder after. */
+export const drawnTopBorder = (name: string, width: number): string => (name.length <= width - 3 ? namedTopBorder(name, width) : cutTopBorder(name, width))
+
 // The owner's footer, as the owner's beta.31 screenshot shows it (planning
 // #568, 2026-12-08 about 16:55): the auto mode row with seven background tasks,
 // a blank row, three background agents' rows. Each drawn two columns in, and

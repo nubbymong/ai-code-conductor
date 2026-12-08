@@ -2,14 +2,16 @@
  * Lane L18b of plan 2.1.3-beta.32 (planning #568): the reader of the capture
  * run's border recordings (scripts/ci/b32-capture.cjs: border-name-claude-*
  * and border-rename-claude-*, Claude Code with a session name of 200
- * characters, longer than the row, set with --name and with /rename). It
- * replays a recording's chunks up to a mark in a headless xterm of the
- * recording's size and reads the screen as the app reads Claude Code's
- * screen (readXtermScreen: each row's text, the same with every dim cell a
- * space, and with every cell that is not inverse a space), and the prompt
- * box's top border on it, cell by cell. Pure but for the replay. Read by
- * tests/unit/shared/claude-screen-border-name.test.ts from the recordings
- * committed under tests/fixtures/b32-capture/linux-x64-border-name/.
+ * characters, longer than the row, set with --name and with /rename; and
+ * border-fit-*, names that fit the row or only just do not, set with
+ * --name). It replays a recording's chunks up to a mark in a headless xterm
+ * of the recording's size and reads the screen as the app reads Claude
+ * Code's screen (readXtermScreen: each row's text, the same with every dim
+ * cell a space, and with every cell that is not inverse a space), and the
+ * prompt box's top border on it, cell by cell. Pure but for the replay. Read
+ * by tests/unit/shared/claude-screen-border-name.test.ts from the recordings
+ * committed under tests/fixtures/b32-capture/linux-x64-border-name/ and
+ * tests/fixtures/b32-capture/linux-x64-border-fit/.
  */
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, type ScreenLine } from '../../src/renderer/components/terminal/screenRegistry'
