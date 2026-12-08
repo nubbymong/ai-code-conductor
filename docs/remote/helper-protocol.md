@@ -621,65 +621,110 @@ set. The line:
 - The fields are fixed, each entry's in this order: `tool`, `installed`
   (always true), `running`, `counted`, `count`, `running_count`. `counted`
   is false where the counts could not be read: a probe out of time, a list
-  the sign-in may not read, an answer the mode does not understand, and UTM,
-  which is name only. `count` and `running_count` are then left out. A count
-  is at most 100000, `running_count` at most `count`, and the line at most
-  4096 bytes with its line end (the app's bounds,
-  `src/shared/machine-tools.ts`).
+  the sign-in may not read, an answer the mode does not understand, an
+  engine on another machine, and UTM, which is name only. `count` and
+  `running_count` are then left out. A count is at most 100000,
+  `running_count` at most `count`, and the line at most 4096 bytes with its
+  line end (the app's bounds, `src/shared/machine-tools.ts`).
+- `running` is true where the probe saw the tool run, and false where it
+  did not: with `counted` false, that is either a tool seen stopped or one
+  the probe could not read. The line has no third state; each tool below
+  says which of its cases reads which, so the app words a not-counted entry
+  as not read rather than as stopped (plan lanes L5, L6).
 - Counts only (plan D32): every value is a tool id from the list, a boolean
-  or a number. No name from the machine is in the line: a program's output
-  is read on the machine and reduced to counts there, and an answer that is
-  not the expected form is not counted, never copied.
-- Each tool is probed on a thread of its own, all within 8 seconds; each
-  program has 2 seconds, the Hyper-V read 5 (plan D33). A program is started only by a full
-  path, from a fixed place or from a full `PATH` entry (a relative or empty
-  entry is skipped), with no shell, standard input closed, and its output
-  read up to 1 MiB (past that, not counted). One still running at its limit
-  is ended and reads as not counted. No probe elevates, asks for access, or
-  starts, stops or changes a machine or a container. The mode writes no
-  file and opens no connection.
-- Docker (Linux, macOS) and Podman (Linux): the command-line tool at
-  `/usr/bin`, `/usr/local/bin` or `/snap/bin` on Linux; `/usr/local/bin`,
+  or a number. No name from the machine is in the line: a program's output,
+  and a file a probe reads, is read on the machine and reduced to counts
+  there, and an answer that is not the expected form is not counted, never
+  copied.
+- Each tool is probed on a thread of its own. Each probe has 2 seconds, the
+  Hyper-V probe 5, and the mode 8 in all (plan D33); a probe's programs
+  share its time (WSL's two lists, Hyper-V's state and count). A program is
+  started only by a full path, from a fixed place or from a full `PATH`
+  entry (a relative or empty entry is skipped), with no shell, standard
+  input closed, without `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`,
+  `CONTAINER_CONNECTION`, `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE` in its
+  environment, and its output read up to 1 MiB (past that, not counted).
+  One still running at its limit is ended, waited for at most a quarter
+  second (so it leaves no zombie), and reads as not read; one that ends has
+  a quarter second at least for its output to arrive. So a probe ends
+  within its time and a quarter second, and the mode within 8.25 seconds,
+  the helper's own start and print aside.
+- No probe elevates, asks for access, or starts, stops or changes a machine
+  or a container. The helper itself writes no file and opens no
+  connection. The programs it starts keep their own state: Podman makes
+  its runtime folders on first use, Windows PowerShell writes its module
+  cache, and wsl.exe may start the WSL service (never a distribution).
+- Docker (Linux, macOS): the command-line tool at `/usr/bin`,
+  `/usr/local/bin` or `/snap/bin` on Linux; `/usr/local/bin`,
   `/opt/homebrew/bin`, Docker Desktop's
   `/Applications/Docker.app/Contents/Resources/bin` or `~/.docker/bin` on
-  macOS; then the full `PATH` entries. Found, it is installed, and
-  `ps --all --format {{.State}}` lists one state word a line: each line a
-  container, `running` one that runs. A list read: running, counted. A list
-  not of state words, or over its bound: running, not counted. A refusal
-  that says "permission denied" (the sign-in may not use the engine):
-  running, not counted. Any other failure, or no answer in time: not
-  running, not counted. Podman needs no service, so "running" there means
-  its list answered.
+  macOS; then the full `PATH` entries. Found, it is installed. Its
+  endpoint is read as the tool reads it: `DOCKER_HOST`; else the context
+  `DOCKER_CONTEXT` names, or the `currentContext` of Docker's config file
+  (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`; nothing else
+  is taken from it), by the context's own record under `contexts/meta`;
+  else the system's own socket. The tool is run only for an endpoint of
+  this machine, a socket by its full path (`unix:///...`), given to it with
+  `--host`. An endpoint on another machine (TCP, ssh, another machine's
+  pipe), or one that cannot be read: not running, not counted, and nothing
+  is started, so nothing connects to it.
+- Docker on Linux: where systemd's `docker.socket` is installed (it starts
+  a stopped engine at the first connection to its socket), the engine's
+  own socket (`/var/run/docker.sock`, `/run/docker.sock`) is listed only
+  when the engine's pidfile (`/run/docker.pid`) shows it runs; otherwise
+  it is not running, and nothing connects, so nothing starts it.
+- Docker's list: `ps --all --format {{.State}}`, one state word a line,
+  each line a container, `running` one that runs. A list read: running,
+  counted. A list not of state words, or over its bound: running, not
+  counted. A refusal that says "permission denied" (the sign-in may not use
+  the engine): running, not counted. Any other failure, or no answer in
+  time: not running, not counted; a stopped or starting engine can hang
+  its tool (aicc_planning#535), so a slow list is taken as not running.
+- Podman (Linux): its tool found as Docker's, the same list, without
+  `CONTAINER_HOST` and `CONTAINER_CONNECTION`, so it lists this machine's
+  containers. Podman needs no engine: a list that does not answer in time
+  reads running, not counted; a refusal, running, not counted; any other
+  failure, not running.
 - UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Never
   counted: asking UTM for its machines raises a macOS permission question.
-- Windows' folders come from `SystemRoot` and `ProgramFiles`, each used
-  only when it is a full path from a drive, with no quote and no control
-  character; otherwise no tool under it is looked for.
+- Windows' folders come from `SystemRoot`, `ProgramFiles` and
+  `USERPROFILE` (Docker's config), each used only when it is a full path
+  from a drive, with no quote and no control character; otherwise no tool
+  under it is looked for.
 - Hyper-V (Windows): `System32\vmms.exe`, which only the Hyper-V role
-  installs. Found, Windows PowerShell, by its System32 path
+  installs. Found, `System32\sc.exe query vmms` gives the service's state
+  by its number, as sc.exe's labels may be in the user's language: exit
+  code 1060 (no such service), no entry; stopped (or starting, stopping,
+  paused), not running, not counted, and nothing more is run. Running,
+  Windows PowerShell, by its System32 path
   (`System32\WindowsPowerShell\v1.0\powershell.exe`) with
-  `-NoLogo -NoProfile -NonInteractive -Command`, reads the
-  `vmms` service's state, then how many machines `Get-VM` lists and how
-  many run, and prints only those numbers. The read has no verb that
-  starts, stops or changes a machine. Service running and the list read:
+  `-NoLogo -NoProfile -NonInteractive -Command`, counts the machines
+  `Get-VM` lists and those running, and prints only those numbers. The
+  read has no verb that starts, stops or changes a machine. The list read:
   running, counted. A list `Get-VM` refuses (the sign-in is not in Hyper-V
-  Administrators): running, not counted. Service stopped, or no answer in
-  time: not running, not counted. No service: no entry.
+  Administrators), or a count that does not answer in time: running, not
+  counted. Where sc.exe gives no state (refused, or not answering), the
+  read's own state is taken; with neither: not running, not counted.
 - WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
   System32's where the optional feature is on
   (`System32\lxss\LxssManager.dll`); never System32's alone, which only
   offers to install WSL. `--list --quiet`, then `--list --running --quiet`:
-  one name a line (UTF-16, or UTF-8), counted on the machine and never
-  sent. Docker Desktop's own `docker-desktop` and `docker-desktop-data` are
-  left out. A line that is not a name is wsl.exe's own message, in the
-  user's language: where there is no name, there is none. One running:
-  running. A list that says "access is denied", is not text, is over its
+  one name a line (UTF-16, or UTF-8), and exit code 0, with no
+  distribution too (WSL's own source prints its messages only without
+  `--quiet`). Counted on the machine and never sent; Docker Desktop's own
+  `docker-desktop` and `docker-desktop-data` are left out. One running:
+  running; none running: not running, counted. A list that ends with
+  another code (a failure or a refusal, its message in the user's
+  language), holds a line that is not a name, is not text, is over its
   bound or does not answer in time: not running, not counted.
 - Docker Desktop (Windows): `Docker\Docker\Docker Desktop.exe` in Program
   Files. Its own `resources\bin\docker.exe` lists the states as Docker's
-  does above; a refusal that says "access is denied" is "not allowed".
-  Installed without that tool: not running, not counted.
+  does above, at the endpoint read as above (Docker's config in
+  `USERPROFILE`'s `.docker`, else the system's own pipe), a pipe of this
+  machine (`npipe:////./pipe/...`) only; a refusal that says "access is
+  denied" is "not allowed". Installed without that tool: not running, not
+  counted.
 - A helper before 0.2.0 has no `tools` and answers it with a usage error,
   2, at once: such a machine has no stamps until the app brings it this
   helper, and its Check is not failed by it (plan lane L5).
