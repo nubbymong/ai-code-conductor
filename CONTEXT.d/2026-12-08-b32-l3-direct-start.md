@@ -48,6 +48,12 @@ judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29)
   after the difference.
 - A Claude Code path holding `[` or `]` is still refused on the PowerShell route (the
   existing refusal, untouched); a direct start takes it.
+- No Documents folder from Electron (it gives none for a folder that is not there; the CI
+  app's home has none): the profile is read, since only PowerShell then knows which profile
+  it runs. Every state of the reading says one `[login-env]` line.
+- In the e2e rows a tab not held gets the hooks gateway's http hooks, which the fake CLI is
+  given and does not send; its event reaching the app is checked where the hooks go through
+  the session helper's holder.
 - A tab restored at the app's start can come before the profile is read: it starts through
   PowerShell and the log says so; its next start is direct.
 - The app's screens no longer give agent templates (#443), so the e2e rows cannot. The

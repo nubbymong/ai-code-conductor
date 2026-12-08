@@ -59,7 +59,7 @@ const PROFILE_MAX_OUTPUT = 4 * 1024 * 1024
 export const PROFILE_NOT_READ_YET = 'the PowerShell profile has not been read yet'
 export const PROFILE_READ_TIMED_OUT = 'the PowerShell profile could not be read in 10 seconds'
 export const PROFILE_READ_FAILED = 'the PowerShell profile could not be read'
-export const PROFILE_FOLDER_UNKNOWN = 'the Documents folder, which holds the PowerShell profile, is not known'
+export const POWERSHELL_PATH_UNKNOWN = 'the system folder, which holds Windows PowerShell, is not known'
 
 /** Names Windows PowerShell has for itself at its start, whatever the
  *  profile does: its module path, and the processor architecture Windows
@@ -429,18 +429,23 @@ let deps: LoginEnvDeps | null = null
 let state: ProfileState = { kind: 'unknown' }
 let running: Promise<void> | null = null
 
-/** The profile files' fingerprint now, and whether any may be there (a file,
- *  or one whose look failed). Null without the Documents folder. */
+/** The profile files' fingerprint now, and whether the profile must be read:
+ *  a file there, one whose look failed, or no Documents folder to look in.
+ *  Null when Windows PowerShell's own path is not known. */
 async function fingerprintNow(d: LoginEnvDeps): Promise<{ fingerprint: string; anyFile: boolean } | null> {
-  const documents = d.documents()
-  if (!documents || !/^(?:[A-Za-z]:[\\/]|\\\\[^\\?.])/.test(documents)) return null
   let powershell: string
   try { powershell = systemTool(WINDOWS_POWERSHELL, d.env()) } catch { return null }
+  // No Documents folder from Electron (it gives none when the folder is not
+  // there, or its answer is not a full path): the user's two files cannot be
+  // looked at, and only PowerShell knows which profile it runs then, so the
+  // profile is read rather than every start going through PowerShell.
+  const given = d.documents()
+  const documents = given && /^(?:[A-Za-z]:[\\/]|\\\\[^\\?.])/.test(given) ? given : null
   const files = powerShellProfileFiles(powershell, documents)
   const looks = await Promise.all(files.map((f) => d.look(f)))
   return {
-    fingerprint: looks.map((l) => (l.kind === 'file' ? `${l.size}:${l.mtimeMs}` : l.kind)).join('|'),
-    anyFile: looks.some((l) => l.kind !== 'missing'),
+    fingerprint: [documents === null ? 'no-documents' : 'documents', ...looks.map((l) => (l.kind === 'file' ? `${l.size}:${l.mtimeMs}` : l.kind))].join('|'),
+    anyFile: documents === null || looks.some((l) => l.kind !== 'missing'),
   }
 }
 
@@ -465,7 +470,8 @@ function refresh(force = false): Promise<void> {
   const run = (async (): Promise<void> => {
     const look = await fingerprintNow(d)
     if (look === null) {
-      state = { kind: 'failed', why: PROFILE_FOLDER_UNKNOWN, fingerprint: null, at: d.now() }
+      if (state.kind !== 'failed' || state.why !== POWERSHELL_PATH_UNKNOWN) d.log(`[login-env] ${POWERSHELL_PATH_UNKNOWN}; a Claude Code tab starts through PowerShell until it is`)
+      state = { kind: 'failed', why: POWERSHELL_PATH_UNKNOWN, fingerprint: null, at: d.now() }
       return
     }
     if (!look.anyFile) {

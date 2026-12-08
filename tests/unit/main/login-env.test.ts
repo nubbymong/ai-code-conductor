@@ -18,7 +18,7 @@ const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
 
 import {
-  PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
+  POWERSHELL_PATH_UNKNOWN, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
   _configureLoginEnvForTest, _profileReadSettledForTest, _setProfileReadingForTest,
   captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch,
   withProfileDifference, type ProfileCapture, type ProfileFileLook, type ProfileReading,
@@ -173,12 +173,12 @@ describe('applying it to a direct start', () => {
 })
 
 /** A fake world for the reading: four files, a capture that answers as set. */
-function world(over: { files?: Record<string, ProfileFileLook>; capture?: () => Promise<ProfileCapture>; now?: () => number } = {}) {
+function world(over: { files?: Record<string, ProfileFileLook>; capture?: () => Promise<ProfileCapture>; now?: () => number; documents?: () => string | null; env?: () => NodeJS.ProcessEnv } = {}) {
   const files = over.files ?? {}
   const look = vi.fn(async (f: string): Promise<ProfileFileLook> => files[f] ?? { kind: 'missing' })
   const capture = vi.fn(over.capture ?? (async (): Promise<ProfileCapture> => ({ ok: true, startedWith: { Path: 'C:\\Windows' }, after: parseProfileEnvironment(block({ Path: 'D:\\tools;C:\\Windows', SECRET_VAR: SECRET }), NONCE)! })))
   const log = vi.fn()
-  _configureLoginEnvForTest({ env: () => ({ SystemRoot: 'C:\\Windows' }), documents: () => 'C:\\Users\\someone\\Documents', look, capture, log, ...(over.now ? { now: over.now } : {}) })
+  _configureLoginEnvForTest({ env: over.env ?? (() => ({ SystemRoot: 'C:\\Windows' })), documents: over.documents ?? (() => 'C:\\Users\\someone\\Documents'), look, capture, log, ...(over.now ? { now: over.now } : {}) })
   return { files, look, capture, log }
 }
 const USER_PROFILE = 'C:\\Users\\someone\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1'
@@ -215,6 +215,33 @@ describe('when the profile is read', () => {
     expect(profileForLaunch()).toEqual({ ok: true, reading: null })
     await _profileReadSettledForTest()
     expect(w.capture).not.toHaveBeenCalled()
+  })
+
+  it('no Documents folder (Electron gives none when it is not there; or not a full path): the system\'s two files are looked at and the profile is read anyway', async () => {
+    for (const given of [null, 'Documents']) {
+      const w = world({ documents: () => given })
+      profileForLaunch()
+      await _profileReadSettledForTest()
+      expect(w.look.mock.calls.map((c) => c[0]), String(given)).toEqual(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\profile.ps1', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Microsoft.PowerShell_profile.ps1'])
+      expect(w.capture, String(given)).toHaveBeenCalledTimes(1)
+      const got = profileForLaunch()
+      expect(got.ok && got.reading?.changes.length, String(given)).toBe(2)
+      expect(w.log, String(given)).toHaveBeenCalledWith('[login-env] the PowerShell profile changes 2 variables')
+      await _profileReadSettledForTest()
+      _configureLoginEnvForTest(null)
+    }
+  })
+
+  it('Windows PowerShell\'s own folder not known: every start goes through PowerShell with the reason, said once, and nothing is run', async () => {
+    const w = world({ env: () => ({}) })
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(profileForLaunch()).toEqual({ ok: false, why: POWERSHELL_PATH_UNKNOWN })
+    await _profileReadSettledForTest()
+    expect(profileForLaunch()).toEqual({ ok: false, why: POWERSHELL_PATH_UNKNOWN })
+    await _profileReadSettledForTest()
+    expect(w.capture).not.toHaveBeenCalled()
+    expect(w.log.mock.calls).toEqual([[`[login-env] ${POWERSHELL_PATH_UNKNOWN}; a Claude Code tab starts through PowerShell until it is`]])
   })
 
   it('a file there: one read; the next start uses it; the log carries the count, never a name or a value', async () => {
