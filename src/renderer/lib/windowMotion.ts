@@ -36,6 +36,13 @@ export type WindowMotion = 'hidden' | 'unfocused' | null
  * animation set as an inline style; window-motion.test.ts holds the `unfocused`
  * rule in styles.css to exactly ALLOWED_LOOPS, TAILWIND_LOOPS and
  * ASKING_SIGNALS.
+ *
+ * Not the app's, so not here: xterm's cursor blink. Its DOM renderer (used
+ * where WebGL is not) sets `1s step-end infinite` on the cursor of the
+ * terminal that has focus, and only that one; the WebGL renderer blinks it
+ * from a timer. Either stops when the terminal loses focus, so a window
+ * without focus has none. tests/e2e/window-motion.spec.ts records it apart
+ * from the app's own loops.
  */
 
 /** Loops that run for ever, each only while the thing it marks runs, and each

@@ -17,14 +17,19 @@
  * Chromium may read it as hidden or unfocused. Each part places the window on
  * the primary display first, sets its own state, and asserts the page's mark
  * before it measures anything; a part that cannot reach its state fails.
- * Focus is given and taken with the window's own focus() and blur() first;
- * the browser's focus emulation for the page, or a second window taking the
- * focus, only when those do not move the page (F2 records which did).
+ * Playwright turns the browser's focus emulation on for the window's page
+ * from its own session (for Electron as for a browser page), so the page reads
+ * focused whatever the window's state. The page holds one such switch, and a
+ * session that sends the state it last sent changes nothing, so this spec's
+ * own session turns it off by sending on, then off. Focus is then given and
+ * taken with the window's own focus() and blur() first; the emulation, or a
+ * second window taking the focus, only when those do not move the page (F2
+ * records which did).
  *
  * Part 1, focused, no mark: with the eight working tabs and nothing changing,
- * no endless animation runs after 2 seconds (F3), and the frames the window
- * draws in 5 seconds stay under FRAME_BUDGET_5S when the browser's tracing can
- * count them (F2). The check is shown red in the same run: with the working
+ * no endless animation of the app's runs after 2 seconds (F3; xterm's cursor
+ * blink is recorded apart), and the frames the window draws in 5 seconds stay
+ * under FRAME_BUDGET_5S when the browser's tracing can count them (F2). The check is shown red in the same run: with the working
  * chip's endless pulse put back the animation count is eight and, where
  * frames can be counted, the frames pass the budget.
  *
@@ -160,9 +165,13 @@ async function placeWindow(): Promise<unknown> {
   return win.evaluate((w) => w.getBounds())
 }
 
+/** The browser's focus emulation for the page, from this spec's own session.
+ *  Off is sent as on, then off: Playwright's session turned it on, and a
+ *  session that sends the state it last sent changes nothing. */
 async function focusEmulation(enabled: boolean): Promise<boolean> {
   try {
     cdp ??= await ctx!.page.context().newCDPSession(ctx!.page)
+    if (!enabled) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled })
     return true
   } catch {
@@ -213,15 +222,29 @@ async function closeHelperWindow(): Promise<void> {
 
 // ── What runs ───────────────────────────────────────────────────────────────
 
-/** Every endless animation running on the page, named. */
-const endless = (): Promise<string[]> => ctx!.page.evaluate(() => document.getAnimations()
-  .filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity)
-  .map((a) => {
+interface Endless { app: string[]; cursorBlink: string[] }
+
+/** Every endless animation running on the page, named, in two lists: the
+ *  app's own, and xterm's cursor blink. xterm's DOM renderer (where WebGL is
+ *  not, as on a runner with no GPU) blinks the cursor of the terminal that has
+ *  focus with its own `blink_*` keyframes, `1s step-end infinite`, and stops
+ *  when that terminal loses focus. It is the library's, not the app's
+ *  (windowMotion.ts), and the frame budget counts it; anything else inside a
+ *  terminal is the app's. */
+const endless = (): Promise<Endless> => ctx!.page.evaluate(() => {
+  const found = { app: [] as string[], cursorBlink: [] as string[] }
+  for (const a of document.getAnimations()) {
+    if (a.playState !== 'running' || a.effect?.getComputedTiming().iterations !== Infinity) continue
     const effect = a.effect as KeyframeEffect
     const t = effect.target
+    const name = (a as CSSAnimation).animationName ?? 'animation'
     const where = t ? `${t.tagName.toLowerCase()}.${[...t.classList].join('.')}` : '?'
-    return `${(a as CSSAnimation).animationName ?? 'animation'} on ${where}${effect.pseudoElement ?? ''}`
-  }))
+    const label = `${name} on ${where}${effect.pseudoElement ?? ''}`
+    const blink = !!t?.closest('.xterm') && /^blink_(bar|block|underline)_/.test(name)
+    ;(blink ? found.cursorBlink : found.app).push(label)
+  }
+  return found
+})
 
 /** Waits until no finite animation runs (entries, a pending meter's sweeps). */
 async function settle(ms: number): Promise<number> {
@@ -349,7 +372,7 @@ test.describe('The window\'s motion (#555)', () => {
     expect(await workingChips(), 'still eight working tabs when measured').toBe(TABS)
 
     const running = await endless()
-    record('F3 focused endless animations', { count: running.length, running })
+    record('F3 focused endless animations', { count: running.app.length, running: running.app, cursorBlink: running.cursorBlink })
     const idle = await countFrames(5000, 'idle')
 
     // The check, red: the working chip's endless pulse put back.
@@ -358,12 +381,13 @@ test.describe('The window\'s motion (#555)', () => {
     const mutantRunning = await endless()
     const mutantFrames = await countFrames(5000, 'mutant')
     await mutant('motion-e2e-mutant', null)
-    record('F3 mutant endless animations', { count: mutantRunning.length })
+    record('F3 mutant endless animations', { count: mutantRunning.app.length })
     const countable = mutantFrames.drawn >= 2 * FRAME_BUDGET_5S
     record('F2 frames in 5 s', { idle, mutant: mutantFrames, budget: FRAME_BUDGET_5S, countable })
 
-    expect(mutantRunning.length, 'the count sees the working chip\'s loop put back').toBeGreaterThanOrEqual(TABS)
-    expect(running, 'no endless animation runs with eight working tabs').toEqual([])
+    expect(mutantRunning.app.length, 'the count sees the working chip\'s loop put back').toBeGreaterThanOrEqual(TABS)
+    expect(running.app, 'no endless animation of the app\'s runs with eight working tabs').toEqual([])
+    expect(running.cursorBlink.length, 'xterm blinks one cursor at most, the focused terminal\'s').toBeLessThanOrEqual(1)
     if (countable) {
       expect(idle.drawn, `frames drawn in 5 s (${JSON.stringify(idle)}; the chip's loop drew ${mutantFrames.drawn})`).toBeLessThanOrEqual(FRAME_BUDGET_5S)
     } else {
@@ -390,8 +414,9 @@ test.describe('The window\'s motion (#555)', () => {
     record('F2 blur', blur)
     expect(blurredState(blur.state), `the window could not be shown without focus: ${JSON.stringify(blur)}`).toBe(true)
     const running = await endless()
-    record('F3 unfocused endless animations', { count: running.length, running })
-    expect(running, 'no endless animation runs while the window has no focus').toEqual([])
+    record('F3 unfocused endless animations', { count: running.app.length, running: running.app, cursorBlink: running.cursorBlink })
+    expect(running.app, 'no endless animation of the app\'s runs while the window has no focus').toEqual([])
+    expect(running.cursorBlink.length, 'xterm blinks one cursor at most, the focused terminal\'s').toBeLessThanOrEqual(1)
 
     // The check, red: v1's rule pauses an entry on its invisible first frame.
     const control = await probeEntry()
