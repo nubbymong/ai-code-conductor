@@ -9,15 +9,16 @@
  *
  * - sidebar-cards.png, v7's window frame (data-frame "p1"): the sidebar with
  *   a selected card, unselected ones (dimmer, a dimmer left line), one that
- *   needs the user (its amber lobe from the right) and one at work.
+ *   needs the user (its amber lobe from the right) and one at work. At the
+ *   default width (256) the selected card's pill is whole: the account gives
+ *   way first (review finding 8; the build's reading was "e0" there).
  * - sidebar-narrow.png, v7's "Harness and model" key ("As room shrinks")
  *   on its "Sidebar widths" frames: the sidebar narrowed until the pill
- *   beside the longest account is its logo alone, the account still there.
- *   At the floor (200, data-frame "w200") the card gives up a row instead:
- *   the account goes and the pill has the row again (v7 fitFor measures the
- *   account only while it is shown), which is read, not shot. The first
- *   dispatch of this spec expected the logo at the floor, and the app, as
- *   v7, answered "full" there.
+ *   beside the longest account gives up its effort, the account still there
+ *   (cut first, to 40% of the row). At the floor (200, data-frame "w200")
+ *   the card gives up a row instead: the account goes and the pill has the
+ *   row again (v7 fitFor measures the account only while it is shown), which
+ *   is read, not shot.
  * - tab-headers.png, v7's "Tab headers" frames (data-frame "tw" and "tn"):
  *   the open tab lit in its own colour, the needs-you mark, the others low.
  * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): its 10px
@@ -234,11 +235,17 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
       const el = document.querySelector(`[data-session-id="${id}"]`)
       return { id, state: el?.getAttribute('data-state') ?? null, attention: el?.getAttribute('data-attention') ?? null, current: el?.getAttribute('aria-current') ?? null }
     }), TABS.map((t) => t.id))
-    record('cards', { states, fits: await fits(), width: await aside().evaluate((el) => (el as HTMLElement).style.width) })
+    const cardFits = await fits()
+    const cardWidth = await aside().evaluate((el) => (el as HTMLElement).style.width)
+    record('cards', { states, fits: cardFits, width: cardWidth })
+    // The pinned reading at the default width: the shown card keeps its
+    // effort beside its account (review finding 8).
+    expect(cardWidth).toBe('256px')
+    expect(cardFits[SHOWN], JSON.stringify(cardFits)).toBe('full')
     await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
   })
 
-  test('a narrow sidebar: the pill beside the longest account gives way to its logo, and at the floor the account goes (v7: Harness and model, as room shrinks; frame w200)', async () => {
+  test('a narrow sidebar: the pill beside the longest account gives up its effort, and at the floor the account goes (v7: Harness and model, as room shrinks; frame w200)', async () => {
     const before = await fits()
     const handle = page().getByTestId('sidebar-resize-handle')
     const box = (await handle.boundingBox())!
@@ -248,7 +255,7 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     // each given time to lay out and measure, until `stop` holds or `px` are
     // gone, then its release. Sent as events, so nothing drawn over the edge
     // can take them. Answers each change of the watched card's fit on the way.
-    const drag = (px: number, stop: 'logo' | null) => page().evaluate(async ({ id, x, y, px, stop }) => {
+    const drag = (px: number, stop: 'e0' | null) => page().evaluate(async ({ id, x, y, px, stop }) => {
       const edge = document.querySelector('[data-testid="sidebar-resize-handle"]')!
       const side = edge.closest('aside') as HTMLElement
       const fitOf = () => document.querySelector(`[data-session-id="${id}"] [data-testid="harness-pill"]`)?.getAttribute('data-fit') ?? null
@@ -274,18 +281,20 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
       return { seen, width: side.style.width }
     }, { id: LONG, ...at, px, stop })
 
-    // Narrowing: the account keeps the row first (up to 62% of it), so the
-    // pill beside the longest account lets go of its effort, its model's
-    // tail, then its model, down to its logo, while the account is still
-    // there (mockup v7 fitFor; Badges.tsx harnessFit).
-    const narrowing = await drag(56, 'logo')
+    // Narrowing: the account keeps up to 40% of the row and is cut first, so
+    // the pill beside the longest account lets go of its effort while the
+    // account is still there (mockup v7 fitFor, with the account giving way
+    // first: Badges.tsx harnessFit, review finding 8). Its model's tail and
+    // its model would go next, below the width at which the card gives up
+    // the account's row.
+    const narrowing = await drag(56, 'e0')
     record('narrow walk', narrowing)
-    expect(narrowing.seen.at(-1)?.fit, `the pill beside the longest account reaches its logo: ${JSON.stringify(narrowing)}`).toBe('logo')
+    expect(narrowing.seen.at(-1)?.fit, `the pill beside the longest account gives up its effort: ${JSON.stringify(narrowing)}`).toBe('e0')
     await expect(card(LONG).locator('.cd-acct')).toBeVisible()
     await page().mouse.move(900, 400)
     await page().waitForTimeout(600)
     const narrow = await fits()
-    expect(narrow[LONG]).toBe('logo')
+    expect(narrow[LONG]).toBe('e0')
     // No pill grew as the sidebar narrowed.
     const order = ['full', 'e0', 'm1', 'logo']
     for (const t of TABS) expect(order.indexOf(narrow[t.id] ?? 'full'), `${t.id}: ${before[t.id]} -> ${narrow[t.id]}`).toBeGreaterThanOrEqual(order.indexOf(before[t.id] ?? 'full'))

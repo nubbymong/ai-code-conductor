@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
@@ -585,16 +585,21 @@ export type HarnessFit = 'full' | 'e0' | 'm1' | 'logo'
  *  account beside the pill (its name, with its dot), and each word. */
 export interface HarnessFitInput { row: number; side: number; short: number; tail: number; effort: number; fast: boolean }
 
+/** How much of the row the account keeps before the pill gives anything up. */
+export const ACCOUNT_KEEP = 0.4
+
 /**
  * The room the pill has and what of it fits (mockup v7 fitFor). The account
- * has the row first, up to most of it (62%); the pill has the rest. It keeps
- * every word that fits there and lets go of the effort, then the rest of the
- * model, then the model, by what it holds and not by how wide the card is.
- * A short name that is all there is is cut with an ellipsis rather than lost
- * while the room is 64 px or more.
+ * keeps up to 40% of the row and gives the rest way first, its name cut with
+ * an ellipsis; the pill has the rest. v7 let the account keep 62%, and at the
+ * app's default width (256) that cost the shown card its effort (review
+ * finding 8). It keeps every word that fits there and lets go of the effort,
+ * then the rest of the model, then the model, by what it holds and not by how
+ * wide the card is. A short name that is all there is is cut with an ellipsis
+ * rather than lost while the room is 64 px or more.
  */
 export function harnessFit(i: HarnessFitInput): { fit: HarnessFit; room: number } {
-  const room = Math.max(24, Math.floor(i.row - 6 - Math.min(i.side, i.row * 0.62)))
+  const room = Math.max(24, Math.floor(i.row - 6 - Math.min(i.side, i.row * ACCOUNT_KEEP)))
   const eff = i.effort ? 5 + i.effort : 0
   const base = 26 + (i.fast ? 13 : 0) + (i.short ? 6 + i.short : 0)
   const fit: HarnessFit = !i.short || base + i.tail + eff <= room ? 'full'
@@ -671,13 +676,14 @@ export function HarnessPill({ harness, model, effort, fast, fit = 'full', room, 
 /**
  * Measures a card's harness pill against its row and sets what fits, again
  * whenever the card changes size (mockup v7 fitCard). The first measure is
- * drawn as it fits, with no transition (`data-snap`). With no ResizeObserver
- * (a test with no layout) the pill shows everything.
+ * taken before the card is painted (a layout effect), so it is drawn as it
+ * fits from its first frame, with no transition (`data-snap`). With no
+ * ResizeObserver (a test with no layout) the pill shows everything.
  */
 export function useHarnessFit(rowRef: React.RefObject<HTMLElement | null>, pillRef: React.RefObject<HTMLElement | null>, side: { selector: string; extra: number }, deps: readonly unknown[]): { fit: HarnessFit; room?: number; snap: boolean } {
   // Snapped (no transition) until two frames after its first measure.
   const [state, setState] = useState<{ fit: HarnessFit; room?: number; snap: boolean }>({ fit: 'full', snap: true })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const row = rowRef.current
     const pill = pillRef.current
     if (!row || !pill || typeof ResizeObserver === 'undefined') return

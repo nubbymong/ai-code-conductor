@@ -263,21 +263,44 @@ describe('the harness pill (Services R1): one flat pill that shrinks to its logo
 
   it('narrowing, it lets go of the effort, then the rest of the model, then the model, and is never more than its logo short of a pill', () => {
     // Opus 5.5 with xhigh beside an account of 80px, the mockup's sample
-    // words at 10px: the account has its row first (up to 62%), the pill the rest.
+    // words at 10px: the account keeps up to 40% of the row and gives the
+    // rest way first (review finding 8), the pill has the rest.
     const words = { side: 80 + 11, short: 25, tail: 17, effort: 26, fast: false }
     const at = (row: number) => harnessFit({ row, ...words }).fit
     const seen: string[] = []
-    for (let row = 240; row >= 120; row--) if (seen.at(-1) !== at(row)) seen.push(at(row))
+    for (let row = 240; row >= 60; row--) if (seen.at(-1) !== at(row)) seen.push(at(row))
     expect(seen).toEqual(['full', 'e0', 'm1', 'logo'])
     // Where each gives way (the card is its row plus 22px of padding and border).
-    expect([at(202), at(201)]).toEqual(['full', 'e0'])
-    expect([at(171), at(170)]).toEqual(['e0', 'm1'])
-    // The model's first word is cut with an ellipsis while there are 64px.
-    expect([at(154), at(153)]).toEqual(['m1', 'logo'])
+    expect([at(185), at(184)]).toEqual(['full', 'e0'])
+    expect([at(134), at(133)]).toEqual(['e0', 'm1'])
+    // The model's first word is cut with an ellipsis while there are 64px or
+    // its first word fits.
+    expect([at(105), at(104)]).toEqual(['m1', 'logo'])
     // Fast mode's bolt takes its 13px from the same room.
-    expect(harnessFit({ row: 202, ...words, fast: true }).fit).toBe('e0')
+    expect(harnessFit({ row: 185, ...words, fast: true }).fit).toBe('e0')
     // No model yet (a session starting): nothing to give up.
     expect(harnessFit({ row: 60, ...words, short: 0, tail: 0, effort: 0 }).fit).toBe('full')
+  })
+
+  it('at the default width (256: a row of 210) the shown card keeps its effort beside a short account (review finding 8)', () => {
+    // The CI reading of the build (run 48177968175): Opus 5.5 with xhigh
+    // beside dev@example.com read e0 there, under v7's 62%. The account now
+    // gives way first: its name is cut, the pill is whole.
+    const shown = { row: 210, side: 90 + 11, short: 25, tail: 17, effort: 26, fast: false }
+    expect(harnessFit(shown)).toEqual({ fit: 'full', room: 120 })
+    // Beside an account longer than its 40%, the pill still has 120px.
+    expect(harnessFit({ ...shown, side: 240 + 11 }).room).toBe(120)
+    // And beside a short one the account keeps all of itself.
+    expect(harnessFit({ ...shown, side: 40 + 11 }).room).toBe(153)
+  })
+
+  it('the pill is measured before the card is painted, so its first frame is drawn as it fits (review NIT 13)', () => {
+    // A layout effect: a passive one would paint the whole pill first and
+    // then snap it to what fits.
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/sidebar/Badges.tsx'), 'utf8')
+    const hook = src.slice(src.indexOf('export function useHarnessFit'), src.indexOf('export function useSinceLabel'))
+    expect(hook).toContain('useLayoutEffect(() => {')
+    expect(hook).not.toMatch(/\buseEffect\(/)
   })
 
   it('each step is drawn by the stylesheet: the effort closes, then the tail, then the model, and the logo is left alone', () => {
