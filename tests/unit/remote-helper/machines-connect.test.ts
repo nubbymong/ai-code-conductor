@@ -3,9 +3,9 @@
  * #551): Connect, Add by the machine itself, and the machine's own sign-in.
  * Against a fake ssh (fake-ssh.ts): nothing leaves this computer.
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { HOST_KEYS_MAX, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
+import { CONSENT_TTL_MS, HOST_KEYS_MAX, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
 import { HOST_KEY_READS, HOST_KEY_TYPES, scriptText } from '../../../src/main/remote-helper/scripts'
 import { windowsScriptSpec } from '../../../src/main/remote-helper/scripts-windows'
 import { ASKPASS_TEXT, machineThenConfigsPassword, type LeaseOptions, type SavedPasswordRead, type SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -276,6 +276,42 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     expect((await m.remove(did)).ok).toBe(true)
     expect(pw.removed).toEqual([did])
     expect(m.machinePasswordFor(target)).toBeNull()
+  })
+
+  // Lane L5's fix round (review MINOR, plan A9): an abandoned question held
+  // the typed password until some later Add, Connect or question purged it.
+  it('a question left unanswered drops the password typed at Connect at its expiry, with no later call; one answered in time leaves no timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const ssh = new FakeSsh(host({ name: 'studio' }))
+      ssh.signIn = signIn('typed-pw')
+      const m = machines(ssh, memoryStore(), passwords())
+      const inside = m as unknown as { pending: Map<string, { password?: string }>; expiry: Map<string, unknown> }
+      const a = await m.connect({ ...REQ, signIn: 'password' })
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      expect([...inside.pending.values()].map((p) => p.password)).toEqual(['typed-pw'])
+      await vi.advanceTimersByTimeAsync(CONSENT_TTL_MS - 1)
+      expect(inside.pending.size).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(inside.pending.size).toBe(0)
+      expect(inside.expiry.size).toBe(0)
+      expect(await m.add(a.ask.token)).toMatchObject({ ok: false, messageCode: 'question-expired' })
+      // Answered in time: the token goes with its timer.
+      const b = await m.connect({ ...REQ, signIn: 'password' })
+      if (!b.ok || b.kind !== 'new') throw new Error(JSON.stringify(b))
+      expect(inside.expiry.size).toBe(1)
+      expect((await m.add(b.ask.token)).ok).toBe(true)
+      expect(inside.pending.size).toBe(0)
+      expect(inside.expiry.size).toBe(0)
+      // A key's question holds no password, and so no timer.
+      ssh.signIn = signIn(null)
+      const c = await m.connect({ ...REQ, host: 'other.lan' })
+      if (!c.ok || c.kind !== 'new') throw new Error(JSON.stringify(c))
+      expect(inside.pending.size).toBe(1)
+      expect(inside.expiry.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Password and ssh asked for none (a key let them in): it signs in by key, and nothing is kept', async () => {

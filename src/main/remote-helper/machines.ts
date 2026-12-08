@@ -1213,7 +1213,8 @@ interface Pending {
   system: HostFlavour
   /** 2.1.3-beta.32 (plan D38, D41): from Connect: the id its look used, which
    *  Add gives the machine; how it signs in; and the password the user typed
-   *  at Connect, held here in memory only until the token is used or expires. */
+   *  at Connect, held here in memory only until the token is used or expires
+   *  (a timer drops the question at its expiry, RemoteMachines.hold). */
   did?: string
   signIn?: RemoteSignInKind
   password?: string
@@ -1331,6 +1332,11 @@ function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): Remo
 
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
+  /** 2.1.3-beta.32 lane L5's fix round (plan A9): for each question that
+   *  holds a password typed at Connect, the timer that drops it at its
+   *  expiry, so the password does not stay in memory until some later Add,
+   *  Connect or question happens to purge it. */
+  private readonly expiry = new Map<string, ReturnType<typeof setTimeout>>()
   private busy = new Set<string>()
   /** 2.1.3-beta.32 (plan D41): the password typed at Connect, by
    *  `user@host:port`, while that machine's Add runs (machinePasswordFor). */
@@ -1339,6 +1345,28 @@ export class RemoteMachines {
   constructor(private readonly deps: MachinesDeps) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
+
+  /** A question, on its one-time token, after the expired ones are dropped.
+   *  One that holds a password is dropped at its expiry by a timer of its
+   *  own, which keeps no run alive (unref). */
+  private hold(token: string, p: Pending): void {
+    for (const [k, q] of this.pending) if (q.expires <= this.now()) this.drop(k)
+    this.pending.set(token, p)
+    if (!p.password) return
+    const t = setTimeout(() => this.drop(token), Math.max(0, p.expires - this.now()))
+    t.unref?.()
+    this.expiry.set(token, t)
+  }
+
+  /** A question gone: used, expired or dropped, with its timer. */
+  private drop(token: string): void {
+    this.pending.delete(token)
+    const t = this.expiry.get(token)
+    if (t !== undefined) {
+      clearTimeout(t)
+      this.expiry.delete(token)
+    }
+  }
   private rand(): string { return this.deps.random?.() ?? randomBytes(16).toString('hex') }
 
   /** The records. Only none at all (null) makes this install's id and writes
@@ -1539,12 +1567,11 @@ export class RemoteMachines {
     const system = firstProbe(s.remoteOs)
     const helpers = b.helpers.filter((h) => isWindowsHelper(h) === (system === 'windows'))
     if (helpers.length === 0) return { ok: false, message: system === 'windows' ? MACHINE_TEXT.noWindowsHelper : MACHINE_TEXT.noPosixHelper, messageCode: 'no-system-helper' }
-    for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
     // 2.1.3-beta.32 (plan D39; planning #551): the machine is named
     // `user@host` until its probe answers with its own name; never after the
     // saved config it was picked from.
-    this.pending.set(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
+    this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
     return { ok: true, token, target: cand.target, details: consentDetails(helpers, system), ...(system === 'windows' ? { system, lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET } : {}) }
   }
 
@@ -1552,9 +1579,8 @@ export class RemoteMachines {
    *  machine that is not the system its first question was for: a new
    *  one-time token for the files of the machine's own row alone. */
   private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
-    for (const [k, q] of this.pending) if (q.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
+    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
       details: consentDetails([again.helper], again.system, true),
@@ -1570,7 +1596,7 @@ export class RemoteMachines {
   /** Steps 2 to 5, on the token prepare made (the user's yes). */
   async add(token: unknown): Promise<RemoteActionResult> {
     const p = typeof token === 'string' && REMOTE_TOKEN_RE.test(token) ? this.pending.get(token) : undefined
-    if (typeof token === 'string') this.pending.delete(token)
+    if (typeof token === 'string') this.drop(token)
     if (!p || p.expires <= this.now()) return { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' }
     const key = `${p.target.user}@${p.target.host}:${p.target.port}`
     if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
@@ -1837,9 +1863,8 @@ export class RemoteMachines {
       // machine that let them in without one signs in by key.
       let typed: string | null = null
       if (signIn === 'password') { try { typed = this.deps.runner.signIn?.typed?.(target) ?? null } catch { typed = null } }
-      for (const [k, q] of this.pending) if (q.expires <= this.now()) this.pending.delete(k)
       const token = this.rand()
-      this.pending.set(token, {
+      this.hold(token, {
         target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]), expires: this.now() + CONSENT_TTL_MS,
         ownPassword: false, system: look.system, did, signIn: typed ? 'password' : 'key', ...(typed ? { password: typed } : {}),
       })
