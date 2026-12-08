@@ -125,7 +125,7 @@ points the pre-stable round may take:
   (claudeNotReadyWhyOf on the answer's why) apart from busy and ended, in the same few words
   ("1 question on screen", "1 prompt not found"), and pin it in command-broadcast.test.ts.
 - src/renderer/lib/askConductor.ts:222-223: the not-delivered map keeps the long sentences. The
-  cause named there is right (Codex reads a question); the words are #565's, in the Ask Conductor
+  cause named there is right (the other agent CLI reads a question); the words are #565's, in the Ask Conductor
   pre-stable review (#548).
 
 ### Open points
