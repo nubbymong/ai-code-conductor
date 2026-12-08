@@ -278,10 +278,12 @@ export interface RemoteKeptSession {
   startedAt?: number
 }
 
-/** One machine's sessions, from one list exec, or why they were not read. */
+/** One machine's sessions, from one list exec, or why they were not read.
+ *  2.1.3-beta.32 (plan D57): `whyCode`, optional, is the short code beside
+ *  `why` ('sessions-not-listed' with the cause as data, or a closer code). */
 export type RemoteMachineSessions =
   | { did: string; ok: true; sessions: RemoteKeptSession[] }
-  | { did: string; ok: false; why: string }
+  | { did: string; ok: false; why: string; whyCode?: MachineReasonCode; whyData?: string }
 
 /** Every added machine's sessions (the Machines page, at start-up and when it opens). */
 export interface RemoteSessionsState {
@@ -343,7 +345,11 @@ export interface RemoteConsentAsk {
   /** 2.1.3-beta.32 (plan D57): the short code beside `again`. */
   againCode?: MachineReasonCode
 }
-export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string }
+/** The question, or why it cannot be asked. 2.1.3-beta.32 (plan D57): a
+ *  refusal's optional `messageCode` is the short code beside `message`
+ *  ('remote-not-available', an Add list code), with `messageData` the part
+ *  that is data. */
+export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each
  *  account signed in on the machine while it answers, then removes the
