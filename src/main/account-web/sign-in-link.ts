@@ -34,7 +34,9 @@
  *     blocked. Popups are denied.
  *   - It is destroyed when the account's web session is cleared (sign-out, an
  *     account deleted, the start sweep: claude-web-wiring.ts), and is never
- *     opened while that clear runs.
+ *     opened while that clear runs. It is destroyed too when the sign-in it
+ *     served ends signed in (remote-sign-in-done.ts), and it is the app
+ *     window's child, so it never outlives the app's window.
  *   - Logs name the account id and the host only: the address's query holds
  *     one-time values and the account's e-mail.
  *   - Nothing here reads a cookie or a token, and nothing crosses to the
@@ -99,8 +101,12 @@ function load(win: BrowserWindow, profileId: string, href: string): void {
  * Open (or reuse) the account's sign-in window on `href`, which the caller
  * has checked with isClaudeSignInHref. Refused for an id that names no
  * partition, and while the account's web session is being cleared.
+ * `parent`: the app's window. The sign-in window is its child, as the
+ * artifacts window is, so it goes when the app's window goes and never keeps
+ * the app running after it (window-close-coordinator.ts waits for
+ * window-all-closed on Windows).
  */
-export function openSignInLinkWindow(profileId: string, href: string): { ok: true } | { ok: false; error: string } {
+export function openSignInLinkWindow(profileId: string, href: string, parent?: BrowserWindow): { ok: true } | { ok: false; error: string } {
   let partition: string
   try {
     partition = webPartitionForProfile(profileId)
@@ -124,6 +130,7 @@ export function openSignInLinkWindow(profileId: string, href: string): { ok: tru
       height: 820,
       title: 'Sign in',
       autoHideMenuBar: true,
+      ...(parent && !parent.isDestroyed() ? { parent } : {}),
       webPreferences: {
         partition,
         sandbox: true,
@@ -166,17 +173,25 @@ export function openSignInLinkWindow(profileId: string, href: string): { ok: tru
 /** Where a terminal's link went: the account's own window, or the system browser. */
 export type SignInLinkResult = { ok: true; via: 'account' | 'system' } | { ok: false; error: string }
 
+/** How a sign-in tab's link may open (the handler of ACCOUNT_WEB_OPEN_SIGN_IN_LINK decides it). */
+export interface SignInLinkOptions {
+  /** The account is one this computer holds: only then is its partition touched. */
+  known: boolean
+  /** The app's window, the account window's parent (openSignInLinkWindow). */
+  parent?: BrowserWindow
+}
+
 /**
  * A link a sign-in tab's terminal shows (ACCOUNT_WEB_OPEN_SIGN_IN_LINK). https
  * only. The CLI's sign-in address, for an account this computer holds
  * (`known`), opens in that account's own window; any other link, and an
  * address that window cannot take now, opens in the system browser.
  */
-export function openSignInLink(profileId: string, url: unknown, known: boolean): SignInLinkResult {
+export function openSignInLink(profileId: string, url: unknown, opts: SignInLinkOptions): SignInLinkResult {
   const href = safeExternalHttpsHref(url)
   if (!href) return { ok: false, error: 'not an https address' }
-  if (known && isClaudeSignInHref(href)) {
-    const r = openSignInLinkWindow(profileId, href)
+  if (opts.known && isClaudeSignInHref(href)) {
+    const r = openSignInLinkWindow(profileId, href, opts.parent)
     if (r.ok) return { ok: true, via: 'account' }
     logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its own window did not open (${r.error})`)
   }
@@ -187,8 +202,10 @@ export function openSignInLink(profileId: string, url: unknown, known: boolean):
 }
 
 /**
- * Destroy the account's sign-in window (its web session is being cleared).
- * destroy(), not close(): a page cannot veto it. Idempotent.
+ * Destroy the account's sign-in window: its web session is being cleared
+ * (claude-web-wiring.ts), or its sign-in on another machine ended signed in
+ * (remote-sign-in-done.ts), so it has nothing left to show. destroy(), not
+ * close(): a page cannot veto it. Idempotent.
  */
 export function closeSignInLinkWindow(profileId: string): void {
   const w = windows.get(profileId)

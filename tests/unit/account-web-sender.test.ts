@@ -224,14 +224,23 @@ describe('openSignInLink tells main whether the account is held here', () => {
     await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
     await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
     expect(acted.openSignInLink.mock.calls).toEqual([
-      [PROFILE, 'https://claude.ai/oauth/authorize?x', true],
-      ['profile-other1', 'https://claude.ai/oauth/authorize?x', false],
+      [PROFILE, 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: true })],
+      ['profile-other1', 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: false })],
     ])
     acted.openSignInLink.mockClear()
     for (const bad of [{ profileId: '../x', url: 'https://claude.ai/' }, { profileId: PROFILE, url: '' }, { profileId: PROFILE, url: 'x'.repeat(9000) }, { profileId: PROFILE }]) {
       expect(await handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, bad)).toEqual({ ok: false, error: 'invalid request' })
     }
     expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  // The fixer round's MAJOR 2: the account's sign-in window is the app
+  // window's child, as the artifacts window is.
+  it('parents the account\'s window on the app window, never on the window the request names as its sender', async () => {
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    const [, , opts] = acted.openSignInLink.mock.calls[0] as unknown as [string, string, { parent?: unknown }]
+    expect(opts.parent).toBe(win)
+    expect(opts.parent).not.toBe(elsewhere)
   })
 })
 

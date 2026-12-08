@@ -60,6 +60,7 @@ vi.mock('../../src/main/account-web/sign-in', () => ({
 
 const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
+const { onRemoteSignInDone, notifyRemoteSignInDone, _resetRemoteSignInDoneForTest } = await import('../../src/main/account-web/remote-sign-in-done')
 const { logInfo, logError } = await import('../../src/main/debug-logger')
 
 /** The CLI's sign-in address as fact F11 recorded it (its id masked). */
@@ -101,7 +102,7 @@ describe('which address is the CLI\'s sign-in address', () => {
 
 describe('the sign-in address opens in its account\'s own window', () => {
   it('on THAT account\'s partition, never another\'s, and never the system browser', async () => {
-    expect(openSignInLink('profile-la1', SIGN_IN, true)).toEqual({ ok: true, via: 'account' })
+    expect(openSignInLink('profile-la1', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'account' })
     await settle()
     expect(created).toHaveLength(1)
     expect(created[0].opts.webPreferences.partition).toBe(webPartitionForProfile('profile-la1'))
@@ -110,16 +111,16 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 
   it('two accounts: two windows, two partitions', () => {
-    openSignInLink('profile-la2', SIGN_IN, true)
-    openSignInLink('profile-la3', SIGN_IN, true)
+    openSignInLink('profile-la2', SIGN_IN, { known: true })
+    openSignInLink('profile-la3', SIGN_IN, { known: true })
     const parts = created.map((c) => c.opts.webPreferences.partition)
     expect(parts).toEqual([webPartitionForProfile('profile-la2'), webPartitionForProfile('profile-la3')])
     expect(parts[0]).not.toBe(parts[1])
   })
 
   it('the same account again: its one window loads the new address and comes forward', async () => {
-    openSignInLink('profile-la4', SIGN_IN, true)
-    openSignInLink('profile-la4', `${SIGN_IN}&again=1`, true)
+    openSignInLink('profile-la4', SIGN_IN, { known: true })
+    openSignInLink('profile-la4', `${SIGN_IN}&again=1`, { known: true })
     await settle()
     expect(created).toHaveLength(1)
     expect(created[0].win.loaded).toEqual([SIGN_IN, `${SIGN_IN}&again=1`])
@@ -127,7 +128,7 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 
   it('is sandboxed, with no bridge into main', () => {
-    openSignInLink('profile-la5', SIGN_IN, true)
+    openSignInLink('profile-la5', SIGN_IN, { known: true })
     const wp = created[0].opts.webPreferences
     expect(wp.sandbox).toBe(true)
     expect(wp.contextIsolation).toBe(true)
@@ -137,7 +138,7 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 
   it('denies every permission, blocks downloads, opens no window of its own, and follows https only', () => {
-    openSignInLink('profile-la6', SIGN_IN, true)
+    openSignInLink('profile-la6', SIGN_IN, { known: true })
     const { win } = created[0]
     const cb = vi.fn()
     permissionHandlers[0](null, 'clipboard-read', cb)
@@ -161,14 +162,14 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 
   it('shows claude.ai a plain Chrome user agent, as the in-app sign-in window does', () => {
-    openSignInLink('profile-la7', SIGN_IN, true)
+    openSignInLink('profile-la7', SIGN_IN, { known: true })
     const ua = created[0].win.webContents.session.ua as string
     expect(ua).toContain('Chrome/')
     expect(ua).not.toMatch(/Electron|claude-conductor/)
   })
 
   it('logs the host only: never the address\'s path or query', async () => {
-    openSignInLink('profile-la8', SIGN_IN, true)
+    openSignInLink('profile-la8', SIGN_IN, { known: true })
     await settle()
     const lines = logLines()
     expect(lines.length).toBeGreaterThan(0)
@@ -176,43 +177,67 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 
   it('a cleared account\'s window is destroyed; the next address makes a new one', () => {
-    openSignInLink('profile-la9', SIGN_IN, true)
+    openSignInLink('profile-la9', SIGN_IN, { known: true })
     closeSignInLinkWindow('profile-la9')
     expect(created[0].win.isDestroyed()).toBe(true)
-    openSignInLink('profile-la9', SIGN_IN, true)
+    openSignInLink('profile-la9', SIGN_IN, { known: true })
     expect(created).toHaveLength(2)
     expect(() => closeSignInLinkWindow('profile-none')).not.toThrow()
+  })
+
+  // The fixer round's MAJOR 2: the window is the app window's child (as the
+  // artifacts window is), so it never keeps the app running after its window.
+  it('is the app window\'s child; a parent already gone is not used', () => {
+    const app = { isDestroyed: () => false }
+    openSignInLink('profile-la10', SIGN_IN, { known: true, parent: app as never })
+    expect(created[0].opts.parent).toBe(app)
+    openSignInLink('profile-la11', SIGN_IN, { known: true, parent: { isDestroyed: () => true } as never })
+    expect(created[1].opts.parent).toBeUndefined()
+  })
+
+  it('a sign-in that ended signed in closes its account\'s window, and only that one', () => {
+    _resetRemoteSignInDoneForTest()
+    onRemoteSignInDone(closeSignInLinkWindow)
+    try {
+      openSignInLink('profile-la12', SIGN_IN, { known: true })
+      openSignInLink('profile-la13', SIGN_IN, { known: true })
+      notifyRemoteSignInDone('profile-la12')
+      expect(created[0].win.isDestroyed()).toBe(true)
+      expect(created[1].win.isDestroyed()).toBe(false)
+    } finally {
+      _resetRemoteSignInDoneForTest()
+    }
   })
 })
 
 describe('everything else opens in the system browser', () => {
   it('another link from a sign-in tab', () => {
-    expect(openSignInLink('profile-lb1', 'https://docs.example.org/setup', true)).toEqual({ ok: true, via: 'system' })
+    expect(openSignInLink('profile-lb1', 'https://docs.example.org/setup', { known: true })).toEqual({ ok: true, via: 'system' })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual(['https://docs.example.org/setup'])
   })
 
   it('the sign-in address for an account this computer does not hold', () => {
-    expect(openSignInLink('profile-lb2', SIGN_IN, false)).toEqual({ ok: true, via: 'system' })
+    expect(openSignInLink('profile-lb2', SIGN_IN, { known: false })).toEqual({ ok: true, via: 'system' })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([SIGN_IN])
   })
 
   it('the sign-in address while its account\'s web session is being cleared', () => {
     clearing.add('profile-lb3')
-    expect(openSignInLink('profile-lb3', SIGN_IN, true)).toEqual({ ok: true, via: 'system' })
+    expect(openSignInLink('profile-lb3', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system' })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([SIGN_IN])
   })
 
   it('an id that names no partition: never a window, the system browser', () => {
-    expect(openSignInLink('../profile-lb4', SIGN_IN, true)).toEqual({ ok: true, via: 'system' })
+    expect(openSignInLink('../profile-lb4', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system' })
     expect(created).toHaveLength(0)
   })
 
   it('a non-https address opens nowhere', () => {
     for (const bad of ['http://claude.ai/oauth/authorize?x', 'file:///C:/x', 'javascript:alert(1)', '', 42]) {
-      expect(openSignInLink('profile-lb5', bad, true)).toEqual({ ok: false, error: 'not an https address' })
+      expect(openSignInLink('profile-lb5', bad, { known: true })).toEqual({ ok: false, error: 'not an https address' })
     }
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([])

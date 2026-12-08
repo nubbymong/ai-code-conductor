@@ -35,6 +35,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -87,6 +88,9 @@ let untold: Set<string>
 let untoldExit = 1
 /** Final review round 3 (F3-1): Remove's list stops after this many folders (null: it does not). */
 let stopListAfter: number | null
+/** Plan 2.1.3-beta.32 L9: the accounts whose sign-in here ended signed in
+ *  (remote-sign-in-done.ts: their sign-in window closes). */
+let signInDone: string[]
 const INSTALL = 'f'.repeat(32)
 const OTHER_INSTALL = 'e'.repeat(32)
 /** The owner of a folder with the marker of the builds before the install id was in it. */
@@ -223,9 +227,13 @@ beforeEach(() => {
   sent = []
   logs = []
   switchOn = true
+  signInDone = []
+  _resetRemoteSignInDoneForTest()
+  onRemoteSignInDone((id) => { signInDone.push(id) })
   plugIn()
 })
 afterEach(() => {
+  _resetRemoteSignInDoneForTest()
   setRemoteHelperDeps(null)
   if (store) rmSync(store, { recursive: true, force: true })
   store = ''
@@ -339,6 +347,8 @@ describe('a sign-in tab (3.1.4)', () => {
     holder.exitChild(0)
     await until(() => notices().length === 1)
     expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org', exitCode: 0 })
+    // 0, but as another account: the account's sign-in window stays.
+    expect(signInDone).toEqual([])
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
   })
@@ -370,6 +380,8 @@ describe('a sign-in tab (3.1.4)', () => {
         const n = notices().find((x) => x.kind === 'sign-in-ended' && x.sessionId === id)
         expect(n).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'signed-in-here', exitCode: code })
         expect(logs.some((l) => l.includes(`${id}: after the sign-in of profile-personal on rocky.lan (exit ${code}), it reads signed-in-here`))).toBe(true)
+        // Only 0 with the account signed in closes the account's sign-in window.
+        expect(signInDone).toEqual(code === 0 ? ['profile-personal'] : [])
       } finally {
         forgetRemoteHelperTab(id)
       }

@@ -79,7 +79,8 @@ import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
-import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
 import type { HolderKind } from './scripts'
@@ -1503,6 +1504,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
       const state = a?.state ?? 'not-read'
       d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}${exitCode === undefined ? '' : ` (exit ${exitCode})`}, it reads ${state}`)
       sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}), ...(exitCode === undefined ? {} : { exitCode }) })
+      // Signed in, the end D49 closes the tab on: the account's sign-in
+      // window (a Claude account's: account-web/sign-in-link.ts) goes too.
+      if (exitCode === 0 && providerId === DEFAULT_PROVIDER_ID && HOST_LAUNCHABLE_STATES.includes(state)) notifyRemoteSignInDone(profileId)
     })
   })
   const kill = pty.kill.bind(pty)

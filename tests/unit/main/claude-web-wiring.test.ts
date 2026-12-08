@@ -57,8 +57,11 @@ vi.mock('../../../src/main/account-web/sign-in', () => ({
 }))
 
 const { wireClaudeWebSession } = await import('../../../src/main/account-web/claude-web-wiring')
+// The real seam (no dependencies): what the wiring subscribes is driven through it.
+const { notifyRemoteSignInDone, _resetRemoteSignInDoneForTest } = await import('../../../src/main/account-web/remote-sign-in-done')
 
 beforeEach(() => {
+  _resetRemoteSignInDoneForTest()
   W.closing.length = 0; W.panesClosed.length = 0; W.artifactsClosed.length = 0; W.signInClosed.length = 0; W.swept.length = 0
   W.recordsRead = 0; W.recordsThrow = false; W.profiles = [{ id: 'profile-aaa111' }, { id: 'profile-bbb222' }]; W.profilesThrow = false
   W.folderRoots.length = 0; W.sessionDataAsked = 0
@@ -72,6 +75,16 @@ describe('[host] the claude.ai web session start-up wiring', () => {
     expect(W.panesClosed).toEqual(['profile-aaa111'])
     expect(W.artifactsClosed).toEqual(['profile-aaa111'])
     expect(W.signInClosed).toEqual(['profile-aaa111'])
+  })
+
+  // Plan 2.1.3-beta.32 L9 (the fixer round's MAJOR 2): no sign-in surface is
+  // left once its sign-in ended signed in.
+  it("a sign-in on another machine that ended signed in closes that account's sign-in window, and nothing else", () => {
+    wireClaudeWebSession()
+    notifyRemoteSignInDone('profile-bbb222')
+    expect(W.signInClosed).toEqual(['profile-bbb222'])
+    expect(W.panesClosed).toEqual([])
+    expect(W.artifactsClosed).toEqual([])
   })
 
   it("at start, the listed accounts are swept once, over the record store read once, under this instance's own session data folder", () => {

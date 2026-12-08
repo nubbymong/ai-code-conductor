@@ -32,6 +32,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -327,11 +328,22 @@ describe('a Codex sign-in tab', () => {
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/codex', 'login', '--device-auth'])
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${FRESH}`)
     folders.set(FRESH, codexSignIn('fresh@example.com'))
-    holder.exitChild(0)
-    await until(() => notices().length === 1)
-    // No email of a Codex account is known here: its own folder signed in is its own.
-    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex', exitCode: 0 })
-    forgetRemoteHelperTab(id)
+    // Plan 2.1.3-beta.32 L9: a registry account's sign-in has no account
+    // window (account-web/sign-in-link.ts is a Claude account's), so its end
+    // signed in names none to close.
+    const done: string[] = []
+    _resetRemoteSignInDoneForTest()
+    onRemoteSignInDone((x) => { done.push(x) })
+    try {
+      holder.exitChild(0)
+      await until(() => notices().length === 1)
+      // No email of a Codex account is known here: its own folder signed in is its own.
+      expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex', exitCode: 0 })
+      expect(done).toEqual([])
+    } finally {
+      _resetRemoteSignInDoneForTest()
+      forgetRemoteHelperTab(id)
+    }
   })
 
   it('names its account by the Codex account id: a Claude Code profile id alone is no Codex account', async () => {
