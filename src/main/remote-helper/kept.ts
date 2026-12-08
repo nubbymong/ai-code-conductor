@@ -101,6 +101,8 @@ export function keptView(r: HolderRecord, did?: string): RemoteKeptSession {
     attached: r.attached,
     running: r.child === 'running',
     ...(known ? { accountId: known.accountId, ...(known.title ? { title: known.title } : {}) } : {}),
+    // 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started it, from its own record.
+    ...(Number.isSafeInteger(r.started) && r.started > 0 ? { startedAt: r.started } : {}),
   }
 }
 
