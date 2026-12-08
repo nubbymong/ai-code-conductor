@@ -21,6 +21,7 @@ vi.mock('../../../src/main/data-paths', () => ({ getResourcesDirectory: () => ''
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const sweep = await import('../../../src/main/pictures-sweep')
+const { TEMP_PICTURE_SINCE_MS } = await import('../../../src/shared/pictures')
 
 const TEST_PREFIX = 'b32-pictures-sweep-links-'
 const ROOT = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), TEST_PREFIX)))
@@ -31,8 +32,8 @@ afterAll(() => {
 
 const FOLDER = path.join(ROOT, 'screenshots')
 const OUTSIDE = path.join(ROOT, 'outside')
-const STAMP = 1_800_000_000_000
-const NOW = STAMP + 5 * 3_600_000
+const SINCE = TEMP_PICTURE_SINCE_MS
+const NOW = SINCE + 5 * 3_600_000
 const OLD = NOW - sweep.TEMP_PICTURE_MAX_MS - 60_000
 
 function put(file: string, mtimeMs: number, bytes = 10): string {
@@ -48,33 +49,34 @@ beforeEach(() => {
 })
 
 describe('nothing in the pictures folder is followed through a link', () => {
-  it('a linked folder named like a picture folder: never read into by the summary, Clear or the sweep', () => {
+  it('a linked folder named like a picture folder: never read into by the summary, Clear or the sweep', async () => {
     put(path.join(OUTSIDE, 'screenshot-1800000000000-aaaa0001-temp.jpg'), OLD, 50)
     put(path.join(OUTSIDE, 'vision-1700000000000.jpg'), OLD, 50)
     fs.mkdirSync(FOLDER, { recursive: true })
     fs.symlinkSync(OUTSIDE, path.join(FOLDER, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
     put(path.join(FOLDER, 'clipboard-1700000000000.jpg'), OLD, 7)
 
-    expect(sweep.summarizePictures(FOLDER)).toEqual({ ok: true, count: 1, bytes: 7, oldest: Math.trunc(OLD) })
-    expect(sweep.sweepPictures(FOLDER, NOW, STAMP)).toBe(0)
-    expect(sweep.clearPictures(FOLDER)).toEqual({ ok: true, removed: 1, bytes: 7, left: 0 })
+    expect(await sweep.summarizePictures(FOLDER)).toEqual({ ok: true, count: 1, bytes: 7, oldest: Math.trunc(OLD) })
+    expect(await sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(0)
+    expect(await sweep.clearPictures(FOLDER)).toEqual({ ok: true, removed: 1, bytes: 7, left: 0 })
     expect(fs.readdirSync(OUTSIDE).sort()).toEqual(['screenshot-1800000000000-aaaa0001-temp.jpg', 'vision-1700000000000.jpg'])
     expect(fs.readdirSync(FOLDER)).toEqual(['linked'])
   })
 
-  it('a file link named like one of the app\'s pictures (where this run may make one): not counted, not swept, not cleared; its target stays', () => {
+  it('a file link named like one of the app\'s pictures (where this run may make one): not counted, not swept, not cleared; its target stays', async (ctx) => {
     const target = put(path.join(OUTSIDE, 'target.jpg'), OLD, 50)
     fs.mkdirSync(FOLDER, { recursive: true })
     const link = path.join(FOLDER, 'screenshot-1800000000000-aaaa0009-temp.jpg')
     try {
       fs.symlinkSync(target, link, 'file')
     } catch {
-      // Windows without the right to make a file link: nothing to check here.
-      return
+      // Windows without the right to make a file link: reported as a skip, not
+      // a pass, so a green run shows whether this case ran.
+      ctx.skip('this run cannot make a file link')
     }
-    expect(sweep.summarizePictures(FOLDER)).toEqual({ ok: true, count: 0, bytes: 0 })
-    expect(sweep.sweepPictures(FOLDER, NOW, STAMP)).toBe(0)
-    expect(sweep.clearPictures(FOLDER)).toEqual({ ok: true, removed: 0, bytes: 0, left: 0 })
+    expect(await sweep.summarizePictures(FOLDER)).toEqual({ ok: true, count: 0, bytes: 0 })
+    expect(await sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(0)
+    expect(await sweep.clearPictures(FOLDER)).toEqual({ ok: true, removed: 0, bytes: 0, left: 0 })
     expect(fs.existsSync(target)).toBe(true)
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
   })

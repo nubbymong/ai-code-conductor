@@ -172,27 +172,65 @@ export function _resetFetchPicturesForTest(): void {
 
 interface PictureEntry { name: string; file: string; size: number; mtimeMs: number }
 
+/** How many files one batch reads or removes at once. Each batch is a set of
+ *  asynchronous calls and then a return to main's loop, so a folder of
+ *  thousands of files never holds main's input or its calls. */
+const BATCH = 64
+
 /** The plain files directly in `folder` that `keep` takes, each read without
- *  following a link. A missing folder holds none. */
-function plainFiles(folder: string, keep: (name: string) => boolean): PictureEntry[] {
+ *  following a link. A missing folder holds none. Asynchronous: the folder
+ *  can hold thousands of files (the owner's held 3,255), and main also runs
+ *  every window's input. */
+async function plainFiles(folder: string, keep: (name: string) => boolean): Promise<PictureEntry[]> {
   let entries: fs.Dirent[]
   try {
-    entries = fs.readdirSync(folder, { withFileTypes: true })
+    entries = await fs.promises.readdir(folder, { withFileTypes: true })
   } catch (err) {
     if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return []
     throw err
   }
+  const wanted = entries.filter((e) => e.isFile() && keep(e.name))
   const out: PictureEntry[] = []
-  for (const e of entries) {
-    if (!e.isFile() || !keep(e.name)) continue
-    const file = path.join(folder, e.name)
-    try {
-      const st = fs.lstatSync(file)
-      if (!st.isFile()) continue
-      out.push({ name: e.name, file, size: st.size, mtimeMs: st.mtimeMs })
-    } catch { /* gone meanwhile */ }
+  for (let i = 0; i < wanted.length; i += BATCH) {
+    const got = await Promise.all(wanted.slice(i, i + BATCH).map(async (e): Promise<PictureEntry | null> => {
+      const file = path.join(folder, e.name)
+      try {
+        const st = await fs.promises.lstat(file)
+        return st.isFile() ? { name: e.name, file, size: st.size, mtimeMs: st.mtimeMs } : null
+      } catch { return null /* gone meanwhile */ }
+    }))
+    for (const g of got) if (g) out.push(g)
   }
   return out
+}
+
+/** Remove each of `files` (never following a link: an unlink takes the entry
+ *  itself), a batch at a time. Answers the ones removed, and how many are
+ *  still there. A file already gone is neither (another pass took it). */
+async function unlinkAll(files: PictureEntry[]): Promise<{ removed: PictureEntry[]; left: number }> {
+  const removed: PictureEntry[] = []
+  let left = 0
+  for (let i = 0; i < files.length; i += BATCH) {
+    const got = await Promise.all(files.slice(i, i + BATCH).map(async (f): Promise<'removed' | 'gone' | 'left'> => {
+      try {
+        await fs.promises.unlink(f.file)
+        return 'removed'
+      } catch (err) {
+        return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' ? 'gone' : 'left'
+      }
+    }))
+    got.forEach((r, j) => {
+      const f = files[i + j]
+      if (r === 'removed') removed.push(f)
+      else if (r === 'left') left++
+      if (r !== 'left') {
+        const entry = fetchFiles.get(f.name)
+        if (entry?.timer) clearTimeout(entry.timer)
+        fetchFiles.delete(f.name)
+      }
+    })
+  }
+  return { removed, left }
 }
 
 // ---------------------------------------------------------------------------
@@ -205,23 +243,21 @@ function plainFiles(folder: string, keep: (name: string) => boolean): PictureEnt
  * the app) and at least TEMP_PICTURE_MAX_MS before `now`. Answers how many it
  * removed. A `since` that is not a number sweeps nothing. Never throws.
  */
-export function sweepPictures(folder: string, now: number, since: number): number {
+export async function sweepPictures(folder: string, now: number, since: number): Promise<number> {
   if (!Number.isFinite(since)) return 0
-  let removed = 0
   try {
-    for (const f of plainFiles(folder, isTempPictureName)) {
-      if (f.mtimeMs < since || now - f.mtimeMs < TEMP_PICTURE_MAX_MS) continue
-      try {
-        fs.unlinkSync(f.file)
-        const entry = fetchFiles.get(f.name)
-        if (entry?.timer) clearTimeout(entry.timer)
-        fetchFiles.delete(f.name)
-        removed++
-      } catch { /* the next pass */ }
-    }
+    const due = (await plainFiles(folder, isTempPictureName)).filter((f) => f.mtimeMs >= since && now - f.mtimeMs >= TEMP_PICTURE_MAX_MS)
+    return (await unlinkAll(due)).removed.length
   } catch (err) {
     logWarn(`[pictures] the sweep could not read the folder (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})`)
+    return 0
   }
+}
+
+/** One pass of the sweep on the app's own folder, as of `now`. */
+export async function picturesSweepPass(now: number = Date.now()): Promise<number> {
+  const removed = await sweepPictures(picturesFolder(), now, TEMP_PICTURE_SINCE_MS)
+  if (removed > 0) logInfo(`[pictures] the sweep removed ${removed} fetch file${removed === 1 ? '' : 's'} an earlier run left`)
   return removed
 }
 
@@ -233,18 +269,17 @@ let followUpTimer: ReturnType<typeof setTimeout> | null = null
  * (for a fetch file the previous run left that was still younger than 10
  * minutes), then every hour, on the folder as it is at each pass. Started
  * once at the app's start (src/main/index.ts); a second call starts nothing
- * more. Answers a stop for tests.
+ * more. `pass` is the pass to run (a test's own). Answers a stop for tests.
  */
-export function startPicturesSweep(): () => void {
-  const pass = (): void => {
-    const removed = sweepPictures(picturesFolder(), Date.now(), TEMP_PICTURE_SINCE_MS)
-    if (removed > 0) logInfo(`[pictures] the sweep removed ${removed} fetch file${removed === 1 ? '' : 's'} an earlier run left`)
+export function startPicturesSweep(pass: (now: number) => Promise<number> = picturesSweepPass): () => void {
+  const run = (): void => {
+    try { void Promise.resolve(pass(Date.now())).catch(() => { /* the next pass */ }) } catch { /* the next pass */ }
   }
   if (!sweepTimer) {
-    try { pass() } catch { /* the next pass */ }
-    followUpTimer = setTimeout(() => { followUpTimer = null; try { pass() } catch { /* the next pass */ } }, TEMP_PICTURE_MAX_MS + 1_000)
+    run()
+    followUpTimer = setTimeout(() => { followUpTimer = null; run() }, TEMP_PICTURE_MAX_MS + 1_000)
     followUpTimer.unref?.()
-    sweepTimer = setInterval(() => { try { pass() } catch { /* the next pass */ } }, PICTURES_SWEEP_EVERY_MS)
+    sweepTimer = setInterval(run, PICTURES_SWEEP_EVERY_MS)
     sweepTimer.unref?.()
   }
   return () => {
@@ -260,10 +295,10 @@ export function startPicturesSweep(): () => void {
 // ---------------------------------------------------------------------------
 
 /** The app's pictures in `folder` (the three prefixes, directly in it):
- *  their count, size and the oldest one's date. */
-export function summarizePictures(folder: string = picturesFolder()): PicturesSummaryAnswer {
+ *  their count, size and the oldest one's date. Asynchronous. */
+export async function summarizePictures(folder: string = picturesFolder()): Promise<PicturesSummaryAnswer> {
   try {
-    const files = plainFiles(folder, isAppPictureName)
+    const files = await plainFiles(folder, isAppPictureName)
     let bytes = 0
     let oldest: number | undefined
     for (const f of files) {
@@ -277,29 +312,18 @@ export function summarizePictures(folder: string = picturesFolder()): PicturesSu
 }
 
 /** Clear (on the user's press only): every app picture directly in `folder`
- *  removed; how many went, the bytes freed, and how many could not go. */
-export function clearPictures(folder: string = picturesFolder()): PicturesClearResult {
+ *  removed, a batch at a time; how many went, the bytes freed, and how many
+ *  could not go. Asynchronous: on a folder of thousands of files the removal
+ *  takes seconds and must not hold main's loop. */
+export async function clearPictures(folder: string = picturesFolder()): Promise<PicturesClearResult> {
   let files: PictureEntry[]
   try {
-    files = plainFiles(folder, isAppPictureName)
+    files = await plainFiles(folder, isAppPictureName)
   } catch (err) {
     return { ok: false, why: `the folder could not be read (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})` }
   }
-  let removed = 0
-  let bytes = 0
-  let left = 0
-  for (const f of files) {
-    try {
-      fs.unlinkSync(f.file)
-      const entry = fetchFiles.get(f.name)
-      if (entry?.timer) clearTimeout(entry.timer)
-      fetchFiles.delete(f.name)
-      removed++
-      bytes += f.size
-    } catch {
-      left++
-    }
-  }
-  logInfo(`[pictures] Clear removed ${removed} picture${removed === 1 ? '' : 's'}${left ? `; ${left} could not be removed` : ''}`)
-  return { ok: true, removed, bytes, left }
+  const { removed, left } = await unlinkAll(files)
+  const bytes = removed.reduce((sum, f) => sum + f.size, 0)
+  logInfo(`[pictures] Clear removed ${removed.length} picture${removed.length === 1 ? '' : 's'}${left ? `; ${left} could not be removed` : ''}`)
+  return { ok: true, removed: removed.length, bytes, left }
 }

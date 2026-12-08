@@ -37,8 +37,8 @@ const mainFrame = { name: 'main frame' }
 const webContents = { mainFrame }
 const win = { isDestroyed: () => false, webContents }
 const calls = {
-  summary: vi.fn(() => ({ ok: true as const, count: 2, bytes: 30, oldest: 5 })),
-  clear: vi.fn(() => ({ ok: true as const, removed: 2, bytes: 30, left: 0 })),
+  summary: vi.fn(async () => ({ ok: true as const, count: 2, bytes: 30, oldest: 5 })),
+  clear: vi.fn(async () => ({ ok: true as const, removed: 2, bytes: 30, left: 0 })),
 }
 const fromApp = { sender: webContents, senderFrame: mainFrame }
 

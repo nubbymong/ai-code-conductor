@@ -55,8 +55,8 @@ const realSnapPaste: SnapPaste = {
 /** 2.1.3-beta.32 (plan D17, D18; planning #554): what the Settings line's two
  *  calls read and do, a test's fakes or the real folder. */
 export interface PicturesCalls {
-  summary(): PicturesSummaryAnswer
-  clear(): PicturesClearResult
+  summary(): Promise<PicturesSummaryAnswer>
+  clear(): Promise<PicturesClearResult>
 }
 
 const realPicturesCalls: PicturesCalls = {
@@ -108,11 +108,13 @@ export function registerScreenshotHandlers(getWindow: () => BrowserWindow | null
   // (The renderer's start-up clean-up channel is gone: the sweep runs in
   // main, src/main/pictures-sweep.ts.)
   const fromApp = appWindowSender(getWindow)
-  ipcMain.handle(IPC.PICTURES_SUMMARY, (e): PicturesSummaryAnswer => {
+  // Both read or remove up to thousands of files, so both are asynchronous:
+  // main answers every window's input while they run.
+  ipcMain.handle(IPC.PICTURES_SUMMARY, async (e): Promise<PicturesSummaryAnswer> => {
     if (!fromApp(e)) return { ok: false, why: 'not the app window' }
     return pictures.summary()
   })
-  ipcMain.handle(IPC.PICTURES_CLEAR, (e): PicturesClearResult => {
+  ipcMain.handle(IPC.PICTURES_CLEAR, async (e): Promise<PicturesClearResult> => {
     if (!fromApp(e)) return { ok: false, why: 'not the app window' }
     return pictures.clear()
   })

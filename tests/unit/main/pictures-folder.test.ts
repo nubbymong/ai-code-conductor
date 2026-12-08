@@ -187,7 +187,7 @@ describe('D22: the sweep takes only marked files dated since the mark came in an
   const NOW = SINCE + 5 * 3_600_000
   const OLD = NOW - sweep.TEMP_PICTURE_MAX_MS - 1
 
-  it('takes a marked file dated since the mark came in and older than 10 minutes; leaves every other file', () => {
+  it('takes a marked file dated since the mark came in and older than 10 minutes; leaves every other file', async () => {
     put('screenshot-1800000000000-aaaa0001-temp.jpg', OLD)
     put('clipboard-1800000000000-aaaa0002-temp.png', SINCE)
     // Marked, but dated before the mark came in: left (no build wrote it).
@@ -204,7 +204,7 @@ describe('D22: the sweep takes only marked files dated since the mark came in an
     // In a sub-folder: never.
     put('screenshot-1800000000000-aaaa0005-temp.jpg', OLD, 10, path.join(FOLDER, 'sub'))
 
-    expect(sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(2)
+    expect(await sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(2)
     expect(listing()).toEqual([
       'catalogue.json',
       'clipboard-1800000000000-aaaa0004-temp.jpg',
@@ -218,26 +218,26 @@ describe('D22: the sweep takes only marked files dated since the mark came in an
     expect(listing(path.join(FOLDER, 'sub'))).toEqual(['screenshot-1800000000000-aaaa0005-temp.jpg'])
   })
 
-  it('a listed fetch file it takes also loses its timer, as Clear does', () => {
+  it('a listed fetch file it takes also loses its timer, as Clear does', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     vi.setSystemTime(SINCE)
     const file = sweep.writeTempPicture('screenshot', Buffer.from('a'), '.jpg')
     expect(vi.getTimerCount()).toBe(1)
     fs.utimesSync(file, SINCE / 1000, SINCE / 1000)
-    expect(sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(1)
+    expect(await sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(1)
     expect(fs.existsSync(file)).toBe(false)
     expect(sweep.isPendingFetchPicture(path.basename(file))).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('a date that is not a number sweeps nothing', () => {
+  it('a date that is not a number sweeps nothing', async () => {
     put('screenshot-1800000000000-aaaa0001-temp.jpg', OLD)
-    expect(sweep.sweepPictures(FOLDER, NOW, Number.NaN)).toBe(0)
+    expect(await sweep.sweepPictures(FOLDER, NOW, Number.NaN)).toBe(0)
     expect(listing()).toEqual(['screenshot-1800000000000-aaaa0001-temp.jpg'])
   })
 
-  it('a missing folder: nothing, and no throw', () => {
-    expect(sweep.sweepPictures(path.join(FOLDER, 'not-there'), NOW, SINCE)).toBe(0)
+  it('a missing folder: nothing, and no throw', async () => {
+    expect(await sweep.sweepPictures(path.join(FOLDER, 'not-there'), NOW, SINCE)).toBe(0)
   })
 
   it('the mark came in on 2026-12-08, before any build that writes it', () => {
@@ -247,48 +247,66 @@ describe('D22: the sweep takes only marked files dated since the mark came in an
   // Never through a link: pictures-sweep-links.test.ts (it plants links, so it
   // runs in CI and on the test VM only).
 
-  it('the sweep in main starts once: a pass now, one 10 minutes after, then one an hour; a second start adds nothing', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    const stop = sweep.startPicturesSweep()
-    expect(vi.getTimerCount()).toBe(2)
-    const again = sweep.startPicturesSweep()
-    expect(vi.getTimerCount()).toBe(2)
-    stop()
-    again()
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  describe('in main, on the app\'s own folder', () => {
-    const T0 = Date.now()
+  describe('in main', () => {
     const MIN = 60_000
     let stop: (() => void) | null = null
     afterEach(() => { stop?.(); stop = null })
 
-    it('takes at start a marked file an OLDER build left (older than the running build), and leaves a younger one and an unmarked one', () => {
+    it('the start takes, on the app\'s own folder, a marked file an OLDER build left (older than the running build), and leaves a younger one and an unmarked one', async () => {
+      const T0 = Date.now()
       // 11 minutes old: written by the previous run, which ended with an update restart.
       const left = put('clipboard-1800000000000-aaaa0001-temp.jpg', T0 - 11 * MIN)
       const young = put('clipboard-1800000000000-aaaa0002-temp.jpg', T0 - 2 * MIN)
       const unmarked = put('vision-1800000000000.jpg', T0 - 11 * MIN)
       stop = sweep.startPicturesSweep()
-      expect(fs.existsSync(left)).toBe(false)
+      await vi.waitFor(() => expect(fs.existsSync(left)).toBe(false))
       expect(fs.existsSync(young)).toBe(true)
       expect(fs.existsSync(unmarked)).toBe(true)
     })
 
-    it('a marked file younger than 10 minutes at start goes at the follow-up pass 10 minutes later, not at the first one; the hourly pass takes a later one', () => {
+    it('one pass on the app\'s own folder answers how many it took, as of the time it is given', async () => {
+      const T0 = Date.now()
+      const f = put('clipboard-1800000000000-aaaa0003-temp.jpg', T0 - 5 * MIN)
+      expect(await sweep.picturesSweepPass(T0)).toBe(0)
+      expect(fs.existsSync(f)).toBe(true)
+      expect(await sweep.picturesSweepPass(T0 + 5 * MIN + 1)).toBe(1)
+      expect(fs.existsSync(f)).toBe(false)
+    })
+
+    it('runs a pass now, one 10 minutes after the start (for a file still younger than that at the start), then one an hour; a second start adds nothing', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-      vi.setSystemTime(T0)
-      const young = put('clipboard-1800000000000-aaaa0003-temp.jpg', T0 - 5 * MIN)
-      stop = sweep.startPicturesSweep()
-      expect(fs.existsSync(young)).toBe(true)
-      vi.advanceTimersByTime(sweep.TEMP_PICTURE_MAX_MS - 1_000)
-      expect(fs.existsSync(young)).toBe(true)
-      vi.advanceTimersByTime(2_001)
-      expect(fs.existsSync(young)).toBe(false)
-      // A file that appears later and ages past 10 minutes goes at the next hourly pass.
-      const later = put('screenshot-1800000000000-aaaa0004-temp.jpg', T0 + 30 * MIN)
+      vi.setSystemTime(1_800_000_000_000)
+      const pass = vi.fn(async (_now: number) => 0)
+      stop = sweep.startPicturesSweep(pass)
+      expect(pass).toHaveBeenCalledTimes(1)
+      expect(pass).toHaveBeenLastCalledWith(1_800_000_000_000)
+      const again = sweep.startPicturesSweep(pass)
+      expect(pass).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(2)
+      vi.advanceTimersByTime(sweep.TEMP_PICTURE_MAX_MS)
+      expect(pass).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1_000)
+      expect(pass).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(sweep.PICTURES_SWEEP_EVERY_MS - sweep.TEMP_PICTURE_MAX_MS - 1_000)
+      expect(pass).toHaveBeenCalledTimes(3)
       vi.advanceTimersByTime(sweep.PICTURES_SWEEP_EVERY_MS)
-      expect(fs.existsSync(later)).toBe(false)
+      expect(pass).toHaveBeenCalledTimes(4)
+      expect(pass).toHaveBeenLastCalledWith(1_800_000_000_000 + 2 * sweep.PICTURES_SWEEP_EVERY_MS)
+      stop()
+      again()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('a pass that throws or rejects stops nothing: the next one still runs', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+      const pass = vi.fn<(now: number) => Promise<number>>()
+      pass.mockImplementationOnce(() => { throw new Error('sync') })
+      pass.mockImplementationOnce(async () => { throw new Error('async') })
+      pass.mockResolvedValue(0)
+      stop = sweep.startPicturesSweep(pass)
+      vi.advanceTimersByTime(sweep.TEMP_PICTURE_MAX_MS + 1_000)
+      vi.advanceTimersByTime(sweep.PICTURES_SWEEP_EVERY_MS)
+      expect(pass).toHaveBeenCalledTimes(3)
     })
   })
 })
@@ -348,22 +366,63 @@ describe('D18, D17: the summary and Clear read the three prefixes directly in th
     put('vision-1.jpg', T, 1000, path.join(FOLDER, 'sub'))
   })
 
-  it('the summary: their count, their size and the oldest one\'s date', () => {
-    expect(sweep.summarizePictures()).toEqual({ ok: true, count: 4, bytes: 127, oldest: T + 1000 })
+  it('the summary: their count, their size and the oldest one\'s date', async () => {
+    expect(await sweep.summarizePictures()).toEqual({ ok: true, count: 4, bytes: 127, oldest: T + 1000 })
   })
 
-  it('a folder with none, or no folder: none', () => {
-    expect(sweep.summarizePictures(path.join(FOLDER, 'empty-not-there'))).toEqual({ ok: true, count: 0, bytes: 0 })
+  it('a folder with none, or no folder: none', async () => {
+    expect(await sweep.summarizePictures(path.join(FOLDER, 'empty-not-there'))).toEqual({ ok: true, count: 0, bytes: 0 })
   })
 
-  it('Clear removes those four, and leaves the other files and the sub-folder', () => {
+  it('Clear removes those four, and leaves the other files and the sub-folder', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     sweep.noteTempPicture(path.join(FOLDER, 'screenshot-1800000000000-aaaa0001-temp.jpg'))
-    expect(sweep.clearPictures()).toEqual({ ok: true, removed: 4, bytes: 127, left: 0 })
+    expect(await sweep.clearPictures()).toEqual({ ok: true, removed: 4, bytes: 127, left: 0 })
     expect(listing()).toEqual(['catalogue.json', 'notes.png', 'screenshot-1.txt', 'sub'])
     expect(listing(path.join(FOLDER, 'sub'))).toEqual(['vision-1.jpg'])
     expect(sweep.isPendingFetchPicture('screenshot-1800000000000-aaaa0001-temp.jpg')).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
-    expect(sweep.summarizePictures()).toEqual({ ok: true, count: 0, bytes: 0 })
+    expect(await sweep.summarizePictures()).toEqual({ ok: true, count: 0, bytes: 0 })
+  })
+
+  it('two Clears at once (a double press) remove each picture once: nothing is counted twice, and nothing a file already gone is reported as left', async () => {
+    const [a, b] = await Promise.all([sweep.clearPictures(), sweep.clearPictures()])
+    expect(a.ok && b.ok).toBe(true)
+    if (a.ok && b.ok) {
+      expect(a.removed + b.removed).toBe(4)
+      expect(a.bytes + b.bytes).toBe(127)
+      expect(a.left + b.left).toBe(0)
+    }
+    expect(listing()).toEqual(['catalogue.json', 'notes.png', 'screenshot-1.txt', 'sub'])
+  })
+
+  it('a folder that cannot be read says so, in a line with no path: the summary and Clear', async () => {
+    // A file where the folder should be: readdir answers an error code, never a path.
+    const notAFolder = path.join(h.resources, 'a-file')
+    fs.writeFileSync(notAFolder, 'x')
+    const s = await sweep.summarizePictures(notAFolder)
+    const c = await sweep.clearPictures(notAFolder)
+    for (const answer of [s, c]) {
+      expect(answer.ok).toBe(false)
+      expect('why' in answer ? answer.why : '').toMatch(/^the folder could not be read \([A-Z]+\)$/)
+      expect(JSON.stringify(answer)).not.toContain('a-file')
+    }
+  })
+
+  it('a large folder is read and cleared a batch at a time, and main\'s loop runs between the batches', async () => {
+    fs.rmSync(FOLDER, { recursive: true, force: true })
+    for (let i = 0; i < 200; i++) put(`vision-${1_700_000_000_000 + i}.jpg`, 1_700_000_000_000, 5)
+    // The event loop's own turns: each one is a chance for main to answer something else.
+    let turns = 0
+    let spinning = true
+    const spin = (): void => { if (!spinning) return; turns++; setImmediate(spin) }
+    setImmediate(spin)
+    try {
+      expect(await sweep.summarizePictures()).toMatchObject({ ok: true, count: 200, bytes: 1000 })
+      expect(await sweep.clearPictures()).toEqual({ ok: true, removed: 200, bytes: 1000, left: 0 })
+    } finally { spinning = false }
+    expect(listing()).toEqual([])
+    // Not a measure of speed: the work is not one synchronous block, so the loop turned while it ran.
+    expect(turns).toBeGreaterThan(0)
   })
 })
