@@ -17,7 +17,6 @@
 //
 // A click opens the account's details in the right bar; a right-click, the
 // ContextMenu key or Shift+F10 opens LineMenu (the page draws it).
-import React from 'react'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, DOT_SIZE } from '../usage-dots'
@@ -64,12 +63,11 @@ export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: Cell
 }
 
 /** The flat dark pill a harness's logo sits in (the owner's R1 rule, every
- *  page: no gradient, the logo itself in the harness's colour, peach for
- *  Claude Code and mauve for any other). */
+ *  page: no gradient, the logo itself in the harness's colour). The colour is
+ *  the provider mark's own (sidebar/Badges.tsx ProviderMark, the one place a
+ *  harness's colour is decided); the mark's tinted tile is cleared, so the
+ *  pill stays flat. */
 export const HARNESS_PILL_BACKGROUND = 'color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))'
-export function harnessColour(providerId: ProviderId): string {
-  return providerId === 'claude' ? 'var(--color-peach)' : 'var(--color-mauve)'
-}
 export function HarnessPill({ providerId }: { providerId: ProviderId }) {
   const name = PROVIDER_NAMES[providerId]
   return (
@@ -77,12 +75,12 @@ export function HarnessPill({ providerId }: { providerId: ProviderId }) {
       role="img"
       aria-label={name}
       title={name}
-      className="inline-flex items-center justify-center shrink-0 rounded-full w-[18px] h-[18px] [&_svg]:text-[var(--harness)]"
-      style={{ background: HARNESS_PILL_BACKGROUND, boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent)', ['--harness' as string]: harnessColour(providerId) } as React.CSSProperties}
+      className="inline-flex items-center justify-center shrink-0 rounded-full w-[18px] h-[18px] [&>span]:bg-transparent"
+      style={{ background: HARNESS_PILL_BACKGROUND, boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent)' }}
       data-testid="accounts-harness"
       data-provider={providerId}
     >
-      <ProviderMark providerId={providerId} size={12} mono />
+      <ProviderMark providerId={providerId} size={16} />
     </span>
   )
 }
