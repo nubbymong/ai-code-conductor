@@ -876,6 +876,37 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 @media (prefers-contrast: more), (forced-colors: active) {
   .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
+
+/* ---------- the sidebar's top controls (Sidebar.tsx) ---------- */
+/* Saved and Running: the view that is showing is the raised one, the other
+   its name alone, each with its count. Saved has its own row under them:
+   the search, + New and Select, the same height and radius. */
+.top { flex: none; padding: 8px 8px 7px; }
+.pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
+.t-ico { flex: none; display: block; width: 14px; height: 14px; }
+.t-switch { display: flex; gap: 6px; min-width: 0; }
+.t-seg, .t-search, .t-btn { height: var(--ctl-h); border: 1px solid transparent; border-radius: var(--ctl-r); font-size: 12px; line-height: 16px; font-weight: 600; }
+.t-seg { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; color: var(--text-muted); white-space: nowrap; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.t-seg:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.t-seg[aria-selected="true"] { color: var(--text-primary); background-color: var(--card-surface-hover); border-color: var(--ctl-line); box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 5px 9px -7px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
+.t-seg .t-ico { width: 13px; height: 13px; }
+.t-l { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.t-n { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-muted); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.t-seg[aria-selected="true"] .t-n { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 12%, transparent); }
+.t-bar { flex: none; display: flex; gap: 6px; min-width: 0; padding: 8px 8px 6px; }
+.t-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-color: var(--ctl-line); background: var(--surface-sunken); color: var(--text-muted); cursor: text; transition: border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-search .t-ico { width: 13px; height: 13px; }
+.t-search input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-weight: 500; color: var(--text-primary); }
+.t-search input::placeholder { color: var(--text-muted); opacity: 1; }
+.t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
+.t-btn { flex: none; min-width: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border-color: var(--ctl-line); background: var(--card-surface); color: var(--text-secondary); white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255,255,255,.025); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
+.t-btn .t-ico { width: 13px; height: 13px; }
+.t-btn:hover, .t-btn[aria-expanded="true"] { background: var(--card-surface-hover); color: var(--text-primary); }
+.t-btn--new { padding: 0 10px 0 8px; color: var(--text-primary); }
+.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--card-surface-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+@media (prefers-contrast: more) {
+  .t-seg[aria-selected="true"], .t-btn, .t-search { border-color: var(--border-strong); }
+}
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
 .meter-warn    { background: var(--status-warning); }

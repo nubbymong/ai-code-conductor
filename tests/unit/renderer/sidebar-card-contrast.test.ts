@@ -399,3 +399,29 @@ describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar
     expect(rows).toEqual([])
   })
 })
+
+describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s top)', () => {
+  const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  const on = (t: Theme, token: string): Rgb => solid(t, decl(t, token), panel(t))
+
+  it('each word and count, at rest, raised, in the search and on a button', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      const raised = on(t, '--card-surface-hover')
+      const cases: [string, string, Rgb][] = [
+        ['a segment at rest', '--text-muted', panel(t)],
+        ['its count', '--text-muted', solid(t, ruleValue('.t-n', 'background-color'), panel(t))],
+        ['the raised segment', '--text-primary', raised],
+        ['its count', '--text-secondary', solid(t, ruleValue('.t-seg[aria-selected="true"] .t-n', 'background-color'), raised)],
+        ['the search\'s placeholder', '--text-muted', on(t, '--surface-sunken')],
+        ['a button', '--text-secondary', on(t, '--card-surface')],
+        ['a button under the pointer', '--text-primary', raised],
+      ]
+      for (const [what, ink, bg] of cases) {
+        const r = contrast(solid(t, decl(t, ink), bg), bg)
+        if (r < TEXT) rows.push(`${t} ${what}: ${ink} ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})

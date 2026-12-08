@@ -46,7 +46,8 @@ export default function GroupHeader({ group, isRenaming, renameValue, renameRef,
         />
       ) : (
         <span
-          className="text-xs font-medium text-subtext1 truncate flex-1 cursor-pointer"
+          className="grp-name text-[10px] leading-4 font-medium text-subtext1 truncate flex-1 cursor-pointer"
+          data-testid="group-header-name"
           onDoubleClick={onStartRename}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onStartRename() }}
           title="Double-click or right-click to rename"

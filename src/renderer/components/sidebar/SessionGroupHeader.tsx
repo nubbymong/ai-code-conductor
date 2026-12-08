@@ -37,7 +37,7 @@ export default function SessionGroupHeader({
           <polygon points="2,2 8,5 2,8" />
         </svg>
       </button>
-      <span className="text-xs font-medium text-subtext1 truncate flex-1">{name}</span>
+      <span className="grp-name text-[10px] leading-4 font-medium text-subtext1 truncate flex-1" data-testid="group-header-name">{name}</span>
       <button
         onClick={onCloseAll}
         className="p-0.5 rounded hover:bg-surface1 text-overlay1 hover:text-red opacity-0 group-hover/sheader:opacity-100 transition-opacity focus-ring"

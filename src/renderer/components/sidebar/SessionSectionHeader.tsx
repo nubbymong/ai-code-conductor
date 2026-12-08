@@ -21,7 +21,7 @@ export default function SessionSectionHeader({ section, collapsed, onToggleColla
           <polygon points="2,2 8,5 2,8" />
         </svg>
       </button>
-      <span className="text-[10px] font-bold uppercase tracking-widest text-overlay1 truncate flex-1">
+      <span className="grp-name text-[10px] leading-4 font-bold uppercase tracking-widest text-overlay1 truncate flex-1" data-testid="section-header-name">
         {section.name}
       </span>
       <button
