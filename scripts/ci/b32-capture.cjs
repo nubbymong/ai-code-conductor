@@ -15,9 +15,12 @@
  *     L18b, planning #568) with a session name of 200 characters, longer
  *     than the row, at 80 and 120 columns: set with --name at the start
  *     (border-name-claude-*) and with /rename in the session
- *     (border-rename-claude-*), each read at the empty prompt and with text
- *     typed (borderReading, one log line per mark). With
- *     B32_CAPTURE_SIGN_IN=1, then the sign-in tab (F11) on the job's sshd.
+ *     (border-rename-claude-*), then with --name and names that fit the row
+ *     or only just do not, of cols - 2 to cols - 11 characters
+ *     (border-fit-<length>-claude-<cols>, FIT_SHORTFALLS), each read at the
+ *     empty prompt and with text typed (borderReading, one log line per
+ *     mark). With B32_CAPTURE_SIGN_IN=1, then the sign-in tab (F11) on the
+ *     job's sshd.
  *   node scripts/ci/b32-capture.cjs second <out>
  *     The OpenAI CLI's conformance job (pinned, ubuntu-latest). That CLI,
  *     B32_CAPTURE_CLI, on terminals of 80 and 120 columns for F15. Its home,
@@ -151,6 +154,26 @@ const LONG_NAME = (() => {
   if (s.length !== 200) throw new Error(`the long session name is ${s.length} characters, not 200`);
   return s;
 })();
+/** Lane L18b, its review: names that fit the row or only just do not, so the
+ *  border is measured at every run of rules from none to eight. A name of
+ *  `cols - k` characters for each k here, at 80 and 120 columns: k = 2 is one
+ *  cell too long if Claude Code fills the row (a space, the name, a space, one
+ *  rule), k = 3 the longest that fits with no rule before it, k = 4 to 10
+ *  leave one to seven rules, and k = 11 leaves eight (L18's shape, the
+ *  control). */
+const FIT_SHORTFALLS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+/** A session name of exactly `n` characters: the start of LONG_NAME, then a
+ *  space, "L" and `n` in three digits, so a row says which name it holds and
+ *  whether its end was drawn. No space at either end (a space the cut leaves
+ *  at the end of the start becomes a hyphen). */
+function fitName(n) {
+  const tail = ` L${String(n).padStart(3, '0')}`;
+  let head = LONG_NAME.slice(0, n - tail.length);
+  if (head.endsWith(' ')) head = `${head.slice(0, -1)}-`;
+  const s = `${head}${tail}`;
+  if (s.length !== n || s.trim() !== s) throw new Error(`the name of ${n} characters came out as ${JSON.stringify(s)}`);
+  return s;
+}
 /** What the border recordings type at the prompt. */
 const BORDER_TYPED = 'check the CI runs';
 // The prompt row (the mark, then a no-break space, a space or nothing) over
@@ -176,7 +199,9 @@ const titlesOf = (stream) => [...stream.matchAll(/\u001b\][02];([^\u0007\u001b]*
  * trailing run (the spaces round the name, and the name as drawn), the
  * trailing run, whether the name drawn is `name` whole, cut at its end, cut
  * at its start or neither, and whether it holds an ellipsis; and the two rows
- * over it (a name drawn over more than one row). Null: no prompt box.
+ * over it (a name drawn over more than one row). `nameDrawn` counts the
+ * name's own characters drawn, never the ellipsis (`shown` holds both).
+ * Null: no prompt box.
  */
 function borderReading(screen, name) {
   const rows = String(screen || '').split('\n');
@@ -205,7 +230,7 @@ function borderReading(screen, name) {
     leadingRules: lead,
     spacesBefore: middle.length - middle.trimStart().length,
     shown,
-    shownLength: shown.length,
+    nameDrawn: bare.length,
     relation,
     ellipsis,
     spacesAfter: middle.length - middle.trimEnd().length,
@@ -216,12 +241,13 @@ function borderReading(screen, name) {
   };
 }
 
-/** One log line for a border reading (borderReading), or why there is none. */
-function borderLine(rec, label, reading) {
+/** One log line for a border reading (borderReading) of `name`, or why
+ *  there is none. The count of the name drawn leaves the ellipsis out. */
+function borderLine(rec, label, reading, name) {
   const head = `border ${rec.name} (${rec.cols} columns) ${label}:`;
   if (!reading) return `${head} no prompt box on the screen`;
   const r = reading;
-  return `${head} top border row ${JSON.stringify(r.top)}; ${r.length} characters (${r.codePoints} code points), indent ${r.indent}, leading rules ${r.leadingRules}, spaces before the name ${r.spacesBefore}, name drawn ${r.shownLength} of ${LONG_NAME.length} characters (${r.relation}), ellipsis ${r.ellipsis ? 'yes' : 'no'}, spaces after ${r.spacesAfter}, trailing rules ${r.trailingRules}, trailing spaces ${r.trailingSpaces}; the two rows over it ${JSON.stringify(r.above)}; the prompt row ${JSON.stringify(r.promptRowText)}`;
+  return `${head} top border row ${JSON.stringify(r.top)}; ${r.length} characters (${r.codePoints} code points), indent ${r.indent}, leading rules ${r.leadingRules}, spaces before the name ${r.spacesBefore}, name drawn ${r.nameDrawn} of ${name.length} characters (${r.relation}), ${r.ellipsis ? 'then an ellipsis (not counted)' : 'no ellipsis'}, spaces after ${r.spacesAfter}, trailing rules ${r.trailingRules}, trailing spaces ${r.trailingSpaces}; the two rows over it ${JSON.stringify(r.above)}; the prompt row ${JSON.stringify(r.promptRowText)}`;
 }
 
 // ---------------------------------------------------------------- scrub ---
@@ -903,8 +929,9 @@ async function runClaude(out) {
       { do: 'settle', quietMs: 1500, timeoutMs: 10_000 },
       { do: 'mark', label: 'ready-typed' },
     ];
-    const borderRuns = [
-      { how: 'name', args: ['--name', LONG_NAME], steps: [{ do: 'until', label: 'the ready prompt under the named border', screen: CLAUDE_READY_ANY_TOP, not: BUSY, timeoutMs: 90_000, rules: CLAUDE_RULES }, ...typedAndRead] },
+    const namedSteps = [{ do: 'until', label: 'the ready prompt under the named border', screen: CLAUDE_READY_ANY_TOP, not: BUSY, timeoutMs: 90_000, rules: CLAUDE_RULES }, ...typedAndRead];
+    const ways = [
+      { how: 'name', args: ['--name', LONG_NAME], steps: namedSteps },
       { how: 'rename', args: [], steps: [
         { do: 'until', label: 'the ready prompt', screen: CLAUDE_READY, not: BUSY, timeoutMs: 90_000, rules: CLAUDE_RULES },
         { do: 'settle', quietMs: 1500, timeoutMs: 10_000 },
@@ -916,21 +943,29 @@ async function runClaude(out) {
         ...typedAndRead,
       ] },
     ];
-    for (const b of borderRuns) {
-      for (const cols of [80, 120]) {
-        const bdirs = makeDirs(path.join(base, `border-${b.how}-${cols}`));
-        seedClaude(bdirs, version, false);
-        const r = await record({ fact: 'L18b', name: `border-${b.how}-claude-${cols}`, label: 'Claude Code', file: cli, args: b.args, env: envFor(bdirs), cwd: bdirs.work, cols, rows: 40, steps: b.steps, out, spec });
-        summary.runs.push({ name: r.name, reached: r.reached, why: r.why });
-        const titles = titlesOf(r.chunks.map((c) => Buffer.from(c.hex, 'hex').toString('utf8')).join(''));
-        for (const e of r.events.filter((x) => x.ev === 'mark' && x.screen !== undefined)) {
-          const reading = borderReading(e.screen, LONG_NAME);
-          summary.border.push({ name: r.name, cols, mark: e.label, reading });
-          summary.lines.push(borderLine(r, e.label, reading));
-        }
-        const last = titles[titles.length - 1];
-        summary.lines.push(`border ${r.name}: ${titles.length} window title(s) set; the last ${last === undefined ? 'none' : `${JSON.stringify(last)} (${last.length} characters)`}`);
+    const borderRuns = [];
+    for (const w of ways) for (const cols of [80, 120]) borderRuns.push({ run: `border-${w.how}-claude-${cols}`, dir: `border-${w.how}-${cols}`, cols, args: w.args, steps: w.steps, name: LONG_NAME });
+    // Lane L18b, its review: a name of `cols - k` characters for each k of
+    // FIT_SHORTFALLS, set with --name, read as above.
+    for (const cols of [80, 120]) {
+      for (const k of FIT_SHORTFALLS) {
+        const name = fitName(cols - k);
+        borderRuns.push({ run: `border-fit-${name.length}-claude-${cols}`, dir: `border-fit-${name.length}-${cols}`, cols, args: ['--name', name], steps: namedSteps, name });
       }
+    }
+    for (const b of borderRuns) {
+      const bdirs = makeDirs(path.join(base, b.dir));
+      seedClaude(bdirs, version, false);
+      const r = await record({ fact: 'L18b', name: b.run, label: 'Claude Code', file: cli, args: b.args, env: envFor(bdirs), cwd: bdirs.work, cols: b.cols, rows: 40, steps: b.steps, out, spec });
+      summary.runs.push({ name: r.name, reached: r.reached, why: r.why });
+      const titles = titlesOf(r.chunks.map((c) => Buffer.from(c.hex, 'hex').toString('utf8')).join(''));
+      for (const e of r.events.filter((x) => x.ev === 'mark' && x.screen !== undefined)) {
+        const reading = borderReading(e.screen, b.name);
+        summary.border.push({ name: r.name, cols: b.cols, nameLength: b.name.length, mark: e.label, reading });
+        summary.lines.push(borderLine(r, e.label, reading, b.name));
+      }
+      const last = titles[titles.length - 1];
+      summary.lines.push(`border ${r.name}: ${titles.length} window title(s) set; the last ${last === undefined ? 'none' : `${JSON.stringify(last)} (${last.length} characters)`}`);
     }
   } finally {
     await standIn.close();
@@ -1027,7 +1062,7 @@ async function main(argv) {
   return ok ? 0 : 1;
 }
 
-module.exports = { FORMAT, MARKERS, F15, REPLY_F15, END_OF_REPLY, WORKFLOW_SCRIPT, SUB_MS, WF_MS, AGENT_EFFORT, AGENT_MODEL, PROBE_COMMAND, PROBE_FILE, LONG_NAME, BORDER_TYPED, scrubSpec, scrubText, scrubChunks, stepOf, replyFor, workflowInput, enumPick, toolErrorOf, probeCall, effortOf, createStandIn, partVerdict, partArgs, CLAUDE_READY, CLAUDE_READY_ANY_TOP, CLAUDE_READY_NAMED, SECOND_READY, CLAUDE_RULES, GATEWAY_CHECK, PERMISSION, claudeSettingsOf, borderReading, titlesOf };
+module.exports = { FORMAT, MARKERS, F15, REPLY_F15, END_OF_REPLY, WORKFLOW_SCRIPT, SUB_MS, WF_MS, AGENT_EFFORT, AGENT_MODEL, PROBE_COMMAND, PROBE_FILE, LONG_NAME, FIT_SHORTFALLS, fitName, BORDER_TYPED, scrubSpec, scrubText, scrubChunks, stepOf, replyFor, workflowInput, enumPick, toolErrorOf, probeCall, effortOf, createStandIn, partVerdict, partArgs, CLAUDE_READY, CLAUDE_READY_ANY_TOP, CLAUDE_READY_NAMED, SECOND_READY, CLAUDE_RULES, GATEWAY_CHECK, PERMISSION, claudeSettingsOf, borderReading, titlesOf };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => { process.stderr.write(`${err && err.stack || err}\n`); process.exit(1); });
