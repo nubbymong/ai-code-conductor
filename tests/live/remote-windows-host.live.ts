@@ -116,6 +116,7 @@ import * as path from 'path'
 import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { reasonDataText } from '../../src/shared/machine-reason-words'
 import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
@@ -1318,7 +1319,8 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         // The app's Add: why, in its own words, before any ssh starts.
         const q = await machinesWith(memoryStore()).prepare([{ id: 'e2e', label: 'e2e host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remoteOs: 'windows' } }], 'e2e')
         reading.prepare = q
-        expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })
+        // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its data, bounded.
+        expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })
         // The machine takes the name: by an ssh config file's User.
         const r = onHostByConfig(a, TOOLS.hostFacts)
         const facts = TOOLS.readHostFacts(r.out)
