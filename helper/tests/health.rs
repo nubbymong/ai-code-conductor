@@ -271,6 +271,13 @@ fn check(r: &Value, rec: &Record, held: u64) {
     }
 }
 
+/// One refusal the holder counts: a resize to no columns.
+fn refuse_one(app: &mut App) {
+    let id = app.id();
+    let refused = app.call(msg("term.resize", id, vec![("cols", Value::uint(0)), ("rows", Value::uint(30))]));
+    assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "{}", refused.to_json());
+}
+
 #[test]
 fn a_holder_reports_its_own_figures_within_their_bounds_and_its_uptime_grows() {
     let _serial = one_at_a_time();
@@ -299,29 +306,52 @@ fn a_holder_reports_its_own_figures_within_their_bounds_and_its_uptime_grows() {
     let attached = app.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
     assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
 
-    // Long enough for the uptime to move on and two samples to come.
+    // Long enough for the uptime to move on and samples to come, then ask
+    // again until the history holds two and more than the first report's,
+    // within WAIT: the clock thread may run late on a busy runner (macOS
+    // gave exactly two in 3.2 s), which is no defect.
     std::thread::sleep(health::SAMPLE_EVERY * 2 + Duration::from_millis(1200));
-    let second = app.report();
+    let n1 = history(&first).0.len();
+    let grown = |r: &Value| history(r).0.len() >= 2 && history(r).0.len() > n1;
+    let mut second = app.report();
+    let deadline = Instant::now() + WAIT;
+    while !grown(&second) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+        second = app.report();
+    }
     check(&second, &held.0, 1);
     assert_eq!(num(&second, "errors"), Some(0), "{}", second.to_json());
     let (up1, up2) = (num(&first, "up").unwrap(), num(&second, "up").unwrap());
     assert!(up2 > up1, "the uptime did not grow: {up1} then {up2}");
-    let (n1, n2) = (history(&first).0.len(), history(&second).0.len());
+    let n2 = history(&second).0.len();
     assert!(n2 >= 2 && n2 > n1, "the history did not grow: {n1} then {n2} samples");
 
-    // One refusal (a resize to no columns), counted in the next report only.
-    let id = app.id();
-    let refused = app.call(msg("term.resize", id, vec![("cols", Value::uint(0)), ("rows", Value::uint(30))]));
-    assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "{}", refused.to_json());
+    // One refusal (a resize to no columns): in the next report, and a read
+    // does not take it away, so the report after says the same.
+    refuse_one(&mut app);
     let third = app.report();
     check(&third, &held.0, 1);
     assert_eq!(num(&third, "errors"), Some(1), "{}", third.to_json());
     let fourth = app.report();
-    assert_eq!(num(&fourth, "errors"), Some(0), "{}", fourth.to_json());
+    assert_eq!(num(&fourth, "errors"), Some(1), "a read changed the count: {}", fourth.to_json());
+    // A second reader sees the same count, and its read took nothing from the
+    // first's.
+    let mut other = App::connect(&held.0, &["core", HEALTH_CAP]);
+    let seen = other.report();
+    check(&seen, &held.0, 1);
+    assert_eq!(num(&seen, "errors"), Some(1), "{}", seen.to_json());
+    let fifth = app.report();
+    assert_eq!(num(&fifth, "errors"), Some(1), "the other reader's read took the count: {}", fifth.to_json());
+    // Another refusal is one more, for both.
+    refuse_one(&mut app);
+    for reader in [&mut app, &mut other] {
+        let r = reader.report();
+        assert_eq!(num(&r, "errors"), Some(2), "{}", r.to_json());
+    }
 
     reading(&format!("L17 health report on {} {} ({}): {}", std::env::consts::OS, std::env::consts::ARCH, runner(), second.to_json()));
     reading(&format!(
-        "L17 health grew on {} {} ({}): up {up1} s then {up2} s, history {n1} then {n2} samples, errors 0 then 1 then 0",
+        "L17 health grew on {} {} ({}): up {up1} s then {up2} s, history {n1} then {n2} samples, errors 0 then 1 then 1 then 2",
         std::env::consts::OS,
         std::env::consts::ARCH,
         runner()
@@ -359,7 +389,9 @@ fn only_a_connection_that_acked_health_may_ask_and_a_bad_read_is_refused_and_cou
     assert_eq!((t_of(&odd), odd.get("code").and_then(Value::as_str), num(&odd, "re")), ("error", Some("bad-field"), None), "{}", odd.to_json());
     only.next_id = 6;
     let r = only.report();
-    assert_eq!(num(&r, "errors"), Some(2), "{}", r.to_json());
+    // Three since the holder started: the first read did not take the one it
+    // reported.
+    assert_eq!(num(&r, "errors"), Some(3), "{}", r.to_json());
     // A report changes nothing in the session: still nothing launched.
     assert_eq!(num(&r, "held"), Some(0));
     let mut app = App::connect(&held.0, &["core", "local"]);
