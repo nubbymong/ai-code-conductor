@@ -41,6 +41,7 @@ pub mod store;
 pub mod sudo;
 #[cfg(test)]
 mod test_folder;
+pub mod tools;
 pub mod transport;
 #[cfg(unix)]
 mod umask;
