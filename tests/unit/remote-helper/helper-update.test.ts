@@ -24,7 +24,12 @@
  *   RemoteMachines, unreachable and a self-test that fails); a tab the user
  *   opens may be asked a passphrase, and Retry is the user's press; a tab
  *   with the usual path started soon after a failure takes it with no new
- *   attempt; a sweep running there is waited for, not answered busy.
+ *   attempt; a sweep running there is waited for, not answered busy;
+ * - the second review round: an update that could not reach the machine is
+ *   not held (its next connection tries again); a sweep whose records do not
+ *   read is a logged rejection, never a throw out of its timer; a machine
+ *   whose last Check failed only as unreachable goes to the update like any
+ *   other, where any other failed Check still stops at notChecked.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -78,6 +83,34 @@ describe('the route: another helper file there', () => {
     expect(ROUTE_WHY.oldHelper).not.toMatch(/press|Check/)
     // A flag left on a machine that has this build's helper changes nothing.
     expect(routeSshTab(input(CURRENT, { otherHelperFailed: true }))).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
+  })
+
+  // Second review round (planning #566 item 5: "an unreachable machine is
+  // retried on its next connection"): a beta.31 build stored a Check that
+  // could not reach the machine as a failed Check with `unreachable`.
+  const UNREACHABLE = { at: 1, ok: false, detail: 'ssh: connect to host rocky.lan port 22: Connection refused', unreachable: true as const }
+  const REFUSED = { at: 1, ok: false, detail: 'its self-test failed' }
+  const PLAIN = { ssh: { ...SSH_TAB, detachable: false } }
+  const MARKED_TAB = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
+
+  it('a machine whose last Check failed only because it could not be reached, with another helper file there, goes to the update like a machine with no failed Check', () => {
+    const rec = { ...BETA31, check: UNREACHABLE }
+    expect(routeSshTab(input(rec))).toEqual({ via: 'helper', machine: rec, kind: 'until-ended', otherHelper: true })
+    expect(routeSshTab(input(rec, MARKED_TAB))).toEqual({ via: 'helper', machine: rec, kind: 'until-ended', otherHelper: true })
+    expect(routeSshTab(input(rec, PLAIN))).toMatchObject({ via: 'helper', otherHelper: true })
+    expect(routeSshTab(input(rec, { helperOnly: true }))).toMatchObject({ via: 'helper', otherHelper: true })
+    // Its update failing sends an unmarked tab the usual way, as for any machine.
+    expect(routeSshTab(input(rec, { ...PLAIN, otherHelperFailed: true }))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+  })
+
+  it('any other failed Check still stops at notChecked, and so does an unreachable one with nothing to update', () => {
+    const refused = { ...BETA31, check: REFUSED }
+    expect(routeSshTab(input(refused))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
+    expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', why: ROUTE_WHY.notChecked })
+    // Unreachable with this build's helper there: nothing an update would do.
+    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
+    // Unreachable and no helper of this build's for the machine: as before.
+    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
   })
 
   it('the legacy starting point: no machine added, or a session kept under tmux there, keeps the usual path and waits for nothing', () => {
@@ -146,6 +179,28 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(logs.some((l) => l.includes('kept-1: waits while the session helper on dev@rocky.lan:22'))).toBe(true)
   })
 
+  it('a tab on a machine whose last Check could not reach it (stored by a beta.31 build) waits for the update; a machine whose Check failed for another reason still stops there', async () => {
+    const unreachable = { ...BETA31, check: { at: 1, ok: false, detail: 'Connection refused', unreachable: true as const } }
+    const first = machinesWith(() => unreachable, async () => ({ ok: true, installed: true }))
+    plugIn(first.machines)
+    const kept = open('unr-kept', { remoteVia: 'helper' })
+    expect(kept).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(first.calls.update).toEqual([DID])
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'updated'])
+    kept!.kill()
+    sent = []
+    const refused = { ...BETA31, check: { at: 1, ok: false, detail: 'its self-test failed' } }
+    const second = machinesWith(() => refused, async () => ({ ok: true, installed: true }))
+    plugIn(second.machines)
+    const stopped = open('refused-kept', { remoteVia: 'helper' })
+    expect(stopped).not.toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(second.calls.update).toEqual([])
+    expect(notices()).toEqual([])
+    expect(logs.some((l) => l.includes('refused-kept: nothing started') && l.includes(ROUTE_WHY.notChecked))).toBe(true)
+  })
+
   it('two tabs on one machine trigger one install, and both start again', async () => {
     let done: (r: HelperUpdateResult) => void = () => {}
     const { machines, calls } = machinesWith(() => BETA31, () => new Promise((res) => { done = res }))
@@ -209,7 +264,7 @@ describe('a tab on a machine with another helper: updated with no user step, the
   })
 
   it('soon after a failed update a kept tab still tries (and shows the failure with Retry); only a tab with the usual path skips it', async () => {
-    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed' }))
     plugIn(machines)
     const plain = { ssh: { ...SSH_TAB, detachable: false } }
     const first = open('hold-plain', plain)
@@ -223,6 +278,29 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(calls.update).toEqual([DID, DID])
     expect(notices().filter((n) => n.sessionId === 'hold-kept').map((n) => n.state)).toEqual(['updating', 'failed'])
     kept!.kill()
+  })
+
+  it('an update that could not reach the machine holds nothing: the next tab with the usual path to start there runs the update again (planning #566 item 5)', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const plain = { ssh: { ...SSH_TAB, detachable: false } }
+    const first = open('unr-plain', plain)
+    await flush()
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'usual-path'])
+    first!.kill()
+    // The Restart the renderer runs: the usual path, once, with the reason on screen.
+    expect(open('unr-plain', plain)).toBeNull()
+    expect(updateFailedLately(DID)).toBe(false)
+    // The machine answers now (the VPN is up): the tab's next start, and a
+    // tab opened beside it, run the update again.
+    const next = open('unr-plain', plain)
+    expect(next).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    const other = open('unr-plain-2', plain)
+    expect(other).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(calls.update).toEqual([DID, DID, DID])
+    next!.kill(); other!.kill()
   })
 
   it('a tab the user opens opens the asking window before its update runs (a key passphrase may be asked); a restored tab asks nothing', async () => {
@@ -324,6 +402,16 @@ describe('the update is bounded and one per machine', () => {
     expect(updateFailedLately(DID)).toBe(false)
   })
 
+  it('an update that could not reach the machine is not remembered (its next connection tries again); a failure after it answered is, and an unreachable one after it leaves that as it was', async () => {
+    const unreachable = deps(async () => ({ ok: false, unreachable: true }))
+    await updateHelperOnce(unreachable, DID)
+    expect(updateFailedLately(DID)).toBe(false)
+    await updateHelperOnce(deps(async () => ({ ok: false, code: 'self-test-failed' })), DID)
+    expect(updateFailedLately(DID)).toBe(true)
+    await updateHelperOnce(unreachable, DID)
+    expect(updateFailedLately(DID)).toBe(true)
+  })
+
   it('an update that installed this build\'s helper reads the machine\'s accounts again (once per update, not per tab)', async () => {
     const read: string[] = []
     const d = { ...deps(async () => ({ ok: true, installed: true })), onInstalled: (did: string) => { read.push(did) } }
@@ -343,6 +431,14 @@ describe('the update is bounded and one per machine', () => {
     sweepEarlierSoon(m(1), DID)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(swept).toEqual([DID])
+  })
+
+  it('a sweep whose machine list throws at the call is logged, never thrown out of its timer (an uncaught exception ends the app)', async () => {
+    vi.useFakeTimers()
+    const m = { machines: { get: () => ({ ...CURRENT, earlierKept: 1 }), sweepEarlier: (): never => { throw new Error('EBUSY: resource busy or locked') } } as never, log: (l: string) => logs.push(l) }
+    sweepEarlierSoon(m, DID)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(logs.some((l) => l.includes('its earlier helper copies were not swept (EBUSY: resource busy or locked)'))).toBe(true)
   })
 })
 
@@ -390,7 +486,7 @@ function linuxHost(helper: () => BundledHostHelper, over: Partial<Record<ExecCal
 }
 
 function memoryStore(): MachineStore {
-  const s = { value: null as unknown, read: () => s.value, write: (v: unknown) => { s.value = JSON.parse(JSON.stringify(v)) } }
+  const s: { value: unknown; read: () => unknown; write: (v: unknown) => void } = { value: null, read: () => s.value, write: (v) => { s.value = JSON.parse(JSON.stringify(v)) } }
   return s
 }
 
@@ -400,7 +496,8 @@ async function beta31Machine(opts: { helperThere?: boolean } = {}) {
   const retries: unknown[] = []
   const ssh = new FakeSsh(linuxHost(() => bundled))
   ssh.signIn = { problem: () => null, lease: async () => null, retry: (t) => { retries.push(t) }, close: async () => {} }
-  const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [bundled] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => logs.push(l) })
+  const store = memoryStore()
+  const m = new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [bundled] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => logs.push(l) })
   const q = await m.prepare(CONFIGS, 'cfg-key')
   if (!q.ok) throw new Error(q.message)
   await m.add(q.token)
@@ -413,7 +510,7 @@ async function beta31Machine(opts: { helperThere?: boolean } = {}) {
   ssh.calls.length = 0
   retries.length = 0
   logs = []
-  return { m, did, tree, ssh, retries, want: () => NEW }
+  return { m, did, tree, ssh, retries, store, want: () => NEW }
 }
 
 /** A kept session's settings file naming the helper in `rec`'s folder. */
@@ -517,6 +614,30 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
     const scripts = ssh.calls.map((c) => c.script)
     expect(scripts.indexOf('sweep')).toBeLessThan(scripts.indexOf('install'))
     expect(m.list()[0].helper.sha256).toBe(NEW)
+  })
+
+  // Second review round (MINOR): sweepEarlier is called from a timer
+  // (sweepEarlierSoon), where a throw is an uncaught exception, which the app
+  // rethrows. Records that stop reading (a busy file, one that does not parse)
+  // are the call's rejection, as when sweepEarlier was async.
+  it('a sweep of earlier copies is a rejection, never a throw, when the records stop reading; the timer that runs it logs that', async () => {
+    const { m, did, store } = await beta31Machine()
+    const f = (m as unknown as { load(): { machines: RemoteMachineRecord[] }; save(f: unknown): void })
+    const file = f.load()
+    file.machines = file.machines.map((x) => ({ ...x, earlierKept: 1 }))
+    f.save(file)
+    let call: Promise<unknown> | undefined
+    const reads = store.read
+    store.read = () => { throw new Error('EBUSY: resource busy or locked') }
+    expect(() => { call = m.sweepEarlier(did) }).not.toThrow()
+    await expect(call).rejects.toThrow('EBUSY: resource busy or locked')
+    store.read = reads
+    // The timer, with the records reading when it is set and not when it fires.
+    vi.useFakeTimers()
+    sweepEarlierSoon({ machines: m, log: (l) => logs.push(l) }, did)
+    store.read = () => { throw new Error('EBUSY: resource busy or locked') }
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(logs.some((l) => l.includes('its earlier helper copies were not swept (EBUSY: resource busy or locked)'))).toBe(true)
   })
 
   it('a self-test that fails gives a reason in one line, never a paragraph', async () => {

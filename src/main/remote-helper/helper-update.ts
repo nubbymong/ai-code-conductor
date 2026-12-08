@@ -24,7 +24,9 @@
  * that is not kept takes that path instead, as before the update ran by
  * itself, and says why there; so does such a tab started within
  * UPDATE_FAILED_HOLD_MS of a failed update there (updateFailedLately), with
- * no new attempt, while a kept tab still tries and shows the failure.
+ * no new attempt, while a kept tab still tries and shows the failure. An
+ * update that could not reach the machine holds nothing: its next connection
+ * tries again (planning #566 item 5).
  *
  * The earlier helper copy a kept session still used stays (the sweep keeps
  * any copy a kept session's files name); the end of a session there sweeps
@@ -46,7 +48,8 @@ export const SWEEP_AFTER_END_MS = 5_000
 /** 2.1.3-beta.32 (lane L15 review, MINOR): after an update there fails, a
  *  tab that has the usual path takes it at once for this long, with no new
  *  attempt (each attempt is several ssh round trips, bounded only at
- *  UPDATE_WAIT_MS). A kept or helper-only tab, and Retry, still try. */
+ *  UPDATE_WAIT_MS). A kept or helper-only tab, and Retry, still try. Not held
+ *  after an update that could not reach the machine (updateFailedLately). */
 export const UPDATE_FAILED_HOLD_MS = 10 * 60_000
 
 export interface HelperUpdateDeps {
@@ -67,7 +70,8 @@ export interface NoticeWindow {
 /** Each machine's update running, by its id. */
 const running = new Map<string, Promise<HelperUpdateResult>>()
 
-/** When each machine's last update failed, by its id (cleared by one that passed). */
+/** When each machine's last update failed after the machine answered, by its
+ *  id (cleared by one that passed; an unreachable one is not recorded). */
 const failedAt = new Map<string, number>()
 
 /** Whether machine `did`'s last update failed within UPDATE_FAILED_HOLD_MS of `now`. */
@@ -93,8 +97,11 @@ export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: numbe
     }),
     bounded,
   ]).then((r) => {
+    // Only a failure after the machine answered is held: an attempt that
+    // could not reach it failed at connect, which is cheap to try again, and
+    // its next connection (the VPN up a minute later) must try again.
     if (r.ok) failedAt.delete(did)
-    else failedAt.set(did, Date.now())
+    else if (!r.unreachable) failedAt.set(did, Date.now())
     if (r.ok && r.installed) {
       try { d.onInstalled?.(did) } catch { /* the accounts are read at the next Check */ }
     }
@@ -122,7 +129,9 @@ export function sweepEarlierSoon(d: Pick<HelperUpdateDeps, 'machines' | 'log'>, 
   if (!m?.earlierKept || sweeps.has(did)) return
   const t = setTimeout(() => {
     sweeps.delete(did)
-    void d.machines.sweepEarlier(did).then(
+    // A machine list that throws at the call (its records do not read) is a
+    // rejection here too: a throw in this timer would end the app.
+    void Promise.resolve().then(() => d.machines.sweepEarlier(did)).then(
       (r) => { if (r.swept) d.log(`[remote-helper] ${did.slice(0, 8)}: swept its earlier helper copies after a session there ended; ${r.kept} kept`) },
       (err: unknown) => { d.log(`[remote-helper] ${did.slice(0, 8)}: its earlier helper copies were not swept (${(err as Error)?.message ?? err})`) },
     )

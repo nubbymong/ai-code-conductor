@@ -1841,13 +1841,17 @@ export class RemoteMachines {
    * still name, so a copy in use is never removed). Run when a session there
    * ends, only while the record says a copy was kept; skipped while a Check
    * or another action runs there (a helper update waits for it instead).
-   * Its answer is how many copies it kept.
+   * Its answer is how many copies it kept. Async, so a records file that does
+   * not read (a busy file, one that does not parse) is a rejection its caller
+   * handles, never a throw out of a timer (helper-update.ts sweepEarlierSoon);
+   * what runs before its first await (the busy mark and `sweeping`) still
+   * runs at the call, which an update's wait on a sweep needs.
    */
-  sweepEarlier(did: unknown): Promise<{ swept: boolean; kept: number }> {
+  async sweepEarlier(did: unknown): Promise<{ swept: boolean; kept: number }> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
-    if (!m || !m.earlierKept) return Promise.resolve({ swept: false, kept: 0 })
+    if (!m || !m.earlierKept) return { swept: false, kept: 0 }
     const key = `${m.user}@${m.host}:${m.port}`
-    if (this.busy.has(key)) return Promise.resolve({ swept: false, kept: m.earlierKept })
+    if (this.busy.has(key)) return { swept: false, kept: m.earlierKept }
     this.busy.add(key)
     const run = this.sweepEarlierBody(m).finally(() => {
       this.busy.delete(key)

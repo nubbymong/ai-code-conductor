@@ -518,7 +518,19 @@ function routeOf(i: RouteInput): Route {
   // holder there outlives its connection (logoutCleanUp, from its job
   // reading), which the rules below use as they use any machine's.
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
-  if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
+  // 2.1.3-beta.32 (lane L15, second review round; planning #566 item 5, "an
+  // unreachable machine is retried on its next connection"): a machine whose
+  // last Check failed ONLY because it could not be reached (`unreachable`,
+  // which a beta.31 build stored too) and whose helper file is another one
+  // goes on to the update, as a machine with no failed Check does: its tab
+  // is no longer stopped at "press Check" for a machine that was only out of
+  // reach. Any other failed Check, and an unreachable one whose helper is
+  // this build's (nothing to update) or that this build carries none for,
+  // still stops here.
+  if (!i.machine.check.ok) {
+    const want = i.machine.check.unreachable === true ? i.bundledSha256(i.machine) : null
+    if (!want || i.machine.helper.sha256 === want) return today('notChecked', MARKED_STEP.check)
+  }
   const bundled = i.bundledSha256(i.machine)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
   // 2.1.3-beta.32 (lane L15; planning #566; the owner: "if the helper needs
