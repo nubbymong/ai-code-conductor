@@ -3020,7 +3020,8 @@ last: a connection from before it acks none and is never sent a sudo ask.
 it, and so are the asker mode's variables (`AICC_SUDO_TOKEN`,
 `AICC_SUDO_STORE`, `AICC_SUDO_SESSION`), its output (the password and a line
 end, or nothing) and its exit statuses (0 answered, 1 otherwise). The
-`inbox` capability (2.1.3-beta.31) is new and only offered, last: a
+`inbox` capability (2.1.3-beta.31) is new and only offered, last until
+`health` (helper 0.3.0): a
 connection from before it acks none, sends none of its frames and is never
 offered an item. `term.launch` gained `inbox` with it, as it gained
 `appPid`. The hook command line's silence has one exception from then: the
@@ -3028,7 +3029,10 @@ one JSON object it prints for an offer, and only then; its options and its
 exit status are as before. `inbox.put`, `inbox.take`, `inbox.list`,
 `inbox.state`, `inbox.took`, `inbox.printed`, `hook.taken`'s `offer`,
 `hook.event`'s `spent`, and `event`'s `spent`, `held` and `refused` are
-frozen with it.
+frozen with it. The `health` capability (helper 0.3.0, 2.1.3-beta.32) is new
+and only offered, last: a connection from before it acks none and never asks.
+`health.read` and `health.report` are frozen with it, field for field and in
+order (the report's table, below); a new field needs a new capability.
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
@@ -3062,9 +3066,9 @@ the items in memory for the session's life: at most 32, each a key, one line,
 a state and an offer count. It only keeps and passes them on: it runs, opens
 and writes nothing for one. Step L13.2 of the beta.31 plan built the store
 and its frames, step L13.3 the hand-over, which offers `inbox`, last in
-the hello, and step L13.4 the numbers an event carries to a connection that
-acked it (hook events, above). Why one place at a time, and why the hook
-pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
+the hello until helper 0.3.0's `health`, and step L13.4 the numbers an
+event carries to a connection that acked it (hook events, above). Why one
+place at a time, and why the hook pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
 before, or one that acks `inbox` without `local`) sees no change: each inbox frame is a type it does not allow
 (`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
 
@@ -3164,8 +3168,8 @@ any type it does not allow. A holder from before 0.3.0 does not offer
 `health` and answers the read the same way: an app that sends it only to a
 holder whose hello offers it sees no change, and one that sends it anyway
 loses that connection and reads it as no report. Asking changes nothing in
-the session (no offset, attach, size, away clock or record), and nothing is
-run, opened or written for it.
+the session (no offset, attach, size, away clock, record or count of
+errors), and nothing is run, opened or written for it.
 
 The report's fields, in this order, each always present:
 
@@ -3173,12 +3177,12 @@ The report's fields, in this order, each always present:
 | --- | --- |
 | `t`, `re` | `health.report`, and the read's id |
 | `version` | the helper's version, at most 64 characters: the build's own constant |
-| `up` | whole seconds since the holder started, by the monotonic clock |
+| `up` | whole seconds from `started` to now, by the holder's own wall clock, so a time the machine slept is counted (the monotonic clock stops while a macOS or Linux machine sleeps); 0 if the wall clock was set back before `started`. A figure to show, never one the holder decides by |
 | `started` | when the holder started, in milliseconds since 1970 (UTC): its record's `started` |
 | `held` | 1 while the holder holds a launched session that is not ending; else 0 (nothing launched yet, or the session is ending). One holder holds one session, so the app adds a machine's holders up |
 | `cpu` | the share of one CPU core the holder process used over its last sample window, in hundredths of a percent (`100` is 1 %), at most 1,000,000 (100 cores' worth; more is sent as that): the newest sample's, or before the first sample the share since the holder started; `null` when the system did not give it |
 | `mem` | the holder process's resident memory now, in bytes; `null` when the system did not give it |
-| `errors` | the `error` messages the holder has sent on any of its connections since its last report (since its start, for the first), whatever their code. Each report starts the count again from 0, whichever connection asked |
+| `errors` | the `error` messages the holder has sent on any of its connections since it started, whatever their code, counted whether or not the write went through. A read does not change it: any number of readers see the same count. The app takes the change from the last report it read of the same holder (its record's session and `started`); a count lower than the last read is another holder |
 | `history` | `{cpu, mem}`: two arrays of the same length, one entry per sample, oldest first, at most 30 (the last half hour); each entry as `cpu` and `mem` above, or `null` for a sample the system did not give |
 
 Every number is a whole number from 0 to 2^53 - 1 (a larger one is sent as
