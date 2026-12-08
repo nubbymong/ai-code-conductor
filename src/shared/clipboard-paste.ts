@@ -145,9 +145,11 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
  *  the word a clipboard paste's door answers with its `no-placeholder` when no
  *  new placeholder was seen but the session's prompt may have been sent after
  *  the key, so the picture may have gone with it: the prompt's pictures fell
- *  below the count it started from (a prompt sent reads empty), or the
- *  session's UserPromptSubmit hook sent a prompt whose text the app could not
- *  read whole. A plain word, as the door's `why` is (providers/types.ts
+ *  below the count it started from (a prompt sent reads empty), the
+ *  session's UserPromptSubmit hook sent a prompt after the key (its text is
+ *  not known to carry the placeholder), or the count it started from, read
+ *  only after the key, already held a picture that may be the new one. A
+ *  plain word, as the door's `why` is (providers/types.ts
  *  RunScreenClipboardResult); not one of the screen's why words. */
 export const PASTE_MAY_BE_SENT_WHY = 'may-be-sent'
 

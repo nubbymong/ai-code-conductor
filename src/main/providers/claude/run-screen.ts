@@ -214,29 +214,37 @@ export interface ClaudeClipboardDeps {
    *  no prompt (its why word and counts), or undefined when it found one or
    *  the reader keeps no why. */
   notSeen?: () => ClaudePasteNotSeen | undefined
-  /** 2.1.3-beta.31 (lane L7f): what the prompts the session sent from `at`
-   *  on held, by its UserPromptSubmit hook (`now`'s clock), or undefined when
+  /** 2.1.3-beta.31 (lane L7f): the prompts the session's main agent sent from
+   *  `at` on, by its UserPromptSubmit hook (`now`'s clock), or undefined when
    *  none went or the app hears no hook of the session. */
-  sentSince?: (at: number) => ClaudePromptWent | undefined
+  sentSince?: (at: number) => ClaudePromptsSent | undefined
   /** 2.1.3-beta.31 (lane L7f): filled with what the paste saw beside its
    *  answer, for the caller's log line (counts and words only). */
   seen?: ClaudePasteSeen
 }
 
-/** 2.1.3-beta.31 (lane L7f, planning #536): what a prompt the session sent
- *  held, by the `prompt` of its UserPromptSubmit hook as the app's hook feed
- *  carries it (secrets redacted, a long text cut): an image placeholder
- *  ("[Image #N]"), none, or a text the app cannot tell from (not there, or
- *  cut before its end). */
-export type ClaudePromptWent = 'with-picture' | 'without-picture' | 'unread'
+/** 2.1.3-beta.31 (lane L7f, planning #536): the prompts a session's main
+ *  agent sent in a window, by the `prompt` of their UserPromptSubmit hooks as
+ *  the app's hook feed carries it (secrets redacted, a long text cut): how
+ *  many went, and the most image placeholders ("[Image #N]") one of them
+ *  held in the text the feed kept. A text the hook does not carry the
+ *  placeholder in, or cut before it, counts none, so `images` only ever
+ *  under-counts. */
+export interface ClaudePromptsSent {
+  prompts: number
+  images: number
+}
 
-/** 2.1.3-beta.31 (lane L7f): what a paste saw beside its answer: the prompt's
- *  pictures falling below the count it started from (`fell`: the start and
- *  the lowest read), and what a prompt the session sent after the key held
- *  (`went`, set when that decided the answer). */
+/** 2.1.3-beta.31 (lane L7f): what a paste saw beside its answer, for its log
+ *  line: the prompt's pictures falling below the count it started from
+ *  (`fell`: the start and the lowest read), the start read after the key
+ *  (`late`: that count), the prompts the session sent after the key (`sent`),
+ *  and whether the hook's word decided the answer (`byHook`). */
 export interface ClaudePasteSeen {
   fell?: { from: number; to: number }
-  went?: ClaudePromptWent
+  late?: number
+  sent?: ClaudePromptsSent
+  byHook?: boolean
 }
 
 /** 2.1.3-beta.31: why a paste's last reading found no Claude Code prompt:
@@ -276,15 +284,21 @@ export interface ClaudePasteNotSeen {
  * said the session did not show it. A paste the user already sent is never
  * reported as not shown:
  *  - The session's UserPromptSubmit hook (`sentSince`, where the app hears the
- *    session's hooks) sent a prompt after the key holding an image
- *    placeholder: the picture went with it. The answer is `placeholder` at
- *    once, and nothing more is typed, with a sentence too (it would go on its
- *    own, after the picture). A rise read in the same poll comes first.
- *  - Without that word, at the wait's end, the prompt's pictures fell below
- *    the count the paste started from (a prompt sent, or a picture taken
- *    out), or a prompt went whose text the hook feed did not carry whole: the
- *    answer is `no-placeholder` with PASTE_MAY_BE_SENT_WHY, whose hint says the
- *    picture may already be at the prompt or sent, and where to look.
+ *    session's hooks) sent a prompt after the key holding MORE image
+ *    placeholders than the count the paste started from (a placeholder
+ *    already at the prompt is not the new picture; a start never read counts
+ *    as none): the picture went with it. The answer is `placeholder` at once,
+ *    and nothing more is typed, with a sentence too (it would go on its own,
+ *    after the picture). A rise read in the same poll comes first.
+ *  - Without that word, at the wait's end, the paste answers `no-placeholder`
+ *    with PASTE_MAY_BE_SENT_WHY, whose hint says the picture may already be at
+ *    the prompt or sent, and where to look, when any of these holds: the
+ *    prompt's pictures fell below the count the paste started from (a prompt
+ *    sent, or a picture taken out); the session's main agent sent a prompt
+ *    after the key whatever its hook text held (the hook is not known to
+ *    carry the placeholder, or its text was cut); the start was read only
+ *    after the key and already held a picture, and none rose (that picture
+ *    may be the new one: nothing tells them apart).
  *  - Otherwise as before. The user's own Enter, which says it sooner, is not
  *    read here: main reads it nowhere this package reaches.
  */
@@ -298,27 +312,31 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
   const until = keyAt + Math.max(0, opts.placeholderWaitMs)
   /** The lowest count read below the start, once one was. */
   let low: number | null = null
+  /** The start's count, when it was taken from the first reading after the key. */
+  let late: number | null = null
   for (;;) {
     await deps.sleep(CLAUDE_PLACEHOLDER_POLL_MS)
     if (!typing.live()) return { outcome: 'session-gone' }
     let shown: number | null = null
     try { shown = await deps.placeholders() } catch { shown = null }
     if (shown !== null) {
-      if (before === null) before = shown
+      if (before === null) { before = shown; late = shown }
       else if (shown > before) break
       else if (shown < before && (low === null || shown < low)) low = shown
     }
-    const went = deps.sentSince?.(keyAt)
-    if (went === 'with-picture') {
-      if (deps.seen) deps.seen.went = went
+    const sent = deps.sentSince?.(keyAt)
+    if (sent && sent.images > (before ?? 0)) {
+      if (deps.seen) { deps.seen.sent = sent; deps.seen.byHook = true }
       return { outcome: 'placeholder' }
     }
     if (deps.now() >= until) {
-      if (before !== null && low !== null && deps.seen) deps.seen.fell = { from: before, to: low }
-      if (low !== null || went === 'unread') {
-        if (went === 'unread' && deps.seen) deps.seen.went = went
-        return { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY }
+      const lateCount = late ?? 0
+      if (deps.seen) {
+        if (before !== null && low !== null) deps.seen.fell = { from: before, to: low }
+        if (lateCount > 0) deps.seen.late = lateCount
+        if (sent) deps.seen.sent = sent
       }
+      if (low !== null || sent || lateCount > 0) return { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY }
       const notSeen = deps.notSeen?.()
       return notSeen ? { outcome: 'no-placeholder', why: notSeen.why } : { outcome: 'no-placeholder' }
     }
@@ -398,60 +416,59 @@ function logNotSeen(sessionId: string, held: boolean, notSeen: ClaudePasteNotSee
 }
 
 /** 2.1.3-beta.31 (lane L7f): the log line of a paste whose prompt may have
- *  been sent after its key (counts and words only, never the prompt's text). */
+ *  been sent after its key (counts and words only, never the prompt's text):
+ *  each of the reasons it saw (a fall in the prompt's pictures, prompts the
+ *  session sent after the key), or, with neither, the start read after the
+ *  key that already held a picture. */
 function logMaySent(sessionId: string, held: boolean, seen: ClaudePasteSeen): void {
   const where = held ? 'its holder\'s screen' : 'its terminal view'
-  const what = seen.fell
-    ? `its pictures went from ${seen.fell.from} to ${seen.fell.to}`
-    : 'a prompt went whose text the hook feed did not carry whole'
+  const parts: string[] = []
+  if (seen.fell) parts.push(`its pictures went from ${seen.fell.from} to ${seen.fell.to}`)
+  if (seen.sent) parts.push(seen.sent.prompts === 1 ? 'the session sent a prompt after the key' : `the session sent ${seen.sent.prompts} prompts after the key`)
+  if (parts.length === 0 && seen.late) parts.push(`the first reading after the key already showed ${seen.late} ${seen.late === 1 ? 'picture' : 'pictures'}`)
+  const what = parts.join('; ')
   logInfo(`[clipboard-paste] ${sessionId}: no new placeholder seen on ${where}, and the prompt may have been sent after the key: ${what}`)
-}
-
-/** The most a hook feed string keeps whole (hooks/bound-feed-payload.ts
- *  MAX_STRING_CHARS): a longer one was cut, and a placeholder may have been
- *  in what went. */
-const HOOK_FEED_STRING_MAX = 2048
-
-/** 2.1.3-beta.31 (lane L7f): what a UserPromptSubmit hook's payload, as the
- *  hook feed carries it, says the prompt held. A holder's hook mode marks a
- *  payload it cut (`cut: true`); the feed cuts a long string and stands a
- *  stub in for a payload still too large (no `prompt` then). */
-export function claudePromptWent(payload: Readonly<Record<string, unknown>> | undefined): ClaudePromptWent {
-  const prompt = payload?.prompt
-  if (typeof prompt !== 'string') return 'unread'
-  if (claudeImagePlaceholders(prompt) > 0) return 'with-picture'
-  if (payload?.cut === true || prompt.length > HOOK_FEED_STRING_MAX) return 'unread'
-  return 'without-picture'
 }
 
 /** The app's hook events, as session-signals/hooks.ts hands every consumer
  *  (onHookEvent), with the unsubscribe. */
 type HookTap = (cb: (e: HookEvent) => void) => () => void
 
-const WENT_RANK: Readonly<Record<ClaudePromptWent, number>> = { 'without-picture': 1, unread: 2, 'with-picture': 3 }
+/** 2.1.3-beta.31 (lane L7f): how many image placeholders a UserPromptSubmit
+ *  hook's payload, as the hook feed carries it, holds in its `prompt`. None
+ *  when it carries no text (the feed stands a stub in for a payload still too
+ *  large), and only those in the text it kept when it cut a long one: this
+ *  only ever under-counts, and the paste reads a smaller count as "a prompt
+ *  went", never as "no picture went". Nothing here is known to be in the
+ *  real hook's text, so nothing leans on it being there. */
+export function claudeHookPromptImages(payload: Readonly<Record<string, unknown>> | undefined): number {
+  const prompt = payload?.prompt
+  return typeof prompt === 'string' ? claudeImagePlaceholders(prompt) : 0
+}
 
 /** 2.1.3-beta.31 (lane L7f): the prompts `sessionId` sends while a paste
  *  waits, by its main agent's UserPromptSubmit hook (an agent's, with an
  *  agent id, is not the user's prompt), each with when it reached main
- *  (`now`'s clock). `sentSince(at)` answers the one that says most of those
- *  from `at` on: a placeholder, then a text it cannot tell from, then none. */
-function watchPromptsSent(sessionId: string, tap: HookTap | null, now: () => number): { sentSince: (at: number) => ClaudePromptWent | undefined; stop: () => void } {
-  const sent: Array<{ at: number; went: ClaudePromptWent }> = []
+ *  (`now`'s clock). `sentSince(at)` answers for those from `at` on: how many
+ *  went and the most placeholders one held, or nothing when none did. */
+function watchPromptsSent(sessionId: string, tap: HookTap | null, now: () => number): { sentSince: (at: number) => ClaudePromptsSent | undefined; stop: () => void } {
+  const sent: Array<{ at: number; images: number }> = []
   let stop: () => void = () => {}
   if (tap) {
     try {
       stop = tap((e) => {
         if (!e || e.sessionId !== sessionId || e.event !== 'UserPromptSubmit') return
         if (typeof e.agentId === 'string' && e.agentId !== '') return
-        sent.push({ at: now(), went: claudePromptWent(e.payload) })
+        sent.push({ at: now(), images: claudeHookPromptImages(e.payload) })
       })
     } catch { stop = () => {} }
   }
   return {
     sentSince: (at) => {
-      let best: ClaudePromptWent | undefined
-      for (const s of sent) if (s.at >= at && (best === undefined || WENT_RANK[s.went] > WENT_RANK[best])) best = s.went
-      return best
+      let prompts = 0
+      let images = 0
+      for (const s of sent) if (s.at >= at) { prompts++; if (s.images > images) images = s.images }
+      return prompts > 0 ? { prompts, images } : undefined
     },
     stop: () => { try { stop() } catch { /* already gone */ } },
   }
@@ -495,7 +512,7 @@ async function claudeClipboard(sessionId: string, key: string, sentence: string 
   const seen: ClaudePasteSeen = {}
   try {
     const result = await pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: reading.placeholders, notSeen: reading.notSeen, sleep: realSleep, now, sentSince: prompts.sentSince, seen })
-    if (result.outcome === 'placeholder' && seen.went === 'with-picture') {
+    if (result.outcome === 'placeholder' && seen.byHook) {
       logInfo(`[clipboard-paste] ${sessionId}: the session's prompt went with an image placeholder after the key (its UserPromptSubmit hook), so the picture is not reported as not shown`)
     } else if (result.outcome === 'no-placeholder') {
       if (result.why === PASTE_MAY_BE_SENT_WHY) logMaySent(sessionId, held, seen)

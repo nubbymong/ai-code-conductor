@@ -137,10 +137,13 @@ describe('a Claude Code session on this computer', () => {
   it('review round 1 (R1-6): a prompt that cannot be read before the key: the first good read is the start, so an earlier picture is not taken for the new one', async () => {
     // The prompt already holds "[Image #1]" and only the read before the key
     // fails: a count of 1 afterwards is that earlier picture, not this one.
+    // 2.1.3-beta.31 (lane L7f, review round 1, finding 2): nothing tells the
+    // earlier picture from the new one, so the answer carries the "may
+    // already be there" word; still no sentence typed, still no rise.
     const id = fresh()
     const run = startRun(id)
     h.placeholders.set(id, [-1, 1])
-    expect(await settle(input.pasteFromClipboard(id, ESC_V, SENTENCE))).toEqual({ outcome: 'no-placeholder' })
+    expect(await settle(input.pasteFromClipboard(id, ESC_V, SENTENCE))).toEqual({ outcome: 'no-placeholder', why: 'may-be-sent' })
     expect(datas(run)).toEqual([ESC_V])
     // A new placeholder after that first good read is the picture: sent.
     const id2 = fresh()
