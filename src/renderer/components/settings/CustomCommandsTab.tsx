@@ -81,6 +81,10 @@ export function CustomCommandsTab() {
   // 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures an earlier
   // build kept in the shared screenshots folder. One line while there are
   // some: their count and size, and Clear. Nothing goes without the press.
+  // The card is always drawn: the Snap button's menu opens this page from
+  // "Screenshot settings…" on every system, and macOS and Linux have no other
+  // Snap setting, so with nothing to clear their card says so in a state, not
+  // a sentence.
   const [pictures, setPictures] = useState<PicturesSummaryAnswer | null>(null)
   const [clearing, setClearing] = useState(false)
   const readPictures = useCallback(async () => {
@@ -94,6 +98,7 @@ export function CustomCommandsTab() {
     setClearing(false)
   }
   const picturesText = picturesStateText(pictures)
+  const noPicturesText = !isWindows && picturesText === null && pictures !== null ? (pictures.ok ? 'No pictures' : 'Not readable') : null
 
   // ---- 4. commands ------------------------------------------------------------------
   const { commands, sections, removeCommand, updateCommand } = useCommandStore()
@@ -162,7 +167,6 @@ export function CustomCommandsTab() {
         </div>
       </Card>
 
-      {(picturesText !== null || isWindows) && (
       <Card title="Snap" testId="settings-snap">
         <div className="space-y-3">
           {picturesText !== null && (
@@ -178,6 +182,9 @@ export function CustomCommandsTab() {
                 Clear
               </button>
             </div>
+          )}
+          {noPicturesText !== null && (
+            <div className="text-sm text-text" data-testid="settings-snap-pictures-none">{noPicturesText}</div>
           )}
           {isWindows && (
             <div data-testid="settings-snap-engine">
@@ -195,7 +202,6 @@ export function CustomCommandsTab() {
           )}
         </div>
       </Card>
-      )}
 
       <Card title="Commands" sub="Every button across every config. Right-click on the bar edits one; this is where you find many." testId="settings-commands">
         <div className="mb-3" data-testid="settings-prompt-buttons">

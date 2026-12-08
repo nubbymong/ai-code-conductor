@@ -91,12 +91,12 @@ describe('Snap on Windows: New / Previous', () => {
     expect(q('settings-snap-engine-new')!.checked).toBe(false)
   })
 
-  it('is not shown on macOS or Linux, where Snap is the previous one only (and with no pictures to clear, the card is not drawn at all: 2.1.3-beta.32)', () => {
+  it('is not shown on macOS or Linux, where Snap is the previous one only; the card is still there, since the menu of the Snap button opens this page (2.1.3-beta.32)', () => {
     for (const p of ['darwin', 'linux']) {
       setPlatform(p)
       render()
       expect(q('settings-snap-engine'), p).toBeNull()
-      expect(container.querySelector('[data-testid="settings-snap"]'), p).toBeNull()
+      expect(container.querySelector('[data-testid="settings-snap"]'), p).not.toBeNull()
     }
   })
 })
