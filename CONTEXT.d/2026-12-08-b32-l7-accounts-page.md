@@ -16,7 +16,11 @@ keeps beta.31's behaviour with its words cut to a state and one to three words.
    tighter from 570 to 610. `AccountLine.tsx` is deleted. A card's figure starts with the
    mockup's usage mark (`UsageMeter.tsx`, two rails: the 5h window over the week, red from 90),
    its name carries its role (Primary, or a provider's Default), and a sign-in that has ended
-   shows a "sign in" button in place of the dot.
+   shows a "sign in" button in place of the dot: a Claude Code profile whose sign-in here is
+   missing, incomplete or past its end, or any account waiting on a sign-in; a registry
+   account only while it waits on one AND the bar's own rule (canOfferSignInAgain) lets the
+   app sign it in again, so never this computer's own sign-in, a blocked or an archived
+   account (second fix round).
 3. Each card's reset is one big number of hours, rounded up ("Resets 100 h"; a used-up
    window's hours until it is back); a reset that has passed reads "Reset 22h ago"
    (`cards.ts` cardReset).
@@ -46,7 +50,10 @@ keeps beta.31's behaviour with its words cut to a state and one to three words.
    added", "Not saved", "Not deleted"); the panel's provider buttons carry the harness pill's
    logo. The bar's windows have a "Resets in" head row and a one-rail mark beside each figure.
 
-Words: one module, `components/accounts/words.ts`.
+Words: the page's new and cut words are in `components/accounts/words.ts`. Not every word on
+the page is there: beta.31's inline literals stay where they were, among them the Active
+switch's "Active" / "Inactive", the credits words in `usage-parts.tsx` ("Out of credits",
+"Off"), the bar's row labels (Email, Plan, Roles, Name, Colour, Links) and its buttons' names.
 
 Undrawn elements kept, words cut: Claude Code off reads "Claude Code off" (the sentence is its
 tooltip); the page's rate-limit line "Rate limited", a middle dot, "retries in" (its tooltip "Background check
@@ -93,8 +100,9 @@ error "Accounts not loaded" with Try again.
 - F2: the mockup's pieces built as drawn: the card's usage mark, the role word, the "sign in"
   button (signs in, never opens the card), the bar's "Resets in" row and one-rail marks, the
   Add panel's provider pills. The motion the mockup shows on the button is not built.
-- F3: the sentences left on the page cut to a state and a few words, each sentence its hover;
-  main's own words drawn as data (D57). The no-sentence check covers the new states.
+- F3: the sentences the review named cut to a state and a few words, each sentence its hover;
+  main's own words drawn as data (D57). It did not reach every beta.31 row the mockup does
+  not draw: the second round below cut the rest.
 - F4: "N signed in" counts only machines where the account is signed in as itself.
 - F5: a folder the app on another computer made is a "Used elsewhere" row, D54's reason its
   hover, never counted.
@@ -106,11 +114,41 @@ error "Accounts not loaded" with Try again.
 - tests/e2e/accounts-page.spec.ts measures the cards on the built app at a 1280 px window
   with the bar open and at list widths 400 to 1200 px, and saves three screenshots.
 
+### Second fix round (independent recheck, 2026-12-08)
+
+- F1 (card's "sign in"): `cards.ts` needsSignIn takes the registry case first: the button
+  only while the account waits on a sign-in and canOfferSignInAgain holds. The first round
+  showed it on this computer's own sign-in (the population stable users bring from the
+  legacy connectivity) and on a blocked account, and Sign in again was then refused by main.
+  The bar's Usage section had the same button for those two since beta.31; it now says
+  "Signed out" there, with no button (the Sign-in rows offer "Sign in via CLI" or "Still my
+  account").
+- F2 (sentences): each beta.31 row the mockup does not draw that still said one is a state in
+  one to three words, the sentence its hover: the name or colour conflict ("Name differs" /
+  "Colour differs", the two values beside it as data, Keep / Use unchanged, a refusal drawn as
+  data); a sign-in on another account than its label's ("Other account"); the Reviews row
+  ("Cannot run reviews", the Feature Guide's own words for it); this computer's own sign-in
+  signed out ("Sign in via CLI") and being retired ("Being retired", its Add account button
+  kept); an old sign-in left ("Old sign-in left"); the bar's Sign-in line ("Needs attention",
+  "Can't check here"); Check sign-in's answer ("Checked: signed in" and the like); the SSO
+  browser note ("No extension needed", "Needs SSO extension"); a duplicate's button ("Sign in
+  again", what it does its hover); a web record a newer app wrote (main's words, data). The
+  no-sentence check now draws each of these states, and every account of the trouble seed,
+  the page and its bar.
+- F3 (Machines count): with rows but none signed in it says "0 signed in", never "None" over
+  a list that opens.
+- F4: a per-model window's label in the bar is beta.31's small, quiet one again (#564).
+- F5: the Add panel's chosen provider is raised by the app's top highlight, as drawn.
+- F6: this fragment's words line, F3 line and the card's sign-in rule corrected.
+- Every pin the round changed was turned red by removing its fix (20 mutants).
+
 ### Security (ADR-009, #320)
 
-Renderer only, the fix round too. No IPC, preload, main or PTY argv change: Sign in on a
+Renderer only, both fix rounds too. No IPC, preload, main or PTY argv change: Sign in on a
 machine and Adopt call the existing hostAccountsStore and hostSignIn actions, and the card's
-"sign in" button calls the page's existing sign-in action. The e2e seeds a placeholder sign-in (a refresh token
+"sign in" button calls the page's existing sign-in action. The second round only narrows
+where that button and the Usage section's Sign in again are offered (the store's existing
+canOfferSignInAgain), and changes words and hovers. The e2e seeds a placeholder sign-in (a refresh token
 with no access token) into its own temporary data folder, so nothing is ever sent for it.
 
 ### Left for other lanes
@@ -119,4 +157,6 @@ with no access token) into its own temporary data folder, so nothing is ever sen
   as plain text. One line there (open the Machines page on that machine) turns each name into
   its Open.
 - app-knowledge, tips, the tour and the changelog still describe beta.31's lines, tiles, the
-  "Usage read" row and "Background check rate limited" (L10).
+  "Usage read" row and "Background check rate limited" (L10). Since the second round the
+  bar's Sign-in line reads "Needs attention" alone (the Feature Guide quotes the whole
+  sentence after it, which is now the hover), and Check sign-in's answer is a few words.
