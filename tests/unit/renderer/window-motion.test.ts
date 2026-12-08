@@ -252,4 +252,43 @@ describe('the page\'s mark (#555, L1.1)', () => {
     vi.advanceTimersByTime(FRAME_FOCUS_RECHECK_MS * 5)
     expect(vi.mocked(document.hasFocus).mock.calls.length - reads).toBeLessThanOrEqual(2)
   })
+
+  it('focus that comes back into the frame that held it is read within a second, with no event', () => {
+    vi.useFakeTimers()
+    const frame = document.createElement('iframe')
+    document.body.appendChild(frame)
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame)
+    stop = startWindowMotion()
+    expect(mark()).toBeNull()
+    // The window loses focus while the frame holds it: no event; a read finds it.
+    focused = false
+    vi.advanceTimersByTime(FRAME_FOCUS_RECHECK_MS)
+    expect(mark()).toBe('unfocused')
+    // The user comes back into the same frame (the canvas, the browser pane):
+    // the focus goes to the frame's own window, so the page gets no event.
+    focused = true
+    vi.advanceTimersByTime(FRAME_FOCUS_RECHECK_MS)
+    expect(mark()).toBeNull()
+  })
+
+  it('while the page is hidden nothing is read on a timer, a frame holding focus or not', () => {
+    vi.useFakeTimers()
+    const frame = document.createElement('iframe')
+    document.body.appendChild(frame)
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(frame)
+    stop = startWindowMotion()
+    visibility = 'hidden'
+    focused = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.advanceTimersByTime(SETTLE_MS)
+    expect(mark()).toBe('hidden')
+    expect(vi.getTimerCount()).toBe(0)
+    // Shown again: its event reads the state, and the frame's read starts again.
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(mark()).toBe('unfocused')
+    focused = true
+    vi.advanceTimersByTime(FRAME_FOCUS_RECHECK_MS)
+    expect(mark()).toBeNull()
+  })
 })

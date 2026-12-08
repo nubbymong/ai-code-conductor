@@ -16,8 +16,10 @@
  * `document.hasFocus()` answers true for it. The window's `blur` fires when
  * focus moves into such a frame, so every event is read again a moment later,
  * once the focus has landed. A window that loses focus while a frame holds it
- * sends the page no event, so while a frame holds focus the state is read
- * again every second, and only then.
+ * sends the page no event, and nor does focus that comes back into that frame
+ * (it goes to the frame's own window). So while a frame holds focus and the
+ * page is shown, the state is read again every second, focused or not, and
+ * only then. A read that finds no change writes nothing.
  *
  * App.tsx starts it by importing this module.
  */
@@ -111,7 +113,8 @@ export function startWindowMotion(doc: Document = document, win: Window = window
 
   const update = (): void => {
     applyWindowMotion(doc, readWindowMotion(doc))
-    const watchFrame = !doc.hidden && doc.hasFocus() && frameHoldsFocus(doc)
+    // Not gated on focus: focus that comes back into the frame sends no event.
+    const watchFrame = !doc.hidden && frameHoldsFocus(doc)
     if (watchFrame && !frameTimer) {
       frameTimer = setInterval(update, FRAME_FOCUS_RECHECK_MS)
     } else if (!watchFrame && frameTimer) {
