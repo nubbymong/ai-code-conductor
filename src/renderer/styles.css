@@ -147,6 +147,7 @@
   --need-fill: #ecc14e;
   --need-ink: #0a0e13;
   --amber-rgb: 236 193 78;
+  --accent-rgb: 63 190 203;
   --state-sleep: #b997f5;
   --state-retry: #cbdc5a;
   --h-other: #a8b2c0;
@@ -314,6 +315,7 @@
   --need-fill: #96600a;
   --need-ink: #fff8e6;
   --amber-rgb: 201 138 18;
+  --accent-rgb: 21 128 141;
   --state-sleep: #5a3aa6;
   --state-retry: #4f5c08;
   --h-other: #4e5865;
@@ -526,17 +528,19 @@ input[type="range"] {
 /* A light coming on is one eased number, so each of these is registered. */
 @property --lamp { syntax: '<number>'; inherits: true; initial-value: 0; }
 @property --stir { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --cut { syntax: '<length>'; inherits: true; initial-value: -12px; }
 @property --quiet { syntax: '<number>'; inherits: true; initial-value: 0; }
 :root {
   /* A change of state: colour, width, a cross-fade. A light coming on. */
   --m: 220ms;
   --m-light: 300ms;
+  --m-rest: 120ms;
   --m-ease: cubic-bezier(0.2, 0, 0, 1);
   --ctl-h: 28px;
   --ctl-r: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --m: 0ms; --m-light: 0ms; }
+  :root { --m: 0ms; --m-light: 0ms; --m-rest: 0ms; }
 }
 /* Made from the tokens, again wherever a theme is set, so each takes that
    theme's own values. */
@@ -768,6 +772,77 @@ input[type="range"] {
   .session-card:not([aria-current="true"]) { --quiet: .15; }
   .session-card[aria-current="true"] { --ink-2: var(--text-primary); }
   .hp { box-shadow: inset 0 0 0 1px var(--border-strong); }
+}
+
+/* ---------- the tab headers (TabBar.tsx) ---------- */
+/* Each tab is a low raised surface with a soft top edge, set into the strip:
+   its dot and its name, and the marks beside the name. The open tab is lit
+   in its own colour and opens onto the row under it. A tab that needs you
+   wears the amber mark at its right end and its own colour breathing (lane
+   L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
+   page tab has no colour of its own: it takes the accent. */
+.tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
+.tab-row { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; gap: 3px; padding: 0 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tab-row::-webkit-scrollbar { display: none; }
+.tab {
+  --sc: 154 140 240;
+  --lamp: 0; --a-on: .2; --l-off: .7;
+  --a: calc(var(--lamp) * var(--a-on));
+  --l: calc(var(--l-off) + var(--lamp) * (1 - var(--l-off)));
+  --name: var(--card-name);
+  position: relative; isolation: isolate; flex: 0 1 auto; display: flex; min-width: 112px; max-width: 208px; height: 31px;
+  border: 1px solid var(--tab-line); border-bottom: 0; border-radius: 8px 8px 0 0; background-color: var(--tab-surface);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -1px 0 var(--border-subtle), inset 0 -9px 9px -9px rgb(var(--shade) / calc(.55 * var(--shade-k))), 0 -3px 12px -7px rgb(var(--sc) / 0);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), --lamp var(--m-light) var(--m-ease), --cut var(--m) var(--m-ease);
+}
+.tab[data-page] { --sc: var(--accent-rgb); }
+/* Its light: from its dot, across the tab. */
+.tab::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 7px 7px 0 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 210% at 15px 60%, rgb(var(--sc) / var(--a)) 0%, rgb(var(--sc) / calc(var(--a) * .45)) 52%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--sc) / calc(var(--a) * .5)), rgb(var(--sc) / calc(var(--a) * .2)));
+}
+.tab:hover { --name: var(--text-primary); background-color: var(--tab-surface-hover); }
+.tab:hover:not([data-open="true"], [data-state="waiting"]) { --lamp: .24; }
+.tab[data-open="true"] {
+  --lamp: 1; --name: var(--text-primary); background-color: var(--hd-surface);
+  border-color: color-mix(in srgb, rgb(var(--sc)) 36%, var(--border-strong));
+  box-shadow: inset 0 1px 0 rgb(var(--sc) / .6), inset 0 -1px 0 transparent, inset 0 -9px 9px -9px transparent, 0 -3px 12px -7px rgb(var(--sc) / .65);
+}
+/* A tab with something to say keeps its name up; one asleep or ended steps back. */
+.tab:is([data-state="waiting"], [data-state="error"], [data-state="gaveup"], [data-state="retry"], [data-state="disconnected"]) { --name: var(--text-primary); }
+.tab:is([data-state="sleeping"], [data-state="ended"]):not([data-open="true"]):not(:hover) { --name: var(--text-secondary); --l-off: .45; }
+.tab-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 100%; padding: 0 26px 0 12px; border-radius: inherit; text-align: left; font-size: 12px; }
+.tab-dot { position: relative; z-index: 1; flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; opacity: var(--l); box-shadow: 0 0 0 3px rgb(var(--sc) / calc(var(--lamp) * .16)), 0 0 9px 1px rgb(var(--sc) / calc(var(--lamp) * .6)); }
+.tab-ask { position: relative; z-index: 1; flex: none; display: block; width: 13px; height: 13px; margin: 0 -3px; opacity: calc(.62 + var(--lamp) * .38); }
+.tab-ico { position: relative; z-index: 1; flex: none; display: flex; align-items: center; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
+.tab[data-open="true"] .tab-ico { color: var(--accent); }
+/* When a mark at the right end steps left for the close button, the end of
+   the name fades out from under it; the tab keeps its width, so no tab in the
+   strip moves. */
+.tab-tx { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut) - 12px), transparent calc(100% - var(--cut))); mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut) - 12px), transparent calc(100% - var(--cut))); }
+.tab:is([data-state="waiting"], [data-state="error"], [data-state="gaveup"], [data-state="retry"], [data-state="disconnected"]):is(:hover, :has(:focus-visible)) { --cut: 18px; }
+.tab-nm { flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m-light) var(--m-ease); }
+.tab-mk { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.tab-mk:empty { display: none; }
+.tab-edit { position: relative; z-index: 1; flex: 1; min-width: 0; height: 21px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 5px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+/* An alert's mark at the tab's right end, red, or lime for the Watchdog's
+   retry. It steps one place left for the close button. */
+.tab-al { position: absolute; z-index: 2; right: 8px; top: 50%; display: grid; place-items: center; width: 12px; height: 12px; margin-top: -6px; color: var(--status-danger); pointer-events: none; transition: transform var(--m) var(--m-ease); }
+.tab[data-state="retry"] .tab-al { color: var(--state-retry); }
+.tab-al svg { display: block; width: 11px; height: 11px; }
+.session-tab-shell:hover .tab-al,
+.session-tab-shell:has(:focus-visible) .tab-al { transform: translateX(-21px); }
+/* Close. It comes up at the tab's right end under the pointer, or on the keys. */
+.tab-x { position: absolute; z-index: 3; right: 5px; top: 50%; display: grid; place-items: center; width: 18px; height: 18px; margin-top: -9px; border-radius: 999px; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tab-x svg { display: block; width: 10px; height: 10px; }
+.tab:hover > .tab-x, .tab:has(> .tab-main:focus-visible) > .tab-x, .tab-x:focus-visible { opacity: 1; pointer-events: auto; }
+.tab:hover > .tab-x { transition-delay: var(--m-rest); }
+.tab-x:hover { color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 20%, transparent); }
+.tab-x:focus-visible, .tab-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (prefers-contrast: more) {
+  .tab { border-color: var(--border-strong); --a-on: .34; --l-off: .9; }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
@@ -1864,14 +1939,17 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 }
 /* The needs-you mark on a tab (TabBar TabNeedsYouMark), as the approved
    mockup draws it (its index.html :384-399 and its v7 tab layer :777-801).
-   Under the pointer, and while the close button has the keyboard's focus
-   ring, the mark gives the close button its place (:398). While it is on, a
+   Under the pointer, and while the tab or its close button has the keyboard's
+   focus ring, the mark steps one place left for the close button, so neither
+   hides it (planning #567, the sidebar mockup v7's tab layer, lane L16; it
+   gave its place before, the notices mockup's :398). While it is on, a
    tab that is not the open one is lit in its own colour from its left edge
    (:389, :783-785; the open tab is not, :800), at the mockup's brightest
    (its 20%, 9%, 10% and 4% at 0.7), and that light beats with the mark
    (.tab-toast-beat). */
+.tab-needs-you-mark { transition: transform var(--m) var(--m-ease); }
 .session-tab-shell:hover .tab-needs-you-mark,
-.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }
+.session-tab-shell:has(:focus-visible) .tab-needs-you-mark { transform: translateX(-21px); }
 .tab-needs-you-glow {
   position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
   background:

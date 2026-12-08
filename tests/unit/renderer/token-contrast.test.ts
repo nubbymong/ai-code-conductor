@@ -1125,7 +1125,7 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
     expect(ATTENTION_PULSE_PEAK).toBeLessThanOrEqual(0.25)
   })
 
-  it('the tint laid under the overlay is the one the components set (the tab\'s hex 12; the card sets none inline)', () => {
+  it('the tint laid under the overlay is the one the components set (neither the card nor the tab sets one inline now)', () => {
     const row = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/sidebar/SessionRow.tsx'), 'utf8')
     const bar = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/TabBar.tsx'), 'utf8')
     // The approved card (planning #567): its surfaces are the stylesheet's
@@ -1133,7 +1133,11 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
     // from its right edge, measured in sidebar-card-contrast.test.ts.
     expect(row).not.toMatch(/backgroundColor = identity/)
     expect(row).toMatch(/className="cd-need attention-pulse-bg"/)
-    expect(bar).toMatch(/backgroundColor = color \+ '12'/)
+    // The approved tab (planning #567): its surfaces are the stylesheet's
+    // (styles.css .tab), and a tab that needs you wears lane L19's light, not
+    // the pulse; both are measured in sidebar-card-contrast.test.ts.
+    expect(bar).not.toMatch(/backgroundColor = color \+ '12'/)
+    expect(bar).not.toMatch(/attention-pulse-bg/)
   })
 
   it('the attention card sets its small print to the secondary text, in styles.css, and only its text: the context meter keeps --text-muted (round 1)', () => {

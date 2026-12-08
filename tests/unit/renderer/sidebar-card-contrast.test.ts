@@ -259,3 +259,84 @@ describe('the session card clears its contrast minimums, on and off, in both the
     expect(toHex(solid('dark', 'color-mix(in srgb, #ffffff 50%, #000000)', [0, 0, 0]))).toBe('#808080')
   })
 })
+
+describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab layer)', () => {
+  const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  const surface = (t: Theme, token: string): Rgb => solid(t, decl(t, token), panel(t))
+  const tab = (sel: string, prop: string): number => Number(ruleValue(sel, prop))
+  // A tab's light, as .tab::before paints it: the radial from its dot over
+  // the linear wash, at --a, the strongest where its name starts.
+  const lit = (t: Theme, id: string, a: number, under: Rgb): Rgb => over({ rgb: hex(id), a }, over({ rgb: hex(id), a: a * 0.5 }, under))
+  const colours = (t: Theme): [string, string][] => [
+    ...Object.entries(IDENTITY_PALETTE).map(([k, h]) => [k, t === 'dark' ? h.dark : h.light] as [string, string]),
+    ['a page (the accent)', decl(t, '--accent')],
+  ]
+
+  it('reads the strength of the open tab\'s light from the stylesheet', () => {
+    expect(tab('.tab', '--a-on')).toBeGreaterThan(0)
+    expect(tab('.tab:hover:not([data-open="true"], [data-state="waiting"])', '--lamp')).toBeGreaterThan(0)
+  })
+
+  it('a tab that is off, asleep or ended: its name on its surface; under the pointer, over its first light', () => {
+    const rows: string[] = []
+    const aOn = tab('.tab', '--a-on')
+    const hoverLamp = tab('.tab:hover:not([data-open="true"], [data-state="waiting"])', '--lamp')
+    for (const t of BOTH) {
+      for (const ink of ['--card-name', '--text-secondary']) {
+        const bg = surface(t, '--tab-surface')
+        const r = contrast(solid(t, decl(t, ink), bg), bg)
+        if (r < TEXT) rows.push(`${t} off: ${ink} ${r.toFixed(2)}`)
+      }
+      for (const [key, id] of colours(t)) {
+        const bg = lit(t, id, hoverLamp * aOn, surface(t, '--tab-surface-hover'))
+        const r = contrast(solid(t, decl(t, '--text-primary'), bg), bg)
+        if (r < TEXT) rows.push(`${t} / ${key} under the pointer: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('the open tab: its name over its own light at its brightest, in every session colour and a page\'s accent', () => {
+    const rows: string[] = []
+    const aOn = tab('.tab', '--a-on')
+    for (const t of BOTH) {
+      for (const [key, id] of colours(t)) {
+        const bg = lit(t, id, aOn, surface(t, '--hd-surface'))
+        const r = contrast(solid(t, decl(t, '--text-primary'), bg), bg)
+        if (r < TEXT) rows.push(`${t} / ${key}: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('a tab that needs you: its name over lane L19\'s light (its 14% from the dot over its 7% wash), under the pointer too', () => {
+    const glow = ruleValue('.tab-needs-you-glow', 'background')
+    expect(glow).toContain('var(--tab-id) 14%')
+    expect(glow).toContain('var(--tab-id) 7%')
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const [key, id] of colours(t)) {
+        for (const under of ['--tab-surface', '--tab-surface-hover']) {
+          const bg = over({ rgb: hex(id), a: 0.14 }, over({ rgb: hex(id), a: 0.07 }, surface(t, under)))
+          const r = contrast(solid(t, decl(t, '--text-primary'), bg), bg)
+          if (r < TEXT) rows.push(`${t} / ${key} on ${under}: ${r.toFixed(2)}`)
+        }
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('an alert\'s mark reads at 3:1 on every tab surface', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const under of ['--tab-surface', '--tab-surface-hover', '--hd-surface']) {
+        const bg = surface(t, under)
+        for (const ink of ['--status-danger', '--state-retry']) {
+          const r = contrast(solid(t, decl(t, ink), bg), bg)
+          if (r < MARK) rows.push(`${t}: ${ink} on ${under} ${r.toFixed(2)}`)
+        }
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})

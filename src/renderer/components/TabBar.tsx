@@ -17,6 +17,9 @@ import { CanvasDecisionTabMark } from './CanvasDecisionNotices'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
+import { isAsleep, useSleepStore } from '../stores/sleepStore'
+import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
+import { cardStateOf } from './sidebar/cardState'
 
 /** The session's display name: user-assigned work name, else the config label. */
 function displayNameOf(s: { customName?: string; label: string }): string {
@@ -152,14 +155,30 @@ function TabNeedsYouMark({ sessionId, on, open, color }: { sessionId: string; on
  */
 function TabGlyph({ kind, color }: { kind?: 'ask'; color: string }) {
   if (kind === 'ask') {
-    return <BrandMark className="w-[13px] h-[13px] shrink-0 relative z-10" />
+    return <BrandMark className="tab-ask" />
   }
   return (
     <span
-      className="w-1.5 h-1.5 rounded-full shrink-0 relative z-10"
+      className="tab-dot"
       style={{ backgroundColor: color }}
       aria-hidden
     />
+  )
+}
+
+/** planning #567 (mockup v7): a tab whose session carries an alert (an
+ *  error, a lost connection, the Watchdog retrying or giving up) wears its
+ *  mark at its right end, red or lime, the card's own mark for it. It steps
+ *  left for the close button (styles.css .tab-al). */
+const TAB_ALERT_GLYPH: Readonly<Partial<Record<CardState, CardGlyphName>>> = { error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup' }
+function TabAlertMark({ state }: { state: CardState }) {
+  const glyph = TAB_ALERT_GLYPH[state]
+  if (!glyph) return null
+  const say = CARD_STATE_SAY[state].charAt(0).toUpperCase() + CARD_STATE_SAY[state].slice(1)
+  return (
+    <span className="tab-al" role="img" aria-label={say} title={say} data-testid="tab-alert-mark" data-state={state}>
+      <CardGlyph name={glyph} />
+    </span>
   )
 }
 
@@ -216,8 +235,7 @@ function TabLabelEditor({
         doneRef.current = true
         onCommit((e.currentTarget as HTMLInputElement).value)
       }}
-      className="relative z-10 min-w-0 max-w-[120px] bg-transparent outline-none border-b border-current text-inherit"
-      style={{ font: 'inherit' }}
+      className="tab-edit"
       aria-label="Session name"
     />
   )
@@ -244,6 +262,10 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   const renameSession = useSessionStore((s) => s.renameSession)
   // Each tab's notice that waits for an answer (its needs-you mark).
   const heldNotices = usePasteHintStore((s) => s.held)
+  // Asleep, for a tab's name (a sleeping tab steps back as its card does).
+  const silentSince = useSleepStore((s) => s.silentSince)
+  const dismissedAt = useSleepStore((s) => s.attentionDismissedAt)
+  useSleepStore((s) => s.graceTick)
   const theme = useResolvedTheme()
   const headerType = useRegionTypography('header')
 
@@ -281,8 +303,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   }
 
   return (
-    <div className="flex items-center shrink-0" style={{ background: 'var(--surface-panel)', borderBottom: '1px solid var(--border-subtle)', ...headerType }}>
-      <div className="flex items-center overflow-x-auto flex-1 min-w-0">
+    <div className="tab-strip" style={headerType}>
+      <div className="tab-row">
       {sessions.map((session) => {
         const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
@@ -297,25 +319,33 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
         const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
         const needsYou = needsYouOn(heldNotices[session.id], tabRunStamp(session))
+        // planning #567 (mockup v7): the tab says what its card says, by the
+        // same rule, worst first: an alert, ended, needs you, asleep. An alert
+        // or an ended process outranks needs you here as on the card, so the
+        // needs-you mark is drawn only while it is the tab's state.
+        const asks = needsAttention || needsYou
+        const asleep = !session.shellOnly && isAsleep({ silentSince: silentSince[session.id], dismissedAt: dismissedAt[session.id], needsAttention: asks || session.needsAttention === true, now: Date.now() })
+        const state: CardState = cardStateOf(session, { needsAttention: asks, working: false, asleep })
+        const askOn = state === 'waiting'
 
         return (
-          // Wrapper div carries `group` so hover-reveal on close button works.
-          // The close button is a SIBLING of the tab button -- not a descendant --
-          // so there are no nested interactive elements (invalid HTML).
+          // The shell carries the tab's look (styles.css .tab). The close
+          // button is a SIBLING of the tab button -- not a descendant -- so
+          // there are no nested interactive elements (invalid HTML).
           // `session-tab-shell`: the needs-you mark gives the close button its
           // place under the pointer and on its focus ring (styles.css).
           <div
             key={session.id}
-            className="session-tab-shell group relative inline-flex items-center mt-1 mx-0.5 shrink-0"
+            className="session-tab-shell tab"
+            data-open={isActive ? 'true' : undefined}
+            data-state={state}
+            style={{ ['--sc' as string]: rgbChannels(color) } as React.CSSProperties}
           >
             {isRenaming ? (
               // While renaming, the tab is a plain container (NOT a <button>) so
               // the <input> isn't nested in interactive content (invalid HTML +
               // flaky focus in Chromium).
-              <div
-                className="relative flex items-center gap-2 pl-4 pr-7 py-1.5 text-xs rounded-t-lg overflow-hidden text-text"
-                style={{ backgroundColor: color + '20' }}
-              >
+              <div className="tab-main">
                 <TabGlyph kind={session.kind} color={color} />
                 <TabLabelEditor
                   initial={name}
@@ -334,45 +364,34 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                   setMenu({ id: session.id, x: e.clientX, y: e.clientY })
                 }}
                 aria-label={name}
-                aria-describedby={needsYou ? needsYouMarkId(session.id) : undefined}
+                aria-current={isActive ? 'true' : undefined}
+                aria-describedby={askOn ? needsYouMarkId(session.id) : undefined}
                 title={tabTitle}
-                // An attention tab has the identity colour pulsing under its
-                // label, so the label is the primary text colour, not the muted
-                // one (token-contrast.test.ts holds the pair to 4.5:1).
                 data-attention={needsAttention ? 'true' : undefined}
-                className={`relative flex items-center gap-2 pl-4 pr-7 py-1.5 text-xs rounded-t-lg transition-all duration-150 overflow-hidden focus-ring ${
-                  isActive || needsAttention
-                    ? 'text-text'
-                    : 'text-overlay1 hover:text-text'
-                }`}
-                style={{
-                  backgroundColor: isActive ? color + '20' : undefined,
-                }}
-                onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = color + '12' }}
-                onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '' }}
+                className="tab-main focus-ring"
               >
-                {/* Attention pulse background */}
-                {needsAttention && (
-                  <div
-                    className="absolute inset-0 attention-pulse-bg"
-                    style={{ backgroundColor: color }}
-                  />
-                )}
-                {/* Identity dot -- resolves to the same tint as the active
-                    background. The Ask session wears the app monogram here. */}
+                {/* Its dot is its light: dim while the tab is off, bright
+                    while it is open. The Ask session wears the app monogram. */}
                 <TabGlyph kind={session.kind} color={color} />
-                <span className="truncate max-w-[120px] relative z-10">{name}</span>
-                <ExtraArgsTabMark marks={argMarks} />
-                <TabCanvasQueueMark sessionId={session.id} />
-                {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
-                    has not reached this session's agent. */}
-                <CanvasDecisionTabMark sessionId={session.id} />
-                <TabNeedsYouMark sessionId={session.id} on={needsYou} open={isActive} color={color} />
+                <span className="tab-tx">
+                  <span className="tab-nm">{name}</span>
+                  <span className="tab-mk">
+                    <ExtraArgsTabMark marks={argMarks} />
+                    <TabCanvasQueueMark sessionId={session.id} />
+                    {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                        has not reached this session's agent. */}
+                    <CanvasDecisionTabMark sessionId={session.id} />
+                  </span>
+                </span>
+                <TabAlertMark state={state} />
+                {/* Needs you: the session asks (needsAttention), or a notice
+                    in its toast waits for an answer (lane L19). */}
+                <TabNeedsYouMark sessionId={session.id} on={askOn} open={isActive} color={color} />
               </button>
             )}
-            {/* Close button is a sibling of the tab button, absolutely positioned
-                at the right edge of the wrapper. stopPropagation prevents the
-                underlying tab button's click from firing. */}
+            {/* Close button is a sibling of the tab button, at the tab's
+                right end. stopPropagation prevents the underlying tab
+                button's click from firing. */}
             <button
               type="button"
               onClick={(e) => {
@@ -384,23 +403,23 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               // Shown under the pointer and on its own focus ring (the
               // keyboard reaches it), where the needs-you mark gives it its
               // place (the approved mockup's .tab-x:focus-visible).
-              className="session-tab-close absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
+              className="session-tab-close tab-x"
             >
-              &times;
+              <CardGlyph name="x" />
             </button>
           </div>
         )
       })}
       {/* Page tabs — the nav-rail pages (Tokenomics, Logs, Feature Guide, …)
-          opened as tabs. They sit after the session tabs in open order, use the
-          app accent rather than a per-session identity colour, and carry the
-          same close affordance. */}
+          opened as tabs. They sit after the session tabs in open order, take
+          the app accent rather than a per-session identity colour, and carry
+          the same close affordance. */}
       {openPageTabs.map((v) => {
         const meta = PAGE_TAB_META[v]
         if (!meta) return null
         const isActive = activeView === v
         return (
-          <div key={`page:${v}`} className="group relative inline-flex items-center mt-1 mx-0.5 shrink-0">
+          <div key={`page:${v}`} className="tab" data-page={v} data-open={isActive ? 'true' : undefined}>
             <button
               data-testid="page-tab"
               data-page={v}
@@ -408,22 +427,19 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               aria-label={meta.label}
               aria-current={isActive ? 'page' : undefined}
               title={meta.label}
-              className={`relative flex items-center gap-2 pl-3 pr-7 py-1.5 text-xs rounded-t-lg transition-all duration-150 overflow-hidden focus-ring ${isActive ? 'text-text' : 'text-overlay1 hover:text-text'}`}
-              style={{ backgroundColor: isActive ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : undefined }}
-              onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'color-mix(in srgb, var(--accent) 9%, transparent)' }}
-              onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '' }}
+              className="tab-main focus-ring"
             >
-              <span className="shrink-0 relative z-10 flex items-center" style={{ color: isActive ? 'var(--accent)' : 'var(--text-muted)' }}>{meta.icon}</span>
-              <span className="truncate max-w-[140px] relative z-10">{meta.label}</span>
+              <span className="tab-ico">{meta.icon}</span>
+              <span className="tab-tx"><span className="tab-nm">{meta.label}</span></span>
             </button>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onClosePage(v) }}
               aria-label={`Close ${meta.label}`}
               title={`Close ${meta.label}`}
-              className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
+              className="tab-x"
             >
-              &times;
+              <CardGlyph name="x" />
             </button>
           </div>
         )

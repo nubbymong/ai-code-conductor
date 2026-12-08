@@ -73,9 +73,9 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     })
     render()
     // The monogram is the only <svg> inside a session tab; a plain session has
-    // a <span class="rounded-full"> there instead.
+    // a <span class="tab-dot"> there instead.
     expect(container.querySelector('[data-testid="session-tab"] svg')).not.toBeNull()
-    expect(container.querySelector('[data-testid="session-tab"] span.rounded-full')).toBeNull()
+    expect(container.querySelector('[data-testid="session-tab"] span.tab-dot')).toBeNull()
   })
 
   it('keeps the monogram while the tab is being renamed inline', () => {
@@ -87,7 +87,7 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     render()
     expect(container.querySelector('input')).not.toBeNull()
     expect(container.querySelector('svg')).not.toBeNull()
-    expect(container.querySelector('span.rounded-full')).toBeNull()
+    expect(container.querySelector('span.tab-dot')).toBeNull()
   })
 
   it('still renders the identity dot for an ordinary session', () => {
@@ -97,7 +97,7 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
       renamingSessionId: null,
     })
     render()
-    expect(container.querySelector('[data-testid="session-tab"] span.rounded-full')).not.toBeNull()
+    expect(container.querySelector('[data-testid="session-tab"] span.tab-dot')).not.toBeNull()
     expect(container.querySelector('[data-testid="session-tab"] svg')).toBeNull()
   })
 })
