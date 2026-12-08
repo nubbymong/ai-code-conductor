@@ -42,7 +42,12 @@ applies to every toast.
 - The spec runs the real toast in the built app: two Claude Code tabs on a CLI stand-in, the
   first tab's "Nothing to paste" from a right-click with an empty clipboard, and the second
   tab's "Review 1 not delivered" from a seeded decision record that the app's start reads back
-  as not delivered (app restarted). The terminal, the strip and the command row are measured
+  as not delivered ("app restarted", or "session ended" once the tab's new run has started:
+  spawnPty's kill ends the last run's session, forgetCanvasMarkers). The first dispatch (run
+  48140387347, on the second commit) measured the old bar moving the strip 25.5 px and the info
+  toast moving nothing, then failed on the decision's hint, which the spec held to "app
+  restarted" while the real app said "session ended"; the spec now takes either, and records
+  which. The terminal, the strip and the command row are measured
   before, during and after, after the old bar, put into the real command bar, is measured
   moving them. Disconnected is still drawn by a probe: the runner has no session helper to lose
   a terminal.
