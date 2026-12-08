@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts the repo's own tsc, a short-lived child process, on snippets it writes in a per-run folder under the system temp folder (removed afterwards). [CI] [VM] only -- never run on the owner's machine.
 // @vitest-environment node
 /**
  * 2.1.3-beta.31 lane L5r (recheck): quietScreenRead is quiet only while its

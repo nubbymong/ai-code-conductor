@@ -41,11 +41,24 @@ no screen, no setting and nothing a user can see today: the hidden-tab read peri
   both ways: tsc exits with errors and reports, and no snippet fails on its import (a missing
   module would make every refusal pass for nothing). The snippets live in a per-run folder
   under the system temp folder, removed afterwards.
+- That test starts a real process, so it carries the host quarantine header and runs in CI and
+  on the test VM only, never on the owner's machine. It did not at first: the first dispatch of
+  this lane (CI run 47978695584, at 358a52820) failed on both Windows images in Test part 1 of 4
+  on one file alone, `tests/unit/meta/host-quarantine-headers.test.ts`, which named this test as
+  a suite that starts processes with no header. Every other file in that run passed, so
+  this test is not among the failures on either Windows image. The local guard run had not
+  caught it because the runner on this PC skips that meta file (its own comments say "host
+  quarantine"), so the guard that checks the header never ran here. The test was run on this PC
+  before it had the header (seven runs, each about one second: the repo's own tsc on five
+  small files); it plants no link and changes no ACL.
 - `tests/unit/renderer/account-prompt-hidden-tab.test.tsx` (now 28 cases, 8 new): the hidden
   period is 2000 today; it stays at 1000 for flush intervals of 2000, 2500, 3000, 3500 and
   10000; it is never below 1000 across 0 to 20000 in steps of 250; the pair keeps the 3 s bound.
 
 ### Mutants (each restored after its run, checked byte for byte; every pin red without its change)
+
+The three that test the type pin ran before the host quarantine header went on; the test can no
+longer be run on this PC, so its mutants are not repeatable here, only in CI and on the VM.
 
 - The floor removed (the plain difference): red, the four flush intervals above 2000 and the
   never-below case (5 of 28). The 2000 case passes there, as it must: the difference is 1000.
