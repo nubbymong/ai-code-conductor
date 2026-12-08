@@ -111,6 +111,9 @@ const CHROME_LINE: RegExp[] = [
 // A live working footer ("✻ Cogitating… (esc to interrupt)") matches the spinner glyph
 // pattern above, so it must be excluded explicitly — it is live content, never furniture.
 const isChromeLine = (l: string): boolean => !isWorkingLine(l) && CHROME_LINE.some((r) => r.test(l))
+// The row that opens the live input box: either prompt glyph. (Read by the chrome walk
+// below and by the send gate.)
+const LIVE_PROMPT_ROW = /^\s*[❯>]/
 // 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): the input box's top border that
 // names the session's agent (Claude Code 2.1.332 started with --agent; the screen
 // reading's own rule, TOP_BORDER_ROW_RE) is furniture as a plain rule is, but only as
@@ -120,6 +123,11 @@ const isChromeLine = (l: string): boolean => !isWorkingLine(l) && CHROME_LINE.so
 // a live banner or the working footer pushed it out of the window.
 const isChromeRow = (lines: readonly string[], i: number): boolean =>
   isChromeLine(lines[i]) || (TOP_BORDER_ROW_RE.test(lines[i]) && i + 1 < lines.length && LIVE_PROMPT_ROW.test(lines[i + 1]))
+/** True when every row of `lines` from `from` to the end is furniture (isChromeRow). */
+const onlyChromeFrom = (lines: readonly string[], from: number): boolean => {
+  for (let i = from; i < lines.length; i++) if (!isChromeRow(lines, i)) return false
+  return true
+}
 
 export interface LineRange {
   start: number
@@ -314,7 +322,7 @@ export function isRateLimited(text: string, customPatterns: Array<string | RegEx
     // "usage limit" LIMIT match but no reset time, and would otherwise false-fire a retry.
     if (
       companionIdx !== -1 &&
-      all.slice(companionIdx + 1).every((_, k) => isChromeRow(all, companionIdx + 1 + k)) &&
+      onlyChromeFrom(all, companionIdx + 1) &&
       hasNearbyMatch(all, companionIdx, RESET_PATTERNS, fullMask)
     ) {
       return true
@@ -662,8 +670,6 @@ const BOXED_DRAFT_ROW = /^\s*│\s*[>❯]\s*\S[^│]*│\s*$/
 // Claude Code on Windows draws its caret as this ASCII `>`, inside the same
 // rules as the fancy one, with its footer below).
 const BARE_ASCII_DRAFT_ROW = /^\s*>\s+\S/
-// The row that opens the live input box: either prompt glyph.
-const LIVE_PROMPT_ROW = /^\s*[❯>]/
 
 export interface SendGateResult {
   ok: boolean

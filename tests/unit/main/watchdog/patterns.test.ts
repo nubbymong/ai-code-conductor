@@ -1094,6 +1094,17 @@ describe('a tab started with --agent: the named top border is furniture, as a pl
     expect(contentTailRange(rows, 12).end).toBe(at + 2)
   })
 
+  // The companion's liveness gate, on both kinds of top border: a stale notice with real
+  // work rendered under it (a resumed session's scrollback) is not live. Pinned here
+  // because nothing else tested that half of the backstop.
+  it('the same notice with real work under it is stale: the backstop does not trust it', () => {
+    const notice = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on."]
+    expect(isRateLimited([...notice, '● unrelated work', ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(false)
+    expect(isRateLimited([...notice, '● unrelated work', ...box()].join('\n'), [], TAIL)).toBe(false)
+    // furniture between the notice and the work, and under the work, does not hide the work
+    expect(isRateLimited([...notice, '', '● unrelated work', '  □ task 1', ...box()].join('\n'), [], TAIL)).toBe(false)
+  })
+
   it('a row of that shape with no prompt row under it is output: a stale banner above the work stays out', () => {
     const work = Array<string>(11).fill('● unrelated work')
     const pane = [BANNER, ...work, NAMED_TOP, '', ...box(BOTTOM)].join('\n')
