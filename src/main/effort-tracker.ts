@@ -95,7 +95,7 @@ function track(e: HookEvent): void {
   // PreToolUse/PostToolUse events reach the main session's hook endpoint, but
   // the effort is the agent's, not the main window's.
   if (level && e.sessionId
-      && !isBackgroundContext(e.sessionId, transcriptOf(e))
+      && !isBackgroundContext(e.sessionId, transcriptOf(e), e)
       && lastBySession.get(e.sessionId) !== level) {
     lastBySession.set(e.sessionId, level)
     pushEffort(e.sessionId, level)

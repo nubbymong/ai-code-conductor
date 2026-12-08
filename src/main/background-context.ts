@@ -5,7 +5,20 @@
 // the pills reflect the MAIN window only (user report 2026-07-03: pills flicker
 // to the model/effort of subagents and dynamic-workflow agents).
 //
-// Three independent signals, any of which marks "background":
+// Four independent signals, any of which marks "background":
+//   0. The event names its agent — the decisive one, checked first. Claude
+//      Code puts `agent_id` on every hook event a sub-agent, a workflow agent
+//      or a teammate fires, and never on the main session's; that event still
+//      carries the MAIN session's id and transcript, and the agent's own
+//      effort. A background launch (a background Agent, a Workflow) closes its
+//      tool call at once and the main turn can end while the agent runs on, so
+//      signals 1 and 2 have both let go by then and signal 3 cannot see it
+//      (fact F13, plan 2.1.3-beta.32: the capture in
+//      tests/fixtures/b32-capture/linux-x64; planning #561). Only `agent_id`
+//      counts: `agent_type` is also set on the main thread of a session
+//      started with `--agent`, which would then never show its own effort.
+//      An event with no `agent_id` (an older Claude Code) is decided by 1-3
+//      exactly as before.
 //   1. Spawn-tool bracket — a subagent or a dynamic workflow is launched by a
 //      BLOCKING tool call on the MAIN conversation (Task/Agent for subagents,
 //      Workflow for dynamic workflows). That tool's PreToolUse fires on the main
@@ -90,12 +103,36 @@ export function forgetSession(sessionId: string): void {
   mainTranscriptBySession.delete(sessionId)
 }
 
-/** True when this session is running a subagent/workflow agent right now (an
- *  open spawn-tool bracket or subagent depth), or when `transcriptPath` (from a
- *  statusline tick or hook event) belongs to a sidechain rather than the
- *  anchored main transcript. */
-export function isBackgroundContext(sessionId: string, transcriptPath?: string): boolean {
+/** Who fired an event, as far as it says: a hook event (HookEvent) as the
+ *  gateway builds it on both transports, which lifts Claude Code's top-level
+ *  `agent_id` as `agentId` before the payload is redacted and bounded; the
+ *  payload's own `agent_id` is read too. A status line input carries neither
+ *  (fact F13), so the status path passes nothing here. */
+export interface EventOrigin {
+  agentId?: unknown
+  payload?: unknown
+}
+
+const named = (v: unknown): boolean => typeof v === 'string' && v !== ''
+
+/** Signal 0: the event names the agent that fired it. Reads `agent_id` only
+ *  (see the header for why not `agent_type`). Keeps no state: the next event
+ *  that names no agent is judged by signals 1-3 alone. */
+function firedByAgent(origin: EventOrigin | undefined): boolean {
+  if (!origin) return false
+  if (named(origin.agentId)) return true
+  const p = origin.payload
+  return !!p && typeof p === 'object' && named((p as { agent_id?: unknown }).agent_id)
+}
+
+/** True when the event was fired by an agent (`origin` names one), when this
+ *  session is running a subagent/workflow agent right now (an open spawn-tool
+ *  bracket or subagent depth), or when `transcriptPath` (from a statusline
+ *  tick or hook event) belongs to a sidechain rather than the anchored main
+ *  transcript. */
+export function isBackgroundContext(sessionId: string, transcriptPath?: string, origin?: EventOrigin): boolean {
   if (!sessionId) return false
+  if (firedByAgent(origin)) return true
   if ((toolDepthBySession.get(sessionId) ?? 0) > 0) return true
   if ((depthBySession.get(sessionId) ?? 0) > 0) return true
   const main = mainTranscriptBySession.get(sessionId)
