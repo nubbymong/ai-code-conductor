@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useSessionStore } from './sessionStore'
+import type { DiagnosticsSnapshot } from '../../shared/service-health'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
@@ -19,6 +20,13 @@ import { useSessionStore } from './sessionStore'
  *  - ATTENTION outranks it, and it is for agent sessions only (either
  *    assistant since P3.10; never a plain shell): both enforced where the bar
  *    renders (SessionRow), not here -- this store only answers "is output moving".
+ *  - SUB-FLOWS hold it (2.1.3-beta.32 D52, aicc_planning #562): a session
+ *    whose main turn has ended while its background agents or workflows run
+ *    redraws their rows only once a minute past the hour, far outside the
+ *    2.5 s window. The Watchdog flags such a session (`hasSubflows`, read
+ *    from those rows at its scans); `subflowIds` carries the flag from the
+ *    health push, and SessionRow shows the working mark for either set. It
+ *    rides the Watchdog, as sleep does, so it needs the Watchdog on.
  */
 
 /** Output seen within this window counts as "actively moving". */
@@ -37,9 +45,11 @@ export const ACTIVITY_GRACE_MS = 1000
 interface ActiveState {
   /** Session ids whose PTY output moved within the last ACTIVE_WINDOW_MS. */
   activeIds: Set<string>
+  /** Session ids the Watchdog reports with running sub-flows (D52, #562). */
+  subflowIds: Set<string>
 }
 
-export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>() }))
+export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), subflowIds: new Set<string>() }))
 
 // Module-local, per session: epoch ms of the last pty:data chunk. Written on the
 // hot path (every chunk) so it is a plain Map, never store state.
@@ -64,6 +74,14 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
   if (a.size !== b.size) return false
   for (const id of a) if (!b.has(id)) return false
   return true
+}
+
+/** Take the sub-flow flag from a Watchdog snapshot (D52, #562). A session
+ *  absent from it has no watcher, so no flag. Sets state only on a change. */
+export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: string; hasSubflows?: boolean }>): void {
+  const next = new Set<string>()
+  for (const s of sessions) if (s.hasSubflows === true) next.add(s.sessionId)
+  if (!setsEqual(useActiveStore.getState().subflowIds, next)) useActiveStore.setState({ subflowIds: next })
 }
 
 // One reconcile of the pty:data subscriptions against the live session list:
@@ -99,6 +117,7 @@ function reconcile(ids: readonly string[]): void {
 let started = false
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let sessionUnsub: (() => void) | null = null
+let healthUnsub: (() => void) | null = null
 let lastIdsKey = ''
 
 /** Wire the PTY-activity tracking once at app start (App.tsx postConfigInit). */
@@ -130,6 +149,18 @@ export function setupActiveListeners(): () => void {
     if (!setsEqual(cur, next)) useActiveStore.setState({ activeIds: next })
   }, TICK_MS)
 
+  // D52 (#562): the Watchdog's sub-flow flag, from the same health push the
+  // sleep store reads, seeded once from the current snapshot (pushes are
+  // flip-driven, as setupSleepListeners says).
+  const health = window.electronAPI?.serviceHealth
+  if (health) {
+    const apply = (snap: DiagnosticsSnapshot | null | undefined) => applyWatchdogSubflows(snap?.watchdog?.sessions ?? [])
+    healthUnsub = health.onUpdate(apply)
+    void health.get().then(apply).catch(() => {
+      /* main gone mid-teardown */
+    })
+  }
+
   return teardownActiveListeners
 }
 
@@ -137,11 +168,12 @@ export function setupActiveListeners(): () => void {
 export function teardownActiveListeners(): void {
   if (tickTimer) { clearInterval(tickTimer); tickTimer = null }
   if (sessionUnsub) { try { sessionUnsub() } catch { /* ignore */ } sessionUnsub = null }
+  if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
   lastOutputAt.clear()
   graceUntil.clear()
   lastIdsKey = ''
   started = false
-  useActiveStore.setState({ activeIds: new Set<string>() })
+  useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
 }
