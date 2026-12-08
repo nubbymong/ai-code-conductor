@@ -29,7 +29,7 @@ import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spaw
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldTerminalLostNotice, setReplayAtHolderSizeNotice } from '../session-helper/helper-pty'
-import { keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
+import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
@@ -1337,9 +1337,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // asked again once that has answered (the hold below). A new tab, a
     // Restart and any later start are never held for the reading
     // (restoredTabsNotStarted); nor are a sign-in tab and a terminal-only tab,
-    // which start no Claude Code session.
+    // which start no Claude Code session; nor is a tab a session the update
+    // kept waits for (keptForItsTab): that start takes the running session
+    // over and makes no PowerShell decision, so the reading is never used. An
+    // answer not known yet with no look for it under way is not held either:
+    // there is nothing to wait for before the rule can be asked.
     const restoredStart = restoredTabsNotStarted.delete(sessionId)
-    const holdForProfileRead = startWritesSpawnFolders && restoredStart && profileReadPending() && claudeStartWouldGoDirect() !== false
+    const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
+    const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
+    const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
     const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
@@ -1514,13 +1520,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // The first reading of the PowerShell profile (holdForProfileRead
       // above), once the Claude Code this start runs is known: the rule is
       // asked again after the look for it (and the switch read again), so a
-      // claude.cmd it names, or a switch turned on meanwhile, waits for no
-      // reading. Bounded from here (PROFILE_FIRST_READ_WAIT_MS); the reading
-      // itself began at the app's start and has its own bound.
+      // claude.cmd it names, a switch turned on meanwhile, or a session kept
+      // for the tab meanwhile, waits for no reading. Bounded from here
+      // (PROFILE_FIRST_READ_WAIT_MS); the reading itself began at the app's
+      // start and has its own bound.
       if (holdForProfileRead) {
         holds.push((async () => {
           if (claudeLookupHold) await claudeLookupHold
-          if (claudeStartWouldGoDirect() !== true) return
+          if (claudeStartWouldGoDirect() !== true || keptForItsTab(sessionId)) return
           await heldFor(sessionId, 'the first read of the PowerShell profile', awaitProfileRead(), profileReadPending)
         })())
       }

@@ -12,8 +12,10 @@
  * whatever the reading says, so it waits for nothing. A start whose Claude
  * Code is not known yet waits for the start's look for it, and is asked again
  * once that has answered. A new tab, a later start of a restored tab, a
- * terminal-only tab, and any start with no first reading under way are never
- * held for it.
+ * terminal-only tab, a tab a session the update kept waits for (its start
+ * takes that session over and makes no PowerShell decision), a start whose
+ * Claude Code is not known and no look for it runs, and any start with no
+ * first reading under way are never held for it.
  *
  * Driven through the REAL pty:spawn, pty:kill and pty:tabsRestored handlers on
  * a fake ipcMain, with the REAL reading (login-env.ts, its world faked through
@@ -55,6 +57,12 @@ vi.mock('../../../src/main/pty-manager', () => ({
 vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/spawn-folders-ahead')>()),
   spawnFoldersWantHardeningAhead: () => false,
+}))
+// The tabs a session the update kept waits for (kept-launches.ts keptForItsTab).
+const kept = vi.hoisted(() => new Set<string>())
+vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/sessions/kept-launches')>()),
+  keptForItsTab: (id: string) => kept.has(id),
 }))
 const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
@@ -163,7 +171,7 @@ async function beginTheFirstReading(): Promise<void> {
 const heldLine = (sid: string): string | undefined => logInfo.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith(`[spawn] Session ${sid}: held `) && l.includes('the first read of the PowerShell profile'))
 
 beforeEach(() => {
-  live.clear(); pending.clear(); ways.length = 0
+  live.clear(); pending.clear(); ways.length = 0; kept.clear()
   spawnPty.mockClear(); beginSpawnPreparation.mockClear(); logInfo.mockClear()
   settings.startClaudeInPowerShell = false
   lookup.pending = false
@@ -319,6 +327,63 @@ describe('what the profile\'s first reading does not hold', () => {
     restore(C)
     kill({}, C)
     await startsAtOnce(C, LOCAL, 'started after a close')
+  })
+
+  // Mutation to prove this can fail: take the restored mark with `.has`, not
+  // `.delete`, at the spawn (the mark would stay after the first start, and
+  // pty:kill is not what is under test here: nothing kills the tab).
+  it('a second start of a restored tab with no close between (the process ended by itself) is not held: the mark goes at its first start', async () => {
+    await beginTheFirstReading()
+    claudeFound(CLAUDE_EXE)
+    const R = newId()
+    restore(R)
+    settings.startClaudeInPowerShell = true
+    await startsAtOnce(R, LOCAL, 'first start, switch on')
+    // Its process ends on its own: no pty:kill reaches main.
+    live.delete(R)
+    settings.startClaudeInPowerShell = false
+    await startsAtOnce(R, LOCAL, 'second start, no close between')
+    expect(ways[1], 'at its second spawn the launch has no reading yet and goes through PowerShell').toEqual({ direct: false, why: PROFILE_NOT_READ_YET })
+  })
+
+  // Mutations to prove this can fail: drop `!keptForItsTab(sessionId)` from the
+  // decision (the start would be a prepared spawn for nothing).
+  it('a restored tab a session the update kept waits for starts at once (it takes that session over), with the reading still running', async () => {
+    await beginTheFirstReading()
+    claudeFound(CLAUDE_EXE)
+    const K = newId()
+    restore(K)
+    kept.add(K)
+    await startsAtOnce(K, LOCAL, 'a kept session waits for it')
+  })
+
+  // Mutation to prove this can fail: drop `|| keptForItsTab(sessionId)` from the
+  // rule asked again after the look for Claude Code.
+  it('its Claude Code not known yet, and a session the update kept now waits for the tab: after the look it starts at once, waiting for no reading', async () => {
+    await beginTheFirstReading()
+    holdTheLookup()
+    const K = newId()
+    restore(K)
+    const started = outcome(spawn({}, K, LOCAL))
+    await settleAllButTheGate()
+    expect(beginSpawnPreparation, 'held, for the look').toHaveBeenCalledTimes(1)
+    kept.add(K)
+    claudeFound(CLAUDE_EXE)
+    lookup.open()
+    await settleAllButTheGate()
+    expect(live.has(K), 'started while the reading runs').toBe(true)
+    expect(await started).toBe('started')
+    expect(profileReadPending()).toBe(true)
+    expect(heldLine(K), 'never held for the reading').toBeUndefined()
+  })
+
+  // Mutation to prove this can fail: decide `!== false` (an answer not known
+  // yet is held even when no look for Claude Code runs).
+  it('its Claude Code not known and no look for it under way: a restored tab starts at once, as a spawn held for nothing', async () => {
+    await beginTheFirstReading()
+    const S = newId()
+    restore(S)
+    await startsAtOnce(S, LOCAL, 'not known, no look')
   })
 
   // Mutation to prove this can fail: decide on localClaudeLaunch, not
