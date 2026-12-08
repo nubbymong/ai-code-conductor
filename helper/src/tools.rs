@@ -17,56 +17,88 @@
 //! (`LINE_FIELDS`, `ENTRY_FIELDS`; src/shared/machine-tools.ts holds the
 //! same names): `counted` is false where the counts could not be read (a
 //! probe out of time, a list the sign-in may not read, an answer it does
-//! not understand, UTM, which is name only), and `count` and
-//! `running_count` are then left out. Nothing from the machine is ever
-//! copied into the line: each value is a tool id from the set, a boolean or
-//! a number at most `MAX_COUNT` (plan D32). A program's output is read on
-//! this machine and reduced to those; a name in it never leaves.
+//! not understand, an engine on another machine, UTM, which is name only),
+//! and `count` and `running_count` are then left out. `running` is true
+//! where the probe saw the tool run; false is "not seen running", which,
+//! with `counted` false, is either a tool seen stopped or one the probe
+//! could not read (the line has no third state; each probe below says
+//! which). Nothing from the machine is ever copied into the line: each
+//! value is a tool id from the set, a boolean or a number at most
+//! `MAX_COUNT` (plan D32). A program's output, and a file a probe reads, is
+//! read on this machine and reduced to those; a name in it never leaves.
 //!
-//! The probes (plan D33), one thread each, all within `MODE_LIMIT`:
+//! The probes (plan D33), one thread each:
 //!
-//! - Docker (Linux, macOS) and Podman (Linux): the command-line tool, found
-//!   at a fixed place first, then in a full entry of `PATH` (a relative
-//!   entry, an empty one included, is skipped). Found, it is installed, and
-//!   its `ps --all --format {{.State}}` lists one state word a line: each
-//!   line a container, `running` one that runs. A list read: the engine runs.
-//!   Refused with "permission denied" (the sign-in may not use the engine):
-//!   it runs, the counts not read. Any other failure: it does not run.
+//! - Docker (Linux, macOS): the command-line tool, found at a fixed place
+//!   first, then in a full entry of `PATH` (a relative entry, an empty one
+//!   included, is skipped). Found, it is installed. Its engine's endpoint is
+//!   read as the tool reads it: `DOCKER_HOST`, else the context that
+//!   `DOCKER_CONTEXT` or Docker's config file (its `currentContext` only)
+//!   names, else the system's own socket. The tool is run only for an
+//!   endpoint of this machine (a socket by its full path, or a pipe of this
+//!   machine), given to it with `--host`; one elsewhere, or one that cannot
+//!   be read, is not listed and nothing connects to it (not running, not
+//!   counted). On Linux, where systemd's `docker.socket` would start a
+//!   stopped engine at the first connection to its own socket, the engine
+//!   is listed only when its pidfile shows it runs; otherwise it is not
+//!   running, and nothing starts it. Its `ps --all --format {{.State}}`
+//!   lists one state word a line: each line a container, `running` one that
+//!   runs. A list read: running, counted. Refused with "permission denied"
+//!   (the sign-in may not use the engine): running, not counted. Any other
+//!   failure, or no answer in time: not running (a stopped or starting
+//!   engine can hang its tool, planning #535).
+//! - Podman (Linux): its tool found as Docker's, the same list. Podman needs
+//!   no engine, so a list that does not answer in time reads running, not
+//!   counted; a failure, not running.
 //! - UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
 //!   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Name
 //!   only: asking UTM for its machines raises a macOS permission question,
 //!   so its counts are never read.
 //! - Hyper-V (Windows): `vmms.exe` in System32, which only the Hyper-V role
-//!   installs. Found, Windows PowerShell, by its System32 path with no
-//!   profile, reads the `vmms` service's state and counts the machines
-//!   `Get-VM` lists and those running (`HYPERV_SCRIPT`, within
-//!   `HYPERV_LIMIT`). It starts, stops or changes none. A sign-in `Get-VM`
-//!   refuses (not in Hyper-V Administrators): running, not counted.
+//!   installs. Found, System32's `sc.exe query vmms` gives the service's
+//!   state by its number (its words may be in the user's language): no such
+//!   service, no entry; stopped, not running, not counted. Running, Windows
+//!   PowerShell, by its System32 path with no profile, counts the machines
+//!   `Get-VM` lists and those running (`HYPERV_SCRIPT`): a count out of
+//!   time, or refused (not in Hyper-V Administrators), reads running, not
+//!   counted. With no state from sc.exe, the read's own state is taken; with
+//!   neither: not running, not counted. It starts, stops or changes none.
 //! - WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
 //!   System32's where the optional feature is on (`lxss\LxssManager.dll`);
 //!   never System32's alone, which only offers to install WSL. Its
 //!   `--list --quiet` and `--list --running --quiet` give one name a line,
-//!   counted here and never sent; Docker Desktop's own two distributions are
-//!   left out. A line that is not a name is wsl.exe's own message, in the
-//!   user's language, so a list with no name in it is none.
+//!   and end with 0 with no distribution too; counted here and never sent,
+//!   Docker Desktop's own two distributions left out. A list that ends
+//!   otherwise, or holds a line that is not a name, is not counted.
 //! - Docker Desktop (Windows): `Docker Desktop.exe` in Program Files'
 //!   `Docker\Docker`; its own `resources\bin\docker.exe` lists the states as
-//!   Docker's does above.
+//!   Docker's does above, at the endpoint read as above (Docker's config in
+//!   the profile folder, `USERPROFILE`; the system's own pipe).
 //!
-//! Windows' folders are read from `SystemRoot` and `ProgramFiles`, each only
-//! when it is a full path from a drive, with no quote and no control
-//! character. Every program is started only by a full path, from a fixed
-//! place or a full `PATH` entry, with no shell between, its standard input
-//! closed and a time bound (`run_bounded`): `PROBE_LIMIT` each (the Hyper-V
-//! read `HYPERV_LIMIT`), the mode `MODE_LIMIT` in all. One that runs out of time is ended and reads as not counted. No
-//! probe elevates, asks for access, or starts, stops or changes a machine
-//! or a container. The mode writes no file and opens no connection.
+//! Windows' folders are read from `SystemRoot`, `ProgramFiles` and
+//! `USERPROFILE`, each only when it is a full path from a drive, with no
+//! quote and no control character. Every program is started only by a full
+//! path, from a fixed place or a full `PATH` entry, with no shell between,
+//! none of `CLEARED_VARS` (no environment points it at another machine or
+//! gives ssh a program to ask with), its standard input closed and a time
+//! bound (`run_bounded`). Each probe has `PROBE_LIMIT`, the Hyper-V probe
+//! `HYPERV_LIMIT` (sc.exe and the count share it, as WSL's two lists share
+//! theirs), and the mode `MODE_LIMIT` in all. A program still running at its
+//! limit is ended, waited for at most `DRAIN_AT_LEAST`, and reads as not
+//! counted; one that ends has `DRAIN_AT_LEAST` at least for its output to
+//! arrive. So a probe ends within its time and `DRAIN_AT_LEAST`, and the
+//! mode within `MODE_LIMIT` and `DRAIN_AT_LEAST`. No probe elevates, asks
+//! for access, or starts, stops or changes a machine or a container. The
+//! helper itself writes no file and opens no connection; the programs it
+//! starts keep their own state (Podman its runtime folders, Windows
+//! PowerShell its module cache, and wsl.exe may start the WSL service, not a
+//! distribution).
 #![deny(unsafe_code)]
 
 use crate::json::Value;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -77,7 +109,7 @@ pub const LINE_VERSION: u64 = 1;
 /// `HELPER_TOOLS_LINE_FIELDS` and `HELPER_TOOL_ENTRY_FIELDS`).
 pub const LINE_FIELDS: [&str; 2] = ["v", "tools"];
 pub const ENTRY_FIELDS: [&str; 6] = ["tool", "installed", "running", "counted", "count", "running_count"];
-/// How long one probe's program may run (plan D33) ...
+/// How long one probe may run (plan D33) ...
 pub const PROBE_LIMIT: Duration = Duration::from_secs(2);
 /// ... and the whole mode, every probe together.
 pub const MODE_LIMIT: Duration = Duration::from_secs(8);
@@ -91,19 +123,55 @@ pub const MAX_LINE_BYTES: usize = 4096;
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 /// The most of a program's standard error kept; the rest is read and dropped.
 pub const MAX_ERROR_BYTES: usize = 16 * 1024;
+/// How long the output of a program that has ended may still take to arrive,
+/// at least, when its time is up as it ends; and how long a program ended at
+/// its limit is waited for, at most.
+pub const DRAIN_AT_LEAST: Duration = Duration::from_millis(250);
+/// The environment a probe's programs are started without: what would send
+/// Docker's or Podman's tool to an engine on another machine (Docker's
+/// endpoint is given with `--host` instead), and a program ssh would start
+/// to ask for a password.
+pub const CLEARED_VARS: [&str; 6] = ["DOCKER_HOST", "DOCKER_CONTEXT", "CONTAINER_HOST", "CONTAINER_CONNECTION", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"];
 /// How often a running program is looked at.
 const POLL: Duration = Duration::from_millis(10);
-/// How long the output of a program that has ended may still take to arrive,
-/// at least, when its time is up as it ends.
-const DRAIN_AT_LEAST: Duration = Duration::from_millis(250);
 /// The arguments that list each container's state, one word a line; Docker
 /// and Podman take the same.
 const LIST_STATES: [&str; 4] = ["ps", "--all", "--format", "{{.State}}"];
 /// The longest state word taken.
 const MAX_STATE_WORD: usize = 32;
-/// How long the Hyper-V read may run (plan D33): Windows PowerShell's start
-/// and its Hyper-V module's load are in it.
+/// Docker's own endpoint where none is named: its socket on macOS and
+/// Linux, its pipe on Windows.
+const DEFAULT_SOCKET: &str = "unix:///var/run/docker.sock";
+const DEFAULT_PIPE: &str = "npipe:////./pipe/docker_engine";
+/// An endpoint of this machine: a socket by its full path, or a pipe of this
+/// machine (`\\.\pipe\...`), as Docker writes them.
+const LOCAL_ENDPOINTS: [&str; 2] = ["unix:///", "npipe:////./pipe/"];
+/// The longest endpoint taken.
+const MAX_ENDPOINT: usize = 1024;
+/// Rootful Docker's own socket on Linux, on which systemd's `docker.socket`
+/// listens to start the engine at the first connection.
+const ACTIVATED_SOCKETS: [&str; 2] = ["unix:///var/run/docker.sock", "unix:///run/docker.sock"];
+/// Where a distribution installs `docker.socket`.
+const SOCKET_UNITS: [&str; 3] = ["/usr/lib/systemd/system/docker.socket", "/lib/systemd/system/docker.socket", "/etc/systemd/system/docker.socket"];
+/// The engine's pidfile (dockerd's own default), there while it runs.
+const ENGINE_PIDFILES: [&str; 2] = ["/run/docker.pid", "/var/run/docker.pid"];
+/// The most of Docker's config file read, of one context's record, and the
+/// most contexts looked through.
+const MAX_CONFIG_BYTES: usize = 1024 * 1024;
+const MAX_CONTEXT_BYTES: usize = 64 * 1024;
+const MAX_CONTEXTS: usize = 64;
+/// How long the Hyper-V probe may run (plan D33): sc.exe's query, Windows
+/// PowerShell's start and its Hyper-V module's load are in it.
 pub const HYPERV_LIMIT: Duration = Duration::from_secs(5);
+/// sc.exe's query of the Hyper-V service.
+const SC_QUERY: [&str; 2] = ["query", "vmms"];
+/// sc.exe's exit code for a service that does not exist
+/// (ERROR_SERVICE_DOES_NOT_EXIST).
+const NO_SUCH_SERVICE: i32 = 1060;
+/// A service's states by their numbers, 1 to 7, as sc.exe names each after
+/// its number; and the number of a running one.
+const SERVICE_STATES: [&str; 7] = ["STOPPED", "START_PENDING", "STOP_PENDING", "RUNNING", "CONTINUE_PENDING", "PAUSE_PENDING", "PAUSED"];
+const SERVICE_RUNNING: usize = 4;
 /// The Hyper-V read, for Windows PowerShell: the `vmms` service's state, then
 /// how many machines `Get-VM` lists and how many of them run, as one line:
 /// `absent`, `stopped`, `running` (the list refused) or `running <all>
@@ -193,6 +261,15 @@ impl System {
             System::Other => &[],
         }
     }
+
+    /// The separator of its paths.
+    fn separator(self) -> char {
+        if self == System::Windows {
+            '\\'
+        } else {
+            '/'
+        }
+    }
 }
 
 /// How many VMs, distributions or containers a tool has, and how many of
@@ -211,8 +288,8 @@ impl Counts {
     }
 }
 
-/// One tool that was found: whether it runs, and its counts where they
-/// could be read.
+/// One tool that was found: whether it was seen running, and its counts
+/// where they could be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub tool: Tool,
@@ -235,7 +312,8 @@ pub enum Ran {
     /// it), its standard output (at most `MAX_OUTPUT_BYTES`, `cut` when it
     /// printed more) and the start of its standard error.
     Ended { code: Option<i32>, out: Vec<u8>, err: Vec<u8>, cut: bool },
-    /// It still ran at its time limit, and was ended.
+    /// It gave no answer: it still ran at its time limit and was ended, or
+    /// its output could not be read in time.
     TimedOut,
     /// Nothing was started: the name is not a full path, or it could not start.
     NotStarted,
@@ -251,6 +329,12 @@ pub trait Machine: Sync {
     fn is_file(&self, path: &str) -> bool;
     /// A folder.
     fn is_folder(&self, path: &str) -> bool;
+    /// A file's bytes: None when it is not a file, cannot be read, or holds
+    /// more than `max`.
+    fn read_file(&self, path: &str, max: usize) -> Option<Vec<u8>>;
+    /// The names of the folders in a folder: None when it cannot be read or
+    /// holds more than `max` entries.
+    fn folders_in(&self, path: &str, max: usize) -> Option<Vec<String>>;
     /// An environment variable, None when it is not set or is not Unicode.
     fn var(&self, name: &str) -> Option<String>;
     /// `program`, a full path, run with `args` and ended at `limit`.
@@ -274,6 +358,32 @@ impl Machine for ThisMachine {
 
     fn is_folder(&self, path: &str) -> bool {
         std::fs::metadata(path).is_ok_and(|m| m.is_dir())
+    }
+
+    fn read_file(&self, path: &str, max: usize) -> Option<Vec<u8>> {
+        // A file only: a pipe or a device could keep the read waiting.
+        if !self.is_file(path) {
+            return None;
+        }
+        let mut kept = Vec::new();
+        std::fs::File::open(path).ok()?.take(max as u64 + 1).read_to_end(&mut kept).ok()?;
+        (kept.len() <= max).then_some(kept)
+    }
+
+    fn folders_in(&self, path: &str, max: usize) -> Option<Vec<String>> {
+        let mut names = Vec::new();
+        for (n, entry) in std::fs::read_dir(path).ok()?.enumerate() {
+            if n >= max {
+                return None;
+            }
+            let entry = entry.ok()?;
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if let Ok(name) = entry.file_name().into_string() {
+                    names.push(name);
+                }
+            }
+        }
+        Some(names)
     }
 
     fn var(&self, name: &str) -> Option<String> {
@@ -301,47 +411,79 @@ fn executable(_: &std::fs::Metadata) -> bool {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// `program` started with `args` and nothing between: by its full path only
-/// (a name that is not one starts nothing), with no shell, its standard
-/// input closed and its output read on threads of its own; ended if it
-/// still runs at `limit`. Its output past `MAX_OUTPUT_BYTES` is read and
-/// dropped, and its standard error past `MAX_ERROR_BYTES`.
-pub fn run_bounded(program: &Path, args: &[&str], limit: Duration) -> Ran {
+/// The command that starts `program` with `args` and nothing between: by
+/// its full path only (None for a name that is not one), with no shell,
+/// without `CLEARED_VARS`, its standard input closed and its output on
+/// pipes of its own.
+fn probe_command(program: &Path, args: &[&str]) -> Option<Command> {
     if !program.is_absolute() {
-        return Ran::NotStarted;
+        return None;
     }
-    let deadline = Instant::now() + limit;
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for name in CLEARED_VARS {
+        command.env_remove(name);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    Some(command)
+}
+
+/// `program` started by `probe_command` and its output read on threads of
+/// its own; ended if it still runs at `limit`. Its output past
+/// `MAX_OUTPUT_BYTES` is read and dropped, and its standard error past
+/// `MAX_ERROR_BYTES`. It returns within `limit` and `DRAIN_AT_LEAST`.
+pub fn run_bounded(program: &Path, args: &[&str], limit: Duration) -> Ran {
+    let Some(mut command) = probe_command(program, args) else { return Ran::NotStarted };
+    let deadline = Instant::now() + limit;
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(_) => return Ran::NotStarted,
     };
-    let out = child.stdout.take().map(|o| keep(o, MAX_OUTPUT_BYTES));
-    let err = child.stderr.take().map(|e| keep(e, MAX_ERROR_BYTES));
+    let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
+        // Not reached: both pipes were asked for. With no output to read,
+        // the run has no answer.
+        end_child(&mut child);
+        return Ran::TimedOut;
+    };
+    let out = keep(out, MAX_OUTPUT_BYTES);
+    let err = keep(err, MAX_ERROR_BYTES);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
             _ => {
-                let _ = child.kill();
-                let _ = child.try_wait();
+                end_child(&mut child);
                 return Ran::TimedOut;
             }
         }
     };
-    // Its output to its end. A process it left running may hold a pipe
-    // open, so this waits no longer than its time (or `DRAIN_AT_LEAST`).
-    let (Some(out), Some(err)) = (out, err) else { return Ran::NotStarted };
-    let left = || deadline.saturating_duration_since(Instant::now()).max(DRAIN_AT_LEAST);
+    // Its output to its end, both pipes by one time: what is left of its
+    // own, or `DRAIN_AT_LEAST` when it ended at its limit. A process it left
+    // running may hold a pipe open, so this waits no longer.
+    let drained_by = deadline.max(Instant::now() + DRAIN_AT_LEAST);
+    let left = || drained_by.saturating_duration_since(Instant::now());
     let Ok((out, cut)) = out.recv_timeout(left()) else { return Ran::TimedOut };
     let Ok((err, _)) = err.recv_timeout(left()) else { return Ran::TimedOut };
     Ran::Ended { code: status.code(), out, err, cut }
+}
+
+/// A program still running ended, then waited for no longer than
+/// `DRAIN_AT_LEAST`, so it is not left behind unwaited for (on macOS and
+/// Linux, a zombie). One the system cannot end at once (a read stuck in the
+/// kernel) is not waited for, so the time bound holds.
+fn end_child(child: &mut Child) {
+    let _ = child.kill();
+    let until = Instant::now() + DRAIN_AT_LEAST;
+    while let Ok(None) = child.try_wait() {
+        if Instant::now() >= until {
+            break;
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// A thread that reads `from` to its end, then sends what it kept: at most
@@ -374,12 +516,12 @@ fn keep<R: Read + Send + 'static>(mut from: R, max: usize) -> mpsc::Receiver<(Ve
     rx
 }
 
-/// A run of `program` within `bound` and what is left of the mode's time:
-/// timed out at once, with nothing started, when none is left.
-fn run_within(machine: &dyn Machine, program: &str, args: &[&str], bound: Duration, deadline: Instant) -> Ran {
-    let limit = bound.min(deadline.saturating_duration_since(Instant::now()));
+/// A run of `program` within `bound` and what is left before `until` (the
+/// probe's time, itself within the mode's): not started when none is left.
+fn run_within(machine: &dyn Machine, program: &str, args: &[&str], bound: Duration, until: Instant) -> Ran {
+    let limit = bound.min(until.saturating_duration_since(Instant::now()));
     if limit.is_zero() {
-        return Ran::TimedOut;
+        return Ran::NotStarted;
     }
     machine.run(program, args, limit)
 }
@@ -417,15 +559,16 @@ pub fn read(machine: &dyn Machine, system: System) -> Vec<Entry> {
     probe_timed(machine, system).into_iter().filter_map(|p| p.entry).collect()
 }
 
-/// One tool probed on `system`, its programs run before `deadline`: its
-/// entry, or None when it was not found or is not of that system's set.
+/// One tool probed on `system`, its programs run before `deadline` (the
+/// mode's) and within the probe's own time: its entry, or None when it was
+/// not found or is not of that system's set.
 pub fn probe(machine: &dyn Machine, system: System, tool: Tool, deadline: Instant) -> Option<Entry> {
     if !system.tools().contains(&tool) {
         return None;
     }
     match tool {
-        Tool::Docker => engine(machine, tool, &unix_program(machine, system, "docker")?, deadline),
-        Tool::Podman => engine(machine, tool, &unix_program(machine, system, "podman")?, deadline),
+        Tool::Docker => docker(machine, system, tool, &unix_program(machine, system, "docker")?, deadline),
+        Tool::Podman => podman(machine, &unix_program(machine, system, "podman")?, deadline),
         Tool::Utm => utm(machine, deadline),
         Tool::HyperV => hyper_v(machine, deadline),
         Tool::Wsl => wsl(machine, deadline),
@@ -436,6 +579,16 @@ pub fn probe(machine: &dyn Machine, system: System, tool: Tool, deadline: Instan
 /// True for a full path on macOS and Linux.
 fn unix_full(path: &str) -> bool {
     path.starts_with('/')
+}
+
+/// A full path by `system`'s own rule (from a drive on Windows), with no
+/// quote and no control character.
+fn full_path_of(system: System, path: &str) -> bool {
+    let full = match system {
+        System::Windows => crate::start::drive_absolute(path),
+        _ => unix_full(path),
+    };
+    full && !path.contains('"') && !path.chars().any(char::is_control)
 }
 
 /// The home folder on macOS and Linux, when it is a full path.
@@ -483,8 +636,10 @@ enum Listing {
     NotAllowed,
     /// It answered with a failure: the engine does not run.
     Down,
-    /// No answer: out of time, or not started.
-    NoAnswer,
+    /// No answer in its time.
+    Slow,
+    /// Not started.
+    NotStarted,
 }
 
 /// The listing in what `ps --all --format {{.State}}` gave.
@@ -494,7 +649,8 @@ fn read_listing(ran: &Ran) -> Listing {
         Ran::Ended { code: Some(0), .. } => Listing::Unread,
         Ran::Ended { err, .. } if says_not_allowed(err) => Listing::NotAllowed,
         Ran::Ended { .. } => Listing::Down,
-        Ran::TimedOut | Ran::NotStarted => Listing::NoAnswer,
+        Ran::TimedOut => Listing::Slow,
+        Ran::NotStarted => Listing::NotStarted,
     }
 }
 
@@ -529,19 +685,143 @@ fn says_not_allowed(err: &[u8]) -> bool {
     text.contains("permission denied") || text.contains("access is denied")
 }
 
-/// An engine's entry from its listing.
+/// An engine's entry from its listing. A list with no answer in time reads
+/// running for Podman, which has no engine to be stopped, and not running
+/// for Docker, whose tool can hang on a stopped or starting engine (#535).
 fn engine_entry(tool: Tool, listing: Listing) -> Entry {
-    match listing {
-        Listing::Listed(counts) => Entry { tool, running: true, counts: Some(counts) },
-        Listing::Unread | Listing::NotAllowed => Entry { tool, running: true, counts: None },
-        Listing::Down | Listing::NoAnswer => Entry { tool, running: false, counts: None },
+    let running = match listing {
+        Listing::Listed(_) | Listing::Unread | Listing::NotAllowed => true,
+        Listing::Slow => tool == Tool::Podman,
+        Listing::Down | Listing::NotStarted => false,
+    };
+    let counts = match listing {
+        Listing::Listed(counts) => Some(counts),
+        _ => None,
+    };
+    Entry { tool, running, counts }
+}
+
+/// Where Docker's command-line tool would connect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Endpoint {
+    /// A socket or a pipe of this machine.
+    Local(String),
+    /// Another machine's, or one that cannot be read: never connected to.
+    Elsewhere,
+}
+
+/// `host` as an endpoint: Local for a socket by its full path or a pipe of
+/// this machine; Elsewhere for a TCP or ssh endpoint, another machine's
+/// pipe, or anything else.
+fn endpoint_of(host: &str) -> Endpoint {
+    let local = host.len() <= MAX_ENDPOINT
+        && !host.chars().any(char::is_control)
+        && LOCAL_ENDPOINTS.iter().any(|start| host.len() > start.len() && host.starts_with(start));
+    if local {
+        Endpoint::Local(host.to_string())
+    } else {
+        Endpoint::Elsewhere
     }
 }
 
-/// Docker or Podman, its command-line tool found at `cli`.
-fn engine(machine: &dyn Machine, tool: Tool, cli: &str, deadline: Instant) -> Option<Entry> {
-    let ran = run_within(machine, cli, &LIST_STATES, PROBE_LIMIT, deadline);
+/// Docker's config folder: `DOCKER_CONFIG`, else `.docker` in the home
+/// folder (`USERPROFILE` on Windows); None when it is not a full path.
+fn docker_config_dir(machine: &dyn Machine, system: System) -> Option<String> {
+    let dir = match machine.var("DOCKER_CONFIG").filter(|d| !d.is_empty()) {
+        Some(dir) => dir,
+        None => {
+            let home = machine.var(if system == System::Windows { "USERPROFILE" } else { "HOME" })?;
+            format!("{}{}.docker", home.trim_end_matches(['\\', '/']), system.separator())
+        }
+    };
+    full_path_of(system, &dir).then(|| dir.trim_end_matches(['\\', '/']).to_string())
+}
+
+/// The context Docker's config file in `dir` names as current: Some(None)
+/// for the default one (no file, or none named), None when the file cannot
+/// be read. Nothing else is taken from it.
+fn configured_context(machine: &dyn Machine, system: System, dir: &str) -> Option<Option<String>> {
+    let path = format!("{dir}{}config.json", system.separator());
+    if !machine.is_file(&path) {
+        return Some(None);
+    }
+    let config = crate::json::parse(&machine.read_file(&path, MAX_CONFIG_BYTES)?).ok()?;
+    match config.get("currentContext") {
+        None => Some(None),
+        Some(name) => name.as_str().map(|n| (!n.is_empty()).then(|| n.to_string())),
+    }
+}
+
+/// The endpoint of the context `name`, from its record in `dir`'s
+/// `contexts/meta` (a folder for each context, its `meta.json` naming it);
+/// None when it is not found.
+fn context_host(machine: &dyn Machine, system: System, dir: &str, name: &str) -> Option<String> {
+    let sep = system.separator();
+    let meta = format!("{dir}{sep}contexts{sep}meta");
+    for folder in machine.folders_in(&meta, MAX_CONTEXTS)? {
+        let Some(bytes) = machine.read_file(&format!("{meta}{sep}{folder}{sep}meta.json"), MAX_CONTEXT_BYTES) else { continue };
+        let Ok(record) = crate::json::parse(&bytes) else { continue };
+        if record.get("Name").and_then(Value::as_str) == Some(name) {
+            return record.get("Endpoints")?.get("docker")?.get("Host")?.as_str().map(str::to_string);
+        }
+    }
+    None
+}
+
+/// Where Docker's command-line tool would connect, read as it reads it:
+/// `DOCKER_HOST`; else the context `DOCKER_CONTEXT` names, or the config
+/// file's current one, by its record; else the system's own endpoint.
+fn docker_endpoint(machine: &dyn Machine, system: System) -> Endpoint {
+    if let Some(host) = machine.var("DOCKER_HOST").filter(|h| !h.is_empty()) {
+        return endpoint_of(&host);
+    }
+    let Some(dir) = docker_config_dir(machine, system) else { return Endpoint::Elsewhere };
+    let name = match machine.var("DOCKER_CONTEXT").filter(|c| !c.is_empty()) {
+        Some(name) => Some(name),
+        None => match configured_context(machine, system, &dir) {
+            Some(name) => name,
+            None => return Endpoint::Elsewhere,
+        },
+    };
+    match name.as_deref() {
+        None | Some("default") => endpoint_of(if system == System::Windows { DEFAULT_PIPE } else { DEFAULT_SOCKET }),
+        Some(name) => context_host(machine, system, &dir, name).map_or(Endpoint::Elsewhere, |host| endpoint_of(&host)),
+    }
+}
+
+/// True on Linux where a connection to rootful Docker's own socket would
+/// start a stopped engine (systemd's `docker.socket` is installed) and the
+/// engine's pidfile is not there: the engine does not run, and listing
+/// would start it.
+fn would_start_engine(machine: &dyn Machine, system: System, endpoint: &str) -> bool {
+    system == System::Linux
+        && ACTIVATED_SOCKETS.contains(&endpoint)
+        && SOCKET_UNITS.iter().any(|unit| machine.is_file(unit))
+        && !ENGINE_PIDFILES.iter().any(|pidfile| machine.is_file(pidfile))
+}
+
+/// Docker's arguments: the endpoint, then the list.
+fn docker_args(endpoint: &str) -> [&str; 6] {
+    ["--host", endpoint, LIST_STATES[0], LIST_STATES[1], LIST_STATES[2], LIST_STATES[3]]
+}
+
+/// Docker, or Docker Desktop's engine, by its command-line tool at `cli`:
+/// listed only at an endpoint of this machine, given with `--host`, and
+/// never where listing would start a stopped engine.
+fn docker(machine: &dyn Machine, system: System, tool: Tool, cli: &str, deadline: Instant) -> Option<Entry> {
+    let not_listed = Some(Entry { tool, running: false, counts: None });
+    let Endpoint::Local(endpoint) = docker_endpoint(machine, system) else { return not_listed };
+    if would_start_engine(machine, system, &endpoint) {
+        return not_listed;
+    }
+    let ran = run_within(machine, cli, &docker_args(&endpoint), PROBE_LIMIT, deadline);
     Some(engine_entry(tool, read_listing(&ran)))
+}
+
+/// Podman, its command-line tool found at `cli`.
+fn podman(machine: &dyn Machine, cli: &str, deadline: Instant) -> Option<Entry> {
+    let ran = run_within(machine, cli, &LIST_STATES, PROBE_LIMIT, deadline);
+    Some(engine_entry(Tool::Podman, read_listing(&ran)))
 }
 
 /// UTM on macOS: found as an app, running when pgrep finds it; name only.
@@ -561,43 +841,120 @@ fn utm(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
 /// nothing under it is looked for.
 fn windows_folder(machine: &dyn Machine, name: &str) -> Option<String> {
     let value = machine.var(name)?;
-    if !crate::start::drive_absolute(&value) || value.contains('"') || value.chars().any(char::is_control) {
+    if !full_path_of(System::Windows, &value) {
         return None;
     }
     Some(value.trim_end_matches(['\\', '/']).to_string())
 }
 
-/// Hyper-V on Windows: found by its service's program; its state and its
-/// counts read by Windows PowerShell within `HYPERV_LIMIT`.
+/// The Hyper-V service's state, as System32's `sc.exe query vmms` gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    Running,
+    /// Stopped, or starting, stopping or paused: not running.
+    Stopped,
+    /// No such service.
+    Absent,
+    /// No state read: no answer in time, a refusal, or an answer not understood.
+    Unread,
+}
+
+/// The `vmms` service's state from System32's `sc.exe`, run within
+/// `PROBE_LIMIT` and before `until` (pub for the live tests).
+pub fn hyper_v_service(machine: &dyn Machine, until: Instant) -> Service {
+    let Some(root) = windows_folder(machine, "SystemRoot") else { return Service::Unread };
+    service_state(&run_within(machine, &format!("{root}\\System32\\sc.exe"), &SC_QUERY, PROBE_LIMIT, until))
+}
+
+/// A service's state in what `sc.exe query` gave: exit code 1060 is no such
+/// service; else its `STATE` line, read by its number.
+fn service_state(ran: &Ran) -> Service {
+    match ran {
+        Ran::Ended { code: Some(NO_SUCH_SERVICE), .. } => Service::Absent,
+        Ran::Ended { code: Some(0), out, cut: false, .. } => match state_number(&String::from_utf8_lossy(out)) {
+            Some(SERVICE_RUNNING) => Service::Running,
+            Some(_) => Service::Stopped,
+            None => Service::Unread,
+        },
+        _ => Service::Unread,
+    }
+}
+
+/// The state number, 1 to 7, of the first line `<label> : <n>  <name>` whose
+/// label is `STATE` or whose name is the number's own (`4  RUNNING`): sc.exe's
+/// labels may be in the user's language.
+fn state_number(text: &str) -> Option<usize> {
+    text.lines().find_map(|line| {
+        let (label, rest) = line.split_once(':')?;
+        let mut words = rest.split_whitespace();
+        let n: usize = words.next()?.parse().ok()?;
+        let name = SERVICE_STATES.get(n.checked_sub(1)?)?;
+        (label.trim() == "STATE" || words.next() == Some(*name)).then_some(n)
+    })
+}
+
+/// What the Hyper-V read printed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HyperVRead {
+    Absent,
+    Stopped,
+    /// The service runs; its machines not counted (`Get-VM` refused, or a
+    /// count out of its bounds).
+    NotCounted,
+    Counted(Counts),
+    /// No answer in time, or one not of the read's form.
+    NoAnswer,
+}
+
+/// Hyper-V on Windows: found by its service's program; its state read by
+/// sc.exe, its counts by Windows PowerShell, both within `HYPERV_LIMIT`.
 fn hyper_v(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
     let root = windows_folder(machine, "SystemRoot")?;
     if !machine.is_file(&format!("{root}\\System32\\vmms.exe")) {
         return None;
     }
-    let shell = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    if !machine.is_program(&shell) {
-        return Some(Entry { tool: Tool::HyperV, running: false, counts: None });
+    let until = deadline.min(Instant::now() + HYPERV_LIMIT);
+    let service = hyper_v_service(machine, until);
+    if matches!(service, Service::Absent | Service::Stopped) {
+        return hyper_v_entry(service, HyperVRead::NoAnswer);
     }
-    hyper_v_entry(&run_within(machine, &shell, &HYPERV_ARGS, HYPERV_LIMIT, deadline))
+    let shell = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    let read = if machine.is_program(&shell) {
+        hyper_v_read(&run_within(machine, &shell, &HYPERV_ARGS, HYPERV_LIMIT, until))
+    } else {
+        HyperVRead::NoAnswer
+    };
+    hyper_v_entry(service, read)
 }
 
-/// Hyper-V's entry from what the read printed: its last line that is not
-/// blank, one of the script's four answers. `absent`: no entry. Anything
-/// else, or no answer in time: installed, not running, not counted.
-fn hyper_v_entry(ran: &Ran) -> Option<Entry> {
-    let not_read = Some(Entry { tool: Tool::HyperV, running: false, counts: None });
-    let Ran::Ended { code: Some(0), out, cut: false, .. } = ran else { return not_read };
-    let Ok(text) = std::str::from_utf8(out) else { return not_read };
+/// The read's answer: its last line that is not blank, one of the script's
+/// four.
+fn hyper_v_read(ran: &Ran) -> HyperVRead {
+    let Ran::Ended { code: Some(0), out, cut: false, .. } = ran else { return HyperVRead::NoAnswer };
+    let Ok(text) = std::str::from_utf8(out) else { return HyperVRead::NoAnswer };
     let last = text.lines().map(str::trim).rev().find(|l| !l.is_empty()).unwrap_or("");
     match last.split(' ').collect::<Vec<&str>>().as_slice() {
-        ["absent"] => None,
-        ["stopped"] => not_read,
-        ["running"] => Some(Entry { tool: Tool::HyperV, running: true, counts: None }),
-        ["running", all, up] => {
-            let counts = number(all).zip(number(up)).and_then(|(all, up)| Counts::new(all, up));
-            Some(Entry { tool: Tool::HyperV, running: true, counts })
-        }
-        _ => not_read,
+        ["absent"] => HyperVRead::Absent,
+        ["stopped"] => HyperVRead::Stopped,
+        ["running"] => HyperVRead::NotCounted,
+        ["running", all, up] => number(all).zip(number(up)).and_then(|(all, up)| Counts::new(all, up)).map_or(HyperVRead::NotCounted, HyperVRead::Counted),
+        _ => HyperVRead::NoAnswer,
+    }
+}
+
+/// Hyper-V's entry from the service's state and the read's answer. sc.exe's
+/// state is taken where it has one: no such service, no entry; stopped, not
+/// running; running, running, and counted where the read counted. With
+/// none, the read's own state is taken; with neither, not running, not
+/// counted.
+fn hyper_v_entry(service: Service, read: HyperVRead) -> Option<Entry> {
+    let entry = |running: bool, counts: Option<Counts>| Some(Entry { tool: Tool::HyperV, running, counts });
+    match (service, read) {
+        (Service::Absent, _) => None,
+        (Service::Stopped, _) | (Service::Running | Service::Unread, HyperVRead::Stopped) => entry(false, None),
+        (_, HyperVRead::Counted(counts)) => entry(true, Some(counts)),
+        (Service::Running, _) | (Service::Unread, HyperVRead::NotCounted) => entry(true, None),
+        (Service::Unread, HyperVRead::Absent | HyperVRead::NoAnswer) => entry(false, None),
     }
 }
 
@@ -611,8 +968,8 @@ fn number(text: &str) -> Option<u64> {
 
 /// WSL's own program on Windows: the WSL package's, else System32's where
 /// the optional feature is on. Never System32's alone: without WSL it only
-/// offers to install it.
-fn wsl_program(machine: &dyn Machine) -> Option<String> {
+/// offers to install it (pub for the live tests).
+pub fn wsl_program(machine: &dyn Machine) -> Option<String> {
     if let Some(files) = windows_folder(machine, "ProgramFiles") {
         let package = format!("{files}\\WSL\\wsl.exe");
         if machine.is_program(&package) {
@@ -624,38 +981,45 @@ fn wsl_program(machine: &dyn Machine) -> Option<String> {
     (machine.is_file(&format!("{root}\\System32\\lxss\\LxssManager.dll")) && machine.is_program(&inbox)).then_some(inbox)
 }
 
-/// WSL on Windows: its distributions, and how many of them run. A running
-/// name not in the full list is not counted, so running is never more.
+/// WSL on Windows: its distributions, and how many of them run, its two
+/// lists within one `PROBE_LIMIT`. A running name not in the full list is
+/// not counted, so running is never more.
 fn wsl(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
     let program = wsl_program(machine)?;
+    let until = deadline.min(Instant::now() + PROBE_LIMIT);
     let not_read = Some(Entry { tool: Tool::Wsl, running: false, counts: None });
-    let Some(all) = wsl_names(&run_within(machine, &program, &WSL_LIST, PROBE_LIMIT, deadline)) else { return not_read };
-    let Some(up) = wsl_names(&run_within(machine, &program, &WSL_RUNNING, PROBE_LIMIT, deadline)) else { return not_read };
+    let Some(all) = wsl_names(&run_within(machine, &program, &WSL_LIST, PROBE_LIMIT, until)) else { return not_read };
+    let Some(up) = wsl_names(&run_within(machine, &program, &WSL_RUNNING, PROBE_LIMIT, until)) else { return not_read };
     let running = up.iter().filter(|name| all.contains(name)).count() as u64;
     Some(Entry { tool: Tool::Wsl, running: running > 0, counts: Counts::new(all.len() as u64, running) })
 }
 
-/// The distributions' names in what a `wsl.exe --list` gave, read here and
-/// never sent: each line that is a name, Docker Desktop's own left out. A
-/// line that is not a name is wsl.exe's message, in the user's language
-/// (it ends with a failure where there is no distribution, or none
-/// running), so a list with no name in it is none. None when the list could
-/// not be read: no answer in time, too long, not text, or a refusal.
+/// The distributions' names in what a `wsl.exe --list --quiet` gave, read
+/// here and never sent, Docker Desktop's own left out. With `--quiet`
+/// wsl.exe prints one name a line and nothing else, and ends with 0 with no
+/// distribution too: its "none" messages are printed only without `--quiet`
+/// (WSL's own source, `ListDistributionsHelper` in
+/// src/windows/common/WslClient.cpp). So a list is read only when it ended
+/// with 0 and each line is a name. None for any other end (a failure or a
+/// refusal, its message in the user's language), no answer in time, too
+/// long, or not text.
 fn wsl_names(ran: &Ran) -> Option<Vec<String>> {
-    let Ran::Ended { out, err, cut: false, .. } = ran else { return None };
+    let Ran::Ended { code: Some(0), out, cut: false, .. } = ran else { return None };
     let text = wsl_text(out)?;
-    if says_not_allowed(text.as_bytes()) || says_not_allowed(err) {
-        return None;
+    let mut names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+        if line.is_empty() || WSL_OF_DOCKER_DESKTOP.contains(&line) {
+            continue;
+        }
+        if !is_wsl_name(line) || names.len() as u64 >= MAX_COUNT {
+            return None;
+        }
+        names.push(line.to_string());
     }
-    let mut names: Vec<String> = text
-        .lines()
-        .map(|line| line.trim_matches(|c: char| c.is_whitespace() || c == '\0'))
-        .filter(|line| is_wsl_name(line) && !WSL_OF_DOCKER_DESKTOP.contains(line))
-        .map(str::to_string)
-        .collect();
     names.sort();
     names.dedup();
-    ((names.len() as u64) <= MAX_COUNT).then_some(names)
+    Some(names)
 }
 
 /// A WSL distribution's name: letters, digits, dot, underscore and hyphen.
@@ -691,7 +1055,7 @@ fn docker_desktop(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
     if !machine.is_program(&cli) {
         return Some(Entry { tool: Tool::DockerDesktop, running: false, counts: None });
     }
-    engine(machine, Tool::DockerDesktop, &cli, deadline)
+    docker(machine, System::Windows, Tool::DockerDesktop, &cli, deadline)
 }
 
 /// The tools line, version 1, without its line end: the fixed fields only,
@@ -730,26 +1094,43 @@ mod tests {
         limit: Duration,
     }
 
-    /// A machine with recorded answers: its programs and folders, its
-    /// environment, and what each program gave for each argument list
-    /// (a run with no answer recorded did not start). Every run asked for is
-    /// kept, so a test can check each was by a full path, within its time.
+    /// A machine with recorded answers: its programs, files and folders, its
+    /// environment, and what each program gave for each argument list (a
+    /// run with no answer recorded did not start), each after `delay`.
+    /// Every run asked for is kept, so a test can check each was by a full
+    /// path, within its time.
     struct Recorded {
         system: System,
         programs: Vec<String>,
+        files: Vec<(String, Vec<u8>)>,
         folders: Vec<String>,
         vars: Vec<(String, String)>,
         answers: Vec<(String, Vec<String>, Ran)>,
+        delay: Duration,
         asked: Mutex<Vec<Asked>>,
     }
 
     impl Recorded {
         fn on(system: System) -> Recorded {
-            Recorded { system, programs: Vec::new(), folders: Vec::new(), vars: Vec::new(), answers: Vec::new(), asked: Mutex::new(Vec::new()) }
+            Recorded {
+                system,
+                programs: Vec::new(),
+                files: Vec::new(),
+                folders: Vec::new(),
+                vars: Vec::new(),
+                answers: Vec::new(),
+                delay: Duration::ZERO,
+                asked: Mutex::new(Vec::new()),
+            }
         }
 
         fn with_program(mut self, path: &str) -> Recorded {
             self.programs.push(path.to_string());
+            self
+        }
+
+        fn with_file(mut self, path: &str, bytes: &[u8]) -> Recorded {
+            self.files.push((path.to_string(), bytes.to_vec()));
             self
         }
 
@@ -768,6 +1149,12 @@ mod tests {
             self
         }
 
+        /// Each program answers only after `delay`.
+        fn with_delay(mut self, delay: Duration) -> Recorded {
+            self.delay = delay;
+            self
+        }
+
         fn asked(&self) -> Vec<Asked> {
             self.asked.lock().expect("the record").clone()
         }
@@ -783,11 +1170,22 @@ mod tests {
         }
 
         fn is_file(&self, path: &str) -> bool {
-            self.is_program(path)
+            self.is_program(path) || self.files.iter().any(|(p, _)| p == path)
         }
 
         fn is_folder(&self, path: &str) -> bool {
             self.folders.iter().any(|p| p == path)
+        }
+
+        fn read_file(&self, path: &str, max: usize) -> Option<Vec<u8>> {
+            self.files.iter().find(|(p, _)| p == path).map(|(_, bytes)| bytes.clone()).filter(|bytes| bytes.len() <= max)
+        }
+
+        fn folders_in(&self, path: &str, max: usize) -> Option<Vec<String>> {
+            let sep = self.system.separator();
+            let start = format!("{path}{sep}");
+            let names: Vec<String> = self.folders.iter().filter_map(|f| f.strip_prefix(start.as_str())).filter(|rest| !rest.contains(sep)).map(str::to_string).collect();
+            (names.len() <= max).then_some(names)
         }
 
         fn var(&self, name: &str) -> Option<String> {
@@ -796,6 +1194,7 @@ mod tests {
 
         fn run(&self, program: &str, args: &[&str], limit: Duration) -> Ran {
             self.asked.lock().expect("the record").push(Asked { program: program.to_string(), args: args.iter().map(|a| a.to_string()).collect(), limit });
+            std::thread::sleep(self.delay);
             self.answers
                 .iter()
                 .find(|(p, a, _)| p == program && a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x.as_str() == *y))
@@ -836,11 +1235,16 @@ mod tests {
     const PODMAN_LIST: &str = "running\r\nexited\r\n";
     const PODMAN_DOWN: &str = "Cannot connect to Podman. Please verify your connection to the Linux system using `podman system connection list`, or try `podman machine init` and `podman machine start` to manage a new Linux VM\nError: unable to connect to Podman socket: failed to connect: dial tcp 127.0.0.1:52013: connect: connection refused\n";
     const PODMAN_REFUSED: &str = "Error: creating runtime static files: mkdir /run/user/1000/libpod: permission denied\n";
+    /// Docker's tool's arguments at the system's own socket, and at its own pipe.
+    const DOCKER_ARGS: [&str; 6] = ["--host", DEFAULT_SOCKET, "ps", "--all", "--format", "{{.State}}"];
+    const DESKTOP_ARGS: [&str; 6] = ["--host", DEFAULT_PIPE, "ps", "--all", "--format", "{{.State}}"];
 
-    // A Windows machine's places, as its SystemRoot and ProgramFiles give them.
+    // A Windows machine's places, as its SystemRoot, ProgramFiles and USERPROFILE give them.
     const ROOT: &str = "C:\\Windows";
     const FILES: &str = "C:\\Program Files";
+    const PROFILE: &str = "C:\\Users\\someone";
     const VMMS: &str = "C:\\Windows\\System32\\vmms.exe";
+    const SC: &str = "C:\\Windows\\System32\\sc.exe";
     const POWERSHELL: &str = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
     const WSL_PACKAGE: &str = "C:\\Program Files\\WSL\\wsl.exe";
     const WSL_INBOX: &str = "C:\\Windows\\System32\\wsl.exe";
@@ -848,19 +1252,44 @@ mod tests {
     const DESKTOP: &str = "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe";
     const DESKTOP_CLI: &str = "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe";
 
-    // Recorded outputs: the Hyper-V read's, wsl.exe's and Docker Desktop's.
+    // Recorded outputs: sc.exe's, the Hyper-V read's, wsl.exe's and Docker Desktop's.
+    const SC_RUNNING: &str = "\r\nSERVICE_NAME: vmms \r\n        TYPE               : 10  WIN32_OWN_PROCESS  \r\n        STATE              : 4  RUNNING \r\n                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\r\n        WIN32_EXIT_CODE    : 0  (0x0)\r\n        SERVICE_EXIT_CODE  : 0  (0x0)\r\n        CHECKPOINT         : 0x0\r\n        WAIT_HINT          : 0x0\r\n";
+    const SC_STOPPED: &str = "\r\nSERVICE_NAME: vmms \r\n        TYPE               : 10  WIN32_OWN_PROCESS  \r\n        STATE              : 1  STOPPED \r\n        WIN32_EXIT_CODE    : 1077  (0x435)\r\n        SERVICE_EXIT_CODE  : 0  (0x0)\r\n        CHECKPOINT         : 0x0\r\n        WAIT_HINT          : 0x0\r\n";
+    const SC_NO_SERVICE: &str = "[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\r\n\r\nThe specified service does not exist as an installed service.\r\n\r\n";
+    const SC_REFUSED: &str = "[SC] OpenService FAILED 5:\r\n\r\nAccess is denied.\r\n\r\n";
+    /// Made up: sc.exe's answer with its labels in another language, its
+    /// numbers and state names as they are.
+    const SC_TRANSLATED: &str = "\r\nDIENSTNAME: vmms\r\n        TYP                : 10  WIN32_OWN_PROCESS\r\n        ZUSTAND            : 4  RUNNING\r\n                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\r\n        WIN32_EXITCODE     : 0  (0x0)\r\n";
     const HYPERV_COUNTED: &str = "running 6 2\r\n";
     const WSL_ALL: &str = "Ubuntu-24.04\r\ndocker-desktop\r\nDebian\r\ndocker-desktop-data\r\n";
     const WSL_UP: &str = "Ubuntu-24.04\r\ndocker-desktop\r\n";
+    /// A quiet list with no distribution in it, or none running: nothing,
+    /// and exit code 0 (WSL's own source, `ListDistributionsHelper` in
+    /// src/windows/common/WslClient.cpp: its messages are printed only
+    /// without `--quiet`).
+    const WSL_QUIET_NONE: &str = "";
+    /// The messages of the lists without `--quiet`, each with exit code -1.
     const WSL_NONE: &str = "Windows Subsystem for Linux has no installed distributions.\r\nYou can resolve this by installing a distribution with the instructions below:\r\n\r\nUse 'wsl.exe --list --online' to list available distributions\r\nand 'wsl.exe --install <Distro>' to install.\r\n";
     const WSL_NONE_UP: &str = "There are no running distributions.\r\n";
     const WSL_REFUSED: &str = "Access is denied.\r\nError code: Wsl/Service/E_ACCESSDENIED\r\n";
+    /// A failure as wsl.exe prints one: its message, then its code.
+    const WSL_FAILED: &str = "Catastrophic failure\r\nError code: Wsl/Service/E_UNEXPECTED\r\n";
     const DESKTOP_DOWN: &str = "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/containers/json?all=1\": open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.\n";
     const DESKTOP_REFUSED: &str = "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/containers/json?all=1\": open //./pipe/dockerDesktopLinuxEngine: Access is denied.\n";
 
-    /// A Windows machine with its two folders set.
+    /// A Windows machine with its three folders set.
     fn windows() -> Recorded {
-        Recorded::on(System::Windows).with_var("SystemRoot", ROOT).with_var("ProgramFiles", FILES)
+        Recorded::on(System::Windows).with_var("SystemRoot", ROOT).with_var("ProgramFiles", FILES).with_var("USERPROFILE", PROFILE)
+    }
+
+    /// A machine of `system` with its home folder set, as a sign-in has it.
+    fn on(system: System) -> Recorded {
+        match system {
+            System::Linux => Recorded::on(system).with_var("HOME", "/home/someone"),
+            System::Macos => Recorded::on(system).with_var("HOME", "/Users/someone"),
+            System::Windows => windows(),
+            System::Other => Recorded::on(system),
+        }
     }
 
     /// Text as wsl.exe writes it by default: UTF-16LE.
@@ -874,16 +1303,18 @@ mod tests {
 
     /// Docker and Podman on Linux and Docker on macOS, each in the five
     /// cases of plan section 5: present and running, present and stopped,
-    /// not allowed to list, absent, and no answer in its time.
+    /// not allowed to list, absent, and no answer in its time. Podman's out
+    /// of time reads apart from its stopped; Docker's reads not running, as
+    /// its tool can hang on a stopped or starting engine (#535).
     #[test]
     fn each_engine_reads_running_stopped_refused_absent_and_out_of_time() {
-        let cases: [(System, Tool, &str, &str, &str, &str); 3] = [
-            (System::Linux, Tool::Docker, "/usr/bin/docker", DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
-            (System::Linux, Tool::Podman, "/usr/bin/podman", PODMAN_LIST, PODMAN_DOWN, PODMAN_REFUSED),
-            (System::Macos, Tool::Docker, "/usr/local/bin/docker", DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
+        let cases = [
+            (System::Linux, Tool::Docker, "/usr/bin/docker", DOCKER_ARGS.to_vec(), DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
+            (System::Linux, Tool::Podman, "/usr/bin/podman", LIST_STATES.to_vec(), PODMAN_LIST, PODMAN_DOWN, PODMAN_REFUSED),
+            (System::Macos, Tool::Docker, "/usr/local/bin/docker", DOCKER_ARGS.to_vec(), DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
         ];
-        for (system, tool, cli, list, down, refused) in cases {
-            let at = |ran: Ran| Recorded::on(system).with_program(cli).with_answer(cli, &LIST_STATES, ran);
+        for (system, tool, cli, args, list, down, refused) in cases {
+            let at = |ran: Ran| on(system).with_program(cli).with_answer(cli, &args, ran);
             let want_counts = if tool == Tool::Podman { (2, 1) } else { (5, 2) };
 
             let running = at(ended(0, list, ""));
@@ -891,12 +1322,19 @@ mod tests {
             every_run_full_and_bounded(&running, PROBE_LIMIT);
             assert_eq!(running.asked().len(), 1, "{system:?} {tool:?}: one run");
 
-            assert_eq!(at(ended(1, "", down)).probe(tool), Some(entry(tool, false, None)), "{system:?} {tool:?} stopped");
+            let stopped = at(ended(1, "", down)).probe(tool);
+            assert_eq!(stopped, Some(entry(tool, false, None)), "{system:?} {tool:?} stopped");
             assert_eq!(at(ended(125, "", refused)).probe(tool), Some(entry(tool, true, None)), "{system:?} {tool:?} not allowed");
-            assert_eq!(at(Ran::TimedOut).probe(tool), Some(entry(tool, false, None)), "{system:?} {tool:?} out of time");
+            let out_of_time = at(Ran::TimedOut).probe(tool);
+            if tool == Tool::Podman {
+                assert_eq!(out_of_time, Some(entry(tool, true, None)), "{system:?} {tool:?} out of time: running, not counted");
+                assert_ne!(out_of_time, stopped, "{system:?} {tool:?}: out of time never reads as stopped");
+            } else {
+                assert_eq!(out_of_time, Some(entry(tool, false, None)), "{system:?} {tool:?} out of time");
+            }
             assert_eq!(at(Ran::NotStarted).probe(tool), Some(entry(tool, false, None)), "{system:?} {tool:?} not started");
 
-            let absent = Recorded::on(system).with_answer(cli, &LIST_STATES, ended(0, list, ""));
+            let absent = on(system).with_answer(cli, &args, ended(0, list, ""));
             assert_eq!(absent.probe(tool), None, "{system:?} {tool:?} absent");
             assert!(absent.asked().is_empty(), "{system:?} {tool:?}: nothing runs for a tool that is not there");
         }
@@ -904,8 +1342,9 @@ mod tests {
 
     #[test]
     fn an_engine_with_no_containers_counts_none_and_runs() {
-        let m = Recorded::on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &LIST_STATES, ended(0, "", ""));
+        let m = on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, "", ""));
         assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((0, 0)))));
+        assert_eq!(docker_args(DEFAULT_SOCKET), DOCKER_ARGS);
     }
 
     /// An answer that is not one state word a line, or is cut, runs but is
@@ -913,13 +1352,13 @@ mod tests {
     #[test]
     fn a_list_that_is_not_state_words_or_is_cut_is_not_counted_and_never_copied() {
         for out in ["running\nWARNING: my-private-container is old\n", "running my-private-container\n", "Running\n", "run-ning\n"] {
-            let m = Recorded::on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &LIST_STATES, ended(0, out, ""));
+            let m = on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, out, ""));
             let got = m.probe(Tool::Docker);
             assert_eq!(got, Some(entry(Tool::Docker, true, None)), "{out:?}");
             assert!(!line(&[got.expect("an entry")]).contains("private"), "{out:?}");
         }
         let cut = Ran::Ended { code: Some(0), out: DOCKER_LIST.as_bytes().to_vec(), err: Vec::new(), cut: true };
-        let m = Recorded::on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &LIST_STATES, cut);
+        let m = on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &DOCKER_ARGS, cut);
         assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, true, None)));
     }
 
@@ -957,20 +1396,150 @@ mod tests {
 
     #[test]
     fn docker_on_macos_is_found_where_docker_desktop_and_homebrew_put_it() {
-        for (cli, home) in [
-            ("/opt/homebrew/bin/docker", None),
-            ("/Applications/Docker.app/Contents/Resources/bin/docker", None),
-            ("/Users/someone/.docker/bin/docker", Some("/Users/someone/")),
-        ] {
-            let mut m = Recorded::on(System::Macos).with_program(cli).with_answer(cli, &LIST_STATES, ended(0, DOCKER_LIST, ""));
-            if let Some(home) = home {
-                m = m.with_var("HOME", home);
-            }
+        for cli in ["/opt/homebrew/bin/docker", "/Applications/Docker.app/Contents/Resources/bin/docker", "/Users/someone/.docker/bin/docker"] {
+            let m = on(System::Macos).with_program(cli).with_answer(cli, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
             assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))), "{cli}");
         }
+        // A home folder with a separator at its end is the same folder.
+        let trailing = Recorded::on(System::Macos)
+            .with_var("HOME", "/Users/someone/")
+            .with_program("/Users/someone/.docker/bin/docker")
+            .with_answer("/Users/someone/.docker/bin/docker", &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+        assert_eq!(trailing.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))));
         // A home that is not a full path is no place to look.
         let relative_home = Recorded::on(System::Macos).with_var("HOME", "someone").with_program("someone/.docker/bin/docker");
         assert_eq!(relative_home.probe(Tool::Docker), None);
+    }
+
+    /// Docker is listed at an endpoint of this machine only, given to its
+    /// tool with `--host`: one on another machine, or one that is not of a
+    /// form taken, is not listed, and nothing runs, so nothing connects.
+    #[test]
+    fn docker_is_listed_at_an_endpoint_of_this_machine_only() {
+        const CLI: &str = "/usr/bin/docker";
+        let with_host = |host: &str| on(System::Linux).with_program(CLI).with_var("DOCKER_HOST", host).with_answer(CLI, &docker_args(host), ended(0, DOCKER_LIST, ""));
+        for host in ["unix:///run/user/1000/docker.sock", "unix:///home/some one/.docker/run/docker.sock"] {
+            let m = with_host(host);
+            assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))), "{host}");
+            assert_eq!(m.asked()[0].args, docker_args(host).map(str::to_string), "{host}: given with --host");
+        }
+        for host in ["tcp://docker.invalid:2375", "ssh://someone@docker.invalid", "npipe:////elsewhere/pipe/docker_engine", "unix://", "unix:///", "unix://docker.sock", "fd://", "docker.invalid:2375", "unix:///run/docker.sock\n"] {
+            let m = with_host(host);
+            assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, false, None)), "{host:?}");
+            assert!(m.asked().is_empty(), "{host:?}: nothing runs, so nothing connects");
+        }
+        assert_eq!(endpoint_of("npipe:////./pipe/docker_engine"), Endpoint::Local("npipe:////./pipe/docker_engine".to_string()));
+        assert_eq!(endpoint_of(&format!("unix:///{}", "a".repeat(MAX_ENDPOINT))), Endpoint::Elsewhere);
+    }
+
+    /// Docker's context, from `DOCKER_CONTEXT` or its config file's
+    /// `currentContext`, by the record that names it: listed where its
+    /// endpoint is of this machine; never where it is another machine's, is
+    /// not found, or the config cannot be read.
+    #[test]
+    fn docker_reads_its_context_and_lists_a_local_one_only() {
+        const CLI: &str = "/usr/bin/docker";
+        const DIR: &str = "/home/someone/.docker";
+        const DESKTOP_SOCKET: &str = "unix:///home/someone/.docker/desktop/docker.sock";
+        let config = |name: &str| format!(r#"{{"auths":{{}},"currentContext":"{name}"}}"#);
+        let record = |name: &str, host: &str| format!(r#"{{"Name":"{name}","Metadata":{{}},"Endpoints":{{"docker":{{"Host":"{host}","SkipTLSVerify":false}}}}}}"#);
+        let contexts = || {
+            on(System::Linux)
+                .with_program(CLI)
+                .with_folder(&format!("{DIR}/contexts/meta/0a"))
+                .with_file(&format!("{DIR}/contexts/meta/0a/meta.json"), record("desktop-linux", DESKTOP_SOCKET).as_bytes())
+                .with_folder(&format!("{DIR}/contexts/meta/0b"))
+                .with_file(&format!("{DIR}/contexts/meta/0b/meta.json"), record("remote", "ssh://someone@docker.invalid").as_bytes())
+                .with_answer(CLI, &docker_args(DESKTOP_SOCKET), ended(0, DOCKER_LIST, ""))
+                .with_answer(CLI, &DOCKER_ARGS, ended(0, "running\n", ""))
+        };
+        let with_config = |text: &str| contexts().with_file(&format!("{DIR}/config.json"), text.as_bytes());
+        let listed = Some(entry(Tool::Docker, true, Some((5, 2))));
+        let at_own_socket = Some(entry(Tool::Docker, true, Some((1, 1))));
+        let not_listed = Some(entry(Tool::Docker, false, None));
+
+        // The config's context, its endpoint a socket of this machine.
+        let desktop = with_config(&config("desktop-linux"));
+        assert_eq!(desktop.probe(Tool::Docker), listed);
+        assert_eq!(desktop.asked()[0].args, docker_args(DESKTOP_SOCKET).map(str::to_string));
+        // DOCKER_CONTEXT over the config, and DOCKER_HOST over both.
+        assert_eq!(with_config(&config("remote")).with_var("DOCKER_CONTEXT", "desktop-linux").probe(Tool::Docker), listed);
+        assert_eq!(with_config(&config("desktop-linux")).with_var("DOCKER_HOST", "tcp://docker.invalid:2375").probe(Tool::Docker), not_listed);
+        // The default context, none named, or no config file: the system's own socket.
+        for text in [config("default"), config(""), r#"{"auths":{}}"#.to_string()] {
+            assert_eq!(with_config(&text).probe(Tool::Docker), at_own_socket, "{text}");
+        }
+        assert_eq!(contexts().probe(Tool::Docker), at_own_socket, "no config file");
+        // Another machine's context, one not found, a config not read, or a config folder that is not a full path.
+        for (m, why) in [
+            (with_config(&config("remote")), "another machine's"),
+            (contexts().with_var("DOCKER_CONTEXT", "remote"), "another machine's, named by DOCKER_CONTEXT"),
+            (with_config(&config("missing")), "not found"),
+            (with_config("{not json"), "not JSON"),
+            (with_config(r#"{"currentContext":7}"#), "not a name"),
+            (contexts().with_var("DOCKER_CONFIG", "relative/.docker"), "a config folder that is not a full path"),
+        ] {
+            assert_eq!(m.probe(Tool::Docker), not_listed, "{why}");
+            assert!(m.asked().is_empty(), "{why}: nothing runs");
+        }
+        // DOCKER_CONFIG moves the config folder.
+        let moved = on(System::Linux)
+            .with_program(CLI)
+            .with_var("DOCKER_CONFIG", "/srv/docker-config/")
+            .with_file("/srv/docker-config/config.json", config("desktop-linux").as_bytes())
+            .with_folder("/srv/docker-config/contexts/meta/0a")
+            .with_file("/srv/docker-config/contexts/meta/0a/meta.json", record("desktop-linux", DESKTOP_SOCKET).as_bytes())
+            .with_answer(CLI, &docker_args(DESKTOP_SOCKET), ended(0, DOCKER_LIST, ""));
+        assert_eq!(moved.probe(Tool::Docker), listed);
+    }
+
+    /// On Linux, where systemd's `docker.socket` would start a stopped
+    /// engine at the first connection to its socket, the engine is listed
+    /// only when its pidfile shows it runs: otherwise it is not running, and
+    /// nothing runs that would start it.
+    #[test]
+    fn docker_is_never_listed_where_listing_would_start_a_stopped_engine() {
+        const CLI: &str = "/usr/bin/docker";
+        let with_unit = |unit: &str| on(System::Linux).with_program(CLI).with_file(unit, b"").with_answer(CLI, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+        for unit in SOCKET_UNITS {
+            let stopped = with_unit(unit);
+            assert_eq!(stopped.probe(Tool::Docker), Some(entry(Tool::Docker, false, None)), "{unit}");
+            assert!(stopped.asked().is_empty(), "{unit}: nothing connects to the socket");
+            for pidfile in ENGINE_PIDFILES {
+                let running = with_unit(unit).with_file(pidfile, b"4242\n");
+                assert_eq!(running.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))), "{unit} {pidfile}");
+            }
+        }
+        // The other spelling of the rootful socket is the same socket.
+        const RUN_SOCKET: &str = "unix:///run/docker.sock";
+        let other = with_unit(SOCKET_UNITS[1]).with_var("DOCKER_HOST", RUN_SOCKET).with_answer(CLI, &docker_args(RUN_SOCKET), ended(0, DOCKER_LIST, ""));
+        assert_eq!(other.probe(Tool::Docker), Some(entry(Tool::Docker, false, None)));
+        assert!(other.asked().is_empty());
+        // A socket of its own (rootless Docker's) is not the rootful one's.
+        const ROOTLESS: &str = "unix:///run/user/1000/docker.sock";
+        let rootless = with_unit(SOCKET_UNITS[0]).with_var("DOCKER_HOST", ROOTLESS).with_answer(CLI, &docker_args(ROOTLESS), ended(0, DOCKER_LIST, ""));
+        assert_eq!(rootless.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))));
+        // macOS has no systemd: the same file means nothing there.
+        const MAC_CLI: &str = "/usr/local/bin/docker";
+        let mac = on(System::Macos).with_program(MAC_CLI).with_file(SOCKET_UNITS[0], b"").with_answer(MAC_CLI, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+        assert_eq!(mac.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))));
+    }
+
+    /// Every program a probe starts is started without `CLEARED_VARS`: no
+    /// environment sends Docker's or Podman's tool to another machine, or
+    /// gives ssh a program to ask with.
+    #[test]
+    fn a_probes_program_starts_without_the_cleared_environment() {
+        let program = if cfg!(windows) { "C:\\Windows\\System32\\sc.exe" } else { "/usr/bin/docker" };
+        let command = probe_command(Path::new(program), &["ps"]).expect("a full path");
+        let cleared: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+        for name in ["DOCKER_HOST", "DOCKER_CONTEXT", "CONTAINER_HOST", "CONTAINER_CONNECTION", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"] {
+            assert!(CLEARED_VARS.contains(&name), "{name} is on the list");
+            assert!(cleared.iter().any(|c| c == name), "{name} is cleared: {cleared:?}");
+        }
+        assert!(probe_command(Path::new("docker"), &["ps"]).is_none());
+        // The check can fail: a command of its own clears nothing.
+        assert_eq!(Command::new(program).get_envs().count(), 0);
     }
 
     /// UTM: name only, never counted; running when pgrep finds it.
@@ -1005,16 +1574,17 @@ mod tests {
         assert_eq!(System::Linux.tools(), &[Tool::Docker, Tool::Podman]);
         assert_eq!(System::Macos.tools(), &[Tool::Utm, Tool::Docker]);
         assert_eq!(System::Other.tools(), &[] as &[Tool]);
-        let podman_on_macos = Recorded::on(System::Macos).with_program("/usr/local/bin/podman").with_answer("/usr/local/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
+        let podman_on_macos = on(System::Macos).with_program("/usr/local/bin/podman").with_answer("/usr/local/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
         assert_eq!(podman_on_macos.probe(Tool::Podman), None);
-        let utm_on_linux = Recorded::on(System::Linux).with_folder("/Applications/UTM.app");
+        let utm_on_linux = on(System::Linux).with_folder("/Applications/UTM.app");
         assert_eq!(utm_on_linux.probe(Tool::Utm), None);
         assert!(podman_on_macos.asked().is_empty() && utm_on_linux.asked().is_empty());
         // Windows' tools on Linux, and Docker's own engine on Windows: not looked for.
-        let hyper_v_on_linux = Recorded::on(System::Linux)
+        let hyper_v_on_linux = on(System::Linux)
             .with_var("SystemRoot", ROOT)
             .with_program(VMMS)
             .with_program(POWERSHELL)
+            .with_answer(SC, &SC_QUERY, ended(0, SC_RUNNING, ""))
             .with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
         assert_eq!(hyper_v_on_linux.probe(Tool::HyperV), None);
         let docker_on_windows = windows().with_var("PATH", "C:\\Program Files\\Docker").with_program("C:\\Program Files\\Docker/docker");
@@ -1024,13 +1594,17 @@ mod tests {
         assert_eq!(ids, ["hyper-v", "wsl", "docker-desktop", "docker", "podman", "utm"]);
     }
 
-    /// A probe started once the mode's time is spent runs nothing; one
-    /// started near its end runs for what is left, never past it.
+    /// A probe started once the mode's time is spent runs nothing, and so
+    /// reads nothing as running (Podman's slow list aside); one started
+    /// near its end runs for what is left, never past it.
     #[test]
     fn no_run_goes_past_the_modes_time() {
-        let m = Recorded::on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &LIST_STATES, ended(0, DOCKER_LIST, ""));
+        let m = on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
         assert_eq!(probe(&m, System::Linux, Tool::Docker, Instant::now()), Some(entry(Tool::Docker, false, None)));
         assert!(m.asked().is_empty(), "nothing starts once the time is spent");
+        let podman = on(System::Linux).with_program("/usr/bin/podman").with_answer("/usr/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
+        assert_eq!(probe(&podman, System::Linux, Tool::Podman, Instant::now()), Some(entry(Tool::Podman, false, None)), "nothing ran, so not seen running");
+        assert!(podman.asked().is_empty());
         let near = Instant::now() + Duration::from_millis(500);
         assert_eq!(probe(&m, System::Linux, Tool::Docker, near), Some(entry(Tool::Docker, true, Some((5, 2)))));
         let asked = m.asked();
@@ -1042,10 +1616,10 @@ mod tests {
     /// a full path within its time.
     #[test]
     fn a_read_keeps_the_sets_order_and_leaves_absent_tools_out() {
-        let linux = Recorded::on(System::Linux)
+        let linux = on(System::Linux)
             .with_program("/usr/bin/docker")
             .with_program("/usr/bin/podman")
-            .with_answer("/usr/bin/docker", &LIST_STATES, ended(0, DOCKER_LIST, ""))
+            .with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, DOCKER_LIST, ""))
             .with_answer("/usr/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
         assert_eq!(read(&linux, System::Linux), vec![entry(Tool::Docker, true, Some((5, 2))), entry(Tool::Podman, true, Some((2, 1)))]);
         every_run_full_and_bounded(&linux, PROBE_LIMIT);
@@ -1059,6 +1633,7 @@ mod tests {
 
         let win = windows()
             .with_program(VMMS)
+            .with_answer(SC, &SC_QUERY, ended(0, SC_RUNNING, ""))
             .with_program(POWERSHELL)
             .with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""))
             .with_program(WSL_PACKAGE)
@@ -1066,7 +1641,7 @@ mod tests {
             .with_answer(WSL_PACKAGE, &WSL_RUNNING, ended_bytes(0, utf16(WSL_UP)))
             .with_program(DESKTOP)
             .with_program(DESKTOP_CLI)
-            .with_answer(DESKTOP_CLI, &LIST_STATES, ended(1, "", DESKTOP_DOWN));
+            .with_answer(DESKTOP_CLI, &DESKTOP_ARGS, ended(1, "", DESKTOP_DOWN));
         let read_on_windows = read(&win, System::Windows);
         assert_eq!(read_on_windows, vec![entry(Tool::HyperV, true, Some((6, 2))), entry(Tool::Wsl, true, Some((2, 1))), entry(Tool::DockerDesktop, false, None)]);
         every_run_full_and_bounded(&win, HYPERV_LIMIT);
@@ -1079,48 +1654,101 @@ mod tests {
         assert_eq!(read(&windows(), System::Windows), Vec::<Entry>::new());
     }
 
-    /// Hyper-V in the five cases of plan section 5, from the read's recorded
-    /// answers; the read run by Windows PowerShell's full path, with no
-    /// profile, within its own time.
+    /// Hyper-V in the five cases of plan section 5: its state from sc.exe,
+    /// its counts from the read, run by Windows PowerShell's full path with
+    /// no profile, both within the probe's own time. A count that runs out
+    /// of time on a running service reads running, not counted: never as a
+    /// stopped one.
     #[test]
     fn hyper_v_reads_running_stopped_refused_absent_and_out_of_time() {
-        let at = |ran: Ran| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ran);
+        let at = |sc: Ran, read: Ran| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(SC, &SC_QUERY, sc).with_answer(POWERSHELL, &HYPERV_ARGS, read);
+        let up = || ended(0, SC_RUNNING, "");
         let off = Some(entry(Tool::HyperV, false, None));
+        let not_counted = Some(entry(Tool::HyperV, true, None));
 
-        let counted = at(ended(0, HYPERV_COUNTED, ""));
+        let counted = at(up(), ended(0, HYPERV_COUNTED, ""));
         assert_eq!(counted.probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))));
         let asked = counted.asked();
-        assert_eq!(asked.len(), 1);
-        assert_eq!(asked[0].program, POWERSHELL);
-        assert_eq!(asked[0].args[..4], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]);
-        assert_eq!(asked[0].limit, HYPERV_LIMIT);
+        assert_eq!(asked.iter().map(|a| a.program.as_str()).collect::<Vec<_>>(), [SC, POWERSHELL]);
+        assert_eq!(asked[0].args, ["query", "vmms"]);
+        assert!(asked[0].limit <= PROBE_LIMIT, "{:?}", asked[0].limit);
+        assert_eq!(asked[1].args[..4], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]);
+        assert!(asked[1].limit <= HYPERV_LIMIT && asked[1].limit > HYPERV_LIMIT - Duration::from_secs(1), "{:?}", asked[1].limit);
         every_run_full_and_bounded(&counted, HYPERV_LIMIT);
 
-        assert_eq!(at(ended(0, "running 0 0\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((0, 0)))), "no machines");
-        assert_eq!(at(ended(0, "WARNING: a module note\r\nrunning 6 2\r\n\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))), "the last line read");
-        assert_eq!(at(ended(0, "running\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, None)), "not allowed to list");
-        assert_eq!(at(ended(0, "stopped\r\n", "")).probe(Tool::HyperV), off, "stopped");
-        assert_eq!(at(ended(0, "absent\r\n", "")).probe(Tool::HyperV), None, "no service");
-        assert_eq!(at(Ran::TimedOut).probe(Tool::HyperV), off, "out of time");
-        assert_eq!(at(Ran::NotStarted).probe(Tool::HyperV), off, "not started");
-        assert_eq!(at(ended(1, "running 6 2\r\n", "")).probe(Tool::HyperV), off, "a failure");
+        assert_eq!(at(up(), ended(0, "running 0 0\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((0, 0)))), "no machines");
+        assert_eq!(at(up(), ended(0, "WARNING: a module note\r\nrunning 6 2\r\n\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))), "the last line read");
+        assert_eq!(at(up(), ended(0, "running\r\n", "")).probe(Tool::HyperV), not_counted, "not allowed to list");
 
-        let absent = windows().with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
+        let stopped = at(ended(0, SC_STOPPED, ""), ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(stopped.probe(Tool::HyperV), off, "stopped");
+        assert_eq!(stopped.asked().len(), 1, "stopped: no PowerShell started");
+
+        let out_of_time = at(up(), Ran::TimedOut).probe(Tool::HyperV);
+        assert_eq!(out_of_time, not_counted, "out of time");
+        assert_ne!(out_of_time, off, "out of time never reads as stopped");
+        assert_eq!(at(up(), Ran::NotStarted).probe(Tool::HyperV), not_counted, "PowerShell not started");
+        assert_eq!(at(up(), ended(1, "running 6 2\r\n", "")).probe(Tool::HyperV), not_counted, "a failed count");
+
+        let no_service = at(ended(1060, SC_NO_SERVICE, ""), ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(no_service.probe(Tool::HyperV), None, "no such service");
+        assert_eq!(no_service.asked().len(), 1, "no such service: no PowerShell started");
+
+        let absent = windows().with_program(POWERSHELL).with_answer(SC, &SC_QUERY, up()).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
         assert_eq!(absent.probe(Tool::HyperV), None, "absent");
         assert!(absent.asked().is_empty(), "nothing runs where Hyper-V is not");
-        let no_shell = windows().with_program(VMMS);
-        assert_eq!(no_shell.probe(Tool::HyperV), off, "installed, no Windows PowerShell");
-        assert!(no_shell.asked().is_empty());
+        let no_shell = windows().with_program(VMMS).with_answer(SC, &SC_QUERY, up());
+        assert_eq!(no_shell.probe(Tool::HyperV), not_counted, "running, no Windows PowerShell");
+        assert_eq!(no_shell.asked().len(), 1);
+    }
+
+    /// With no state from sc.exe (refused, out of time, not started, an
+    /// answer not understood) the read's own state is taken, and with
+    /// neither, not running, not counted. A service whose program is there
+    /// is never left out for it.
+    #[test]
+    fn hyper_v_takes_the_reads_state_where_sc_exe_gives_none() {
+        let at = |sc: Ran, read: Ran| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(SC, &SC_QUERY, sc).with_answer(POWERSHELL, &HYPERV_ARGS, read);
+        let off = Some(entry(Tool::HyperV, false, None));
+        for sc in [ended(5, SC_REFUSED, ""), Ran::TimedOut, Ran::NotStarted, ended(0, "SERVICE_NAME: vmms\r\n", "")] {
+            assert_eq!(at(sc.clone(), ended(0, HYPERV_COUNTED, "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))), "{sc:?}: counted");
+            assert_eq!(at(sc.clone(), ended(0, "running\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, None)), "{sc:?}: the list refused");
+            assert_eq!(at(sc.clone(), ended(0, "stopped\r\n", "")).probe(Tool::HyperV), off, "{sc:?}: stopped");
+            assert_eq!(at(sc.clone(), ended(0, "absent\r\n", "")).probe(Tool::HyperV), off, "{sc:?}: its program is there, so it stays");
+            assert_eq!(at(sc.clone(), Ran::TimedOut).probe(Tool::HyperV), off, "{sc:?}: neither read");
+        }
+    }
+
+    /// sc.exe's answer read by its state's number: the `STATE` line, or,
+    /// where its labels are in another language, the line whose number and
+    /// name agree. No other line is a state.
+    #[test]
+    fn the_service_state_is_read_by_its_number() {
+        assert_eq!(service_state(&ended(0, SC_RUNNING, "")), Service::Running);
+        assert_eq!(service_state(&ended(0, SC_STOPPED, "")), Service::Stopped);
+        assert_eq!(service_state(&ended(0, SC_TRANSLATED, "")), Service::Running);
+        assert_eq!(service_state(&ended(0, &SC_RUNNING.replace("4  RUNNING", "2  START_PENDING"), "")), Service::Stopped);
+        assert_eq!(service_state(&ended(1060, SC_NO_SERVICE, "")), Service::Absent);
+        assert_eq!(service_state(&ended(5, SC_REFUSED, "")), Service::Unread);
+        assert_eq!(service_state(&Ran::TimedOut), Service::Unread);
+        let cut = Ran::Ended { code: Some(0), out: SC_RUNNING.as_bytes().to_vec(), err: Vec::new(), cut: true };
+        assert_eq!(service_state(&cut), Service::Unread);
+        for text in ["        TYPE               : 10  WIN32_OWN_PROCESS", "        WIN32_EXIT_CODE    : 4  (0x4)", "        ZUSTAND            : 4", "        STATE              : 9  RUNNING", "        STATE              : 0", "SERVICE_NAME: vmms"] {
+            assert_eq!(state_number(text), None, "{text}");
+        }
+        assert_eq!(state_number("        STATE              : 4"), Some(4));
+        assert_eq!(state_number("        ETAT               : 1  STOPPED"), Some(1));
     }
 
     /// A Hyper-V answer out of its form or its bounds is not counted, and no
     /// word of it reaches the line.
     #[test]
     fn a_hyper_v_answer_out_of_form_or_bounds_is_not_counted_and_never_copied() {
-        let at = |out: &str| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, out, ""));
+        let at = |out: &str| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(SC, &SC_QUERY, ended(0, SC_RUNNING, "")).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, out, ""));
         for out in ["running 200000 1", "running 2 3", "running -1 0", "running +6 2", "running 6", "running 6 2 my-vm", "running  6 2", "my-vm Running", "Running 6 2", ""] {
             let got = at(out).probe(Tool::HyperV).expect("installed");
             assert_eq!(got.counts, None, "{out:?}");
+            assert!(got.running, "{out:?}: sc.exe saw it run");
             assert!(!line(&[got]).contains("my-vm"), "{out:?}");
         }
         assert_eq!(number("100000"), Some(MAX_COUNT));
@@ -1139,13 +1767,44 @@ mod tests {
         assert!(!HYPERV_SCRIPT.contains('"'));
         assert!(HYPERV_SCRIPT.contains("Get-Service -Name vmms") && HYPERV_SCRIPT.contains("@(Get-VM)"));
         assert_eq!(HYPERV_ARGS[4], HYPERV_SCRIPT);
+        assert_eq!(SC_QUERY, ["query", "vmms"], "sc.exe only queries");
         // The check can fail.
         assert!("stop-vm".contains("stop-") && "x\"y".contains('"'));
     }
 
-    /// WSL in the five cases of plan section 5, from wsl.exe's recorded
-    /// output: its distributions counted, Docker Desktop's left out, its
-    /// message read as none, and no name in the line.
+    /// A probe's programs share its time: WSL's two lists one `PROBE_LIMIT`,
+    /// and Hyper-V's sc.exe and count one `HYPERV_LIMIT`.
+    #[test]
+    fn a_probes_programs_share_its_time() {
+        let slow = Duration::from_millis(300);
+        let wsl = windows()
+            .with_delay(slow)
+            .with_program(WSL_PACKAGE)
+            .with_answer(WSL_PACKAGE, &WSL_LIST, ended_bytes(0, utf16(WSL_ALL)))
+            .with_answer(WSL_PACKAGE, &WSL_RUNNING, ended_bytes(0, utf16(WSL_UP)));
+        assert_eq!(wsl.probe(Tool::Wsl), Some(entry(Tool::Wsl, true, Some((2, 1)))));
+        let asked = wsl.asked();
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].limit <= PROBE_LIMIT, "{:?}", asked[0].limit);
+        assert!(asked[1].limit <= PROBE_LIMIT - slow, "the running list has what is left: {:?}", asked[1].limit);
+
+        let hyper_v = windows()
+            .with_delay(slow)
+            .with_program(VMMS)
+            .with_program(POWERSHELL)
+            .with_answer(SC, &SC_QUERY, ended(0, SC_RUNNING, ""))
+            .with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(hyper_v.probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))));
+        let asked = hyper_v.asked();
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].limit <= PROBE_LIMIT, "{:?}", asked[0].limit);
+        assert!(asked[1].limit <= HYPERV_LIMIT - slow, "the count has what is left: {:?}", asked[1].limit);
+    }
+
+    /// WSL in the five cases of plan section 5, from wsl.exe's output: its
+    /// quiet lists give names only and end with 0, with no distribution too;
+    /// Docker Desktop's left out, and no name in the line. A list that ends
+    /// otherwise is never a count of none.
     #[test]
     fn wsl_reads_running_stopped_refused_absent_and_out_of_time() {
         let at = |all: Ran, up: Ran| windows().with_program(WSL_PACKAGE).with_answer(WSL_PACKAGE, &WSL_LIST, all).with_answer(WSL_PACKAGE, &WSL_RUNNING, up);
@@ -1160,12 +1819,22 @@ mod tests {
         let l = line(&[got.expect("an entry")]);
         assert!(!l.contains("Ubuntu") && !l.contains("Debian") && !l.contains("docker-desktop"), "{l}");
 
-        assert_eq!(at(listed(WSL_ALL), ended_bytes(-1, utf16(WSL_NONE_UP))).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((2, 0)))), "stopped");
-        assert_eq!(at(listed(WSL_ALL), listed(WSL_NONE_UP)).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((2, 0)))), "stopped, its message ending in success");
-        assert_eq!(at(ended_bytes(-1, utf16(WSL_NONE)), ended_bytes(-1, utf16(WSL_NONE_UP))).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((0, 0)))), "no distribution");
+        let stopped = at(listed(WSL_ALL), listed(WSL_QUIET_NONE)).probe(Tool::Wsl);
+        assert_eq!(stopped, Some(entry(Tool::Wsl, false, Some((2, 0)))), "stopped");
+        assert_eq!(at(listed(WSL_QUIET_NONE), listed(WSL_QUIET_NONE)).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((0, 0)))), "no distribution");
+        assert_eq!(at(listed("docker-desktop\r\ndocker-desktop-data\r\n"), listed("docker-desktop\r\n")).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((0, 0)))), "Docker Desktop's own only");
+
+        // A list that ends otherwise is not counted, whatever it says.
+        assert_eq!(at(ended_bytes(-1, utf16(WSL_NONE)), listed(WSL_QUIET_NONE)).probe(Tool::Wsl), off, "a message, ending with -1");
+        assert_eq!(at(listed(WSL_ALL), ended_bytes(-1, utf16(WSL_NONE_UP))).probe(Tool::Wsl), off, "the running list's message, ending with -1");
+        assert_eq!(at(ended_bytes(-1, utf16(WSL_FAILED)), listed(WSL_QUIET_NONE)).probe(Tool::Wsl), off, "a failure");
         assert_eq!(at(ended_bytes(-1, utf16(WSL_REFUSED)), listed(WSL_UP)).probe(Tool::Wsl), off, "not allowed to list");
-        assert_eq!(at(Ran::TimedOut, listed(WSL_UP)).probe(Tool::Wsl), off, "out of time");
+        let out_of_time = at(Ran::TimedOut, listed(WSL_UP)).probe(Tool::Wsl);
+        assert_eq!(out_of_time, off, "out of time");
+        assert_ne!(out_of_time, stopped, "out of time never reads as stopped");
         assert_eq!(at(listed(WSL_ALL), Ran::TimedOut).probe(Tool::Wsl), off, "out of time, the running list");
+        // A line that is not a name, even ending with 0: not counted.
+        assert_eq!(at(listed("Ubuntu\r\nWindows Subsystem for Linux has no installed distributions.\r\n"), listed(WSL_QUIET_NONE)).probe(Tool::Wsl), off, "a message, ending with 0");
 
         // UTF-8 (WSL_UTF8 set) and a byte order mark read the same.
         assert_eq!(at(ended(0, WSL_ALL, ""), ended(0, WSL_UP, "")).probe(Tool::Wsl), Some(entry(Tool::Wsl, true, Some((2, 1)))));
@@ -1209,10 +1878,10 @@ mod tests {
     }
 
     /// Docker Desktop in the five cases of plan section 5: its own tool's
-    /// list, as Docker's.
+    /// list, as Docker's, at the endpoint its context names.
     #[test]
     fn docker_desktop_reads_running_stopped_refused_absent_and_out_of_time() {
-        let at = |ran: Ran| windows().with_program(DESKTOP).with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &LIST_STATES, ran);
+        let at = |ran: Ran| windows().with_program(DESKTOP).with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &DESKTOP_ARGS, ran);
         let off = Some(entry(Tool::DockerDesktop, false, None));
 
         let running = at(ended(0, DOCKER_LIST, ""));
@@ -1221,15 +1890,40 @@ mod tests {
         every_run_full_and_bounded(&running, PROBE_LIMIT);
         assert_eq!(at(ended(1, "", DESKTOP_DOWN)).probe(Tool::DockerDesktop), off, "stopped");
         assert_eq!(at(ended(1, "", DESKTOP_REFUSED)).probe(Tool::DockerDesktop), Some(entry(Tool::DockerDesktop, true, None)), "not allowed to list");
+        // Docker's tool can hang on a stopped or starting engine (#535).
         assert_eq!(at(Ran::TimedOut).probe(Tool::DockerDesktop), off, "out of time");
 
         let no_cli = windows().with_program(DESKTOP);
         assert_eq!(no_cli.probe(Tool::DockerDesktop), off, "installed, its tool missing");
         assert!(no_cli.asked().is_empty());
         // Docker's tool alone, as Docker's own engine leaves it, is not Docker Desktop.
-        let absent = windows().with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &LIST_STATES, ended(0, DOCKER_LIST, ""));
+        let absent = windows().with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &DESKTOP_ARGS, ended(0, DOCKER_LIST, ""));
         assert_eq!(absent.probe(Tool::DockerDesktop), None, "absent");
         assert!(absent.asked().is_empty());
+
+        // Its own context, in the config in the profile folder: Docker Desktop's pipe.
+        const ENGINE: &str = "npipe:////./pipe/dockerDesktopLinuxEngine";
+        let meta = "C:\\Users\\someone\\.docker\\contexts\\meta\\fe9c";
+        let desktop = windows()
+            .with_program(DESKTOP)
+            .with_program(DESKTOP_CLI)
+            .with_file("C:\\Users\\someone\\.docker\\config.json", br#"{"auths":{},"currentContext":"desktop-linux"}"#)
+            .with_folder(meta)
+            .with_file(&format!("{meta}\\meta.json"), format!(r#"{{"Name":"desktop-linux","Metadata":{{}},"Endpoints":{{"docker":{{"Host":"{ENGINE}","SkipTLSVerify":false}}}}}}"#).as_bytes())
+            .with_answer(DESKTOP_CLI, &docker_args(ENGINE), ended(0, DOCKER_LIST, ""));
+        assert_eq!(desktop.probe(Tool::DockerDesktop), Some(entry(Tool::DockerDesktop, true, Some((5, 2)))));
+        // Another machine's pipe, or a profile folder that is not a full path: not listed, nothing runs.
+        let elsewhere = at(ended(0, DOCKER_LIST, "")).with_var("DOCKER_HOST", "npipe:////elsewhere/pipe/docker_engine");
+        assert_eq!(elsewhere.probe(Tool::DockerDesktop), off);
+        assert!(elsewhere.asked().is_empty());
+        let relative_profile = Recorded::on(System::Windows)
+            .with_var("ProgramFiles", FILES)
+            .with_var("USERPROFILE", "Users\\someone")
+            .with_program(DESKTOP)
+            .with_program(DESKTOP_CLI)
+            .with_answer(DESKTOP_CLI, &DESKTOP_ARGS, ended(0, DOCKER_LIST, ""));
+        assert_eq!(relative_profile.probe(Tool::DockerDesktop), off);
+        assert!(relative_profile.asked().is_empty());
     }
 
     /// Windows' folders: a full path from a drive only, with no quote and no
@@ -1299,8 +1993,9 @@ mod tests {
         assert!(only_fixed_fields(&l));
     }
 
-    /// The one place a program starts is `run_bounded`, after its full-path
-    /// check: the module's own code (its tests aside) has one process start.
+    /// The one place a program starts is `run_bounded`, by `probe_command`,
+    /// after its full-path check and without the cleared environment: the
+    /// module's own code (its tests aside) has one process start.
     #[test]
     fn programs_start_in_one_place_after_the_full_path_check() {
         let text = include_str!("tools.rs");
@@ -1310,6 +2005,8 @@ mod tests {
         let check = code.find("if !program.is_absolute() {").expect("the full-path check");
         assert!(check < code.find(start).expect("the start"));
         assert!(!code.contains(concat!("Command", "::new(\"")), "no program by a bare name");
+        assert!(code.contains("command.env_remove(name);"), "the cleared environment");
+        assert_eq!(code.matches(".spawn()").count(), 1, "one spawn");
     }
 
     #[test]
