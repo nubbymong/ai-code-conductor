@@ -19,7 +19,11 @@
 // by themselves); its rare actions the "..." there; the sort and the provider
 // filter are gone (the contexts and the overview's tiles took their place),
 // and so is the "Most room now" line (Available is in room order, and each
-// tile says how many are available now).
+// tile says how many are available now). 2.1.3-beta.32 (the approved
+// "Accounts page" mockup v1): the lines are cards and the tiles went; each
+// group is in its weekly order (#564), a group's heading is its title and
+// count, and the bar's Machines row signs the account in on a machine (or
+// asks to adopt an earlier install's folder there) through the real stores.
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -296,7 +300,8 @@ describe('the Accounts page: every line at once, meters animating until each rea
   it('a rejected account list says so with Try again, never "No accounts yet" or an endless animation; Try again reads the list again', async () => {
     list.mockRejectedValue(new Error('profiles read failed'))
     await mount()
-    expect(one('accounts-load-error')?.textContent).toContain(`Could not load your accounts. ${LOAD_ERROR_LINE}`)
+    expect(one('accounts-load-error')?.textContent).toBe('Accounts not loadedTry again')
+    expect(one('accounts-load-error')?.querySelector('[data-reason]')?.getAttribute('title')).toBe(LOAD_ERROR_LINE)
     expect(one('accounts-empty')).toBeNull()
     expect(skeletons()).toHaveLength(0)
     expect(loading()).toHaveLength(0)
@@ -476,7 +481,7 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     latest().done(); await flush()
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
     expect(bandIds()).toEqual(['accounts-band-free'])
-    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3 · free to start on, most room first')
+    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3')
   })
 
   // #509: a quiet re-read does not unsettle the page: no "Reading" line, and
@@ -535,7 +540,7 @@ describe('an account used only over SSH: every count agrees', () => {
     api.accounts = { sessions: vi.fn(async () => entries), usageHistory: vi.fn(async () => []), setThrowaway: vi.fn(async () => ({ ok: true })) }
   }
 
-  it("the SSH tab is its pill, its In use band, its tile's count and its line in the bar's Running list", async () => {
+  it("the SSH tab is its pill, its In use band and its line in the bar's Running list", async () => {
     withRecord([{ sessionId: 'ssh-1', providerId: 'claude', accountId: 'remote', title: 'deploy', overSsh: true }])
     useSessionStore.setState({ sessions: [{ ...localTab('ssh-1', 'remote'), label: 'deploy', sessionType: 'ssh', profileId: undefined }] } as never)
     list.mockResolvedValue([profile('here'), profile('remote')])
@@ -545,8 +550,7 @@ describe('an account used only over SSH: every count agrees', () => {
     latest().done(); await flush()
     expect(bandKeys('in-use')).toEqual(['claude:remote'])
     expect(bandKeys('free')).toEqual(['claude:here'])
-    expect(one('accounts-line-pill', rowOf('claude:remote'))?.textContent).toBe('1')
-    expect(one('accounts-tile-claude-available')?.textContent).toBe('1 available now')
+    expect(one('accounts-line-pill', rowOf('claude:remote'))?.textContent).toBe('1 session')
     await click(rowOf('claude:remote'))
     const running = all('accounts-bar-session')
     expect(running).toHaveLength(1)
@@ -564,10 +568,9 @@ describe('an account used only over SSH: every count agrees', () => {
     expect(bandKeys('in-use')).toEqual([])
     expect(bandKeys('free')).toEqual(['claude:here', 'claude:remote'])
     expect(one('accounts-line-pill', rowOf('claude:remote'))).toBeNull()
-    expect(one('accounts-tile-claude-available')?.textContent).toBe('2 available now')
     await click(rowOf('claude:remote'))
     expect(all('accounts-bar-session')).toHaveLength(0)
-    expect(one('accounts-bar-running')?.textContent).toContain('No session runs on it now.')
+    expect(one('accounts-bar-running-none')?.textContent).toBe('None')
   })
 })
 
@@ -618,7 +621,8 @@ describe('the Accounts page with Claude Code off (D5)', () => {
     expect(fetchAllStream).not.toHaveBeenCalled()
     expect(lastKnown).not.toHaveBeenCalled()
     expect(webStatus).not.toHaveBeenCalled()
-    expect(one('accounts-claude-off')?.textContent).toBe(CLAUDE_OFF_USAGE_LINE)
+    expect(one('accounts-claude-off')?.textContent).toBe('Claude Code off')
+    expect(one('accounts-claude-off')?.title).toBe(CLAUDE_OFF_USAGE_LINE)
     expect(skeletons()).toHaveLength(0)
     expect(rows()).toHaveLength(0)
     expect(container.textContent).not.toContain('a@example.com')
@@ -639,12 +643,11 @@ describe('the Accounts page with Claude Code off (D5)', () => {
     expect(container.textContent).not.toContain('a@example.com')
   })
 
-  it('with Codex not on, nothing of Codex is asked for and it has no tile', async () => {
+  it('with Codex not on, nothing of Codex is asked for and it has no card', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(usageStream).not.toHaveBeenCalled()
-    expect(one('accounts-tile-codex')).toBeNull()
-    expect(one('accounts-tile-claude')).not.toBeNull()
+    expect(order().every((k) => k!.startsWith('claude:'))).toBe(true)
     latest().done()
   })
 
@@ -749,7 +752,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     // #509: opening the page shows what main holds; it asks for no read.
     expect(usageStream).toHaveBeenCalledWith('codex', expect.any(Function))
     expect(usageStream.mock.calls.map((c) => c[2])).toEqual([undefined])
-    expect(one('accounts-claude-off')?.textContent).toBe(CLAUDE_OFF_USAGE_LINE)
+    expect(one('accounts-claude-off')?.textContent).toBe('Claude Code off')
+    expect(one('accounts-claude-off')?.title).toBe(CLAUDE_OFF_USAGE_LINE)
     expect(one('accounts-provider')).toBeNull()
     expect(one('pf-context')?.textContent).toBe('2 accounts')
     expect(order()).toEqual(['codex:w', 'codex:r'])
@@ -766,18 +770,17 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     expect(header()!.contains(one('accounts-tokenomics'))).toBe(true)
     expect(one('accounts-foot')).toBeNull()
     const text = container.textContent ?? ''
-    expect(text.indexOf(CLAUDE_OFF_USAGE_LINE)).toBeLessThan(text.indexOf('Name w'))
+    expect(text.indexOf('Claude Code off')).toBeLessThan(text.indexOf('Name w'))
   })
 
-  it('both: one list, Claude Code\'s lines first in the list\'s order, and a tile for each provider', async () => {
+  it('both: one list, Claude Code\'s cards first in the list\'s order until the readings settle; each card carries its provider\'s mark', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a'), profile('b')])
     // A tab on this computer runs on Codex w (#534: In use is the merged count).
     useSessionStore.setState({ sessions: [{ ...localTab('t-w', ''), provider: 'codex', providerAccountId: 'w', profileId: undefined }] } as never)
     await mount()
     expect(order()).toEqual(['claude:a', 'claude:b', 'codex:w'])
-    expect(one('accounts-tile-claude')).not.toBeNull()
-    expect(one('accounts-tile-codex')).not.toBeNull()
+    expect(one('accounts-overview')).toBeNull()
     expect(one('accounts-provider-token')).toBeNull()
     latest().emit(usage('a', 30)); latest().emit(usage('b', 40)); latest().done()
     latestCx().emit(cxView('w', 18)); latestCx().done()
@@ -786,33 +789,27 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     // Settled: Codex w has a tab open on it, so it leads, In use.
     expect(order()).toEqual(['codex:w', 'claude:a', 'claude:b'])
     expect(bandIds()).toEqual(['accounts-band-in-use', 'accounts-band-free'])
-    expect(one('accounts-line-pill', rowOf('codex:w'))?.textContent).toBe('1')
-    // Each line carries its provider's mark.
-    expect(rowOf('codex:w').querySelector('svg')).not.toBeNull()
+    expect(one('accounts-line-pill', rowOf('codex:w'))?.textContent).toBe('1 session')
+    // Each card carries its provider's mark, in the flat harness pill.
+    expect(one('accounts-harness', rowOf('codex:w'))?.dataset.provider).toBe('codex')
+    expect(one('accounts-harness', rowOf('codex:w'))!.querySelector('svg')).not.toBeNull()
+    expect(one('accounts-harness', rowOf('claude:a'))?.dataset.provider).toBe('claude')
     useSessionStore.setState({ sessions: [] } as never)
   })
 
-  it('a pressed tile shows that provider\'s lines, is saved, and is read back when the page opens', async () => {
-    modes({ claude: true, withCodex: true }, [cxAccount('w')])
+  it('a saved provider context (a beta.31 tile press) is read back when the page opens: that provider\'s cards, a token; its x clears it and saves that', async () => {
+    modes({ claude: true, withCodex: true }, [cxAccount('w')], { accountContext: { kind: 'all', providerId: 'codex' } })
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 30)); latest().done(); latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
-    await click(one('accounts-tile-codex'))
-    await flush()
     expect(order()).toEqual(['codex:w'])
-    expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all', providerId: 'codex' })
-    expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountContext: { kind: 'all', providerId: 'codex' } }))
-
-    act(() => root.unmount())
-    root = createRoot(container)
-    await mount()
-    expect(one('accounts-tile-codex')?.dataset.pressed).toBe('true')
-    expect(order()).toEqual(['codex:w'])
-
+    expect(one('accounts-provider-token')).not.toBeNull()
     await click(one('accounts-provider-token-clear'))
     await flush()
     expect(order()).toEqual(['codex:w', 'claude:a'])
+    expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all' })
+    expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountContext: { kind: 'all' } }))
   })
 
   it('a saved provider context for a provider switched off shows every line and no token, and is kept for when it is back', async () => {
@@ -820,7 +817,6 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     list.mockResolvedValue([profile('a')])
     await mount()
     expect(one('accounts-provider-token')).toBeNull()
-    expect(one('accounts-tile-codex')).toBeNull()
     expect(order()).toEqual(['claude:a'])
     expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all', providerId: 'codex' })
     latest().done()
@@ -996,7 +992,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latest().reject(new Error('stream died'))
     latestCx().reject(new Error('stream died'))
     await flush()
-    expect(onLines('accounts-unavailable').map((u) => one('accounts-line-name', u.closest('[data-testid="accounts-row"]')!)?.textContent)).toEqual(['a', 'Name w'])
+    // Both unread: their order is the weekly order's (#564), not the list's.
+    expect(onLines('accounts-unavailable').map((u) => one('accounts-line-name', u.closest('[data-testid="accounts-row"]')!)?.textContent).sort()).toEqual(['Name w', 'a'])
     const labels: (string | null)[] = []
     for (const key of ['claude:a', 'codex:w']) {
       await act(async () => { rowOf(key).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 })) })
@@ -1057,18 +1054,22 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
 })
 
 // P4.11: an open page's "Updated <age>" ages while the page stays open.
+// 2.1.3-beta.32: the age is the Usage heading's ("Last reading 2 min ago"),
+// and "Updated <age>" its tooltip.
 describe('the Accounts page: the age line ages while the page stays open (P4.11)', () => {
-  it('[host] a Claude Code line: "Updated just now", then "Updated 2 min ago" two minutes on, with no new data', async () => {
+  const read = () => one('accounts-usage-read')
+  it('[host] a Claude Code card: "Last reading just now", then "Last reading 2 min ago" two minutes on, with no new data', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 41))
     latest().done()
     await flush()
-    expect(container.textContent).toContain('Updated just now')
+    expect(read()?.textContent).toBe('Last reading just now')
+    expect(read()?.title).toBe('Updated just now')
     await act(async () => { vi.advanceTimersByTime(2 * 60_000 + 1_000) })
-    expect(container.textContent).toContain('Updated 2 min ago')
-    expect(container.textContent).not.toContain('Updated just now')
+    expect(read()?.textContent).toBe('Last reading 2 min ago')
+    expect(read()?.title).toBe('Updated 2 min ago')
     expect(fetchAllStream).toHaveBeenCalledTimes(2)
   })
 
@@ -1081,11 +1082,11 @@ describe('the Accounts page: the age line ages while the page stays open (P4.11)
     latest().done()
     await flush()
     const line = () => one('accounts-rate-limited')?.textContent ?? ''
-    expect(line()).toMatch(/next check in 4:32$/)
+    expect(line()).toMatch(/Next check in 4:32$/)
     await act(async () => { vi.advanceTimersByTime(1_000) })
-    expect(line()).toMatch(/next check in 4:31$/)
+    expect(line()).toMatch(/Next check in 4:31$/)
     await act(async () => { vi.advanceTimersByTime(3_000) })
-    expect(line()).toMatch(/next check in 4:28$/)
+    expect(line()).toMatch(/Next check in 4:28$/)
     expect(container.textContent).toContain('41% used')
   })
 
@@ -1097,9 +1098,12 @@ describe('the Accounts page: the age line ages while the page stays open (P4.11)
     latestCx().emit(cxView('w', 18))
     latestCx().done({ ok: true, provider: 'on', accounts: 1 })
     await flush()
-    expect(container.textContent).toContain('Updated just now')
+    // From its open session: Live.
+    expect(read()?.textContent).toBe('Live · just now')
+    expect(read()?.title).toBe('Updated just now, from its open session')
     await act(async () => { vi.advanceTimersByTime(2 * 60_000 + 1_000) })
-    expect(container.textContent).toContain('Updated 2 min ago')
+    expect(read()?.textContent).toBe('Live · 2 min ago')
+    expect(read()?.title).toBe('Updated 2 min ago, from its open session')
     expect(usageStream).toHaveBeenCalledTimes(1)
   })
 })
@@ -1217,5 +1221,106 @@ describe('the web sign-in, as the Settings rows followed it', () => {
     await act(async () => { useCodexWebStore.setState({ signingIn: 'acct-1' }) })
     expect(src!.data.registry.webSigningIn).toBe('acct-1')
     await act(async () => { useCodexWebStore.setState({ signingIn: null }) })
+  })
+})
+
+// 2.1.3-beta.32 (nubbymong/aicc_planning#540, plan D37 and D54; the approved
+// "Accounts page" mockup v1): the bar's Machines row through the real route,
+// actions and stores. The page reads the machines once it is on screen
+// (hostAccountsStore.load, main's held answer); Adopt asks the store, and the
+// app root's host (HostSignInNotice, mounted beside the page as App mounts
+// it) shows the question; Sign in opens the sign-in tab there, or says why it
+// cannot, as data.
+describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => {
+  const EARLIER = 'a'.repeat(32)
+  const STUDIO = 'c'.repeat(32)
+  const machineOf = (did: string, label: string, slug: string) => ({
+    did, label, name: `Old config (dev@${slug}.example:22)`, target: `dev@${slug}.example:22`,
+    checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.1.0', kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, inUse: 0,
+  })
+  const remote = { state: vi.fn(), accounts: vi.fn(), accountsAdopt: vi.fn() }
+  let HostSignInNotice: React.ComponentType
+  let hostStore: typeof import('../../../src/renderer/stores/hostAccountsStore')
+  let configStore: typeof import('../../../src/renderer/stores/configStore')
+
+  beforeEach(async () => {
+    HostSignInNotice = (await import('../../../src/renderer/components/HostSignInNotice')).default
+    hostStore = await import('../../../src/renderer/stores/hostAccountsStore')
+    configStore = await import('../../../src/renderer/stores/configStore')
+    hostStore.resetHostAccountsStore()
+    remote.state.mockReset(); remote.accounts.mockReset(); remote.accountsAdopt.mockReset()
+    remote.state.mockResolvedValue({ available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [machineOf(EARLIER, 'Old box', 'old-box'), machineOf(STUDIO, 'Studio box', 'studio-box')], candidates: [] })
+    remote.accounts.mockResolvedValue({
+      machines: [
+        { did: EARLIER, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'a', state: 'not-signed-in', facts: null, folder: true }], elsewhere: ['a'], mayBeEarlierInstall: true },
+        { did: STUDIO, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'a', state: 'not-signed-in', facts: null, folder: false }] },
+      ],
+    })
+    ;(window as any).electronAPI.machines = { remote }
+    configStore.useConfigStore.setState({ configs: [] } as never)
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+  afterEach(() => {
+    delete (window as any).electronAPI.machines
+    hostStore.resetHostAccountsStore()
+    configStore.useConfigStore.setState({ configs: [] } as never)
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+
+  async function open() {
+    list.mockResolvedValue([profile('a')])
+    await act(async () => { root.render(<>{route()}<HostSignInNotice /></>) })
+    await flush()
+    latest().emit(usage('a', 10, 20)); latest().done()
+    await flush(); await flush()
+    // A single account's details open by themselves.
+    expect(one('accounts-machines')).not.toBeNull()
+  }
+  const item = (testId: string) => document.body.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null
+
+  it('the page reads the machines once it is on screen, and names each by its own name', async () => {
+    await open()
+    expect(remote.state).toHaveBeenCalled()
+    expect(remote.accounts).toHaveBeenCalled()
+    await click(one('accounts-machines-menu'))
+    expect(item(`accounts-machines-menu-sign-in-${STUDIO}`)?.textContent).toBe('Sign in on Studio box')
+    expect(item(`accounts-machines-menu-adopt-${EARLIER}`)?.textContent).toBe('Adopt on Old boxEarlier install')
+    expect(document.body.textContent).not.toContain('Old config')
+  })
+
+  it('Adopt on the bar: the press asks the store, and the app root\'s host asks the question; nothing is adopted before the answer', async () => {
+    await open()
+    expect(item('host-adopt-confirm')).toBeNull()
+    await click(one('accounts-machines-menu'))
+    await click(item(`accounts-machines-menu-adopt-${EARLIER}`))
+    await flush()
+    expect(hostStore.useHostAccountsStore.getState().adoptAsk).toEqual({ did: EARLIER, machineName: 'Old box', profileIds: ['a'] })
+    const ask = item('host-adopt-confirm')
+    expect(ask).not.toBeNull()
+    expect(ask!.textContent).toContain('Adopt on Old box')
+    expect(remote.accountsAdopt).not.toHaveBeenCalled()
+  })
+
+  it('Sign in on a machine with no saved SSH config: why, under the row, as data; with one: the sign-in tab, and the row says Signing in', async () => {
+    await open()
+    await click(one('accounts-machines-menu'))
+    await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))
+    const notice = one('accounts-machines-notice')!
+    expect(notice.hasAttribute('data-reason')).toBe(true)
+    expect(notice.textContent).toContain('Studio box')
+    expect(useSessionStore.getState().sessions).toHaveLength(0)
+
+    configStore.useConfigStore.setState({ configs: [{ id: 'cfg-studio', label: 'Studio box', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { host: 'studio-box.example', port: 22, username: 'dev', remotePath: '~' } }] } as never)
+    await click(one('accounts-machines-menu'))
+    await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))
+    await flush()
+    expect(one('accounts-machines-notice')).toBeNull()
+    const tab = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
+    expect(tab).toMatchObject({ profileId: 'a', remoteAccountSignIn: true, sessionType: 'ssh' })
+    expect(tab?.label).toContain('Studio box')
+    // The row says so, the list open by itself, and the count is unchanged.
+    const rows = all('accounts-machine-row')
+    expect(rows.map((r) => [one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toContainEqual(['Studio box', 'Signing in'])
+    expect(item(`accounts-machines-menu-sign-in-${STUDIO}`)).toBeNull()
   })
 })

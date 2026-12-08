@@ -1,19 +1,22 @@
 // @vitest-environment jsdom
 //
 // The Accounts page as the 2.1.3-beta.31 dashboard (nubbymong/aicc_planning
-// #534, the approved v3 design; plan 3.1, section 5's L2 tests), drawn from
-// the owner's seed (ten Claude Code profiles and a Codex registry account,
-// tests/unit/renderer/fixtures/accounts-page-seeds.ts) with fake actions:
-//  - the overview: one tile per provider, "N available now", the tile as the
-//    provider context (the others step back, a token names it and clears it);
+// #534, the approved v3 design; plan 3.1, section 5's L2 tests), with
+// 2.1.3-beta.32's approved "Accounts page" mockup v1 (cards, no overview,
+// no sentence: tests/unit/renderer/accounts-cards-page.test.tsx has its
+// eight changes), drawn from the owner's seed (ten Claude Code profiles and
+// a Codex registry account, tests/unit/renderer/fixtures/accounts-page-
+// seeds.ts) with fake actions:
+//  - the provider context a beta.31 tile press saved: a token names it and
+//    clears it;
 //  - the contexts: Availability (with Hide in use), All, a saved view;
 //  - an account whose only session has no tab here (kept on a machine): In
-//    use on the band, the tile and the pill, out under Hide in use, and its
-//    figure is the reading's, not waiting for a session's;
+//    use on the band and the pill, out under Hide in use, and its figure is
+//    the reading's, not waiting for a session's;
 //  - the three bar modes in one bar; the saved view editor with its live
 //    count, Save view and Delete view at the far end;
 //  - a rename and a colour from the bar on the line at once;
-//  - the right-click menu; Make inactive moving the line and the tile count;
+//  - the right-click menu; Make inactive moving the card;
 //  - a throwaway's days left on its line, and the spark;
 //  - what the ledger's page did and the dashboard keeps: Escape, no
 //    accounts, a failed list, the foot, macOS's one account, one account.
@@ -43,6 +46,7 @@ function fakeActions(over: Partial<AccountsPageActions> = {}): AccountsPageActio
     openTokenomics: vi.fn(), openAccountsSettings: vi.fn(), reload: vi.fn(),
     reconcileSignIn: vi.fn(async () => OK), setAuthBrowser: vi.fn(async () => OK), detectBrowsers: vi.fn(async () => []),
     webCancel: vi.fn(), goToSession: vi.fn(), resolveConflict: vi.fn(async () => OK),
+    signInOnMachine: vi.fn(() => null), adoptOnMachine: vi.fn(), openMachine: vi.fn(),
     ...over,
   }
 }
@@ -83,8 +87,6 @@ const one = (testId: string, r: ParentNode = document) => r.querySelector(`[data
 const lines = () => all('accounts-row')
 const line = (key: string) => lines().find((l) => l.dataset.accountKey === key) ?? null
 const bandKeys = (id: string) => all('accounts-row', one(`accounts-band-${id}`) ?? document.createElement('div')).map((l) => l.dataset.accountKey)
-const tileCount = (p: string) => Number(/^(\d+)/.exec(one(`accounts-tile-${p}-available`)?.textContent ?? '')?.[1])
-const column = (key: string) => all('accounts-tile-column').find((c) => c.dataset.account === key)
 const click = async (el: Element | null) => {
   expect(el).not.toBeNull()
   await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -116,34 +118,18 @@ function merged(s: Seed, more: Record<string, AccountRunningSession[]> = {}): Ma
   return out
 }
 
-describe('the overview: one tile per provider (#534 point 1)', () => {
-  it('a tile per provider, its available count the same as its lines in Available, a column per account', async () => {
-    await draw(seed())
-    expect(one('accounts-tile-claude')).not.toBeNull()
-    expect(one('accounts-tile-codex')).not.toBeNull()
-    expect(tileCount('claude')).toBe(bandKeys('free').filter((k) => k!.startsWith('claude:')).length)
-    expect(one('accounts-tile-claude-available')?.textContent).toMatch(/^\d+ available now$/)
-    expect(all('accounts-tile-column', one('accounts-tile-claude')!)).toHaveLength(ownerSeed().profiles.list!.length)
-    expect(column(profileKey('t3ach'))?.dataset.band).toBe('not')
-    expect(column(profileKey('w0rk'))?.dataset.band).toBe('in-use')
-  })
-
-  it('pressing a tile is the provider context: the other steps back, a token names it, its x clears it', async () => {
+describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32)', () => {
+  it('a provider context saved by a beta.31 tile press: only its cards, a token names it, its x clears it', async () => {
     const actions = fakeActions()
-    await draw(seed(), actions)
-    await click(one('accounts-tile-codex'))
-    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability', providerId: 'codex' })
-    expect(one('accounts-tile-codex')?.dataset.pressed).toBe('true')
-    expect(one('accounts-tile-claude')?.style.opacity).toBe('0.5')
+    await draw(seed({ context: { kind: 'availability', providerId: 'codex' } }), actions)
+    expect(one('accounts-overview')).toBeNull()
     expect(one('accounts-provider-token')?.textContent).toContain('Codex')
     expect(lines().length).toBeGreaterThan(0)
     expect(lines().every((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
     await click(one('accounts-provider-token-clear'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
     expect(one('accounts-provider-token')).toBeNull()
     expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
-    await click(one('accounts-tile-claude'))
-    await click(one('accounts-tile-claude'))
-    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
   })
 })
 
@@ -173,7 +159,7 @@ describe('the contexts (#534 point 2)', () => {
 })
 
 describe('an account whose only session has no tab here (plan 3.1, sessions per account)', () => {
-  it('reads In use on the band, the tile and the pill, leaves Hide in use, and its figures do not wait for a session reading', async () => {
+  it('reads In use on the band and the pill, leaves Hide in use, and its figures do not wait for a session reading', async () => {
     // Its reading has no session reading (as a session that never reported
     // leaves it). No tab here runs on it, so its figures are the reading's
     // own all the same: never marked "~", and no note waits for a session.
@@ -181,31 +167,35 @@ describe('an account whose only session has no tab here (plan 3.1, sessions per 
     const row = base.profiles.usage[pid('res3arch')]
     const s: Seed = { ...base, profiles: { ...base.profiles, usage: { ...base.profiles.usage, [pid('res3arch')]: { ...row, sessionReading: false } } } }
     await draw({ ...s, sessions: merged(s) })
-    const before = tileCount('claude')
     expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
     expect(bandKeys('free')).toContain(RESEARCH)
     expect(one('accounts-line-pill', line(RESEARCH)!)).toBeNull()
     await draw({ ...s, sessions: merged(s, { [RESEARCH]: [keptOn(pid('res3arch'))] }) })
     expect(bandKeys('in-use')).toContain(RESEARCH)
-    expect(one('accounts-line-pill', line(RESEARCH)!)?.textContent).toBe('1')
-    expect(tileCount('claude')).toBe(before - 1)
-    expect(column(RESEARCH)?.dataset.band).toBe('in-use')
+    expect(one('accounts-line-pill', line(RESEARCH)!)?.textContent).toBe('1 session')
     expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
     expect(one('accounts-meters-pending', line(RESEARCH)!)).toBeNull()
-    // The bar's Usage read row: when it was read, not a session's words.
+    // The bar's Usage heading: the last reading, not live, and its tooltip
+    // says when it was read, not a session's words.
     await click(line(RESEARCH))
-    expect(one('accounts-source')?.textContent).toMatch(/^Updated /)
-    expect(one('accounts-readings-row')?.textContent).not.toContain(WAITING_FIRST_LINE)
-    expect(one('accounts-readings-row')?.textContent).not.toContain('Live from its open session')
+    const read = one('accounts-usage-read')!
+    expect(read.textContent).toMatch(/^Last reading /)
+    expect(read.dataset.live).toBe('false')
+    expect(read.title).toMatch(/^Updated /)
+    expect(read.title).not.toContain(WAITING_FIRST_LINE)
+    expect(read.title).not.toContain('Live from its open session')
     await click(one('accounts-hide-in-use'))
     expect(line(RESEARCH)).toBeNull()
   })
 
-  it('a line with a tab here reads its figure as live from that session', async () => {
+  it('a card with a tab here reads its figure as live from that session: "Live · N ago" on the Usage heading', async () => {
     const s = seed()
     await draw({ ...s, sessions: merged(s) })
     await click(line(profileKey('w0rk')))
-    expect(one('accounts-source')?.textContent).toMatch(/^Live from its open session/)
+    const read = one('accounts-usage-read')!
+    expect(read.textContent).toMatch(/^Live · /)
+    expect(read.dataset.live).toBe('true')
+    expect(read.title).toMatch(/^Live from its open session/)
   })
 
   it('the bar names where it runs, with no Go to tab for a session no tab here shows', async () => {
@@ -354,10 +344,10 @@ describe('the saved view editor (#534 point 3)', () => {
     expect(actions.setContext).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'availability' }))
   })
 
-  it('a view that matches no account says so in plain words', async () => {
+  it('a view that matches no account says so in three words', async () => {
     const view: SavedView = { id: 'v-3', name: 'None', rules: [{ kind: 'weeklyLeft', op: 'atLeast', percent: 100 }, { kind: 'weeklyLeft', op: 'atMost', percent: 0 }] }
     await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-3' } }))
-    expect(one('accounts-context-empty')?.textContent).toBe('No account matches.')
+    expect(one('accounts-context-empty')?.textContent).toBe('No account matches')
   })
 
   it('a saved view, pressed again, opens in the editor with Delete view at the far end from Save view', async () => {
@@ -386,23 +376,24 @@ describe('a change in the bar shows on the line at once', () => {
     expect(line(RESEARCH)?.dataset.colour).toBe('pink')
   })
 
-  it('a default name asks, quietly, for a better one; the field is ready to replace it; a rename takes the ask away', async () => {
+  // 2.1.3-beta.32 (the approved "Accounts page" mockup v1): the default
+  // name's ask went; the field still selects it whole, so typing replaces it.
+  it('a default name: no ask under it; the field is ready to replace it, and a rename sends the new name', async () => {
     const s = seed()
     const list = s.profiles.list!.map((p) => (p.id === pid('res3arch') ? { ...p, name: 'Claude Code 3', nameIsDefault: true } : p))
     const actions = fakeActions({ rename: vi.fn(() => new Promise<string | null>(() => {})) })
     await draw({ ...s, profiles: { ...s.profiles, list } }, actions)
-    await click(line(profileKey('w0rk')))
-    expect(one('accounts-bar-name-default')).toBeNull()
     await click(line(RESEARCH))
-    expect(one('accounts-bar-name-default')?.textContent).toBe('A default name: give it one you will know it by.')
+    expect(one('accounts-bar-name-default')).toBeNull()
+    expect(document.body.textContent).not.toContain('A default name')
     const name = one('accounts-bar-name') as HTMLInputElement
+    expect(name.placeholder).toBe('Name')
     await act(async () => { name.focus(); name.dispatchEvent(new FocusEvent('focusin', { bubbles: true })) })
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, name.value.length])
     expect(name.value.length).toBeGreaterThan(0)
     await type(name, 'Research lab')
     await blur(name)
     expect(actions.rename).toHaveBeenCalled()
-    expect(one('accounts-bar-name-default')).toBeNull()
   })
 
   it('a refused rename is undone, with its reason', async () => {
@@ -478,13 +469,14 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     await draw(seed())
     await click(one('accounts-context-all'))
     await click(line(profileKey('t3ach')))
-    expect(one('accounts-parked')?.textContent).toBe('Inactive: not read.')
+    expect(one('accounts-parked')?.textContent).toBe('Not read')
+    expect(one('accounts-parked')?.title).toBe('Inactive: not read.')
     expect(one('accounts-make-active')).toBeNull()
     expect(one('accounts-bar-active')?.getAttribute('aria-checked')).toBe('false')
     expect((one('accounts-bar-active') as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('Make inactive moves the line to Not usable now, says Inactive, and drops the tile count by one', async () => {
+  it('Make inactive moves the card to Not usable now, and it says Inactive', async () => {
     let s = seed()
     const actions = fakeActions({
       setActive: vi.fn(async (key: { id: string }, active: boolean) => {
@@ -495,7 +487,6 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     })
     await draw(s, actions)
     await click(one('accounts-context-all'))
-    const before = tileCount('claude')
     expect(bandKeys('free')).toContain(RESEARCH)
     await rightClick(line(RESEARCH))
     await click(one('accounts-line-menu-make-inactive'))
@@ -503,8 +494,6 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     await draw(s, actions)
     expect(bandKeys('not')).toContain(RESEARCH)
     expect(one('accounts-line-inactive', line(RESEARCH)!)?.textContent).toBe('Inactive')
-    expect(tileCount('claude')).toBe(before - 1)
-    expect(column(RESEARCH)?.dataset.band).toBe('not')
   })
 })
 
@@ -623,9 +612,9 @@ describe('what the page kept from the ledger', () => {
     expect(one('accounts-bar-host')).not.toBeNull()
   })
 
-  it('no accounts: one sentence and Add account in the middle, which opens the add mode with every provider', async () => {
+  it('no accounts: "No accounts yet" and Add account in the middle, which opens the add mode with every provider', async () => {
     await draw({ ...emptySeed(), initialOpen: null })
-    expect(one('accounts-empty')!.textContent).toContain('No accounts yet')
+    expect(one('accounts-empty')!.textContent).toBe('No accounts yetAdd account')
     expect(lines()).toHaveLength(0)
     expect(all('accounts-add')).toHaveLength(1)
     expect(one('accounts-empty')!.contains(one('accounts-add'))).toBe(true)
@@ -635,10 +624,11 @@ describe('what the page kept from the ledger', () => {
     expect(one('accounts-add-provider-codex')).not.toBeNull()
   })
 
-  it('a failed account list: the reason and Try again; the registry\'s lines still show', async () => {
+  it('a failed account list: "Accounts not loaded", its reason the tooltip, and Try again; the registry\'s cards still show', async () => {
     const actions = fakeActions()
     await draw({ ...loadErrorSeed(), initialOpen: null }, actions)
-    expect(one('accounts-load-error')!.textContent).toBe('Could not load your accounts. EBUSY: resource busy or locked' + 'Try again')
+    expect(one('accounts-load-error')!.textContent).toBe('Accounts not loaded' + 'Try again')
+    expect(one('accounts-load-error')!.querySelector('[data-reason]')?.getAttribute('title')).toBe('EBUSY: resource busy or locked')
     await click(one('accounts-context-all'))
     expect(all('accounts-line-name').map((n) => n.textContent)).toEqual(['Build'])
     await click(one('accounts-load-error')!.querySelector('button'))

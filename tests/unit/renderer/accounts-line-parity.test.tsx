@@ -601,7 +601,7 @@ describe('while the account list is not available, a Claude Code line edits its 
     expect(actions.rename).toHaveBeenCalled()
     await draw(unavailable(), fakeActions({ rename: vi.fn(async () => { throw new Error('gone') }) }))
     await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
-    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toContain('That did not work; try again.')
+    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toBe('Did not work')
   })
 
   it('a profile whose setup did not finish (no email) is named, never coloured', async () => {
@@ -618,7 +618,9 @@ describe('the primary Claude Code account, and one with no name', () => {
   it('the primary says so, and offers neither Make inactive nor Remove; another account offers both', async () => {
     await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
     const primary = rowOf(profileKey('w0rk'))
-    expect(primary.textContent).toContain('Primary account, always active.')
+    // 2.1.3-beta.32 (the approved "Accounts page" mockup v1): the state, not a sentence.
+    expect(one('accounts-bar-active-state', primary)?.textContent).toBe('Always active')
+    expect(primary.textContent).not.toContain('Primary account, always active.')
     expect((one('accounts-bar-active', primary) as HTMLButtonElement).disabled).toBe(true)
     await click(one('accounts-bar-menu', primary))
     expect(inBody('accounts-bar-menu-remove')).toBeNull()
@@ -704,30 +706,32 @@ function hoverCut(el: HTMLElement) {
 }
 
 // F1, F14: an open line's web row says who the session is signed in as, and
-// since when, as AccountWebSession and the Codex row did.
+// since when, as AccountWebSession and the Codex row did. 2.1.3-beta.32 (the
+// approved "Accounts page" mockup v1): the row draws the email alone, and
+// who and since when is its tooltip.
 describe('who a web session is signed in as', () => {
-  it('claude.ai, signed in: "Signed in as <email> since <date>", in the row\'s own colour, on a line above its buttons', async () => {
+  it('claude.ai, signed in: the email, in the row\'s own colour, on a line above its buttons; "Signed in as <email> since <date>" its tooltip', async () => {
     await draw(ownerSeed())
     const email = one('accounts-web-email', rowOf(profileKey('w0rk')))!
-    expect(email.textContent).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
-    // #517: a tooltip only while the line is cut (titleWhenCut): none at rest,
-    // the whole line when hovered while cut.
-    expect(email.getAttribute('title')).toBeNull()
-    hoverCut(email)
-    expect(email.getAttribute('title')).toBe(email.textContent)
+    expect(email.textContent).toBe('w***@example.com')
+    expect(email.getAttribute('title')).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
     expect(email.className).toContain('basis-full')
+    expect(email.className).toContain('truncate')
     expect(email.style.color).toBe('')
   })
 
   it('chatgpt.com, signed in: the same, from its own record', async () => {
     await draw(withRegistry(ownerSeed(), 1, {}))
-    expect(one('accounts-web-email', rowOf(registryKey(1)))!.textContent).toBe(`Signed in as b***@example.com since ${shortDate(on(NOV, 10, 9, 0), NOW)}`)
+    const email = one('accounts-web-email', rowOf(registryKey(1)))!
+    expect(email.textContent).toBe('b***@example.com')
+    expect(email.title).toBe(`Signed in as b***@example.com since ${shortDate(on(NOV, 10, 9, 0), NOW)}`)
   })
 
   it('expired: who it was signed in as, quietly; never signed in: nothing', async () => {
     await draw({ ...ownerSeed(), initialOpen: profileKey('pers0nal') })
     const was = one('accounts-web-email', rowOf(profileKey('pers0nal')))!
-    expect(was.textContent).toBe('Was signed in as p***@example.com')
+    expect(was.textContent).toBe('p***@example.com')
+    expect(was.title).toBe('Was signed in as p***@example.com')
     expect(was.style.color).not.toBe('')
     await draw({ ...ownerSeed(), initialOpen: profileKey('res3arch') })
     expect(one('accounts-web-email', rowOf(profileKey('res3arch')))).toBeNull()
@@ -875,16 +879,16 @@ describe('the open part says it plainly', () => {
     expect(one('accounts-bar-running', rowOf(profileKey('w0rk')))!.textContent).toContain('Running')
   })
 
-  it("a refusal's words and its detail, and Other machines, keep \"sign-in\" whole", async () => {
+  it("a refusal's words and its detail keep \"sign-in\" whole; Other machines is the Machines count now", async () => {
     const remove = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'Its sign-in did not clear.' }))
     await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false, lifecycle: 'inactive' }), fakeActions({ remove }))
     const row = rowOf(registryKey(1))
     await pickMenu(row, 'archive')
     expect(one('accounts-row-message-text', row)!.textContent).toBe(noBreakHyphens('Its sign-in did not clear.'))
     expect(one('accounts-row-message-text', row)!.textContent).not.toContain('sign-in')
-    // Round 2, F5: Other machines holds its "sign-in" whole too.
-    const other = one('accounts-other-machines', row)!.textContent!
-    expect(other).toContain(noBreakHyphens('the sign-in stays'))
-    expect(other).not.toContain('the sign-in stays')
+    // Round 2, F5 held Other machines' sentence whole too; 2.1.3-beta.32 (the
+    // approved "Accounts page" mockup v1) made it the Machines row, a count.
+    expect(one('accounts-other-machines', row)).toBeNull()
+    expect(one('accounts-machines-count', row)).not.toBeNull()
   })
 })
