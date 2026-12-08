@@ -2038,7 +2038,8 @@ function directProgram(args: string): string {
   return path.win32.basename(first).toLowerCase()
 }
 
-/** The programs above process `pid`, nearest first, up to the app's main process (not included) or the first one gone; at most twelve. */
+/** The programs above process `pid`, nearest first, up to the app's main process (not included), the session helper holding the run (included: how
+ *  it was itself started is not the tab's start), or the first one gone; at most twelve. */
 function directAbove(pid: number, appMain: number): string[] | null {
   const byPid = new Map(processes().map((p) => [p.pid, p]))
   let p = byPid.get(pid)
@@ -2048,6 +2049,7 @@ function directAbove(pid: number, appMain: number): string[] | null {
     const parent = byPid.get(p.ppid)
     if (!parent || parent.pid === appMain || parent.pid === p.pid) break
     out.push(directProgram(parent.args))
+    if (/^aicc-helper(\.exe)?$/.test(out[out.length - 1])) break
     p = parent
   }
   return out
@@ -2075,6 +2077,22 @@ async function directHookArrived(page: Page, id: string, since: number, ms: numb
       return (await api.hooks.getBuffer(sid)).some((e) => e.event === 'SessionStart' && e.ts >= t)
     }, [id, since] as const)
     if (seen || Date.now() >= until) return seen
+    await sleep(250)
+  }
+}
+
+/** Main's [login-env] line, said once at its start: on its console when this spec listened in time, else in its log file
+ *  (<data dir>/debug/app.log, as the snap spec reads it); null when neither has it within `ms`. */
+async function directProfileLine(dataDir: string, ms: number): Promise<string | null> {
+  const until = Date.now() + ms
+  for (;;) {
+    const fromConsole = directLines.map((l) => /^\[login-env\] (.*)$/.exec(l)).find((m) => m !== null)
+    if (fromConsole) return fromConsole[1]
+    let text = ''
+    try { text = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { /* not written yet */ }
+    const fromFile = /\[login-env\] ([^\r\n]*)/.exec(text)
+    if (fromFile) return fromFile[1]
+    if (Date.now() >= until) return null
     await sleep(250)
   }
 }
@@ -2187,8 +2205,7 @@ async function directPhase(held: boolean): Promise<void> {
   const reading: Record<string, unknown> = { phase }
   directReadings[phase] = reading
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
-  const profile = await directLine(/^\[login-env\] (.*)$/, 0, 60_000)
-  reading.profile = profile?.[1] ?? null
+  reading.profile = await directProfileLine(directApp.dataDir, 60_000)
 
   const starts: DirectStart[] = []
   reading.starts = starts
