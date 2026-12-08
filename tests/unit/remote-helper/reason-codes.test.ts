@@ -138,8 +138,9 @@ describe('the session helper codes, as main sends them', () => {
 // return passed it green. These read the two files where main writes the Add
 // flow's and the doors' answers.
 describe('no sentence is written inline where no codes table reaches it', () => {
-  /** Each single-quoted sentence (a space in it, a full stop at its end) given as an answer's text. */
-  const inline = (text: string): string[] => [...text.matchAll(/(?:message: |why: |refuse\(|no\(|gone\(|fail\()'((?:[^'\\\n]|\\.)* (?:[^'\\\n]|\\.)*\.)'/g)].map((m) => m[1])
+  /** Each single-quoted sentence (a space in it, a full stop at its end) given as an answer's text,
+   *  or as a fallback after `??` (lane L5's recheck, NIT: `cand.why ?? 'It cannot be added.'` passed it). */
+  const inline = (text: string): string[] => [...text.matchAll(/(?:message: |why: |refuse\(|no\(|gone\(|fail\(|\?\? )'((?:[^'\\\n]|\\.)* (?:[^'\\\n]|\\.)*\.)'/g)].map((m) => m[1])
 
   it('the remote machines\' doors: every refusal is a constant of the file, and so in its codes table', () => {
     expect(inline(source('src/main/ipc/remote-machines-handlers.ts'))).toEqual([])
@@ -158,6 +159,7 @@ describe('no sentence is written inline where no codes table reaches it', () => 
     expect(inline("    if (x) return { ok: false, message: 'That machine is gone.' }")).toEqual(['That machine is gone.'])
     expect(inline("return refuse('That is not a tab of this app.')")).toEqual(['That is not a tab of this app.'])
     expect(inline("message: 'removed'")).toEqual([])
+    expect(inline("message: cand.why ?? 'It cannot be added.',")).toEqual(['It cannot be added.'])
   })
 })
 

@@ -80,10 +80,11 @@ function signIn(typed: string | null = null): SshSignIn & { leases: LeaseOptions
 }
 
 let logs: string[] = []
-function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), pw: ReturnType<typeof passwords> | null = passwords()) {
+function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), pw: ReturnType<typeof passwords> | null = passwords(), more: Partial<MachinesDeps> = {}) {
   return new RemoteMachines({
     runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) },
     ...(pw ? { machinePassword: pw.store } : {}),
+    ...more,
   })
 }
 beforeEach(() => { logs = [] })
@@ -293,12 +294,18 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
 
   // Lane L5's fix round (review MINOR, plan A9): an abandoned question held
   // the typed password until some later Add, Connect or question purged it.
+  // Lane L5's recheck (MAJOR): the test read the real clock, and a run under
+  // load whose clock moved between the expiry's read and the timer's saw the
+  // timer fire 1 ms early. Its clock is now its own, and moves 1 ms at every
+  // read, as a loaded run's does: the timer still fires at the expiry to the
+  // millisecond, as hold() reads the clock once.
   it('a question left unanswered drops the password typed at Connect at its expiry, with no later call; one answered in time leaves no timer', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {
+      let clock = 1_000_000
       const ssh = new FakeSsh(host({ name: 'node' }))
       ssh.signIn = signIn('typed-pw')
-      const m = machines(ssh, memoryStore(), passwords())
+      const m = machines(ssh, memoryStore(), passwords(), { now: () => clock++ })
       const inside = m as unknown as { pending: Map<string, { password?: string }>; expiry: Map<string, unknown> }
       const a = await m.connect({ ...REQ, signIn: 'password' })
       if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))

@@ -1220,6 +1220,14 @@ interface Pending {
   password?: string
 }
 
+/** 2.1.3-beta.32 lane L5's recheck (NIT): an Add list entry as candidates()
+ *  makes it. One that cannot be added always says why, with its code, so
+ *  prepare sends that and no fixed sentence of its own. */
+type AddCandidate = Omit<RemoteAddCandidate, 'addable' | 'why' | 'whyCode' | 'whyData'> & (
+  | { addable: true }
+  | { addable: false; why: string; whyCode: MachineReasonCode; whyData?: string }
+)
+
 /** 2.1.3-beta.30 (plan C12): whether a helper is for a Windows row. */
 function isWindowsHelper(h: BundledHostHelper): boolean {
   return hostHelperRowById(h.id)?.os === WINDOWS_SYSTEM
@@ -1346,14 +1354,17 @@ export class RemoteMachines {
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
 
-  /** A question, on its one-time token, after the expired ones are dropped.
-   *  One that holds a password is dropped at its expiry by a timer of its
-   *  own, which keeps no run alive (unref). */
-  private hold(token: string, p: Pending): void {
-    for (const [k, q] of this.pending) if (q.expires <= this.now()) this.drop(k)
-    this.pending.set(token, p)
-    if (!p.password) return
-    const t = setTimeout(() => this.drop(token), Math.max(0, p.expires - this.now()))
+  /** A question, on its one-time token, after the expired ones are dropped;
+   *  it expires CONSENT_TTL_MS from now. One that holds a password is dropped
+   *  at its expiry by a timer of its own, which keeps no run alive (unref).
+   *  Lane L5's recheck (plan A9): the clock is read once, so the expiry and
+   *  the timer's delay cannot drift apart. */
+  private hold(token: string, q: Omit<Pending, 'expires'>): void {
+    const now = this.now()
+    for (const [k, old] of this.pending) if (old.expires <= now) this.drop(k)
+    this.pending.set(token, { ...q, expires: now + CONSENT_TTL_MS })
+    if (!q.password) return
+    const t = setTimeout(() => this.drop(token), CONSENT_TTL_MS)
     t.unref?.()
     this.expiry.set(token, t)
   }
@@ -1474,10 +1485,10 @@ export class RemoteMachines {
   }
 
   /** The saved SSH configs Add offers, each with whether it can be added. */
-  candidates(configs: unknown): RemoteAddCandidate[] {
+  candidates(configs: unknown): AddCandidate[] {
     if (!Array.isArray(configs)) return []
     const added = this.list()
-    const out: RemoteAddCandidate[] = []
+    const out: AddCandidate[] = []
     for (const c of configs as SavedConfigLike[]) {
       if (!c || c.sessionType !== 'ssh' || !c.sshConfig || typeof c.id !== 'string') continue
       const s = c.sshConfig
@@ -1490,12 +1501,12 @@ export class RemoteMachines {
       // A target that breaks its patterns has its own reason first.
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
       // 2.1.3-beta.32 (plan D57): each reason with its code, and its problem as data.
-      const why: Pick<RemoteAddCandidate, 'why' | 'whyCode' | 'whyData'> | null = problem ? { why: MACHINE_TEXT.connectRefused(problem), whyCode: 'target-refused', whyData: reasonDataText(problem) }
+      const why: { why: string; whyCode: MachineReasonCode; whyData?: string } | null = problem ? { why: MACHINE_TEXT.connectRefused(problem), whyCode: 'target-refused', whyData: reasonDataText(problem) }
         : password !== null ? { why: MACHINE_TEXT.passwordNotUsable(password), whyCode: 'password-not-usable', whyData: reasonDataText(password) }
           // 2.1.3-beta.30 (plan step L5.4): a config whose remote OS is Windows is added as any other.
           : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? { why: MACHINE_TEXT.addedAlready, whyCode: 'added-already' }
             : null
-      out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ?? {}) })
+      out.push(why ? { configId: c.id, label, target: shown, addable: false, ...why } : { configId: c.id, label, target: shown, addable: true })
     }
     return out
   }
@@ -1548,7 +1559,7 @@ export class RemoteMachines {
     const cand = this.candidates(configs).find((c) => c.configId === configId)
     if (!cand) return { ok: false, message: MACHINE_TEXT.configNotFound, messageCode: 'config-not-found' }
     // 2.1.3-beta.32 (plan D57): the Add list's own code and data beside its reason.
-    if (!cand.addable) return { ok: false, message: cand.why ?? 'It cannot be added.', ...(cand.whyCode ? { messageCode: cand.whyCode } : {}), ...(cand.whyData !== undefined ? { messageData: cand.whyData } : {}) }
+    if (!cand.addable) return { ok: false, message: cand.why, messageCode: cand.whyCode, ...(cand.whyData !== undefined ? { messageData: cand.whyData } : {}) }
     const b = await this.deps.bundled()
     // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConsent).
     if (!b.ok) return { ok: false, message: b.why }
@@ -1571,7 +1582,7 @@ export class RemoteMachines {
     // 2.1.3-beta.32 (plan D39; planning #551): the machine is named
     // `user@host` until its probe answers with its own name; never after the
     // saved config it was picked from.
-    this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
+    this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), ownPassword: s.hasPassword === true, system })
     return { ok: true, token, target: cand.target, details: consentDetails(helpers, system), ...(system === 'windows' ? { system, lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET } : {}) }
   }
 
@@ -1580,7 +1591,7 @@ export class RemoteMachines {
    *  one-time token for the files of the machine's own row alone. */
   private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
     const token = this.rand()
-    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
+    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
       details: consentDetails([again.helper], again.system, true),
@@ -1865,7 +1876,7 @@ export class RemoteMachines {
       if (signIn === 'password') { try { typed = this.deps.runner.signIn?.typed?.(target) ?? null } catch { typed = null } }
       const token = this.rand()
       this.hold(token, {
-        target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]), expires: this.now() + CONSENT_TTL_MS,
+        target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]),
         ownPassword: false, system: look.system, did, signIn: typed ? 'password' : 'key', ...(typed ? { password: typed } : {}),
       })
       this.deps.log(`[remote-helper] ${key}: connected (${look.os} ${look.arch}); asked to install`)
