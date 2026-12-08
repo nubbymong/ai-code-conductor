@@ -87,7 +87,76 @@ describe('a marked link whose text shows another web address is not opened (A10)
     // A quote or bracket around the address is no part of it.
     ['\u201Cclaude.ai\u201D', 'https://example.org/'],
     ['\u300Cclaude.ai\u300D', 'https://example.org/'],
+    // The L9b recheck's MINOR 1 (a): the host is IN the word, with a
+    // character beside it that is no address character. A terminal draws a
+    // cell with the hidden attribute (SGR 8) as nothing, and its text is
+    // still in the buffer: `claude.ai` + hidden `@x` reads `claude.ai@x`.
+    ['claude.ai_', 'https://example.org/'],
+    ['claude.ai~', 'https://example.org/'],
+    ['claude.ai@x', 'https://example.org/'],
+    ['claude.ai-', 'https://example.org/'],
+    ['-claude.ai', 'https://example.org/'],
+    ['x_claude.ai', 'https://example.org/'],
+    // A symbol the browser's own parse of the host refuses (U+FFFC): no host there, the text has one.
+    ['claude.ai\uFFFC', 'https://example.org/'],
+    ['Sign in at claude.ai_', 'https://example.org/'],
+    // Every host in the word is read: the first is the target's, the second not.
+    ['claude.ai@example.net', SIGN_IN],
+    // A word with a scheme in it is not skipped with its token: what is round
+    // the token is read too.
+    ['claude.ai_https://example.org/', 'https://example.org/'],
+    // (b) a look-alike dot that is a letter or a symbol, which neither NFKC
+    // nor the browser's host mapping turns into a full stop.
+    ['claude\uA4F8ai', 'https://example.org/'],
+    ['claude\u00B7ai', 'https://example.org/'],
+    ['claude\u2027ai/login', 'https://example.org/'],
+    ['Sign in at claude\u00B7ai', 'https://example.org/'],
+    // A look-alike slash or colon makes the path and the scheme read as drawn.
+    ['claude.ai\u2215settings', SIGN_IN],
+    ['https\u2236//claude.ai/settings', SIGN_IN],
   ]
+  // Each look-alike of the lists, alone: `claude` + it + `ai` is the address
+  // the reader sees, over another host. The first is a letter, the rest are
+  // symbols and punctuation.
+  const DOT_LOOKALIKES: Array<[string, string]> = [
+    ['U+A4F8 Lisu letter tone mya ti', '\uA4F8'],
+    ['U+00B7 middle dot', '\u00B7'],
+    ['U+0387 Greek ano teleia', '\u0387'],
+    ['U+2027 hyphenation point', '\u2027'],
+    ['U+2219 bullet operator', '\u2219'],
+    ['U+22C5 dot operator', '\u22C5'],
+    ['U+0701 Syriac supralinear full stop', '\u0701'],
+    ['U+0702 Syriac sublinear full stop', '\u0702'],
+    ['U+16EB runic single punctuation', '\u16EB'],
+    ['U+2E31 word separator middle dot', '\u2E31'],
+  ]
+  for (const [what, ch] of DOT_LOOKALIKES) {
+    it(`a dot drawn as ${what}: "claude${ch}ai" over another host misleads`, () => {
+      expect(markedLinkMisleads(`claude${ch}ai`, 'https://example.org/')).toBe(true)
+    })
+  }
+  // A slash or a colon as its look-alike, over the target's own host with
+  // another path or address: read as the slash or colon the reader sees.
+  const SLASH_LOOKALIKES: Array<[string, string]> = [
+    ['U+2215 division slash', '\u2215'],
+    ['U+2044 fraction slash', '\u2044'],
+    ['U+29F8 big solidus', '\u29F8'],
+  ]
+  for (const [what, ch] of SLASH_LOOKALIKES) {
+    it(`a slash drawn as ${what}: "claude.ai${ch}settings" misleads over the sign-in address`, () => {
+      expect(markedLinkMisleads(`claude.ai${ch}settings`, SIGN_IN)).toBe(true)
+    })
+  }
+  const COLON_LOOKALIKES: Array<[string, string]> = [
+    ['U+2236 ratio', '\u2236'],
+    ['U+A789 modifier letter colon', '\uA789'],
+    ['U+02D0 modifier letter triangular colon', '\u02D0'],
+  ]
+  for (const [what, ch] of COLON_LOOKALIKES) {
+    it(`a colon drawn as ${what}: "https${ch}//claude.ai/settings" misleads over the sign-in address`, () => {
+      expect(markedLinkMisleads(`https${ch}//claude.ai/settings`, SIGN_IN)).toBe(true)
+    })
+  }
   /** A label as its test is named: what is not plain ASCII shown as its escape. */
   const named = (s: string) => s.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
   for (const [shown, target] of misleads) {
@@ -131,12 +200,64 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['\u30ED\u30B0\u30A4\u30F3', 'https://example.org/'],
     ['\u30ED\u30B0\u30A4\u30F3\u3002', 'https://example.org/'],
     ['\u30D5\u30A1\u30A4\u30EB.json', 'https://example.org/repo/blob/main/x.json'],
+    // The L9b recheck's NIT: a bare label whose path is not ASCII is honest
+    // over the same path percent-encoded (the schemed form already was).
+    ['ja.wikipedia.org/wiki/\u6771\u4EAC', 'https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC'],
+    ['https://ja.wikipedia.org/wiki/\u6771\u4EAC', 'https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC'],
+    // The same hidden or stray characters beside an address that IS the
+    // target's: honest, the host is the one the target goes to.
+    ['claude.ai_', SIGN_IN],
+    ['claude.ai~', SIGN_IN],
+    ['claude.ai@x', SIGN_IN],
+    ['claude.ai-', SIGN_IN],
+    ['-claude.ai', SIGN_IN],
+    ['claude.ai\uFFFC', SIGN_IN],
+    // An address with a scheme is read as a whole: a host in its query is no
+    // word of the label.
+    ['https://claude.ai/login?next=docs.example.org', 'https://claude.ai/login?next=docs.example.org'],
+    ['Sign in at https://claude.ai/login?next=docs.example.org now', 'https://claude.ai/login?next=docs.example.org'],
+    // Words that hold no host: an underscore name, a version, a separator dot
+    // between spaces, the end of a sentence.
+    ['snake_case_name and node_modules', 'https://example.org/'],
+    ['v2.1.3-beta.32 notes', 'https://example.org/'],
+    ['Sign in \u00B7 Settings', 'https://example.org/'],
+    ['Done.\u00A0Next', 'https://example.org/'],
+    ['a_b.c_d', 'https://example.org/'],
   ]
   for (const [shown, target] of honest) {
     it(`"${named(shown) || '(no text)'}" over ${target} does not mislead`, () => {
       expect(markedLinkMisleads(shown, target)).toBe(false)
     })
   }
+  // The same look-alikes, honest: the label IS the target's address, its dot,
+  // slash or colon drawn as another character. Read as the one it looks like,
+  // the label names the target's host and path; read as the browser parses
+  // the raw characters, a slash or a colon look-alike gives another host.
+  for (const [what, ch] of DOT_LOOKALIKES) {
+    it(`a dot drawn as ${what}: "claude${ch}ai" over the sign-in address does not mislead`, () => {
+      expect(markedLinkMisleads(`claude${ch}ai`, SIGN_IN)).toBe(false)
+    })
+  }
+  for (const [what, ch] of SLASH_LOOKALIKES) {
+    it(`a slash drawn as ${what}: "claude.ai${ch}oauth/authorize?x" over the sign-in address does not mislead`, () => {
+      expect(markedLinkMisleads(`claude.ai${ch}oauth/authorize?x`, SIGN_IN)).toBe(false)
+    })
+  }
+  for (const [what, ch] of COLON_LOOKALIKES) {
+    it(`a colon drawn as ${what}: "https${ch}//claude.ai/oauth/authorize?x" over the sign-in address does not mislead`, () => {
+      expect(markedLinkMisleads(`https${ch}//claude.ai/oauth/authorize?x`, SIGN_IN)).toBe(false)
+    })
+  }
+
+  // The scan for a host inside a word is linear in the word: a program can
+  // draw a label of any length, and the click reads it.
+  it('a very long label with no address in it is read at once (no runaway backtracking)', () => {
+    for (const shown of ['a'.repeat(100_000), 'a.'.repeat(50_000) + 'b', 'a-'.repeat(50_000), 'a_'.repeat(50_000), 'ab.'.repeat(30_000) + '_', '-'.repeat(100_000) + 'a']) {
+      const t0 = performance.now()
+      markedLinkMisleads(shown, 'https://example.org/')
+      expect(performance.now() - t0, shown.slice(0, 8)).toBeLessThan(1_000)
+    }
+  })
 })
 
 /** A buffer of fixed rows, each `cols` wide, with xterm's wrapped flags. */

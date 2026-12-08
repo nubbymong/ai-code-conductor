@@ -140,6 +140,7 @@ describe('the border keeps its own shape, at any length of name', () => {
   }
   notTheBorder('four rules after the name', `${H.repeat(20)} ${name} ${H.repeat(4)}`)
   notTheBorder('no space between the name and the rules after it', `${H.repeat(20)} ${name}${H}`)
+  notTheBorder('two spaces between the name and the rules after it', `${H.repeat(20)} ${name}  ${H}`)
   notTheBorder('two spaces before the name', `${H.repeat(20)}  ${name} ${H}`)
   notTheBorder('a rule inside the name', `${H.repeat(20)} ${name.slice(0, 60)} ${H} ${name.slice(60)} ${H}`)
   notTheBorder('a long title in the middle of a rule', `${H.repeat(20)} ${name} ${H.repeat(50)}`)
@@ -372,6 +373,10 @@ describe('the border keeps its own shape at a name near or past the row\'s width
   notTheBorder('a rule inside a whole name with no rule before it', ` ${piece(0, 50)} ${H} ${piece(52, 100)} ${H}`)
   notTheBorder('no space between the name and the rule after a short run', `${H.repeat(4)} ${piece(0, W - 7)}${H}`)
   notTheBorder('no space between a whole name and the rule, no rule before it', ` ${piece(0, W - 3)}${H}`)
+  // The mirror of the two spaces before a name: two spaces between the name
+  // and the rule after it (a rule widened to take them reads each of these).
+  notTheBorder('two spaces between the name and the rule after a short run', `${H.repeat(4)} ${piece(0, W - 10)}  ${H}`)
+  notTheBorder('two spaces between a whole name and the rule, no rule before it', ` ${piece(0, W - 4)}  ${H}`)
 
   it('the measured top border as the BOTTOM border is still no prompt box', () => {
     const screen = S.namedBorderScreen(name, W, H.repeat(W))
