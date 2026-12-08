@@ -168,6 +168,17 @@
 //! is served from `paste/` to whoever asks; the holder still decides nothing
 //! from it.
 //!
+//! The holder's report (capability `health`, from helper 0.3.0, plan
+//! 2.1.3-beta.32 lane L17, planning #552; `health.rs`): a connection that
+//! acked `health`, with or without `local`, may ask how the holder process
+//! itself is doing (`health.read`, answered `health.report`): its version,
+//! how long it has run, whether it holds a launched session, its own CPU
+//! share and memory, the `error` messages it has sent since it started, and
+//! its last half hour of one-minute samples. The clock thread takes the
+//! samples. It is read-only: no offset, attach, size or session state
+//! changes, not even the count of errors it reports, and nothing is run,
+//! opened or written for it.
+//!
 //! Locks: a connection's stream gate (`Conn::live`) first (the attached
 //! connection's before a relay's, which guards that relay's tool messages),
 //! then the hook events (`Serve::hooks`), then the tool streams
@@ -196,9 +207,12 @@
 //! the gate. The app's own inbox frames are read and answered under the
 //! same gate (`inbox_app`: the gate, then the serve state, then the inbox),
 //! so the pump's lists and those answers reach the app in the order the
-//! inbox changed.
+//! inbox changed. The holder's meter (`Serve::health`, from helper 0.3.0) is
+//! taken alone, never with another lock held, and nothing is written to a
+//! connection while it is held.
 
 use crate::frame::{self, Body, Direction, Frame, FrameError};
+use crate::health;
 use crate::hello::{self, Hello, PROTO_VERSIONS};
 use crate::holder::{lock, HookEvent, HookQueue, Holder, Stamp};
 use crate::json::Value;
@@ -276,6 +290,11 @@ pub const SUDO_CAP: &str = sudo::CAP;
 /// app's connection, which alone may send the inbox frames, and by the hook
 /// mode beside `hooks`.
 pub const INBOX_CAP: &str = inbox::CAP;
+/// The capability that allows the holder's own report (from helper 0.3.0,
+/// plan 2.1.3-beta.32 lane L17, planning #552; `health.rs`): `health.read`
+/// from a connection that acked it, with or without `local`, answered
+/// `health.report`. It is read-only: it changes nothing in the session.
+pub const HEALTH_CAP: &str = health::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -299,13 +318,15 @@ pub const INBOX_CAP: &str = inbox::CAP;
 /// station's clipboard (`CLIPBOARD_CAP`). From 2.1.3-beta.31 it offers
 /// `inbox` last, on every system: the session's canvas decisions
 /// (`INBOX_CAP`); the hook mode acks it beside `hooks`
-/// (`hook::INBOX_ACK_CAPS`).
+/// (`hook::INBOX_ACK_CAPS`). From helper 0.3.0 (2.1.3-beta.32) it offers
+/// `health` last, on every system: the holder's own report (`HEALTH_CAP`);
+/// no helper mode acks it.
 #[cfg(target_os = "linux")]
-pub const HOLDER_CAPS: [&str; 13] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP, INBOX_CAP];
+pub const HOLDER_CAPS: [&str; 14] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP];
 #[cfg(windows)]
-pub const HOLDER_CAPS: [&str; 13] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP, INBOX_CAP];
+pub const HOLDER_CAPS: [&str; 14] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP];
 #[cfg(not(any(target_os = "linux", windows)))]
-pub const HOLDER_CAPS: [&str; 12] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP, INBOX_CAP];
+pub const HOLDER_CAPS: [&str; 13] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -488,6 +509,10 @@ struct Conn {
     /// planning #536): while it is attached to the terminal of a session
     /// whose launch asked for the inbox, it may send the inbox frames.
     inbox: AtomicBool,
+    /// The holder's count of `error` messages sent since it started
+    /// (`health.rs`, from helper 0.3.0): one more for each this connection
+    /// is sent. A report reads it and never changes it.
+    errors: Arc<AtomicU64>,
 }
 
 impl Conn {
@@ -550,6 +575,9 @@ impl Conn {
     }
 
     fn send_error(&self, re: Option<u64>, code: &str, text: &str) -> io::Result<()> {
+        // Counted whether or not the write goes through: the report says
+        // how often the holder refused or gave up, not what the app read.
+        self.errors.fetch_add(1, Ordering::SeqCst);
         self.send_json(hello::error_message(re, code, text))
     }
 
@@ -875,6 +903,10 @@ struct Serve {
     /// `inbox.rs`): the last lock of all, never held while anything is
     /// written to a connection.
     inbox: Mutex<inbox::Inbox>,
+    /// The holder's own figures for its report (from helper 0.3.0;
+    /// `health.rs`): its start, its samples and its count of errors sent.
+    /// Its lock is taken alone, never with another lock held.
+    health: health::Meter,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -1115,6 +1147,8 @@ struct Asked {
     sudo: bool,
     /// `inbox` (from 2.1.3-beta.31): the session's canvas decisions.
     inbox: bool,
+    /// `health` (from helper 0.3.0): the holder's own report.
+    health: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1158,6 +1192,7 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
             paste: seen.contains(&PASTE_CAP),
             sudo: seen.contains(&SUDO_CAP),
             inbox: seen.contains(&INBOX_CAP),
+            health: seen.contains(&HEALTH_CAP),
         },
     ))
 }
@@ -1165,6 +1200,14 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
 impl Serve {
     fn holder(&self) -> Option<Arc<Holder>> {
         lock(&self.state).holder.clone()
+    }
+
+    /// Whether the holder holds a launched session that is not ending (the
+    /// report's `held`, `health.rs`). The state lock is let go before the
+    /// meter's is taken.
+    fn holds(&self) -> bool {
+        let st = lock(&self.state);
+        st.holder.is_some() && !st.ending
     }
 
     fn is_attached(&self, conn: &Conn) -> bool {
@@ -2038,6 +2081,10 @@ impl Serve {
             if self.ending.load(Ordering::SeqCst) {
                 return;
             }
+            // The holder's own sample for its report, once a minute
+            // (`health::SAMPLE_EVERY`): this process's CPU time and memory.
+            // The meter's lock is taken alone.
+            self.health.tick();
             // A clock holder nobody is attached to: once a second, does that
             // app process still run? Looked at outside both locks: the app
             // lock is held only to copy the process, the state lock only to
@@ -2218,6 +2265,7 @@ impl Serve {
             title: AtomicBool::new(false),
             sudo: AtomicBool::new(false),
             inbox: AtomicBool::new(false),
+            errors: self.health.errors(),
         });
         let admitted = {
             let mut st = lock(&self.state);
@@ -2386,7 +2434,7 @@ impl Serve {
             Some(f) => f,
             None => return,
         };
-        let (allowed, pictures, asks_sudo) = match &first.body {
+        let (allowed, pictures, asks_sudo, asks_health) = match &first.body {
             Body::Json(v) if first.channel == 0 => match check_ack(v) {
                 Ok((allowed, asked)) => {
                     conn.away.store(asked.away, Ordering::SeqCst);
@@ -2397,7 +2445,7 @@ impl Serve {
                     // `inbox` beside `local`: the inbox frames, while it is
                     // the attached connection (`inbox_app`).
                     conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
-                    (allowed, asked.paste, asked.sudo && !allowed.local)
+                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health)
                 }
                 Err(r) => {
                     let _ = conn.refuse(&r);
@@ -2512,6 +2560,26 @@ impl Serve {
                             let _ = conn.refuse(&r);
                             if over_budget(&mut refusals) {
                                 return;
+                            }
+                        }
+                        continue;
+                    }
+                    // The holder's own report (`health`, helper 0.3.0,
+                    // planning #552): read here, only on a connection that
+                    // acked `health`, with or without `local`, and answered
+                    // at once. Otherwise it is a type the connection does not
+                    // allow, below.
+                    if asks_health && t == Some(health::READ) {
+                        match health::parse_read(&v) {
+                            Ok(id) => {
+                                let report = self.health.report(id, self.holds());
+                                let _ = conn.send_json(report);
+                            }
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
                             }
                         }
                         continue;
@@ -3195,6 +3263,8 @@ pub fn run(opts: Options) -> io::Result<()> {
     };
     store::write(&opts.store, &record)?;
     drop(store_lock);
+    // The holder's own figures (`health.rs`), from its record's start.
+    let meter = health::Meter::new(record.started);
     // The session's picture folder, from the store's full path: the holder
     // finds it the same whatever its working folder.
     let store_path = std::path::absolute(&opts.store).ok();
@@ -3238,6 +3308,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         wayland: Mutex::new(None),
         sudo_asks: Mutex::new(SudoAsks { last: 0, open: Vec::new() }),
         inbox: Mutex::new(inbox::Inbox::new()),
+        health: meter,
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -3292,14 +3363,15 @@ mod tests {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
         // from 2.1.3-beta.30 one on Windows `clipboard` there instead, from
-        // 2.1.3-beta.26 one on every system `sudo` after that, and from
-        // 2.1.3-beta.31 `inbox` last.
+        // 2.1.3-beta.26 one on every system `sudo` after that, from
+        // 2.1.3-beta.31 `inbox` after it, and from helper 0.3.0 `health`
+        // last.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox", "health"]);
         #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo", "inbox"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo", "inbox", "health"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -3360,7 +3432,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -3380,7 +3452,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -3402,7 +3474,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false, health: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -3730,11 +3802,11 @@ mod tests {
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
         #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP, INBOX_CAP]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP, INBOX_CAP, HEALTH_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -3751,9 +3823,9 @@ mod tests {
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 13);
+            assert_eq!(HOLDER_CAPS.len(), 14);
             assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false })));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -3778,9 +3850,9 @@ mod tests {
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 13);
+            assert_eq!(HOLDER_CAPS.len(), 14);
             assert_eq!(CLIPBOARD_CAP, "clipboard");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false })));
         }
         #[cfg(not(windows))]
         {
@@ -3799,12 +3871,12 @@ mod tests {
     /// type, and no other helper mode acks it.
     #[test]
     fn sudo_is_offered_before_inbox_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], SUDO_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], SUDO_CAP);
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false })));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&SUDO_CAP));
@@ -3812,18 +3884,19 @@ mod tests {
     }
 
     /// `inbox` (2.1.3-beta.31, planning #536, plan step L13.3) is offered
-    /// last, on every system. The app's connection acks it beside `local`,
-    /// the hook mode beside `hooks` (`hook::INBOX_ACK_CAPS`), and only when
-    /// the hello offers it: its plain ack (`hook::ACK_CAPS`) stays the one
-    /// every holder from 2.1.3-beta.8 takes. An ack without it asks for
-    /// nothing: an older client sees no change. No other helper mode acks it.
+    /// on every system, last until `health` came after it (helper 0.3.0).
+    /// The app's connection acks it beside `local`, the hook mode beside
+    /// `hooks` (`hook::INBOX_ACK_CAPS`), and only when the hello offers it:
+    /// its plain ack (`hook::ACK_CAPS`) stays the one every holder from
+    /// 2.1.3-beta.8 takes. An ack without it asks for nothing: an older
+    /// client sees no change. No other helper mode acks it.
     #[test]
-    fn inbox_is_offered_last_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&INBOX_CAP));
+    fn inbox_is_offered_before_health_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], INBOX_CAP);
         assert_eq!(INBOX_CAP, "inbox");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
-        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true, health: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"inbox\"]}"), Ok((local, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"inbox\"]}"), Ok((both, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok((both, Asked::default())));
@@ -3831,6 +3904,33 @@ mod tests {
         assert_eq!(crate::hook::INBOX_ACK_CAPS.to_vec(), vec!["core", "local", "hooks", "inbox"]);
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&INBOX_CAP));
+        }
+    }
+
+    /// `health` (helper 0.3.0, plan 2.1.3-beta.32 lane L17, planning #552)
+    /// is offered last, on every system: the holder's own report. An ack of
+    /// it, with `local` or without, is asked for and allows nothing else; an
+    /// ack without it asks for nothing, so an older app sees no change. No
+    /// helper mode acks it.
+    #[test]
+    fn health_is_offered_last_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&HEALTH_CAP));
+        assert_eq!(HEALTH_CAP, "health");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let none = Allowed::default();
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: true };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"health\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"health\"]}"), Ok((none, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"health\",\"health\"]}"), Err(request::CODE_BAD_FIELD));
+        // The request is not one of the parser's types: on a connection that
+        // did not ack `health` it is a type it does not allow, and a close.
+        let read = crate::json::parse(b"{\"t\":\"health.read\",\"id\":2}").unwrap();
+        for allowed in [local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+            assert_eq!(request::parse_allowed(&read, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&HEALTH_CAP));
         }
     }
 

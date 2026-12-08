@@ -1,13 +1,14 @@
 //! The unsafe code of the helper's Windows modes (2.1.3-beta.30, plan steps
-//! L4.5 and L4.6): every unsafe block or function in `src/run.rs` and
-//! `src/hostclip.rs` has a note of its own saying why it is sound: a comment
-//! block directly above it (an attribute may sit between) with a `SAFETY:`
-//! line in it, or, for a function, a `# Safety` section in its docs. A note
-//! above some other line, or shared by two blocks, does not count. The files
-//! are read as text, so this runs on every OS the Helper job runs on, though
-//! most of the blocks are Windows' own.
+//! L4.5 and L4.6) and of the holder's own report (helper 0.3.0, plan
+//! 2.1.3-beta.32 lane L17): every unsafe block or function in `src/run.rs`,
+//! `src/hostclip.rs` and `src/health.rs` has a note of its own saying why it
+//! is sound: a comment block directly above it (an attribute may sit
+//! between) with a `SAFETY:` line in it, or, for a function, a `# Safety`
+//! section in its docs. A note above some other line, or shared by two
+//! blocks, does not count. The files are read as text, so this runs on every
+//! OS the Helper job runs on, though most of the blocks are one system's own.
 
-const FILES: [(&str, &str); 2] = [("src/run.rs", include_str!("../src/run.rs")), ("src/hostclip.rs", include_str!("../src/hostclip.rs"))];
+const FILES: [(&str, &str); 3] = [("src/run.rs", include_str!("../src/run.rs")), ("src/hostclip.rs", include_str!("../src/hostclip.rs")), ("src/health.rs", include_str!("../src/health.rs"))];
 
 /// The code on `line`: nothing for a comment line, and without a comment at its end.
 fn code(line: &str) -> &str {

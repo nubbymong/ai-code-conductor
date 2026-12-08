@@ -18,6 +18,7 @@ pub mod consoles;
 pub mod detach;
 pub mod field;
 pub mod frame;
+pub mod health;
 pub mod hello;
 pub mod holder;
 pub mod hook;
