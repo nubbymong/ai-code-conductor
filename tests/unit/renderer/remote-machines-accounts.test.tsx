@@ -123,6 +123,9 @@ describe('the accounts a machine lists', () => {
     await openAccounts()
     expect(visible(row('claude:p4')?.querySelector('[data-testid="machines-bar-accounts-in-use"]'))).toBe('1')
     expect(visible($('remote-machine-sessions-pill'))).toBe('1 session')
+    // Listed for its session, and not signed in there: the bar does not count it as signed in (p1, p2 and p3 are).
+    expect(rows()).toHaveLength(4)
+    expect(visible($('machines-bar-accounts-count'))).toBe('3 signed in')
   })
 
   it('a machine whose accounts were never read lists none, and its card shows no count', async () => {

@@ -431,10 +431,19 @@ describe('This computer\'s accounts', () => {
     expect(visible($('machines-this-accounts'))).toBe('3 accounts')
     await click($('machines-this-accounts'))
     expect($$('machines-bar-accounts-name').map((n) => visible(n)).sort()).toEqual(['Old', 'Unread', 'Work'])
+    // The bar's count is the accounts signed in: Old is listed for its session and is known signed out, so it is not counted; Unread is not known, so it is.
+    expect(visible($('machines-bar-accounts-count'))).toBe('2 signed in')
+    // Signed in is said only of an account known signed in: not of Old (in use, signed out), not of Unread (not known).
+    const endOf = (key: string) => $$('machines-bar-accounts-row').find((r) => r.dataset.key === key)?.querySelector('[data-testid="machines-bar-accounts-end"]')
+    expect(endOf('claude:p1')?.getAttribute('title')).toBe('Signed in')
+    expect(endOf('claude:p3')?.getAttribute('title')).toBeNull()
+    expect(endOf('claude:p4')?.getAttribute('title')).toBeNull()
     p2 = { profileId: 'p2', hasRefreshToken: true, refreshTokenExpiresAt: Date.now() + 30 * DAY }
     await click($('machines-refresh'))
     expect(f.authInfo).toHaveBeenCalledTimes(2)
     expect(visible($('machines-this-accounts'))).toBe('4 accounts')
+    expect(visible($('machines-bar-accounts-count'))).toBe('3 signed in')
+    expect(endOf('claude:p2')?.getAttribute('title')).toBe('Signed in')
   })
 
   it('a build with no door for the sign-ins, or a read that fails, lists every account as before', async () => {

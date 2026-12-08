@@ -49,6 +49,7 @@ import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
 import FeatureGuidePage from './components/FeatureGuidePage'
 import { AccountsRoute } from './components/accounts/AccountsRoute'
+import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -147,9 +148,14 @@ export default function App() {
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
   }
+  // A machine the Accounts page's Machines row asked the Machines page to
+  // show (null: This computer). Forgotten when that tab is closed, so a tab
+  // opened later opens on its default.
+  const machineFocus = useMachineFocus(() => setView('machines'))
   // Close a page tab. If it was the active tab, fall back to the last remaining
   // page tab, else the sessions view.
   const closePageTab = (v: ViewType) => {
+    if (v === 'machines') machineFocus.clear()
     setOpenPageTabs((prev) => prev.filter((x) => x !== v))
     setViewRaw((cur) => {
       if (cur !== v) return cur
@@ -1054,14 +1060,14 @@ export default function App() {
     if (v === 'cloud-agents') return <CloudAgentsPage />
     if (v === 'tokenomics') return <TokenomicsPage />
     // The page stays mounted while another tab shows; `active` tells it to read again on its return.
-    if (v === 'machines') return <MachinesPage active={view === 'machines'} />
+    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} />
     if (v === 'vision') return <ConductorMcpPage />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
       onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
-    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} />
+    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
     if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
     return null
   }

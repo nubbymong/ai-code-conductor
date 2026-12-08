@@ -153,10 +153,13 @@ with no access token) into its own temporary data folder, so nothing is ever sen
 
 ### Left for other lanes
 
-- App.tsx passes no onOpenMachine to AccountsRoute yet, so a Machines row names each machine
-  as plain text. One line there (open the Machines page on that machine) turns each name into
-  its Open.
+- App.tsx passes onOpenMachine to AccountsRoute since follow-up round F2n (see
+  2026-12-08-b32-f2n-followups.md): a Machines row's Open shows that machine on the Machines
+  page.
 - app-knowledge, tips, the tour and the changelog still describe beta.31's lines, tiles, the
   "Usage read" row and "Background check rate limited" (L10). Since the second round the
-  bar's Sign-in line reads "Needs attention" alone (the Feature Guide quotes the whole
-  sentence after it, which is now the hover), and Check sign-in's answer is a few words.
+  bar's Sign-in line reads "Needs attention" alone (the Feature Guide, the tips library
+  (tips-library.ts, the registry sign-in tip) and the guided tour (training-steps.ts, the step on
+  "This is still my account") all quote the whole sentence after it as what the line reads,
+  which is now the hover; none of the three has a CI guard), and Check sign-in's answer is a
+  few words.

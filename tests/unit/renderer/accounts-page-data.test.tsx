@@ -1301,7 +1301,11 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     expect(remote.accountsAdopt).not.toHaveBeenCalled()
   })
 
-  it('Sign in on a machine with no saved SSH config: one short line under the row (D57), the whole reason its hover; with one: the sign-in tab, and the row says Signing in', async () => {
+  it('Sign in on a password machine with no saved SSH config: one short line under the row (D57), the whole reason its hover; with one: the sign-in tab, and the row says Signing in', async () => {
+    // A machine that signs in with its saved password has no config made from its record (D41, lane L5): with none saved, that is the refusal.
+    // A key machine (the record's default) opens the tab from its record, which host-signin-notice.test.tsx pins.
+    const state = await remote.state()
+    remote.state.mockResolvedValue({ ...state, machines: state.machines.map((m: { did: string }) => (m.did === STUDIO ? { ...m, signIn: 'password' } : m)) })
     await open()
     await click(one('accounts-machines-menu'))
     await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))

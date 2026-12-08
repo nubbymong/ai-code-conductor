@@ -36,7 +36,7 @@ import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
 import { AccountIsolationNotice } from '../../settings/AccountIsolationNotice'
 import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
-import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
+import { IDENTITY_SHARED_TITLE, IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
 import type { MenuItem } from '../../ui/RowMenu'
@@ -363,7 +363,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   // The identity editor's button: its group, and the accounts linked to it.
   const identityButton = (
     <span ref={anchor} className="inline-flex ml-auto shrink-0">
-      <LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity">Group and links</LineButton>
+      <LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity" title={item.registry ? IDENTITY_SHARED_TITLE : undefined}>Group and links</LineButton>
     </span>
   )
   // Checking a sign-in leaves a note only while the account is usable.

@@ -72,6 +72,11 @@ async function refreshClaudeProfiles(snapshot: AccountsSnapshot | null, identity
   await useAccountProfilesStore.getState().hydrate()
 }
 
+/** What the editor's name, colour and group do, as the hover of its heading
+ *  and of the Group and links button that opens it: not drawn text (planning
+ *  #565, owner 2026-12-08: no explanatory sentences). */
+export const IDENTITY_SHARED_TITLE = 'Name, colour and group show on every linked account.'
+
 export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, testId }: {
   /** The chip it opens from: the panel is placed under it. */
   anchor: React.RefObject<HTMLElement | null>
@@ -284,7 +289,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
       }}
       data-testid={testId}
     >
-      <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+      <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }} title={registry ? IDENTITY_SHARED_TITLE : undefined} data-testid={`${testId}-heading`}>
         <span className="w-3 h-3 rounded-[3px] shrink-0" style={{ background: swatch }} aria-hidden />
         <span className="truncate">{title}</span>
       </div>
@@ -407,11 +412,6 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
         </div>
       )}
       {error && <ErrorLine testId={`${testId}-error`}>{error}</ErrorLine>}
-      {registry && (
-        <div className="text-[11.5px] pt-2" style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-strong)' }}>
-          Name, colour and group show on every linked account.
-        </div>
-      )}
     </div>,
     document.body,
   )

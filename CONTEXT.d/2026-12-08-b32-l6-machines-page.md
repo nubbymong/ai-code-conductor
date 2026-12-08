@@ -104,6 +104,16 @@ differ, the mockup wins (D4).
   adds no provider-name comparison to the ratchet.
 - Every regression test went red under a mutant, and green again with the file put back
   byte for byte (20 mutants).
+- The e2e spec `remote-app-machine.spec.ts` drives the new page (the Add panel with Fill
+  from config, the toast, the bar's Check, the menu's Remove). Its password row saves four
+  screens under `machines-screens/` in the job's `remote-helper-e2e` output: This
+  computer's bar at 1280, a machine's bar with its accounts open, the Add panel, and one
+  column (the sidebar dragged wider at 1280, since the window cannot go under 1280). Where
+  the password account is another account (the macOS entry) the key machine is added
+  beside it for two cards; where it is the key's own account, one helper serves both and
+  the screens have one card. Add with Password types the password in ssh's question in
+  the app window, as a user does: a machine's first connection takes no saved password it
+  does not own (lane L5, D56).
 
 ### Fix round (the independent Opus review: 6 MAJOR, 10 MINOR, 5 NIT)
 
@@ -115,16 +125,6 @@ NIT needs no change (the aggregate PR's squash title replaces it). Also in the r
 - The walker holds plan section 5's "a reason line, one per section at most".
 - The page's toast fades out before it leaves.
 - 26 more mutants, each red under its test and put back byte for byte.
-- The e2e spec `remote-app-machine.spec.ts` drives the new page (the Add panel with Fill
-  from config, the toast, the bar's Check, the menu's Remove). Its password row saves four
-  screens under `machines-screens/` in the job's `remote-helper-e2e` output: This
-  computer's bar at 1280, a machine's bar with its accounts open, the Add panel, and one
-  column (the sidebar dragged wider at 1280, since the window cannot go under 1280). Where
-  the password account is another account (the macOS entry) the key machine is added
-  beside it for two cards; where it is the key's own account, one helper serves both and
-  the screens have one card. Add with Password types the password in ssh's question in
-  the app window, as a user does: a machine's first connection takes no saved password it
-  does not own (lane L5, D56).
 
 ### Open points
 
