@@ -1,0 +1,361 @@
+// @vitest-environment jsdom
+/**
+ * planning #553 (2.1.3-beta.32, lane L19): a tab's notices are its toast, a
+ * lip out of the top-left corner of its status line
+ * (src/renderer/components/TabToast.tsx), drawn from the approved "Notices
+ * and dialogs" mockup v1 (canvas 08b4724ed85379c60447085e). The owner, 8 Dec
+ * 2026: "I dont like the way you have done these notifications moving the
+ * statusline up - notifications are good but the way you show them should be
+ * a toast coming out of the top left of the status bar and should look more
+ * blended with the app".
+ *
+ * Pinned here: the words of the mockup's NOTES table, one notice at a time in
+ * a tab, a swap that fades the words while the lip keeps its place, each
+ * time (paste 5 s, "May already be sent" 7 s, a send 3.2 s), a notice that
+ * needs an answer and Disconnected staying, role="status" announced
+ * politely, the action and the More menu on the keyboard, motion off, a tab
+ * change in place, and that the toast takes no room: the command bar draws
+ * no notice of its own (red with the old in-flow bar put back), and the
+ * anchor and its clip take none (styles.css).
+ */
+import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const S = vi.hoisted(() => ({ sessions: [] as Array<Record<string, unknown>> }))
+vi.mock('../../../src/renderer/stores/sessionStore', async () => {
+  const { create: make } = await import('zustand')
+  const useSessionStore = make(() => ({ sessions: S.sessions }))
+  return { useSessionStore }
+})
+vi.mock('../../../src/renderer/stores/paneOcclusionStore', () => ({ useMenuOccludesNativePanes: () => {} }))
+
+const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp } = await import('../../../src/renderer/components/TabToast')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText, MAY_BE_SENT_MARK } = await import('../../../src/renderer/lib/tab-toast-words')
+const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, noteForPlatform } = await import('../../../src/shared/clipboard-paste')
+
+const ROOT = path.resolve(__dirname, '../../..')
+const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
+
+let container: HTMLDivElement
+let root: Root
+let reduced = false
+
+const st = () => usePasteHintStore.getState()
+const q = <T extends HTMLElement = HTMLElement>(id: string) => document.body.querySelector<T>(`[data-testid="${id}"]`)
+const toastEl = () => q('tab-toast')!
+const isOpen = () => toastEl().hasAttribute('data-open')
+const text = () => q('tab-toast-text')?.textContent ?? null
+const hint = () => q('tab-toast-hint')?.textContent ?? null
+const render = (sessionId = 's1') => act(() => { root.render(React.createElement(TabToast, { key: sessionId, sessionId })) })
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  reduced = false
+  ;(window as any).matchMedia = (query: string) => ({ matches: reduced && query.includes('prefers-reduced-motion'), media: query, addEventListener: () => {}, removeEventListener: () => {} })
+  S.sessions = [{ id: 's1', createdAt: 1 }, { id: 's2', createdAt: 1 }]
+  useSessionStore.setState({ sessions: S.sessions } as never)
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  vi.useRealTimers()
+})
+
+/** The approved mockup's NOTES table, as written there. */
+const NOTES = {
+  paste: { tone: 'info', text: 'Image paste not available here', ms: 5000 },
+  maybe: { tone: 'info', text: 'May already be sent', hint: 'Look for [Image #N], else Alt+V', ms: 7000 },
+  review: { tone: 'needs', text: 'Review 1 not delivered', hint: 'agent busy', act: 'Send again', more: true },
+  sent: { tone: 'ok', text: 'Review 1 sent', ms: 3200 },
+  all: { tone: 'ok', text: 'Sent to 8 sessions', ms: 3200 },
+  off: { tone: 'error', ico: 'off', text: 'Disconnected', act: 'Reconnect' },
+} as const
+
+describe('the words of the approved mockup\'s NOTES table', () => {
+  it('the paste notes main gives as sentences are read in the mockup\'s words, with its times', () => {
+    expect(wordsOfNote(PASTE_NOTES['not-available'])).toEqual({ text: NOTES.paste.text })
+    const maybe = wordsOfNote(PASTE_MAY_BE_SENT_NOTE)
+    expect(maybe.text).toBe(NOTES.maybe.text)
+    expect(hintText(maybe.hint)).toBe(NOTES.maybe.hint)
+    expect(TOAST_MS).toEqual({ paste: NOTES.paste.ms, mayBeSent: NOTES.maybe.ms, sent: NOTES.sent.ms })
+  })
+
+  it('a Mac names its own key, and the session helper\'s note reads the same (src/main/paste/helper-route.ts)', () => {
+    expect(hintText(wordsOfNote(noteForPlatform(PASTE_MAY_BE_SENT_NOTE, 'darwin')).hint)).toBe('Look for [Image #N], else Option+V')
+    const helper = /HELPER_MAY_BE_SENT_NOTE = '((?:[^'\\]|\\.)*)'/.exec(read('src', 'main', 'paste', 'helper-route.ts'))![1].replace(/\\'/g, '\'')
+    expect(helper).toContain(MAY_BE_SENT_MARK)
+    expect(wordsOfNote(helper).text).toBe(NOTES.maybe.text)
+  })
+
+  it('any other note is shown as it was given', () => {
+    expect(wordsOfNote('Nothing to paste')).toEqual({ text: 'Nothing to paste' })
+  })
+
+  it.each(Object.entries(NOTES))('the toast draws "%s" as the mockup does', (key, n) => {
+    render()
+    act(() => {
+      // The two paste notes come from main as sentences, as in the app.
+      if (key === 'paste') st().show('s1', PASTE_NOTES['not-available'])
+      else if (key === 'maybe') st().show('s1', PASTE_MAY_BE_SENT_NOTE)
+      else {
+        st().notify('s1', {
+          text: n.text,
+          ...('hint' in n ? { hint: [n.hint] } : {}),
+          tone: n.tone,
+          ...('ico' in n ? { icon: n.ico } : {}),
+          ...('act' in n ? { action: { label: n.act, run: () => {} } } : {}),
+          ...('more' in n ? { copy: 'Review #1, 1 note, canvas_review R1', dismissAfterCopy: true } : {}),
+          ms: 'ms' in n ? n.ms : null,
+        })
+      }
+    })
+    expect(isOpen()).toBe(true)
+    expect(text()).toBe(n.text)
+    expect(hint()).toBe('hint' in n ? n.hint : null)
+    expect(toastEl().getAttribute('data-tone')).toBe(n.tone)
+    expect(q('tab-toast-icon')!.getAttribute('data-icon')).toBe('ico' in n ? n.ico : n.tone)
+    expect(q('tab-toast-action')?.textContent ?? null).toBe('act' in n ? n.act : null)
+    expect(!!q('tab-toast-more')).toBe('more' in n)
+    // The needs-you light from the right edge, for tone needs only.
+    expect(!!q('tab-toast-light')).toBe(n.tone === 'needs')
+  })
+
+  it('the words file holds no sentence: no full stop, nothing over 60 characters', () => {
+    for (const w of Object.values(TOAST_WORDS)) {
+      expect(w.length).toBeLessThanOrEqual(60)
+      expect(w.trim().endsWith('.')).toBe(false)
+    }
+  })
+})
+
+describe('one notice at a time in a tab', () => {
+  it('a tab draws only its own notice', () => {
+    act(() => { st().show('s2', 'other tab') })
+    render('s1')
+    expect(text()).toBeNull()
+    expect(isOpen()).toBe(false)
+    act(() => { st().show('s1', 'this tab') })
+    expect(text()).toBe('this tab')
+  })
+
+  it('it rises out of the line: drawn closed, then opened', () => {
+    render()
+    expect(isOpen()).toBe(false)
+    act(() => { st().show('s1', 'first') })
+    expect(isOpen()).toBe(true)
+    expect(q('tab-toast-anchor')!.hasAttribute('data-instant')).toBe(false)
+  })
+
+  it('a newer notice swaps in: the words fade, the lip keeps its place, then the new words', () => {
+    render()
+    act(() => { st().show('s1', 'first') })
+    act(() => { st().show('s1', 'second') })
+    expect(isOpen()).toBe(true)
+    expect(toastEl().hasAttribute('data-swap')).toBe(true)
+    expect(toastEl().style.width).not.toBe('')
+    expect(text()).toBe('first')
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('second')
+    expect(toastEl().hasAttribute('data-swap')).toBe(false)
+    expect(isOpen()).toBe(true)
+  })
+
+  it('a click on a notice with a time sends it back into the line', () => {
+    render()
+    act(() => { st().show('s1', 'first') })
+    act(() => { toastEl().click() })
+    expect(isOpen()).toBe(false)
+    tick(TOAST_MOTION_MS)
+    expect(text()).toBeNull()
+  })
+})
+
+describe('the times', () => {
+  it.each([
+    ['a paste notice', () => st().show('s1', PASTE_NOTES['not-available']), 5000],
+    ['"May already be sent"', () => st().show('s1', PASTE_MAY_BE_SENT_NOTE), 7000],
+    ['a send', () => st().notify('s1', { text: 'Sent to 8 sessions', tone: 'ok', ms: TOAST_MS.sent }), 3200],
+  ])('%s stays its time, then goes back into the line', (_name, raise, ms) => {
+    render()
+    act(() => { raise() })
+    tick(ms - 1)
+    expect(isOpen()).toBe(true)
+    tick(1)
+    expect(isOpen()).toBe(false)
+  })
+
+  it('the pointer on it stops its time; it goes 2.2 s after the pointer leaves', () => {
+    render()
+    act(() => { st().show('s1', 'note') })
+    act(() => { st().hold('s1') })
+    tick(60_000)
+    expect(isOpen()).toBe(true)
+    act(() => { st().release('s1') })
+    tick(2200)
+    expect(isOpen()).toBe(false)
+  })
+
+  it.each([
+    ['needs', { text: 'Review 1 not delivered', hint: ['1 busy'], tone: 'needs' as const, ms: null }],
+    ['Disconnected', { text: 'Disconnected', tone: 'error' as const, icon: 'off' as const, ms: null, action: { label: 'Reconnect', run: () => {} } }],
+  ])('%s stays until it is answered or resolved', (_name, notice) => {
+    render()
+    act(() => { st().notify('s1', notice) })
+    tick(10 * 60_000)
+    expect(isOpen()).toBe(true)
+    expect(text()).toBe(notice.text)
+    // A timed notice shown over it gives way to it again.
+    act(() => { st().show('s1', 'no image') })
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('no image')
+    tick(5000)
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe(notice.text)
+    expect(isOpen()).toBe(true)
+  })
+
+  it('Disconnected is resolved by a Restart of the tab (its run changes)', () => {
+    render()
+    const run = tabRunStamp(S.sessions[0] as never)
+    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, run }) })
+    expect(isOpen()).toBe(true)
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 2 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+    expect(st().held.s1).toBeUndefined()
+  })
+})
+
+describe('announced, and on the keyboard', () => {
+  it('role="status", announced politely, present before any notice so the first is heard', () => {
+    render()
+    expect(toastEl().getAttribute('role')).toBe('status')
+    expect(toastEl().getAttribute('aria-live')).toBe('polite')
+    act(() => { st().show('s1', 'heard') })
+    expect(toastEl().textContent).toContain('heard')
+    // It never takes the focus.
+    expect(document.activeElement === toastEl() || toastEl().contains(document.activeElement)).toBe(false)
+  })
+
+  it('the action is a button the keyboard reaches, and it runs', () => {
+    const run = vi.fn()
+    render()
+    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, action: { label: 'Reconnect', run } }) })
+    const action = q<HTMLButtonElement>('tab-toast-action')!
+    expect(action.tagName).toBe('BUTTON')
+    expect(action.tabIndex).toBe(0)
+    action.focus()
+    expect(document.activeElement).toBe(action)
+    act(() => { action.click() })
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(action.hasAttribute('data-press')).toBe(true)
+  })
+
+  it('More: Copy line, then Dismiss, offered only once the line is copied; Escape closes it and gives the focus back', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render()
+    act(() => { st().notify('s1', { text: 'Announcement 1 not delivered', hint: ['1 busy'], tone: 'needs', ms: null, copy: 'Stand-up at ten', dismissAfterCopy: true }) })
+    const more = q<HTMLButtonElement>('tab-toast-more')!
+    expect(more.getAttribute('aria-label')).toBe('More')
+    act(() => { more.click() })
+    expect(q('tab-toast-menu')!.getAttribute('role')).toBe('menu')
+    expect(document.activeElement).toBe(q('tab-toast-copy'))
+    act(() => { q('tab-toast-dismiss')!.click() })
+    expect(st().notices.s1).toBeDefined()
+    expect(q('tab-toast-dismiss')!.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+    expect(writeText).toHaveBeenCalledWith('Stand-up at ten')
+    expect(q('tab-toast-copy')!.textContent).toBe('Copied')
+    expect(q('tab-toast-dismiss')!.hasAttribute('aria-disabled')).toBe(false)
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(q('tab-toast-menu')).toBeNull()
+    expect(document.activeElement).toBe(more)
+    act(() => { more.click() })
+    // Copied again for this opening: the gate is per notice's menu.
+    await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+    act(() => { q('tab-toast-dismiss')!.click() })
+    expect(st().notices.s1).toBeUndefined()
+    expect(st().held.s1).toBeUndefined()
+  })
+})
+
+describe('motion', () => {
+  it('motion off: a swap is in place (no fade), and it goes at once', () => {
+    reduced = true
+    render()
+    act(() => { st().show('s1', 'first') })
+    act(() => { st().show('s1', 'second') })
+    expect(toastEl().hasAttribute('data-swap')).toBe(false)
+    expect(text()).toBe('second')
+    act(() => { st().clear('s1') })
+    tick(0)
+    expect(text()).toBeNull()
+  })
+
+  it('motion off in the stylesheet: no rise, no fade, no ease; the needs-you light pulses only as the app\'s own, three times', () => {
+    const css = read('src', 'renderer', 'styles.css').replace(/\r\n/g, '\n')
+    const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .tab-toast'))
+    expect(block).toMatch(/^@media \(prefers-reduced-motion: reduce\) \{\n  \.tab-toast, \.tab-toast\[data-open\], \.tab-toast-in, \.tab-toast-act, \.tab-toast-more \{ transition: none; \}\n  \.tab-toast \{ transform: none; \}\n\}/)
+    // Forced colours: plain edges, and the light gives way to them.
+    expect(css).toContain('@media (prefers-contrast: more), (forced-colors: active) {\n  .tab-toast { border-color: var(--border-strong); }\n  .tab-toast-lit { background: none; }\n}')
+    // No animation of its own: the only one is .attention-pulse-bg's.
+    const toastRules = css.slice(css.indexOf('.tab-toast-anchor {'))
+    expect(toastRules).not.toMatch(/animation|@keyframes|infinite/)
+    render()
+    act(() => { st().notify('s1', { text: 'Review 1 not delivered', tone: 'needs', ms: null }) })
+    expect(q('tab-toast-light')!.className).toContain('attention-pulse-bg')
+  })
+
+  it('a tab change puts the other tab\'s notice in place, with no rise', () => {
+    act(() => { st().notify('s2', { text: 'Review 1 not delivered', tone: 'needs', ms: null }) })
+    render('s1')
+    expect(isOpen()).toBe(false)
+    render('s2')
+    expect(isOpen()).toBe(true)
+    expect(text()).toBe('Review 1 not delivered')
+    expect(q('tab-toast-anchor')!.hasAttribute('data-instant')).toBe(true)
+    tick(40)
+    expect(q('tab-toast-anchor')!.hasAttribute('data-instant')).toBe(false)
+  })
+})
+
+describe('it takes no room (the owner: never a notice that moves the status line up)', () => {
+  it('the anchor is a line of no height; the clip it rises through is out of the flow and cut at the line\'s top edge', () => {
+    const css = read('src', 'renderer', 'styles.css').replace(/\r\n/g, '\n')
+    const rule = (sel: string) => {
+      const at = css.indexOf(`\n${sel} {`)
+      expect(at, sel).toBeGreaterThan(-1)
+      return css.slice(at, css.indexOf('}', at))
+    }
+    expect(rule('.tab-toast-anchor')).toMatch(/position: relative;[^}]*flex: none; height: 0;/)
+    expect(rule('.tab-toast-clip')).toMatch(/position: absolute; left: 0; right: 0; bottom: -1px; height: 64px;[^}]*overflow: hidden; pointer-events: none;/)
+    expect(rule('.tab-toast')).toMatch(/height: 29px;/)
+    expect(rule('.tab-toast')).not.toMatch(/margin/)
+    render()
+    act(() => { st().show('s1', 'note') })
+    const anchor = q('tab-toast-anchor')!
+    expect(anchor.className).toBe('tab-toast-anchor')
+    expect(anchor.children).toHaveLength(1)
+    expect(anchor.firstElementChild!.className).toBe('tab-toast-clip')
+    expect(anchor.firstElementChild!.firstElementChild).toBe(toastEl())
+  })
+
+  it('the status line component draws the anchor just above the band, keyed by the tab', () => {
+    const src = read('src', 'renderer', 'components', 'SessionStatusStrip.tsx')
+    expect(src).toContain('<TabToast key={sessionId} sessionId={sessionId} />\n      <SessionStatusStripBand sessionId={sessionId} />'.replace(/\n/g, src.includes('\r\n') ? '\r\n' : '\n'))
+  })
+})
