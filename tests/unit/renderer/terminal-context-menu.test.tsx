@@ -47,13 +47,17 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
 }
 
 describe('TerminalContextMenu', () => {
-  it('disables Copy and explains how to select when there is no selection', () => {
+  it('disables Copy and shows the state and its key when there is no selection, the sentence on hover (#565)', () => {
     const onCopy = vi.fn()
     const r = renderMenu({ hasSelection: false, onCopy })
     const copy = buttonByText(r.container, 'Copy')
     expect(copy.disabled).toBe(true)
-    // The hint is the working-copy teaching path for mouse-tracking apps.
-    expect(r.container.textContent).toContain('hold Shift')
+    // The working-copy teaching path for mouse-tracking apps: a state and the
+    // key on the menu, the sentence in the row's hover.
+    const state = r.container.querySelector('[data-testid="terminal-ctx-no-selection"]') as HTMLElement
+    expect(Array.from(state.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['Nothing selected', 'Shift+drag'])
+    expect(state.title).toContain('hold Shift while dragging')
+    expect(r.container.textContent).not.toContain('hold Shift')
     act(() => { copy.click() })
     expect(onCopy).not.toHaveBeenCalled()
     r.unmount()
@@ -64,7 +68,7 @@ describe('TerminalContextMenu', () => {
     const r = renderMenu({ hasSelection: true, onCopy })
     const copy = buttonByText(r.container, 'Copy')
     expect(copy.disabled).toBe(false)
-    expect(r.container.textContent).not.toContain('hold Shift')
+    expect(r.container.querySelector('[data-testid="terminal-ctx-no-selection"]')).toBeNull()
     act(() => { copy.click() })
     expect(onCopy).toHaveBeenCalledTimes(1)
     r.unmount()
@@ -151,6 +155,43 @@ describe('TerminalContextMenu', () => {
     act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     expect(onClose).toHaveBeenCalledTimes(1)
     r.unmount()
+  })
+
+  // A context-menu gesture's mousedown leaves the backdrop up, so the
+  // contextmenu after it lands on the backdrop (an inert dismiss), not on the
+  // terminal underneath, whose right-click pastes (lib/pointer.ts).
+  it('a right-button mousedown on the backdrop does not close it; the contextmenu after it does, inertly', () => {
+    const onClose = vi.fn()
+    const onPaste = vi.fn()
+    const r = renderMenu({ onClose, onPaste })
+    const backdrop = r.container.querySelector('.fixed.inset-0') as HTMLElement
+    act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })) })
+    expect(onClose).not.toHaveBeenCalled()
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    act(() => { backdrop.dispatchEvent(menu) })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(menu.defaultPrevented).toBe(true)
+    expect(onPaste).not.toHaveBeenCalled()
+    r.unmount()
+  })
+
+  it('on macOS, Ctrl + a left mousedown is the same gesture: the backdrop stays for its contextmenu', () => {
+    const w = window as unknown as { electronPlatform?: string }
+    const was = w.electronPlatform
+    w.electronPlatform = 'darwin'
+    try {
+      const onClose = vi.fn()
+      const r = renderMenu({ onClose })
+      const backdrop = r.container.querySelector('.fixed.inset-0') as HTMLElement
+      act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, ctrlKey: true })) })
+      expect(onClose).not.toHaveBeenCalled()
+      act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })) })
+      expect(onClose).toHaveBeenCalledTimes(1)
+      r.unmount()
+    } finally {
+      if (was === undefined) delete w.electronPlatform
+      else w.electronPlatform = was
+    }
   })
 
   it('closes on Escape', () => {

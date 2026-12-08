@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { isContextMenuGesture } from '../lib/pointer'
 
 // Explicit right-click menu for terminals — the fail-safe half of the
 // right-click fix. It appears exactly when a blind action would be wrong:
@@ -73,9 +74,13 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
   return (
     // mousedown (not click) so the dismiss cannot be triggered by a synthetic
     // click event, and so the menu is gone before any mouseup reaches xterm.
+    // A context-menu gesture (lib/pointer.ts) is left to the contextmenu that
+    // follows it: dismissed on its mousedown, the backdrop would be gone and
+    // the right-click would land on the terminal underneath, whose right-click
+    // pastes.
     <div
       className="fixed inset-0 z-50"
-      onMouseDown={onClose}
+      onMouseDown={(e) => { if (!isContextMenuGesture(e)) onClose() }}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -102,10 +107,16 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
             <span>Copy one line</span>
           </button>
         )}
+        {/* #565: a state and the key, the sentence on hover. */}
         {!hasSelection && (
-          <div className="px-3 pb-1.5 pt-0.5 text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-            To copy, select text first — hold Shift while dragging if the app is
-            tracking the mouse (full-screen apps like Claude Code&apos;s login).
+          <div
+            className="flex items-center justify-between gap-6 px-3 pb-1.5 pt-0.5 text-[10px] leading-snug"
+            style={{ color: 'var(--text-muted)' }}
+            title="Select text to copy. If the app is tracking the mouse (full-screen apps like Claude Code's login), hold Shift while dragging."
+            data-testid="terminal-ctx-no-selection"
+          >
+            <span>Nothing selected</span>
+            <span>Shift+drag</span>
           </div>
         )}
         <button type="button" className={itemClass} onClick={onPaste}>
