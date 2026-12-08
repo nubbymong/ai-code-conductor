@@ -164,12 +164,14 @@ describe('the surfaces beside it', () => {
     expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
   })
 
-  it('README and the helper README name the Mac rows, and README the Resets soonest sort', () => {
+  it('README and the helper README name the Mac rows, and README no sort the dashboard does not have', () => {
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
     expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64;')
     expect(readme).toContain('a plain laptop outline for a Mac, or the Windows mark')
-    expect(readme).toContain('you sort by Room, Weekly, Name or Resets soonest')
+    // 2.1.3-beta.31 (lane L11 fix round 1): the Accounts dashboard has no
+    // sort (the tiles and the contexts took its place), so README names none.
+    expect(readme).not.toContain('you sort by Room, Weekly, Name or Resets soonest')
     expect(readme).not.toContain('you sort by Room, Weekly or Name,')
     const helper = read('helper/README.md')
     expect(helper).toContain('`resources/helper/darwin-arm64/aicc-helper` for Apple silicon and `resources/helper/darwin-x64/aicc-helper` for Intel')
@@ -282,7 +284,10 @@ describe('the 2.1.3-beta.29 release cut', () => {
     // 2.1.3-beta.29 when it shipped; from the 2.1.3-beta.30 cut, beta30-release-copy.test.ts pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(pkg.version).toBe(changelog[0].version)
+    // 2.1.3-beta.31 (lane L11): the beta.31 entry is written before the cut
+    // bumps package.json, so the version is pinned by
+    // beta31-release-copy.test.ts; here only the two files still agree.
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })

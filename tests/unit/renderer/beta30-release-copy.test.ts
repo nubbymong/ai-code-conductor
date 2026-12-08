@@ -39,10 +39,12 @@ const line = (has: string): string => {
 const warning = (start: string): string => warnings.find((w) => w.startsWith(start))!
 
 describe('the 2.1.3-beta.30 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.29', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is dated, with highlights and warnings, above beta.29', () => {
+    // 2.1.3-beta.31 (lane L11): the beta.31 entry is the top one now, with
+    // this one under it; beta31-release-copy.test.ts pins the top entry.
+    expect(changelog[1]).toBe(entry)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.30')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog[2]).toBe(previous)
     expect(entry.date).toBe('2026-12-06')
     expect(entry.highlights).toContain('now run from the app on a Mac or a Linux computer as well as on Windows')
     expect(entry.highlights).toContain('the Machines page adds a Windows machine, x64 or Windows on Arm, beside Linux machines and Macs')
@@ -50,12 +52,14 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry', () => {
+  it('was the version package.json and its lockfile carried, and the two still agree', () => {
+    // 2.1.3-beta.30 when it shipped; from the 2.1.3-beta.31 cut,
+    // beta31-release-copy.test.ts pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(pkg.version).toBe('2.1.3-beta.30')
-    expect(lock.version).toBe('2.1.3-beta.30')
-    expect(lock.packages[''].version).toBe('2.1.3-beta.30')
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
+    expect(lock.version).toBe(pkg.version)
+    expect(lock.packages[''].version).toBe(pkg.version)
   })
 
   it('says an update from beta.27 or earlier still asks once, and one from beta.28 or later asks nothing', () => {
@@ -231,8 +235,11 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       // OS, so Add asks as for a Linux machine or a Mac first, and the folder
       // rule is the POSIX one (no drive path, no backslash).
       'Add asks the question as for a Linux machine or a Mac, since a saved SSH config cannot yet mark its machine as Windows, and when the machine turns out to be Windows it asks again, before anything is sent.',
-      'A session\'s folder on a Windows machine is given under your home folder there (~/My Work, for example), and may hold letters of any script, digits, spaces, an apostrophe, forward slashes and . _ - ~; a drive path and a backslash are refused for now, since a saved SSH config cannot yet mark its machine as Windows, and so is any other symbol, each with a sentence that names it.',
     ]) expect(w, part).toContain(part)
+    // 2.1.3-beta.31 (planning #543, lane L11): a drive path is taken for a
+    // machine added as Windows, so the beta.30 folder sentence was rewritten;
+    // beta31-release-copy.test.ts pins the new one.
+    expect(w).not.toContain('a drive path and a backslash are refused for now')
     expect(w).not.toContain('may be a Windows path that starts with a drive letter')
     expect(w).not.toContain('remote OS names')
     // The card's own words, as the main process writes them.
@@ -417,7 +424,8 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       'SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for Windows is not needed there.',
       'keep the usual SSH path, and the tab says why and what to change',
       'Add asks the question as for a Linux machine or a Mac, since a saved SSH config cannot yet mark its machine as Windows, and when the machine turns out to be Windows it asks again, before anything is sent.',
-      'A session\'s folder on such a machine is given under your home folder there, as in ~/My Work: a drive path such as C:\\Users\\me, a backslash and any other symbol the app does not take are refused for now',
+      // 2.1.3-beta.31 (planning #543, lane L11): the folder sentence now takes
+      // a drive path; beta31-release-copy.test.ts pins it.
       'for example: The remote directory cannot hold & (U+0026).',
       'A sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached yet',
       // L9 fix round (the review's MINOR 3): hedged as the known issue is;
@@ -444,7 +452,9 @@ describe('a tip says how to add a Windows machine', () => {
     const b = flat(t.variants.primary.body)
     expect(b).toContain('the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later')
     expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent.')
-    expect(b).toContain('Give a session\'s folder there under your home folder, as in ' + '\u0060~/My Work\u0060' + ': a drive path is not taken yet.')
+    // 2.1.3-beta.31 (planning #543, lane L11): a drive path is taken now.
+    expect(b).toContain('Give a session\'s folder there as a drive path, or under your home folder, as in ' + '\u0060~/My Work\u0060' + '.')
+    expect(b).not.toContain('a drive path is not taken yet')
     expect(b).not.toContain('Remote OS')
     expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.')
     expect(b).toContain('Code reviews are not available on a Windows machine yet')

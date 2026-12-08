@@ -170,10 +170,15 @@ instance of it. You can run many sessions from the same config.
   helper cannot run there (a container, a saved sudo password with a
   post-connect command, a cmd.exe command that holds %, among them) keep the
   usual SSH path, and the tab says why and what to change. A session's folder
-  on such a machine is given under your home folder there, as in ~/My Work: a
-  drive path such as C:\Users\me, a backslash and any other symbol the app
-  does not take are refused for now, each with a sentence that names the
-  character, for example: The remote directory cannot hold & (U+0026). A
+  on such a machine is a drive path, with backslashes or forward slashes, or
+  a folder under your home folder there, as in ~/My Work. A config needs no
+  setting for it: the app knows the machine is Windows from the machine you
+  added, by its user, host and port. A drive path typed for a machine not
+  added yet is refused with what to do: save the config with a folder under
+  ~ for now, add the machine on the Machines page, then change the folder.
+  Any other symbol the app does not take is refused, with a sentence that
+  names the character, for example: The remote directory cannot hold &
+  (U+0026). A
   sign-in name with an apostrophe, a backtick, & ( ) { or } cannot be reached
   yet: the ssh on this computer refuses such a name on its command line, so
   Add and Check say so before connecting. For an account you sign in there,
@@ -221,6 +226,44 @@ instance of it. You can run many sessions from the same config.
   Check after an update to see the new one); it only shows them, and nothing
   on the card installs or updates either.
 
+### Announce, and the order of the sidebar
+
+- **Announce**, the megaphone at the start of the Global buttons on every
+  command bar but Ask Conductor's, sends one message you write to the open
+  sessions. Write it in its box (**Shift+Enter** starts a new line; a message
+  holds up to 8,000 characters), press **Enter** or **Send**, and choose where
+  it goes in **Send announcement to**: **All**, or the sessions you pick. Each
+  session takes it as it takes a prompt button's text, so a busy one can
+  decline it, and the tab you sent from says how many sessions it reached.
+  What you write stays in the box, in every tab, until it is sent. With
+  **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
+  Announce types it into each session for you to send.
+- The command bar's buttons look the same on Claude Code and Codex sessions,
+  and a Codex session's **Permissions** and **Model** pills are on its status strip,
+  beside Claude Code's **Model** pill.
+- A prompt button's text that holds a line break goes into Codex's prompt in
+  one paste and is sent. On Windows, Codex drops a character it cannot take,
+  such as an emoji, from that paste: the prompt is sent without it, and the
+  command bar says how many characters were left out.
+- In the sidebar, **drag** a session card or a saved config to a new place in
+  its own group or list, or give it the focus and press **Alt+Up** or
+  **Alt+Down**. A row moves only inside the list it is in: to put a config in
+  another group, right-click it and choose **Move to Group** or **Move to
+  Section**. A session is drawn in its config's group, and a new session joins
+  the bottom of its group.
+
+### Canvas decisions
+
+When you approve a version on the Agent Canvas or send it back, the agent is
+told with a short line that names the canvas. In a Claude Code tab the session
+helper holds, the helper hands it to the agent at the end of its turn; every
+other tab gets it at the session's idle prompt. A decision is never dropped:
+until it is with the agent, the tab carries a mark and the Agent Canvas lists
+it with why it waits, with **Copy**, and **Send again** once it failed or its
+session ended. A closed tab's decision is listed on the project's canvas front
+page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
+The Feature Guide's known issues say which tabs get it at the end of the turn.
+
 ### Naming the work in each window (rename)
 
 Give a session a **work name** so you can tell your windows apart at a glance —
@@ -249,6 +292,30 @@ session moves between your Codex accounts the same way and keeps its
 conversation (see [Codex accounts](#codex-accounts)). (On macOS only one Claude
 account can be used, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
+
+Claude Code keeps each conversation with the account that started it. So
+switching a Claude Code tab that has a conversation open asks first: **Carry
+this conversation** (Claude Code then asks whether to copy it to the other
+account; copying shares its history, including the files Claude read, with
+that account) or **Start a new conversation**. **Cancel** changes nothing.
+While Claude Code's own question, *This session belongs to another account*,
+is on screen, a note in the tab says what each answer does. If Claude Code
+ends at it, the tab offers **Start a new conversation**, and **Switch back**
+when the account it came from can still be used.
+
+**The Accounts page** (Accounts on the left rail) is a dashboard. A tile for
+each assistant counts its accounts available now; press one to list only that
+assistant's accounts. The list has one line per account, grouped **In use**,
+**Available** and **Not usable now**; **Availability** (with **Hide in use**),
+**All** and your own saved views (**New view**: a name and rules such as
+**Weekly left**, **Throwaway** or **Expires within**) choose what is listed.
+Click a line for its details in the right bar; right-click it (or press
+**Shift+F10**) for **Open details**, **Rename**, **Make active** or **Make
+inactive**, and **Mark as throwaway**. A **throwaway** account drops to the
+free plan on a day you enter in its details (the app cannot detect it): from 7
+days out its line counts the days left, and on the day it says **Free plan**.
+An account added with no name takes its assistant's name and the next number,
+and its details ask for a better one.
 
 **What that isolation is, exactly.** It keeps the *logins* apart. Each account
 has its own home folder, and a session launched as that account runs in it: its
@@ -344,8 +411,8 @@ up later in Settings → Accounts. With Claude Code off, **No** cannot be chosen
 because one assistant always stays on. Your Claude Code setting is not
 changed. The old Settings Codex tab is gone: its switch and install commands
 are on this Providers card, your Codex accounts are on the **Accounts** page,
-and *Test connection* is now **Check sign-in**, on the Codex row of each
-account's open line. The ChatGPT plan label is no longer shown.
+and *Test connection* is now **Check sign-in**, in the Sign-in part of each
+account's details. The ChatGPT plan label is no longer shown.
 
 Codex runs on this computer, or, with the remote sessions preview turned on
 (off by default: Settings, General, in the app on every system), on a Linux
@@ -391,19 +458,18 @@ Claude and Codex.
 - An account 2.1.1-beta.2 registered for the Codex sign-in already on this
   computer always keeps an identity of its own, because CCC cannot tell whose
   it is.
-- To change an identity later, open the account's line on the **Accounts** page
-  (Accounts on the left rail), Claude or Codex, and choose **Edit** beside its
-  name. Its editor holds the **Name**,
-  the **Colour** and the **Group**, and **Link another account** ties the
+- To change an identity later, click the account's line on the **Accounts**
+  page (Accounts on the left rail), Claude or Codex, for its details in the
+  right bar. Change its **Name** and **Colour** there; **Group and links**
+  opens its editor, which holds the **Group**, and **Link another account** ties the
   account to another of your accounts, Claude or Codex (**Unlink** undoes
   it). The name, colour and group show on every linked account, and the
   colour on the account's chips everywhere. (This computer's own sign-in has
   no name field and cannot be linked.)
-- An account's open line names the tabs running on it, on its **Running**
-  row. Lines open and close on their own, so several can be open at once, and
-  Escape closes the one you are in. When an account cannot be made inactive,
-  archived or removed because tabs use it, its line opens and names each one
-  with **Go to**.
+- An account's details name the tabs running on it, under **Running**, and
+  Escape closes the details. When an account cannot be made inactive,
+  archived or removed because tabs use it, its details name each one with
+  **Go to**.
 - If an account's name or colour is changed both in CCC and in Claude's own
   account list, the top of the Accounts page shows both and lets you pick one
   (**Keep this app's** or **Use Claude Code's**).
@@ -419,13 +485,14 @@ Claude and Codex.
   Codex whether the account is signed in.
 - Sign in with ChatGPT (opens your browser) or with an API key. The key goes
   to Codex, and CCC never stores it. Then name the account.
-- Each account has a line on the **Accounts** page. Its menu (the three dots)
-  has **Make default** (new Codex sessions use it unless a config picks
+- Each account has a line on the **Accounts** page; click it for its details.
+  The details' menu (the three dots) has **Make default** (new Codex sessions use it unless a config picks
   another account), **Make reviewer** (code reviews use it; with none set,
-  reviews use the default), **Sign out** and, once the account is inactive,
-  **Archive**. Open the line for **Sign in again** (not on *This computer's
-  Codex*, the account kept for a 2.1.1-beta.2 **Use this sign-in**; see
-  below), **Check sign-in**, and **Make inactive** or **Make active**.
+  reviews use the default), **Sign out of Codex** and, once the account is
+  inactive, **Archive**. The details also hold **Sign in again** (not on *This
+  computer's Codex*, the account kept for a 2.1.1-beta.2 **Use this sign-in**;
+  see below), **Check sign-in**, and the **Active** switch, which makes the
+  account inactive or active.
   Inactive and archived accounts are not offered at launch. Archived accounts
   are listed in Settings → Accounts under **Archived**, each with **Restore**,
   except *This computer's Codex* (see below).
@@ -442,8 +509,8 @@ Claude and Codex.
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
   account stays as *This computer's Codex*, with the folder it checked, such
-  as *(~/.codex)*, and keeps working as described below. Its line says it is
-  being retired. To move off it: choose **Add account** on the Accounts page,
+  as *(~/.codex)*, and keeps working as described below. Its details say it
+  is being retired. To move off it: choose **Add account** on the Accounts page,
   choose **Make default** (and **Make reviewer**) on the new account, move
   each open session on it with **Switch account** (the conversation comes
   along), change the account in each saved config that names it (or pick the
@@ -451,8 +518,8 @@ Claude and Codex.
   **Make inactive** and **Archive** on *This computer's Codex*. Archiving it
   is final: it has no **Restore**, since CCC no longer uses that sign-in.
   Archiving only forgets it in CCC: `~/.codex` stays signed in for the Codex
-  CLI. **Make inactive** is on its open line, and its menu then lists
-  **Archive** first; **Sign Codex out on this computer...**, at the end, signs
+  CLI. **Make inactive** is its **Active** switch, and its details' menu then
+  lists **Archive** first; **Sign Codex out on this computer...**, at the end, signs
   the Codex CLI out everywhere on this computer, so do not choose it to move
   off the sign-in.
 - At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
@@ -465,12 +532,12 @@ Claude and Codex.
   choose **Launch**, then use **Switch account** on the running session,
   which carries the conversation over. Do that before archiving the
   sign-in.
-- Because CCC did not create it, its line reads **Confirm each launch** and
+- Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
   the tick in the session dialog or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
 - CCC never signs in to it. If it is signed out, run `codex login` in a
-  terminal, then **Check sign-in** on its open line. **Sign in again** is not
+  terminal, then **Check sign-in** in its details. **Sign in again** is not
   offered on it.
 - Signing out of it or archiving it asks first: signing out also signs Codex out
   for everything else on this computer that uses it, while archiving only
@@ -521,7 +588,8 @@ signed in a different way than before cannot be picked until you confirm it
 ### Sign-in recovery
 
 - **Check sign-in** asks Codex right now whether the account is signed in, and
-  shows the answer on the line (for example *Checked just now: signed in.*).
+  shows the answer in the account's details (for example *Checked just now:
+  signed in.*).
 - **Sign in again** first asks which account you are signing in to: *The same
   account as before*, or *A different account (add it as a new account)*.
   Nothing is chosen for you, and no sign-in starts until you pick one. The same
@@ -559,7 +627,7 @@ signed in a different way than before cannot be picked until you confirm it
 A Codex account can also be signed in to chatgpt.com inside the app, as a
 Claude account can be to claude.ai:
 
-- **Sign in**, on the chatgpt.com row of the account's open line on the
+- **Sign in**, in the Sign-in part of the account's details on the
   Accounts page, or **Sign in to chatgpt.com** in a Codex session's
   right-click menu, opens a sign-in window. It keeps the
   sign-in in that account's own browser storage in the app, apart from every
@@ -811,11 +879,11 @@ not show it. The conversation itself stays in Claude Code's files.
 ### Codex usage
 
 The **Accounts** page (Accounts on the left rail) shows every account at once,
-Codex beside Claude Code, one line each, grouped In use, Not in use and Not
-usable now: sort by Room,
-Weekly, Name or Resets soonest, and with both assistants on, show one of them. Each bar fills
-as the allowance is used and says how much is used, as claude.ai does. Each
-Codex account shows its 5-hour and weekly allowance and its plan:
+Codex beside Claude Code, one line each, grouped In use, Available and Not
+usable now. Each line says how much of its fullest limit is used, with a dot
+that turns yellow from 70% and red from 90%, and its details show every
+limit with the time to its reset. Each Codex account shows its 5-hour and
+weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);
 - otherwise, for an account signed in with ChatGPT, from a short check
@@ -829,7 +897,7 @@ Codex account shows its 5-hour and weekly allowance and its plan:
 
 An account with no session yet says its allowance shows after the first one;
 an API-key account is billed per token, so it has no plan allowance. An
-account on paid credits shows its credits under its bars, in Codex credits (a
+account on paid credits shows its credits in its details, in Codex credits (a
 count, not money): *N credits*, or *Unlimited*. The
 usage strip at the foot of the window shows one pill per person, grouped by
 provider. Token use and cost are in Tokenomics (below).
@@ -888,17 +956,27 @@ covered above.
 - **Testing changes to CCC itself?** Run the dev build with `ccc` so it can't
   touch your real config/sessions — see the dev-alongside-prod guide.
 
-## Keyboard shortcuts (defaults, rebindable in Settings)
+## Keyboard shortcuts
+
+These are the defaults; change any of them in **Settings → Shortcuts**.
 
 | Action | Shortcut |
 |---|---|
 | New config | `Ctrl+T` |
 | Close session | `Ctrl+W` |
 | Next / previous session | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
-| Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
 | Rename active session | `F2` |
 | Toggle sidebar | `Ctrl+B` |
 | Paste clipboard image | `Alt+V` |
+| Repaint terminal | `Ctrl+Alt+R` |
+| Capture glyph diagnostic | `Ctrl+Alt+G` |
+
+These two are fixed: Settings does not change them.
+
+| Action | Shortcut |
+|---|---|
+| Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
+| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
 ## Removing the app
 

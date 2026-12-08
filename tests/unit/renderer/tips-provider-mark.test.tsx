@@ -41,6 +41,9 @@ const CLAUDE_ONLY = [
   'tip.review-on-machine',
   // aicc_planning #544 part 1: channels are Claude Code's own.
   'tip.claude-channels',
+  // 2.1.3-beta.31 (planning #533): the question Claude Code asks of a
+  // conversation resumed on another account is Claude Code's own.
+  'tip.switch-account-carry',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',

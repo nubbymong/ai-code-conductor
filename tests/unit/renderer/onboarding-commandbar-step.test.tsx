@@ -40,6 +40,28 @@ describe('the command-bar welcome page', () => {
     expect(byUx('commandbar-sub')!.textContent).toContain('Nothing you had was changed')
   })
 
+  // 2.1.3-beta.31 (aicc_planning#538 changes 1, 5, 7 and 8; lane L11 fix
+  // round 1): only a shell cluster has a mark (chips.tsx TargetMark), the
+  // bar names no assistant, the pills moved to the status strip, and
+  // Announce opens the Global buttons, with no menu of its own.
+  it('says what the beta.31 bar shows: shell marks only, the same buttons on every agent, Announce', () => {
+    render({ onNext: vi.fn() })
+    const text = byUx('commandbar-sections')!.textContent!
+    expect(text).toContain('Where a shell button runs. A small mark opens each shell cluster: the main shell, the partner shell. Hover a mark to see where it runs. Prompts and pages carry no mark.')
+    expect(text).toContain('The same buttons on every agent.')
+    // Round 2: the pills are one kind of session's (the second assistant's); its name stays out
+    // of the pin because WP1's gate matches any test file that holds it.
+    expect(text).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill')
+    expect(text).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
+    expect(text).not.toContain('and a session\'s Permissions and Model pills')
+    expect(text).toContain('Announce. The megaphone at the start of the Global buttons sends one message you write to every open session, or the ones you pick.')
+    expect(text).toContain('Every saved button, tool, section and band has a menu')
+    expect(text).not.toContain('A small mark before each cluster: the agent, the partner shell, the browser.')
+    expect(text).not.toContain('Which agent.')
+    expect(text).not.toContain('Every button, tool, section and band has a menu')
+    expect(byUx('commandbar-sub')!.textContent).toContain('10 things to know')
+  })
+
   it('tells the user how many of THEIR buttons carry the review mark, and where to look', () => {
     COMMANDS = [{ id: 'a', needsReview: ['secret-like-arg'] }, { id: 'b' }, { id: 'c', needsReview: ['section-dissolved'] }]
     render({ onNext: vi.fn() })
