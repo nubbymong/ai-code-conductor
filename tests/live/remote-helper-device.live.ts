@@ -130,7 +130,8 @@ import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
-import { HolderConnection } from '../../src/main/session-helper/connection'
+import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
+import { HelperHealthCollector } from '../../src/main/helper-health'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
@@ -656,6 +657,22 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the echo', () => out.includes('echo: hello'))
       pty.write('pwd\r')
       await until('its folder', () => out.includes(`cwd: ${machine.home}`))
+      // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the holder's own
+      // report reaches the app on this tab's connection. The collector the
+      // Services overlay reads (src/main/helper-health.ts) asks it, and reads
+      // this machine's helper holding the session, at helper 0.3.0 or later.
+      const health = await new HelperHealthCollector({ links: openHolderLinks }).read(true)
+      const mine = health.machines.find((x) => x.id === m.did)
+      note('session-1-health', mine ?? null)
+      expect(mine, 'no holder connection of this machine is listed').toBeDefined()
+      expect(mine!.holders).toBeGreaterThanOrEqual(1)
+      expect(mine!.older, 'the helper built for this run does not offer its report').toBe(0)
+      expect(mine!.answered, 'no report read from the holder').toBeGreaterThanOrEqual(1)
+      expect(mine!.held).toBeGreaterThanOrEqual(1)
+      expect(mine!.version).not.toBeNull()
+      expect(mine!.version![0] * 1_000_000 + mine!.version![1] * 1_000 + mine!.version![2]).toBeGreaterThanOrEqual(3_000)
+      expect(mine!.started).toBeGreaterThan(0)
+      expect(mine!.mem === null || mine!.mem > 0).toBe(true)
       // The package's CLI variable and core's terminal variable reach the program on the host.
       pty.write('env CLAUDE_CODE_DISABLE_MOUSE\r')
       await until('the package\'s variable', () => out.includes('env CLAUDE_CODE_DISABLE_MOUSE=1'))

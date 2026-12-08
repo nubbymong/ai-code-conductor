@@ -1115,6 +1115,44 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
 
+  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
+  // with the helpers' own reports. The machine's helper (built from this
+  // branch) holds E2's tab and its partner, and reports to the app: its card
+  // shows its sessions and its figures, never No report. Simple, then
+  // Advanced (every item open, the half hour of CPU and memory), each
+  // photographed into the run's readings beside the approved Services v3.
+  test('S1: the Services overlay shows the machine\'s helper by its own report, in Simple and in Advanced', async () => {
+    test.setTimeout(90_000)
+    const page = pageOf()
+    const pill = page.locator('[data-conductor-pill]').first()
+    await pill.click()
+    const panel = page.locator('[data-testid="services-panel"]')
+    await expect(panel).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel).toHaveAttribute('data-view', 'simple')
+    const card = panel.locator(`[data-helper="${run.did}"]`)
+    await expect(card).toHaveCount(1, { timeout: 15_000 })
+    const stats = card.locator('[data-stats]')
+    // Read when the overlay opens, then every 10 s.
+    await expect(stats).toContainText(/\b[1-9][0-9]* sessions?\b/, { timeout: 30_000 })
+    await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
+    await expect(stats).not.toContainText('No report')
+    await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)
+    note('S1-card', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    await sleep(500)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-simple.png') })
+    await panel.locator('[data-testid="services-view-advanced"]').click()
+    await expect(panel).toHaveAttribute('data-view', 'advanced')
+    await expect(card.locator('[data-history]')).toBeVisible({ timeout: 10_000 })
+    await expect(card.locator('[data-fold="more"]')).toHaveAttribute('data-open', 'true')
+    await expect(panel.locator('[data-testid="services-advanced"]')).toBeVisible()
+    await sleep(800)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
+    note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    await panel.locator('[data-testid="services-view-simple"]').click()
+    await pill.click()
+    await expect(panel).toHaveCount(0, { timeout: 10_000 })
+  })
+
   test('E3: its connection dropped, the tab comes back by itself to the same program', async () => {
     test.setTimeout(120_000)
     const page = pageOf()
