@@ -371,6 +371,7 @@ Values come as arguments after the script; content comes on stdin.
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
 | `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
+| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below; aicc_planning#535); the app's side is plan lane L5 |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
@@ -600,6 +601,61 @@ no reader of its own: the Windows `anchor`, whose second start runs it
 self-test's line echo (`__echo`, not a public command). A helper before
 2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
 a script runs it only with a helper of this version or later.
+
+**The tools mode** (from 2.1.3-beta.32, helper 0.2.0, plan v3.3 lane L4,
+aicc_planning#535; `helper/src/tools.rs`, `helper/tests/tools.rs`).
+`aicc-helper tools` takes no argument: any, one that is not Unicode
+included, is a usage error (2), with nothing probed. It prints one line of
+JSON, version 1, and a line end, and exits 0; 1 when standard output cannot
+be written. It is the helper's own command with an askpass or sudo token
+set. The line:
+
+```text
+{"v":1,"tools":[{"tool":"docker","installed":true,"running":true,"counted":true,"count":3,"running_count":1}]}
+```
+
+- One entry for each tool of the machine's system that was found, in this
+  order, and none for a tool not found (plan D31): Windows `hyper-v`, `wsl`,
+  `docker-desktop` (from plan step L4.2); Linux `docker`, `podman`; macOS
+  `utm`, `docker`. Any other system: `"tools":[]`.
+- The fields are fixed, each entry's in this order: `tool`, `installed`
+  (always true), `running`, `counted`, `count`, `running_count`. `counted`
+  is false where the counts could not be read: a probe out of time, a list
+  the sign-in may not read, an answer the mode does not understand, and UTM,
+  which is name only. `count` and `running_count` are then left out. A count
+  is at most 100000, `running_count` at most `count`, and the line at most
+  4096 bytes with its line end (the app's bounds,
+  `src/shared/machine-tools.ts`).
+- Counts only (plan D32): every value is a tool id from the list, a boolean
+  or a number. No name from the machine is in the line: a program's output
+  is read on the machine and reduced to counts there, and an answer that is
+  not the expected form is not counted, never copied.
+- Each tool is probed on a thread of its own, all within 8 seconds; each
+  program has 2 seconds (plan D33). A program is started only by a full
+  path, from a fixed place or from a full `PATH` entry (a relative or empty
+  entry is skipped), with no shell, standard input closed, and its output
+  read up to 1 MiB (past that, not counted). One still running at its limit
+  is ended and reads as not counted. No probe elevates, asks for access, or
+  starts, stops or changes a machine or a container. The mode writes no
+  file and opens no connection.
+- Docker (Linux, macOS) and Podman (Linux): the command-line tool at
+  `/usr/bin`, `/usr/local/bin` or `/snap/bin` on Linux; `/usr/local/bin`,
+  `/opt/homebrew/bin`, Docker Desktop's
+  `/Applications/Docker.app/Contents/Resources/bin` or `~/.docker/bin` on
+  macOS; then the full `PATH` entries. Found, it is installed, and
+  `ps --all --format {{.State}}` lists one state word a line: each line a
+  container, `running` one that runs. A list read: running, counted. A list
+  not of state words, or over its bound: running, not counted. A refusal
+  that says "permission denied" (the sign-in may not use the engine):
+  running, not counted. Any other failure, or no answer in time: not
+  running, not counted. Podman needs no service, so "running" there means
+  its list answered.
+- UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
+  `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Never
+  counted: asking UTM for its machines raises a macOS permission question.
+- A helper before 0.2.0 has no `tools` and answers it with a usage error,
+  2, at once: such a machine has no stamps until the app brings it this
+  helper, and its Check is not failed by it (plan lane L5).
 
 **The probes' gate.** A review runs on a machine only once probes PV1 and PV2
 (`tests/live/remote-review.live.ts`, helper/probes/README.md) have passed on
