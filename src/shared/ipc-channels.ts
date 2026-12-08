@@ -257,6 +257,9 @@ export const IPC = {
   SERVICE_HEALTH_GET: 'serviceHealth:get',
   SERVICE_HEALTH_UPDATE: 'serviceHealth:update',
   SERVICE_RESTART: 'serviceHealth:restart',
+  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports
+  // for the Services overlay; true while it is open -> HelperHealthSnapshot.
+  HELPER_HEALTH_GET: 'serviceHealth:helpers',
 
   // Machines page (2.1.3-beta.6): This computer's session helper and the
   // terminals it holds. All four are renderer -> main invokes; the page reads

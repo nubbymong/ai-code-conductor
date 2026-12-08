@@ -1,0 +1,371 @@
+/**
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the helpers'
+ * own reports, for the Services overlay.
+ *
+ * A session helper is one holder process per session, on this computer and
+ * on each added machine. A holder from helper 0.3.0 answers `health.read`
+ * with one `health.report` (docs/remote/helper-protocol.md section 15, "The
+ * holder's report"; the contract in src/shared/helper-status.ts). This file
+ * asks each holder the app has a connection to now, on that connection
+ * (session-helper/connection.ts openHolderLinks), and keeps each holder's
+ * last report and the time it was read. Nothing else is kept: the report
+ * carries its own half hour of samples.
+ *
+ * Bounds, each held by tests/unit/main/helper-health.test.ts:
+ *  - at most one ask in flight per holder: a holder still answering is not
+ *    asked again, whatever the clock says;
+ *  - each holder is asked at most once a minute while the overlay is closed,
+ *    and at most once every 10 s while it is open (it reads every 10 s, and
+ *    counts as open for 15 s after its last read);
+ *  - an ask that has no answer in 3 s is no report for that holder, and a
+ *    late answer is not taken;
+ *  - a holder that does not offer the report (before 0.3.0) is never asked:
+ *    asking would close its connection. It and a silent one read as no
+ *    report, never as an error;
+ *  - every field is read against the contract's bounds (readHealthReport),
+ *    and a report out of any bound is dropped whole;
+ *  - the window gets typed figures only, a machine by its id: no name, path
+ *    or text from any machine, and the version as three numbers.
+ *
+ * Imports nothing of Electron (ipc/service-health-handlers.ts wires it).
+ */
+import {
+  HELPER_STATUS_CPU_MAX,
+  HELPER_STATUS_FIELDS,
+  HELPER_STATUS_HISTORY_FIELDS,
+  HELPER_STATUS_HISTORY_MAX,
+  HELPER_STATUS_NUMBER_MAX,
+  HELPER_STATUS_REPORT,
+  HELPER_STATUS_REPORT_MAX_BYTES,
+  HELPER_STATUS_VERSION_MAX,
+  type HelperStatusReport,
+} from '../shared/helper-status'
+import {
+  HELPER_HEALTH_ASK_TIMEOUT_MS,
+  HELPER_HEALTH_CLOSED_EVERY_MS,
+  HELPER_HEALTH_EVENTS_MAX,
+  HELPER_HEALTH_OPEN_EVERY_MS,
+  HELPER_HEALTH_THIS_COMPUTER,
+  HELPER_HEALTH_WATCH_MS,
+  type HelperHealthEvent,
+  type HelperHealthMachine,
+  type HelperHealthSnapshot,
+} from '../shared/service-health'
+
+/** What the collector needs of one connection to a holder
+ *  (session-helper/connection.ts HolderConnection). */
+export interface HolderLink {
+  /** The added machine's device id; null for a holder on this computer. */
+  readonly machine: string | null
+  readonly holder: { readonly session: string; readonly started: number }
+  /** The connection acked `health`. */
+  readonly health: boolean
+  readonly isClosed: boolean
+  readHealth(): Promise<{ reply: unknown; size: number }>
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function whole(v: unknown, max: number): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max
+}
+
+/** Exactly these names, each once, and no other. */
+function sameKeys(o: Record<string, unknown>, names: readonly string[]): boolean {
+  const keys = Object.keys(o)
+  return keys.length === names.length && names.every((n) => Object.prototype.hasOwnProperty.call(o, n))
+}
+
+// Control, format and line-separator characters: none in a version.
+const NOT_TEXT = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/**
+ * One `health.report`, read strictly against the contract: exactly its
+ * fields, each of its type and within its bound, the history's two arrays of
+ * the same length and at most HELPER_STATUS_HISTORY_MAX, and the whole
+ * message at most HELPER_STATUS_REPORT_MAX_BYTES as it came. A copy, or null.
+ */
+export function readHealthReport(reply: unknown, size: number): HelperStatusReport | null {
+  if (!whole(size, HELPER_STATUS_REPORT_MAX_BYTES) || size === 0) return null
+  if (!isPlainObject(reply) || !sameKeys(reply, HELPER_STATUS_FIELDS)) return null
+  const r = reply
+  if (r.t !== HELPER_STATUS_REPORT || !whole(r.re, HELPER_STATUS_NUMBER_MAX)) return null
+  if (typeof r.version !== 'string' || r.version.length === 0 || [...r.version].length > HELPER_STATUS_VERSION_MAX || NOT_TEXT.test(r.version)) return null
+  if (!whole(r.up, HELPER_STATUS_NUMBER_MAX) || !whole(r.started, HELPER_STATUS_NUMBER_MAX)) return null
+  if (r.held !== 0 && r.held !== 1) return null
+  if (r.cpu !== null && !whole(r.cpu, HELPER_STATUS_CPU_MAX)) return null
+  if (r.mem !== null && !whole(r.mem, HELPER_STATUS_NUMBER_MAX)) return null
+  if (!whole(r.errors, HELPER_STATUS_NUMBER_MAX)) return null
+  const h = r.history
+  if (!isPlainObject(h) || !sameKeys(h, HELPER_STATUS_HISTORY_FIELDS)) return null
+  const cpu = h.cpu
+  const mem = h.mem
+  if (!Array.isArray(cpu) || !Array.isArray(mem) || cpu.length !== mem.length || cpu.length > HELPER_STATUS_HISTORY_MAX) return null
+  if (!cpu.every((x) => x === null || whole(x, HELPER_STATUS_CPU_MAX))) return null
+  if (!mem.every((x) => x === null || whole(x, HELPER_STATUS_NUMBER_MAX))) return null
+  return {
+    t: HELPER_STATUS_REPORT,
+    re: r.re,
+    version: r.version,
+    up: r.up,
+    started: r.started,
+    held: r.held,
+    cpu: r.cpu as number | null,
+    mem: r.mem as number | null,
+    errors: r.errors,
+    history: { cpu: [...cpu] as Array<number | null>, mem: [...mem] as Array<number | null> },
+  }
+}
+
+/** A version of three whole numbers ("0.3.0"), as numbers; null for any other. */
+export function versionOf(v: string): [number, number, number] | null {
+  const m = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec(v)
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** One holder as the collector keeps it. */
+interface HolderState {
+  key: string
+  machine: string
+  link: HolderLink
+  /** An ask on its way: its answer, or its timeout, settles it. */
+  inFlight: boolean
+  /** Waits for the ask on its way to be settled or to time out. */
+  waiting: Promise<void> | null
+  askedAt: number | null
+  /** The last report that read, and when; null with none, or after an ask
+   *  that was not answered with one. */
+  report: HelperStatusReport | null
+  readAt: number | null
+  /** The `errors` of the last report read of this holder, kept through an
+   *  ask with no answer: the change is taken from it. */
+  lastErrors: number | null
+  errorsSince: number
+}
+
+export interface HelperHealthOptions {
+  /** The connections open now (session-helper/connection.ts openHolderLinks). */
+  links: () => Iterable<HolderLink>
+  now?: () => number
+  log?: (line: string) => void
+}
+
+function keyOf(link: HolderLink): string {
+  return `${link.machine ?? HELPER_HEALTH_THIS_COMPUTER}\n${link.holder.session}\n${link.holder.started}`
+}
+
+/** The holders' samples added up, aligned on the newest: each place is the
+ *  sum of the samples there, null where none of them has one. */
+export function addHistories(lists: ReadonlyArray<ReadonlyArray<number | null>>): Array<number | null> {
+  const len = Math.min(HELPER_STATUS_HISTORY_MAX, Math.max(0, ...lists.map((l) => l.length)))
+  const out: Array<number | null> = []
+  for (let back = len - 1; back >= 0; back--) {
+    let sum: number | null = null
+    for (const l of lists) {
+      const v = l[l.length - 1 - back]
+      if (typeof v === 'number') sum = Math.min(HELPER_STATUS_NUMBER_MAX, (sum ?? 0) + v)
+    }
+    out.push(sum)
+  }
+  return out
+}
+
+export class HelperHealthCollector {
+  private readonly holders = new Map<string, HolderState>()
+  private readonly hadReport = new Map<string, boolean>()
+  private events: HelperHealthEvent[] = []
+  private watchedAt = Number.NEGATIVE_INFINITY
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private readonly now: () => number
+  private readonly log: (line: string) => void
+
+  constructor(private readonly o: HelperHealthOptions) {
+    this.now = o.now ?? (() => Date.now())
+    this.log = o.log ?? (() => { /* none */ })
+  }
+
+  /** The overlay is open: it read within HELPER_HEALTH_WATCH_MS. */
+  watching(): boolean {
+    return this.now() - this.watchedAt < HELPER_HEALTH_WATCH_MS
+  }
+
+  /** The overlay's read: `watching` while it is open. Asks each holder that is
+   *  due, waits for those asks (each HELPER_HEALTH_ASK_TIMEOUT_MS at most),
+   *  then answers the figures. */
+  async read(watching: boolean): Promise<HelperHealthSnapshot> {
+    if (watching) this.watchedAt = this.now()
+    await this.sweep()
+    return this.snapshot()
+  }
+
+  /** Brings the holders up to the connections open now: one entry per
+   *  holder, on its newest connection that acked `health` (else its newest);
+   *  a holder with no connection left goes. */
+  private refresh(): void {
+    const seen = new Map<string, HolderLink>()
+    for (const link of this.o.links()) {
+      if (link.isClosed) continue
+      const key = keyOf(link)
+      const had = seen.get(key)
+      if (!had || link.health || !had.health) seen.set(key, link)
+    }
+    for (const key of [...this.holders.keys()]) if (!seen.has(key)) this.holders.delete(key)
+    for (const [key, link] of seen) {
+      const h = this.holders.get(key)
+      if (h) h.link = link
+      else this.holders.set(key, { key, machine: link.machine ?? HELPER_HEALTH_THIS_COMPUTER, link, inFlight: false, waiting: null, askedAt: null, report: null, readAt: null, lastErrors: null, errorsSince: 0 })
+    }
+  }
+
+  /** Asks every holder that is due and has no ask on its way; resolves once
+   *  every ask on its way, this pass's and any before it, is settled or has
+   *  timed out. */
+  async sweep(): Promise<void> {
+    this.refresh()
+    const now = this.now()
+    const every = this.watching() ? HELPER_HEALTH_OPEN_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS
+    for (const h of this.holders.values()) {
+      if (!h.link.health || h.inFlight) continue
+      if (h.askedAt !== null && now - h.askedAt < every) continue
+      this.ask(h, now)
+    }
+    const waits = [...this.holders.values()].map((h) => h.waiting).filter((w): w is Promise<void> => w !== null)
+    await Promise.all(waits)
+    this.noteEvents()
+  }
+
+  private ask(h: HolderState, now: number): void {
+    h.inFlight = true
+    h.askedAt = now
+    const link = h.link
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const noReport = (why: string): void => {
+      h.report = null
+      h.readAt = null
+      h.errorsSince = 0
+      this.log(`[helper-health] ${h.machine}: no report (${why})`)
+    }
+    let asked: Promise<{ reply: unknown; size: number }>
+    try {
+      asked = link.readHealth()
+    } catch (err) {
+      asked = Promise.reject(err)
+    }
+    const wait = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        noReport('no answer in time')
+        resolve()
+      }, HELPER_HEALTH_ASK_TIMEOUT_MS)
+      timer.unref?.()
+      asked.then((got) => {
+        h.inFlight = false
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        const report = readHealthReport(got.reply, got.size)
+        if (!report) {
+          noReport('a report out of its bounds, dropped')
+        } else {
+          const prev = h.lastErrors
+          h.errorsSince = prev === null ? report.errors : report.errors >= prev ? report.errors - prev : report.errors
+          h.lastErrors = report.errors
+          h.report = report
+          h.readAt = this.now()
+        }
+        resolve()
+      }, (err: unknown) => {
+        h.inFlight = false
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        noReport(err instanceof Error ? err.message : String(err))
+        resolve()
+      })
+    })
+    h.waiting = wait
+    void wait.then(() => { if (h.waiting === wait) h.waiting = null })
+  }
+
+  /** A machine's first report this run, its reports gone, and back. */
+  private noteEvents(): void {
+    const ts = this.now()
+    for (const m of this.machines()) {
+      if (m.holders === 0 || m.holders === m.older) continue
+      const has = m.answered > 0
+      const before = this.hadReport.get(m.id)
+      const kind: HelperHealthEvent['kind'] | null = has && before === undefined ? 'first-report' : has && before === false ? 'report-back' : !has && before === true ? 'no-report' : null
+      if (before !== undefined || has) this.hadReport.set(m.id, has)
+      if (kind) this.events.push({ ts, machine: m.id, kind, held: m.held })
+    }
+    if (this.events.length > HELPER_HEALTH_EVENTS_MAX) this.events = this.events.slice(-HELPER_HEALTH_EVENTS_MAX)
+  }
+
+  private machines(): HelperHealthMachine[] {
+    const by = new Map<string, HolderState[]>([[HELPER_HEALTH_THIS_COMPUTER, []]])
+    for (const h of this.holders.values()) {
+      const list = by.get(h.machine)
+      if (list) list.push(h)
+      else by.set(h.machine, [h])
+    }
+    const ids = [HELPER_HEALTH_THIS_COMPUTER, ...[...by.keys()].filter((id) => id !== HELPER_HEALTH_THIS_COMPUTER).sort()]
+    return ids.map((id) => {
+      const list = by.get(id) ?? []
+      const answered = list.filter((h) => h.report !== null)
+      const reports = answered.map((h) => h.report as HelperStatusReport)
+      const sum = (pick: (r: HelperStatusReport) => number | null): number | null => {
+        let total: number | null = null
+        for (const r of reports) {
+          const v = pick(r)
+          if (v !== null) total = Math.min(HELPER_STATUS_NUMBER_MAX, (total ?? 0) + v)
+        }
+        return total
+      }
+      const longest = reports.reduce<HelperStatusReport | null>((a, r) => (a === null || r.up > a.up ? r : a), null)
+      const newest = answered.reduce<HolderState | null>((a, h) => (a === null || (h.readAt ?? 0) > (a.readAt ?? 0) ? h : a), null)
+      return {
+        id,
+        holders: list.length,
+        answered: answered.length,
+        older: list.filter((h) => !h.link.health).length,
+        held: reports.reduce((n, r) => n + r.held, 0),
+        cpu: sum((r) => r.cpu),
+        mem: sum((r) => r.mem),
+        up: longest ? longest.up : null,
+        started: longest ? longest.started : null,
+        errors: Math.min(HELPER_STATUS_NUMBER_MAX, answered.reduce((n, h) => n + h.errorsSince, 0)),
+        version: newest?.report ? versionOf(newest.report.version) : null,
+        readAt: newest ? newest.readAt : null,
+        history: { cpu: addHistories(reports.map((r) => r.history.cpu)), mem: addHistories(reports.map((r) => r.history.mem)) },
+      }
+    })
+  }
+
+  /** The figures as they stand: this computer first, then each machine. */
+  snapshot(): HelperHealthSnapshot {
+    this.refresh()
+    return { capturedAt: this.now(), machines: this.machines(), events: [...this.events] }
+  }
+
+  /** Asks in the background at the closed cadence (or the open one while the
+   *  overlay is open), until stop(). The timer keeps no process alive. */
+  start(): void {
+    if (this.timer !== undefined) return
+    const next = (): void => {
+      this.timer = setTimeout(() => {
+        void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { if (this.timer !== undefined) next() })
+      }, this.watching() ? HELPER_HEALTH_OPEN_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
+      this.timer.unref?.()
+    }
+    next()
+  }
+
+  stop(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer)
+    this.timer = undefined
+  }
+}

@@ -1,0 +1,393 @@
+// The helpers' reports for the Services overlay (2.1.3-beta.32, plan v3.3 lane
+// L17 step L17.2, planning #552): src/main/helper-health.ts, on stand-in
+// links (the connection's own side is session-helper-connection-health.test.ts).
+//  - readHealthReport takes the contract's report and nothing else: exactly
+//    its fields, each within its bound, the whole at most 4096 bytes; a
+//    report out of any bound is dropped whole;
+//  - at most one ask in flight per holder;
+//  - each holder asked at most once a minute while the overlay is closed,
+//    once every 10 s while it is open;
+//  - an ask with no answer in 3 s is no report, and its late answer is not taken;
+//  - a holder before 0.3.0 is never asked and reads as no report, as a
+//    silent one does, never as an error;
+//  - a machine's figures are its holders' added up; the window gets typed
+//    figures only, no text from any machine.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import {
+  HelperHealthCollector, addHistories, readHealthReport, versionOf, type HolderLink,
+} from '../../../src/main/helper-health'
+import {
+  HELPER_STATUS_CPU_MAX, HELPER_STATUS_FIELDS, HELPER_STATUS_HISTORY_MAX, HELPER_STATUS_NUMBER_MAX, HELPER_STATUS_REPORT_MAX_BYTES,
+} from '../../../src/shared/helper-status'
+import {
+  HELPER_HEALTH_ASK_TIMEOUT_MS, HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_OPEN_EVERY_MS, HELPER_HEALTH_THIS_COMPUTER, HELPER_HEALTH_WATCH_MS,
+  type HelperHealthSnapshot,
+} from '../../../src/shared/service-health'
+
+type Json = Record<string, unknown>
+
+/** The contract's pinned line (src/shared/helper-status.ts), as an object. */
+const PINNED: Json = { t: 'health.report', re: 2, version: '0.3.0', up: 185, started: 1765190000000, held: 1, cpu: 7, mem: 4329472, errors: 1, history: { cpu: [12, null, 7], mem: [4321280, null, 4325376] } }
+const sizeOf = (m: unknown) => Buffer.byteLength(JSON.stringify(m))
+
+function report(over: Json = {}): Json {
+  return { ...PINNED, ...over }
+}
+
+describe('readHealthReport: the contract and nothing else', () => {
+  it('reads the pinned report, as a copy', () => {
+    const r = readHealthReport(PINNED, sizeOf(PINNED))
+    expect(r).toEqual(PINNED)
+    expect(r).not.toBe(PINNED)
+    expect(r!.history.cpu).not.toBe((PINNED.history as Json).cpu)
+  })
+
+  it('reads the largest report the contract allows', () => {
+    const full = report({ version: 'v'.repeat(64), up: HELPER_STATUS_NUMBER_MAX, started: HELPER_STATUS_NUMBER_MAX, cpu: HELPER_STATUS_CPU_MAX, mem: HELPER_STATUS_NUMBER_MAX, errors: HELPER_STATUS_NUMBER_MAX, history: { cpu: Array(30).fill(HELPER_STATUS_CPU_MAX), mem: Array(30).fill(HELPER_STATUS_NUMBER_MAX) } })
+    expect(sizeOf(full)).toBeLessThanOrEqual(HELPER_STATUS_REPORT_MAX_BYTES)
+    expect(readHealthReport(full, sizeOf(full))).not.toBeNull()
+    expect(readHealthReport(report({ cpu: null, mem: null, history: { cpu: [], mem: [] } }), 200)).not.toBeNull()
+  })
+
+  // Each mutant breaks one bound of the contract; each is dropped whole.
+  const out: Array<[string, Json]> = [
+    ['a field more', report({ extra: 1 })],
+    ['a field less', Object.fromEntries(Object.entries(PINNED).filter(([k]) => k !== 'errors'))],
+    ['another type', report({ t: 'health.read' })],
+    ['re not a whole number', report({ re: 2.5 })],
+    ['re negative', report({ re: -2 })],
+    ['a version of 65 characters', report({ version: 'v'.repeat(65) })],
+    ['an empty version', report({ version: '' })],
+    ['a version with a line end', report({ version: '0.3.0\n' })],
+    ['a version with a direction override', report({ version: '0.3.0‮' })],
+    ['a version that is a number', report({ version: 3 })],
+    ['up negative', report({ up: -1 })],
+    ['up past 2^53 - 1', report({ up: HELPER_STATUS_NUMBER_MAX + 1 })],
+    ['up as text', report({ up: '185' })],
+    ['started a fraction', report({ started: 1.5 })],
+    ['held 2', report({ held: 2 })],
+    ['held true', report({ held: true })],
+    ['cpu past 100 cores', report({ cpu: HELPER_STATUS_CPU_MAX + 1 })],
+    ['cpu negative', report({ cpu: -7 })],
+    ['cpu a fraction', report({ cpu: 7.5 })],
+    ['mem past 2^53 - 1', report({ mem: 2 ** 60 })],
+    ['errors missing as null', report({ errors: null })],
+    ['history with a key more', report({ history: { cpu: [], mem: [], disk: [] } })],
+    ['history not an object', report({ history: [] })],
+    ['history arrays of two lengths', report({ history: { cpu: [1], mem: [] } })],
+    ['history past 30 samples', report({ history: { cpu: Array(HELPER_STATUS_HISTORY_MAX + 1).fill(1), mem: Array(HELPER_STATUS_HISTORY_MAX + 1).fill(1) } })],
+    ['a cpu sample past its bound', report({ history: { cpu: [HELPER_STATUS_CPU_MAX + 1], mem: [1] } })],
+    ['a mem sample as text', report({ history: { cpu: [1], mem: ['1'] } })],
+  ]
+  for (const [what, m] of out) {
+    it(`drops a report with ${what}`, () => {
+      expect(readHealthReport(m, sizeOf(m))).toBeNull()
+    })
+  }
+
+  it('drops a report larger than 4096 bytes as it came, and one with no size', () => {
+    expect(readHealthReport(PINNED, HELPER_STATUS_REPORT_MAX_BYTES + 1)).toBeNull()
+    expect(readHealthReport(PINNED, 0)).toBeNull()
+  })
+
+  it('reads exactly the contract\'s field list', () => {
+    expect([...HELPER_STATUS_FIELDS].sort()).toEqual(Object.keys(PINNED).sort())
+    expect(readHealthReport(null, 10)).toBeNull()
+    expect(readHealthReport([PINNED], 10)).toBeNull()
+  })
+})
+
+describe('versionOf', () => {
+  it('three whole numbers, or null', () => {
+    expect(versionOf('0.3.0')).toEqual([0, 3, 0])
+    expect(versionOf('12.40.7')).toEqual([12, 40, 7])
+    expect(versionOf('0.3.0-dev')).toBeNull()
+    expect(versionOf('0.3')).toBeNull()
+    expect(versionOf('v0.3.0')).toBeNull()
+  })
+})
+
+describe('addHistories: added up on the newest place', () => {
+  it('each place the sum of the samples there, null where none has one', () => {
+    expect(addHistories([[1, 2, 3], [10, 20]])).toEqual([1, 12, 23])
+    expect(addHistories([[null, 2], [null]])).toEqual([null, 2])
+    expect(addHistories([])).toEqual([])
+    expect(addHistories([[1], []])).toEqual([1])
+  })
+})
+
+/** A stand-in link: `answer` is what each ask resolves with (or a promise
+ *  the test settles itself). */
+interface FakeLink extends HolderLink {
+  asks: number
+  closed: boolean
+  answer: () => Promise<{ reply: unknown; size: number }>
+}
+function link(machine: string | null, session: string, started: number, over: Partial<FakeLink> = {}): FakeLink {
+  const l: FakeLink = {
+    machine,
+    holder: { session, started },
+    health: true,
+    closed: false,
+    get isClosed() { return this.closed },
+    asks: 0,
+    answer: () => Promise.resolve({ reply: report({ started }), size: sizeOf(report({ started })) }),
+    readHealth() { this.asks++; return this.answer() },
+    ...over,
+  }
+  return l
+}
+const ok = (m: Json) => () => Promise.resolve({ reply: m, size: sizeOf(m) })
+
+let now = 1_000_000
+beforeEach(() => {
+  vi.useFakeTimers()
+  now = 1_000_000
+})
+afterEach(() => { vi.useRealTimers() })
+
+function collector(links: FakeLink[], log: string[] = []) {
+  return new HelperHealthCollector({ links: () => links.filter((l) => !l.closed), now: () => now, log: (line) => log.push(line) })
+}
+function machine(s: HelperHealthSnapshot, id: string) {
+  return s.machines.find((m) => m.id === id)!
+}
+/** Moves the clock and the timers together. */
+async function pass(ms: number): Promise<void> {
+  now += ms
+  await vi.advanceTimersByTimeAsync(ms)
+}
+
+describe('at most one ask in flight per holder', () => {
+  it('a holder still answering is not asked again, however long it takes, until its ask settles', async () => {
+    let settle!: (v: { reply: unknown; size: number }) => void
+    const l = link(null, 'h1', 1, { answer: () => new Promise((r) => { settle = r }) })
+    const c = collector([l])
+    const first = c.read(true)
+    await pass(HELPER_HEALTH_ASK_TIMEOUT_MS)
+    await first
+    expect(l.asks).toBe(1)
+    // Past the open cadence: the first ask is still on its way.
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    await c.read(true)
+    expect(l.asks).toBe(1)
+    settle({ reply: report(), size: sizeOf(report()) })
+    await pass(0)
+    l.answer = ok(report())
+    await c.read(true)
+    expect(l.asks).toBe(2)
+  })
+
+  it('two passes at once ask once', async () => {
+    const l = link(null, 'h1', 1)
+    const c = collector([l])
+    await Promise.all([c.read(true), c.read(true), c.sweep()])
+    expect(l.asks).toBe(1)
+  })
+})
+
+describe('the two cadences', () => {
+  it('closed: once a minute at most', async () => {
+    const l = link(null, 'h1', 1)
+    const c = collector([l])
+    await c.sweep()
+    expect(l.asks).toBe(1)
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS - 1)
+    await c.sweep()
+    await c.read(false)
+    expect(l.asks).toBe(1)
+    await pass(1)
+    await c.sweep()
+    expect(l.asks).toBe(2)
+  })
+
+  it('open: once every 10 s at most, and open for 15 s after the overlay\'s last read', async () => {
+    const l = link(null, 'h1', 1)
+    const c = collector([l])
+    await c.read(true)
+    expect(l.asks).toBe(1)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS - 1)
+    await c.read(true)
+    expect(l.asks).toBe(1)
+    await pass(1)
+    await c.read(true)
+    expect(l.asks).toBe(2)
+    expect(c.watching()).toBe(true)
+    // Closed: no read for 15 s, so the minute holds again.
+    await pass(HELPER_HEALTH_WATCH_MS)
+    expect(c.watching()).toBe(false)
+    await c.sweep()
+    expect(l.asks).toBe(2)
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS - HELPER_HEALTH_WATCH_MS)
+    await c.sweep()
+    expect(l.asks).toBe(3)
+  })
+
+  it('in the background: a pass a minute while the overlay is closed, until stopped; its reads ask every 10 s', async () => {
+    const l = link(null, 'h1', 1)
+    const c = collector([l])
+    c.start()
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS - 1)
+    expect(l.asks).toBe(0)
+    await pass(1)
+    expect(l.asks).toBe(1)
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    expect(l.asks).toBe(2)
+    // The overlay opens just as the timer asked: not again.
+    await c.read(true)
+    expect(l.asks).toBe(2)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    expect(l.asks).toBe(3)
+    c.stop()
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS * 3)
+    expect(l.asks).toBe(3)
+  })
+})
+
+describe('the timeout', () => {
+  it('no answer in 3 s is no report, the read answers then, and a late answer is not taken', async () => {
+    let settle!: (v: { reply: unknown; size: number }) => void
+    const log: string[] = []
+    const l = link(null, 'h1', 1, { answer: () => new Promise((r) => { settle = r }) })
+    const c = collector([l], log)
+    let done: HelperHealthSnapshot | null = null
+    void c.read(true).then((s) => { done = s })
+    await pass(HELPER_HEALTH_ASK_TIMEOUT_MS - 1)
+    expect(done).toBeNull()
+    await pass(1)
+    expect(done).not.toBeNull()
+    expect(machine(done!, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ holders: 1, answered: 0, held: 0, cpu: null, mem: null, readAt: null })
+    settle({ reply: report(), size: sizeOf(report()) })
+    await pass(0)
+    expect(machine(c.snapshot(), HELPER_HEALTH_THIS_COMPUTER).answered).toBe(0)
+    expect(log.some((s) => /no answer in time/.test(s))).toBe(true)
+  })
+})
+
+describe('no report, never an error', () => {
+  it('a helper before 0.3.0 is never asked', async () => {
+    const l = link('dev-a', 'h1', 1, { health: false })
+    const c = collector([l])
+    const s = await c.read(true)
+    expect(l.asks).toBe(0)
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 0, older: 1, held: 0, cpu: null })
+  })
+
+  it('a silent one (its ask fails) reads as no report, and the read still answers', async () => {
+    const l = link('dev-a', 'h1', 1, { answer: () => Promise.reject(Object.assign(new Error('the connection closed'), { code: 'io' })) })
+    const c = collector([l])
+    const s = await c.read(true)
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 0, older: 0 })
+  })
+
+  it('a report out of its bounds is dropped whole: no report from it, and the next one that reads is taken', async () => {
+    const log: string[] = []
+    const l = link(null, 'h1', 1, { answer: ok(report({ cpu: HELPER_STATUS_CPU_MAX + 1 })) })
+    const c = collector([l], log)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 0, cpu: null })
+    expect(log.some((s) => /out of its bounds, dropped/.test(s))).toBe(true)
+    l.answer = ok(report({ cpu: 30 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, cpu: 30 })
+    // And a good report followed by one out of bounds: the figures go.
+    l.answer = ok(report({ held: 7 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 0, cpu: null })
+  })
+
+  it('this computer is always there, with no holders when none runs', async () => {
+    const s = await collector([]).read(true)
+    expect(s.machines).toEqual([expect.objectContaining({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] } })])
+  })
+})
+
+describe('a machine is its holders added up', () => {
+  it('sums, the longest uptime and its start, the newest version, the history on the newest place', async () => {
+    const links = [
+      link(null, 'l1', 100, { answer: ok(report({ started: 100, up: 50, held: 1, cpu: 10, mem: 1000, history: { cpu: [1, 2, 3], mem: [10, 20, 30] } })) }),
+      link(null, 'l2', 200, { answer: ok(report({ started: 200, up: 900, held: 1, cpu: null, mem: 3000, history: { cpu: [null, 5], mem: [null, 40] } })) }),
+      link('dev-b', 'r1', 300, { answer: ok(report({ started: 300, up: 7, held: 0, version: '0.3.1', history: { cpu: [], mem: [] } })) }),
+      link('dev-a', 'r2', 400, { health: false }),
+    ]
+    const s = await collector(links).read(true)
+    expect(s.machines.map((m) => m.id)).toEqual([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'dev-b'])
+    expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toEqual({
+      id: HELPER_HEALTH_THIS_COMPUTER, holders: 2, answered: 2, older: 0, held: 2, cpu: 10, mem: 4000, up: 900, started: 200, errors: 2,
+      version: [0, 3, 0], readAt: now, history: { cpu: [1, 2, 8], mem: [10, 20, 70] },
+    })
+    expect(machine(s, 'dev-b')).toMatchObject({ holders: 1, answered: 1, held: 0, version: [0, 3, 1], up: 7, started: 300 })
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 0, older: 1 })
+  })
+
+  it('errors since the last report: the whole count at the first, then the change, a lower count read whole', async () => {
+    const l = link(null, 'h1', 1, { answer: ok(report({ errors: 4 })) })
+    const c = collector([l])
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(4)
+    l.answer = ok(report({ errors: 6 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(2)
+    l.answer = ok(report({ errors: 6 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(0)
+    // A missed report keeps the count it is taken from.
+    l.answer = () => Promise.reject(new Error('gone'))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    l.answer = ok(report({ errors: 9 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(3)
+    l.answer = ok(report({ errors: 1 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(1)
+  })
+
+  it('a holder whose connection closed goes, and one holder on two connections is asked once, on the one that acked health', async () => {
+    const old = link(null, 'h1', 1, { health: false })
+    const fresh = link(null, 'h1', 1)
+    const other = link(null, 'h2', 2)
+    const links = [old, fresh, other]
+    const c = collector(links)
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ holders: 2, answered: 2, older: 0 })
+    expect([old.asks, fresh.asks, other.asks]).toEqual([0, 1, 1])
+    other.closed = true
+    expect(machine(c.snapshot(), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ holders: 1, answered: 1, held: 1 })
+  })
+})
+
+describe('the window gets typed figures only', () => {
+  it('no string in the snapshot but the machine ids and the event kinds: no version text, no name', async () => {
+    const links = [
+      link(null, 'h1', 1, { answer: ok(report({ version: 'evil-text-from-a-machine' })) }),
+      link('dev-a', 'h2', 2),
+    ]
+    const s = await collector(links).read(true)
+    const strings: string[] = []
+    const walk = (v: unknown): void => {
+      if (typeof v === 'string') strings.push(v)
+      else if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+    }
+    walk(s)
+    expect(new Set(strings)).toEqual(new Set([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'first-report']))
+    expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, version: null })
+    expect(Object.keys(machine(s, 'dev-a')).sort()).toEqual(['answered', 'cpu', 'errors', 'held', 'history', 'holders', 'id', 'mem', 'older', 'readAt', 'started', 'up', 'version'])
+  })
+})
+
+describe('events', () => {
+  it('a machine\'s first report, its reports gone, and back; none for a machine of older helpers', async () => {
+    const l = link('dev-a', 'h1', 1, { answer: ok(report({ held: 1 })) })
+    const older = link('dev-b', 'h2', 2, { health: false })
+    const c = collector([l, older])
+    await c.read(true)
+    l.answer = () => Promise.reject(new Error('gone'))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    l.answer = ok(report({ held: 1 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    const s = await c.read(true)
+    expect(s.events.map((e) => [e.machine, e.kind, e.held])).toEqual([['dev-a', 'first-report', 1], ['dev-a', 'no-report', 0], ['dev-a', 'report-back', 1]])
+  })
+})

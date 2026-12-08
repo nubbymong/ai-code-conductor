@@ -947,6 +947,9 @@ export interface ElectronAPI {
     get: () => Promise<import('../shared/service-health').DiagnosticsSnapshot>
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) => () => void
+    /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
+     *  Services overlay is open. */
+    helpers: (watching?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -1593,7 +1596,11 @@ const electronAPI: ElectronAPI = {
     restart: (serviceId: string): Promise<{ ok: boolean; reason?: string }> =>
       ipcRenderer.invoke(IPC.SERVICE_RESTART, serviceId),
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) =>
-      onChannel(IPC.SERVICE_HEALTH_UPDATE, callback)
+      onChannel(IPC.SERVICE_HEALTH_UPDATE, callback),
+    // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports;
+    // only `watching === true` crosses as true.
+    helpers: (watching?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
+      ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true),
   },
   machines: {
     status: (): Promise<import('../shared/machines').MachineStatus> =>
