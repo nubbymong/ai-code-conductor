@@ -44,6 +44,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
+import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, characters } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
@@ -66,21 +67,39 @@ export function openSettingsTab(tab: string): void {
  *  first, and it is read before the next press. */
 const PARTNER_NOTE_MS = 6000
 
-/** #333: why a prompt button's prompt was not sent, after "The prompt was not
- *  sent:". The four reasons from Codex's submit rule (busy-timeout,
- *  prompt-on-screen, too-tall, not-drawn) keep Ask Conductor's words
- *  (askConductor.ts), with "the session" where those name the Ask tab.
- *  `refused-text` here is main refusing the message itself (empty, over the
- *  channel's cap, on Codex over PROMPT_CODEX_MAX_CODE_POINTS, or, since
- *  2.1.3-beta.31, holding a control character the submit primitive does not
- *  type: plan section 7, A11). `session-gone` is any session's. */
+/** #333: why a prompt button's prompt was not sent, as a state and a few
+ *  words (planning #568 and the owner's rule of #565: no explanatory
+ *  sentence), each naming only what was read. `prompt-on-screen` alone is a
+ *  question or a picker on the screen; `refused-text` is main refusing the
+ *  text itself (empty, over the channel's cap, or holding a control character
+ *  the app does not type); `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
-  'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.',
-  'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the prompt shorter.',
-  'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the session.',
-  'refused-text': 'it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.',
-  'session-gone': 'the session was not running, or it ended or restarted before it could be sent.',
+  'busy-timeout': 'Not sent: session busy',
+  'prompt-on-screen': 'Not sent: question on screen',
+  'too-tall': 'Not sent: text too tall',
+  'not-drawn': 'Not sent: check the prompt',
+  'refused-text': 'Not sent: text refused',
+  'session-gone': 'Not sent: session not running',
+}
+
+/** planning #568 (2.1.3-beta.32, lane L18): a Claude Code session's refusal
+ *  by what its screen was read as (the why word main's answer carries beside
+ *  `prompt-on-screen`; src/main/providers/claude/run-screen.ts promptNotUp):
+ *  a question or a picker; the prompt box not found, or nothing read; vim
+ *  mode; the history view. Until then every one of them said a question was
+ *  on the screen, also where none was (a session name in the prompt box's
+ *  top border past 80 characters read as no prompt box). */
+const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
+  'blocking-words': 'Not sent: question on screen',
+  'blocking-row': 'Not sent: question on screen',
+  'no-rows': 'Not sent: prompt not found',
+  'no-prompt-box': 'Not sent: prompt not found',
+  'footer-too-tall': 'Not sent: prompt not found',
+  'not-footer-row': 'Not sent: prompt not found',
+  'vim-mode': 'Not sent: vim mode',
+  'scrolled-back': 'Not sent: scrolled back',
+  busy: 'Not sent: session busy',
+  'text-at-prompt': 'Not sent: text at prompt',
 }
 
 /** How long the bar says why a prompt button's prompt was not sent. */
@@ -94,7 +113,10 @@ const PROMPT_NOTE_MS = 6000
  *  door gives any more: the answer type still allows its reason). */
 function promptButtonNote(result: PromptButtonResult): string | null {
   if (!result || typeof result !== 'object') return null
-  if (result.outcome === 'not-sent') return `The prompt was not sent: ${PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']}`
+  if (result.outcome === 'not-sent') {
+    const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
+    return why ? CLAUDE_PROMPT_NOT_UP[why] : PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']
+  }
   const leftOut = leftOutOf(result)
   if (leftOut > 0) return `The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).`
   return null
