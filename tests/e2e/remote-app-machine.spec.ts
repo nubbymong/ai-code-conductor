@@ -921,8 +921,8 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
  * Machines" v3 (frame "machines"), saved with the job's readings under machines-screens/:
  *   1280-this-computer.png   This computer full width, the other machines in two columns (two where the run has two),
  *                            This computer's bar open, the window 1280 wide (the frame's bar "bar-this-computer").
- *   remote-accounts.png      A machine's bar with its Accounts count expanded (the frame's bar "bar-mac-studio", its
- *                            accounts list open).
+ *   remote-accounts.png      A machine's bar with its Accounts count expanded (the frame's bar for another
+ *                            machine, its accounts list open).
  *   add-panel.png            The Add panel (the frame's bar "add-machine").
  *   one-column.png           One column, the list under 600 px wide (the page's one-column rule): the window cannot go
  *                            under 1280 px, so the sidebar is dragged wider, as a user does, with the bar open.

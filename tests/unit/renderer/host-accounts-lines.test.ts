@@ -431,38 +431,38 @@ describe('each provider\'s own words for its sign-in on a machine', () => {
 
 describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan D41, planning #551)', () => {
   it('takes user@host:port apart, and refuses what is not one', () => {
-    expect(targetParts('dev@rocky.lan:2222')).toEqual({ user: 'dev', host: 'rocky.lan', port: 2222 })
+    expect(targetParts('dev@build-box.lan:2222')).toEqual({ user: 'dev', host: 'build-box.lan', port: 2222 })
     expect(targetParts('dev@[fe80::1]:22')).toEqual({ user: 'dev', host: '[fe80::1]', port: 22 })
-    for (const bad of ['rocky.lan:22', '@rocky.lan:22', 'dev@:22', 'dev@rocky.lan:', 'dev@rocky.lan:0', 'dev@rocky.lan:65536', 'dev@rocky.lan:2x', 'dev@rocky.lan']) {
+    for (const bad of ['build-box.lan:22', '@build-box.lan:22', 'dev@:22', 'dev@build-box.lan:', 'dev@build-box.lan:0', 'dev@build-box.lan:65536', 'dev@build-box.lan:2x', 'dev@build-box.lan']) {
       expect(targetParts(bad), bad).toBeNull()
     }
   })
 
   it('refuses a user or host ssh could read as an option, or one with a space or a control character, so no sign-in config is made from it', () => {
     const nl = String.fromCharCode(10)
-    for (const bad of ['-oProxyCommand=x@rocky.lan:22', 'dev@-oProxyCommand=x:22', 'dev@rocky lan:22', 'de v@rocky.lan:22', `dev@rocky.lan${nl}:22`, `dev${String.fromCharCode(0)}@rocky.lan:22`]) {
+    for (const bad of ['-oProxyCommand=x@build-box.lan:22', 'dev@-oProxyCommand=x:22', 'dev@build box:22', 'de v@build-box.lan:22', `dev@build-box.lan${nl}:22`, `dev${String.fromCharCode(0)}@build-box.lan:22`]) {
       expect(targetParts(bad), JSON.stringify(bad)).toBeNull()
-      expect(recordSignInConfig({ did: DID, target: bad, label: 'Rocky' }), JSON.stringify(bad)).toBeNull()
+      expect(recordSignInConfig({ did: DID, target: bad, label: 'Build box' }), JSON.stringify(bad)).toBeNull()
     }
     // A dash inside a name is a name.
-    expect(targetParts('dev-ops@rocky-1.lan:22')).toEqual({ user: 'dev-ops', host: 'rocky-1.lan', port: 22 })
+    expect(targetParts('dev-ops@build-1.lan:22')).toEqual({ user: 'dev-ops', host: 'build-1.lan', port: 22 })
   })
 
   it("makes the config from the record: its address, user and port, the user's keys, the home folder, Claude Code; never a saved config's id", () => {
-    const c = recordSignInConfig({ did: DID, target: 'dev@rocky.lan:2222', label: 'Rocky' })
+    const c = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:2222', label: 'Build box' })
     expect(c).toEqual({
-      id: RECORD_CONFIG_PREFIX + DID, label: 'Rocky', workingDirectory: '', color: '', sessionType: 'ssh', provider: 'claude',
-      sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev', remotePath: '~' },
+      id: RECORD_CONFIG_PREFIX + DID, label: 'Build box', workingDirectory: '', color: '', sessionType: 'ssh', provider: 'claude',
+      sshConfig: { host: 'build-box.lan', port: 2222, username: 'dev', remotePath: '~' },
     })
     expect(c?.sshConfig?.hasPassword).toBeUndefined()
     // A record from 2.1.3-beta.31 or the last stable has no name yet: its address names it.
-    expect(recordSignInConfig({ target: 'dev@rocky.lan:22', label: '' })).toMatchObject({ id: RECORD_CONFIG_PREFIX + 'dev@rocky.lan:22', label: 'dev@rocky.lan:22' })
+    expect(recordSignInConfig({ target: 'dev@build-box.lan:22', label: '' })).toMatchObject({ id: RECORD_CONFIG_PREFIX + 'dev@build-box.lan:22', label: 'dev@build-box.lan:22' })
   })
 
   it('none for a machine that signs in with its saved password, or a target that is not user@host:port', () => {
-    expect(recordSignInConfig({ did: DID, target: 'dev@rocky.lan:22', label: 'Rocky', signIn: 'password' })).toBeNull()
-    expect(recordSignInConfig({ did: DID, target: 'dev@rocky.lan:22', label: 'Rocky', signIn: 'key' })?.id).toBe(RECORD_CONFIG_PREFIX + DID)
-    expect(recordSignInConfig({ did: DID, target: 'rocky.lan', label: 'Rocky' })).toBeNull()
+    expect(recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'password' })).toBeNull()
+    expect(recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'key' })?.id).toBe(RECORD_CONFIG_PREFIX + DID)
+    expect(recordSignInConfig({ did: DID, target: 'build-box.lan', label: 'Build box' })).toBeNull()
     expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])).toBeNull()
   })
 })
