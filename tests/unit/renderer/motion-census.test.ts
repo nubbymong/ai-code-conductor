@@ -21,6 +21,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS,
@@ -383,7 +384,11 @@ const sheetOf = (selector: string): string => (selector === '.attention-pulse-bg
 
 describe('the renderer\'s signals (#555, D12 to D14)', () => {
   it('working is still: the chip carries no animated class, and the context bar\'s sweep and the chip\'s pulse are gone', () => {
-    const html = renderToStaticMarkup(WorkingBadge({ agent: 'Claude' }))
+    // Rendered through React, as the sidebar mounts it. Its one parameter
+    // defaults to {}, so createElement cannot infer its props under strict:
+    // the cast names them from the component's own signature.
+    const Badge = WorkingBadge as FunctionComponent<NonNullable<Parameters<typeof WorkingBadge>[0]>>
+    const html = renderToStaticMarkup(createElement(Badge, { agent: 'Claude' }))
     const classes = (/class="([^"]*)"/.exec(html)?.[1] ?? '').split(/\s+/)
     const animated = new Set(readSheet('styles.css', styles).decls
       .filter((d) => runsOf(d.prop, d.value) > 0)
