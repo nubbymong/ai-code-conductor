@@ -616,7 +616,7 @@ set. The line:
 
 - One entry for each tool of the machine's system that was found, in this
   order, and none for a tool not found (plan D31): Windows `hyper-v`, `wsl`,
-  `docker-desktop` (from plan step L4.2); Linux `docker`, `podman`; macOS
+  `docker-desktop`; Linux `docker`, `podman`; macOS
   `utm`, `docker`. Any other system: `"tools":[]`.
 - The fields are fixed, each entry's in this order: `tool`, `installed`
   (always true), `running`, `counted`, `count`, `running_count`. `counted`
@@ -631,7 +631,7 @@ set. The line:
   is read on the machine and reduced to counts there, and an answer that is
   not the expected form is not counted, never copied.
 - Each tool is probed on a thread of its own, all within 8 seconds; each
-  program has 2 seconds (plan D33). A program is started only by a full
+  program has 2 seconds, the Hyper-V read 5 (plan D33). A program is started only by a full
   path, from a fixed place or from a full `PATH` entry (a relative or empty
   entry is skipped), with no shell, standard input closed, and its output
   read up to 1 MiB (past that, not counted). One still running at its limit
@@ -653,6 +653,33 @@ set. The line:
 - UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Never
   counted: asking UTM for its machines raises a macOS permission question.
+- Windows' folders come from `SystemRoot` and `ProgramFiles`, each used
+  only when it is a full path from a drive, with no quote and no control
+  character; otherwise no tool under it is looked for.
+- Hyper-V (Windows): `System32\vmms.exe`, which only the Hyper-V role
+  installs. Found, Windows PowerShell, by its System32 path
+  (`System32\WindowsPowerShell\v1.0\powershell.exe`) with
+  `-NoLogo -NoProfile -NonInteractive -Command`, reads the
+  `vmms` service's state, then how many machines `Get-VM` lists and how
+  many run, and prints only those numbers. The read has no verb that
+  starts, stops or changes a machine. Service running and the list read:
+  running, counted. A list `Get-VM` refuses (the sign-in is not in Hyper-V
+  Administrators): running, not counted. Service stopped, or no answer in
+  time: not running, not counted. No service: no entry.
+- WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
+  System32's where the optional feature is on
+  (`System32\lxss\LxssManager.dll`); never System32's alone, which only
+  offers to install WSL. `--list --quiet`, then `--list --running --quiet`:
+  one name a line (UTF-16, or UTF-8), counted on the machine and never
+  sent. Docker Desktop's own `docker-desktop` and `docker-desktop-data` are
+  left out. A line that is not a name is wsl.exe's own message, in the
+  user's language: where there is no name, there is none. One running:
+  running. A list that says "access is denied", is not text, is over its
+  bound or does not answer in time: not running, not counted.
+- Docker Desktop (Windows): `Docker\Docker\Docker Desktop.exe` in Program
+  Files. Its own `resources\bin\docker.exe` lists the states as Docker's
+  does above; a refusal that says "access is denied" is "not allowed".
+  Installed without that tool: not running, not counted.
 - A helper before 0.2.0 has no `tools` and answers it with a usage error,
   2, at once: such a machine has no stamps until the app brings it this
   helper, and its Check is not failed by it (plan lane L5).
