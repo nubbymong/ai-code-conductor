@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { isContextMenuGesture } from '../lib/pointer'
 
 interface PopupSection {
   title: string
@@ -71,7 +72,14 @@ export default function ToolbarPopup({ sections, onSelect, onClose, alignRight }
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onPointerDown={onClose} />
+      {/* A context-menu gesture is left to the contextmenu that follows it
+          (lib/pointer.ts), which dismisses here inertly instead of landing on
+          what sits underneath. */}
+      <div
+        className="fixed inset-0 z-40"
+        onPointerDown={(e) => { if (!isContextMenuGesture(e)) onClose() }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}
+      />
       <div
         ref={popupRef}
         className={`absolute bottom-full mb-1 z-50 rounded-lg shadow-xl py-1 min-w-[260px] w-max ${alignRight ? 'right-0' : 'left-0'}`}

@@ -276,16 +276,6 @@ describe('#360 — dialog backdrops never close on click', () => {
   const ON_CLICK_BACKDROP = /className=(?:"[^"]*|\{`[^`]*)\binset-0\b[^>]*?onClick=\{/s
   const MOUSEDOWN_BACKDROP = /className=(?:"[^"]*|\{`[^`]*)\binset-0\b[^>]*?on(?:MouseDown|PointerDown)=\{/s
 
-  /** Pre-existing, NOT introduced by #360: these dismiss on any mouse button
-   *  with no `isContextMenuGesture` guard, so a right-click unmounts the
-   *  backdrop and the contextmenu then lands on whatever is underneath. Worth
-   *  a follow-up; out of scope for a colour migration. */
-  const UNGUARDED_PREEXISTING = new Set([
-    'components/TerminalContextMenu.tsx',
-    'components/ToolbarPopup.tsx',
-    'components/sidebar/ConfigLoadFailedRailIndicator.tsx',
-  ])
-
   const policed = scanned.filter((s) => !(s.rel in NOT_A_DIALOG) && !(s.rel in TRACKED_ELSEWHERE))
 
   it('no dialog closes a full-bleed backdrop on click, whatever the handler is called', () => {
@@ -299,8 +289,10 @@ describe('#360 — dialog backdrops never close on click', () => {
   })
 
   it('a mousedown-dismissing backdrop guards the context-menu gesture', () => {
+    // No exceptions: the three backdrops #360 found unguarded (the terminal
+    // menu, the toolbar popup, the config-load-failed popover) are guarded
+    // now (plan 2.1.3-beta.32, planning #563).
     const offenders = policed
-      .filter((s) => !UNGUARDED_PREEXISTING.has(s.rel))
       .filter((s) => MOUSEDOWN_BACKDROP.test(s.src) && !/isContextMenuGesture/.test(s.src))
       .map((s) => s.rel)
     expect(offenders).toEqual([])
