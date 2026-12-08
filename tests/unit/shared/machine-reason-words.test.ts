@@ -223,10 +223,14 @@ describe('the owner\'s UI text rule', () => {
     for (const l of lines) expect(lineProblem(l), l).toBeNull()
   })
 
-  it('section 3.4\'s words are the plan\'s', () => {
+  it('section 3.4\'s words are the plan\'s, and the approved mockup\'s where they differ', () => {
     expect(HELPER_STATE_WORDS).toEqual({ ready: 'Ready', off: 'Off', 'not-installed': 'Not installed', starting: 'Starting', failed: 'Failed' })
     expect(MACHINE_CONTEXT_WORDS).toEqual(['All', 'Reachable', 'Needs Check', 'Not reachable'])
-    expect(lastCheckLine('08:15')).toBe('Last Check 08:15')
+    // Step L0.1 (D4): the approved Accounts and Machines mockup v3 draws this
+    // spot as the Software row "Last seen" and its time, with Check, where the
+    // plan wrote "Last Check 08:15". The mockup's words win.
+    expect(lastCheckLine('08:15')).toBe('Last seen 08:15')
+    expect(lastCheckLine('08:15')).not.toMatch(/Last Check/)
     expect(checkedLine('yesterday')).toBe('Checked yesterday')
     expect(seenLine('3 Dec')).toBe('Seen 3 Dec')
     expect(accountsSignedInLine(2)).toBe('2 accounts signed in')
