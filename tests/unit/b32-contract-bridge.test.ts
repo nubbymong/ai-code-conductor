@@ -76,6 +76,20 @@ describe('beta.32 contract preload bridge', () => {
     }
   })
 
+  it('Connect sends the machine itself and nothing else: no credential crosses in its request', async () => {
+    // A password reaches main only through the sign-in question when ssh asks
+    // (REMOTE_SIGN_IN_ASK / ANSWER), never in Connect's request (plan A8, A9).
+    const extra = { host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', passphrase: 'x', keyFile: 'C:/k', token: 't' }
+    el.ipcRenderer.invoke.mockClear()
+    await api.machines.remote.connect(extra)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledTimes(1)
+    const [channel, sent, ...rest] = el.ipcRenderer.invoke.mock.calls[0]
+    expect(channel).toBe(IPC.MACHINES_REMOTE_CONNECT)
+    expect(rest).toEqual([])
+    expect(sent).toEqual({ host: 'machine.example', user: 'someone', port: 2222, signIn: 'password' })
+    expect(Object.keys(sent as object).sort()).toEqual(['host', 'port', 'signIn', 'user'])
+  })
+
   it('the existing doors beside them are still there (additions only)', () => {
     for (const k of ['status', 'runSelfTest', 'endSession', 'reattach']) expect(typeof api.machines[k]).toBe('function')
     for (const k of ['state', 'prepare', 'add', 'check', 'remove', 'sessions', 'accounts', 'signInAnswer']) expect(typeof api.machines.remote[k]).toBe('function')

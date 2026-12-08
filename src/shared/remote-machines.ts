@@ -410,6 +410,13 @@ export const REMOTE_PORT_MAX = 65535
  * patterns Add uses today, makes the first connection, and runs one read-only
  * look; nothing is written there before the user's yes to the install
  * question.
+ *
+ * No credential is part of it (plan A8, A9), and the preload sends these four
+ * fields only. With `signIn: 'password'`, the password reaches main only
+ * through the sign-in question when ssh asks for it during Connect
+ * (REMOTE_SIGN_IN_ASK and REMOTE_SIGN_IN_ANSWER, remote-sign-in.ts, bounded by
+ * signInAnswerProblem); lane L5 keeps that answer in the credential store
+ * under the machine's id once Add has given it one (D41, D56).
  */
 export interface RemoteConnectRequest {
   /** A host name or an IP address, at most REMOTE_ADDRESS_MAX characters. */
@@ -418,10 +425,6 @@ export interface RemoteConnectRequest {
   /** 1 to REMOTE_PORT_MAX. */
   port: number
   signIn: RemoteSignInKind
-  /** `password` only: the password the user typed, at most
-   *  REMOTE_SIGN_IN_ANSWER_MAX bytes (remote-sign-in.ts). Absent: the app's
-   *  sign-in question asks for it when ssh does. */
-  password?: string
 }
 
 /** What a Connect read of the machine (D38): its system, and its own name. */

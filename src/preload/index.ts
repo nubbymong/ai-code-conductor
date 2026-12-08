@@ -1632,8 +1632,9 @@ const electronAPI: ElectronAPI = {
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => onChannel(IPC.REMOTE_SIGN_IN_ASK, cb),
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer): Promise<boolean> =>
         ipcRenderer.invoke(IPC.REMOTE_SIGN_IN_ANSWER, a),
+      // Only the request's four fields cross: no credential, whatever the caller adds (plan A8, A9).
       connect: (req: import('../shared/remote-machines').RemoteConnectRequest): Promise<import('../shared/remote-machines').RemoteConnectAnswer> =>
-        ipcRenderer.invoke(IPC.MACHINES_REMOTE_CONNECT, req),
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_CONNECT, { host: req?.host, user: req?.user, port: req?.port, signIn: req?.signIn }),
       rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
     },
