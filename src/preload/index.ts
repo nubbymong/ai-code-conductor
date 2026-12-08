@@ -714,6 +714,13 @@ export interface ElectronAPI {
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
     cleanup: (maxAgeDays: number) => Promise<number>
   }
+  /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
+  pictures: {
+    /** Its count, size and oldest date. */
+    summary: () => Promise<import('../shared/pictures').PicturesSummaryAnswer>
+    /** Removes the app's own pictures in that folder, on the user's press only. */
+    clear: () => Promise<import('../shared/pictures').PicturesClearResult>
+  }
   webview: {
     /** HEAD probe (CORS-bypass) — used by the activation poller. */
     check: (url: string) => Promise<{ reachable: boolean; status?: number }>
@@ -944,6 +951,10 @@ export interface ElectronAPI {
     runSelfTest: () => Promise<import('../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../shared/machines').MachineActionResult>
+    /** 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a call of its own. Only a
+     *  boolean crosses: `refresh` reads again; otherwise main answers from memory while its reading is under
+     *  60 seconds old. */
+    tools: (refresh?: boolean) => Promise<import('../shared/machines').ThisComputerToolsAnswer>
     /** 2.1.3-beta.17: Linux machines for remote sessions through the session helper. */
     remote: {
       state: () => Promise<import('../shared/remote-machines').RemoteMachinesState>
@@ -972,6 +983,11 @@ export interface ElectronAPI {
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
       /** The user's answer to one question (null: Cancel); answered once. */
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
+      /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
+       *  its system, its own name, or the machine already added; then Add takes the question's token. */
+      connect: (req: import('../shared/remote-machines').RemoteConnectRequest) => Promise<import('../shared/remote-machines').RemoteConnectAnswer>
+      /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
+      rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
   cli: {
@@ -1476,6 +1492,10 @@ const electronAPI: ElectronAPI = {
     listWindows: () => ipcRenderer.invoke(IPC.SCREENSHOT_LIST_WINDOWS),
     cleanup: (maxAgeDays: number) => ipcRenderer.invoke(IPC.SCREENSHOT_CLEANUP, maxAgeDays)
   },
+  pictures: {
+    summary: (): Promise<import('../shared/pictures').PicturesSummaryAnswer> => ipcRenderer.invoke(IPC.PICTURES_SUMMARY),
+    clear: (): Promise<import('../shared/pictures').PicturesClearResult> => ipcRenderer.invoke(IPC.PICTURES_CLEAR),
+  },
   webview: {
     check: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_CHECK, url),
     open: (sessionId: string, url: string, bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke(IPC.WEBVIEW_OPEN, sessionId, url, bounds),
@@ -1580,6 +1600,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINES_END_SESSION, id),
     reattach: (id: string): Promise<import('../shared/machines').MachineActionResult> =>
       ipcRenderer.invoke(IPC.MACHINES_REATTACH, id),
+    tools: (refresh?: boolean): Promise<import('../shared/machines').ThisComputerToolsAnswer> =>
+      ipcRenderer.invoke(IPC.MACHINES_TOOLS, refresh === true),
     remote: {
       state: (): Promise<import('../shared/remote-machines').RemoteMachinesState> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_STATE),
@@ -1610,6 +1632,11 @@ const electronAPI: ElectronAPI = {
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => onChannel(IPC.REMOTE_SIGN_IN_ASK, cb),
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer): Promise<boolean> =>
         ipcRenderer.invoke(IPC.REMOTE_SIGN_IN_ANSWER, a),
+      // Only the request's four fields cross: no credential, whatever the caller adds (plan A8, A9).
+      connect: (req: import('../shared/remote-machines').RemoteConnectRequest): Promise<import('../shared/remote-machines').RemoteConnectAnswer> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_CONNECT, { host: req?.host, user: req?.user, port: req?.port, signIn: req?.signIn }),
+      rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
     },
   },
   cli: {
