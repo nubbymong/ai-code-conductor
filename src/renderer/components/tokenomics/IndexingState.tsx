@@ -13,7 +13,9 @@ export function IndexingState({ status }: Props) {
 
   return (
     <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
-      {/* Spinner */}
+      {/* Spinner. Its loop is the stylesheet's `.indexing-spin` (#555, plan
+          2.1.3-beta.32 L1.1): an inline animation is one the window's motion
+          rules cannot reach. */}
       <div
         className="mb-5 rounded-full flex items-center justify-center"
         style={{
@@ -32,7 +34,7 @@ export function IndexingState({ status }: Props) {
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
-          style={{ animation: 'spin 1.4s linear infinite' }}
+          className="indexing-spin"
         >
           <path d="M21 12a9 9 0 1 1-6.219-8.56" />
         </svg>
@@ -65,10 +67,6 @@ export function IndexingState({ status }: Props) {
           </div>
         </div>
       )}
-
-      <style>{`
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      `}</style>
     </div>
   )
 }

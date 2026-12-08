@@ -108,9 +108,11 @@ export default function LogsPane({ sessionId }: Props) {
       <div data-testid="logs-pane-chrome" className="flex items-center gap-2 pl-3 pr-12 py-1.5 border-b border-surface0 bg-crust shrink-0">
         <span className="text-[11px] font-medium text-subtext1">Conversation</span>
         <div className="flex-1" />
+        {/* A still dot (#555, plan 2.1.3-beta.32 D14): Live is a state, not a
+            loop, and the pane can stay open for hours. */}
         {emptyReason === null && (
           <span className="flex items-center gap-1 text-[10px] text-green shrink-0" title="Live-following the conversation">
-            <span className="w-1.5 h-1.5 rounded-full bg-green animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-green" />
             Live
           </span>
         )}

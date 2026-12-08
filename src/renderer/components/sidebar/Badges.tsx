@@ -351,17 +351,20 @@ export function MoonBadge({ sinceMs }: { sinceMs: number }) {
 /**
  * Working session (owner call, 2026-08-27): the Claude session's PTY output is
  * MOVING — the inverse of the moon, in the same slot (variant B) and at the
- * same chip weight as every other badge (tinted, not bold). A green play glyph
- * with a gentle pulse; the motion is what says "live". Gated in SessionRow
+ * same chip weight as every other badge (tinted, not bold). A green play glyph,
+ * held still at full strength (#555, plan 2.1.3-beta.32 D12): its endless
+ * pulse, and the context bar's sweep beside it, kept the window drawing a
+ * frame on every screen refresh while any tab worked. It eases in and out with
+ * its FadeSlot, so the motion is on a change, never a loop. Gated in SessionRow
  * (agent sessions: Claude's, and Codex's since P3.10; suppressed by attention
- * and sleep; it can never co-occur with the moon). Pairs with the
- * context-bar sweep, which stays. `agent` names who is working (P3.10).
+ * and sleep; it can never co-occur with the moon). `agent` names who is
+ * working (P3.10).
  */
 const EM_DASH = String.fromCharCode(0x2014)
 export function WorkingBadge({ agent = 'Claude' }: { agent?: 'Claude' | 'Codex' } = {}) {
   return (
     <div
-      className="flex items-center justify-center h-4 px-1 rounded shrink-0 bg-green/20 text-green working-pill"
+      className="flex items-center justify-center h-4 px-1 rounded shrink-0 bg-green/20 text-green"
       title={`${agent} is working ${EM_DASH} output is moving`}
       data-testid="working-badge"
     >
