@@ -61,6 +61,9 @@ import { startProfileStepsPending, startProfileStepsSettled } from '../account-p
 import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
 import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-start-lookup'
 import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../claude-launch-walk'
+import { profileReadPending, awaitProfileRead } from '../login-env'
+import { claudeStartWay } from '../claude-direct-launch'
+import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../claude-cli-probe'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
 import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
@@ -318,6 +321,57 @@ const sshClaudeLaunches = new Set<string>()
 export function countSshClaudeLaunches(): number {
   for (const id of sshClaudeLaunches) if (!isSessionWritable(id)) sshClaudeLaunches.delete(id)
   return sshClaudeLaunches.size
+}
+
+/** planning #556 (beta.32 lane L3b): the tabs Resume restored (pty:tabsRestored)
+ *  whose first start has not been asked for yet. Only such a start is held for
+ *  the first reading of the PowerShell profile (holdForProfileRead in
+ *  pty:spawn): that reading begins at the app's start, and a tab restored then
+ *  asks for its start within a second or two of it. An id leaves at its first
+ *  pty:spawn and at pty:kill, so a new tab, a Restart and any later start are
+ *  never held for it. At most RESTORED_TABS_KEPT ids, the oldest dropped
+ *  first, whatever the renderer sends. */
+const restoredTabsNotStarted = new Set<string>()
+const RESTORED_TABS_KEPT = 1000
+
+function noteRestoredTabsNotStarted(ids: readonly string[]): void {
+  for (const id of ids) {
+    restoredTabsNotStarted.delete(id)
+    restoredTabsNotStarted.add(id)
+  }
+  for (const id of restoredTabsNotStarted) {
+    if (restoredTabsNotStarted.size <= RESTORED_TABS_KEPT) break
+    restoredTabsNotStarted.delete(id)
+  }
+}
+
+/**
+ * planning #556 (beta.32 lane L3b): whether a local Claude Code session start
+ * would start directly once the PowerShell profile's reading is in hand, by
+ * the launch's own rule (claude-direct-launch.ts claudeStartWay, asked with
+ * the reading taken as in hand): the switch "Start in PowerShell" off (the
+ * settings, read as the launch reads them), and the Claude Code the launch
+ * runs a native claude.exe named by its full path. False for an npm install
+ * (claude.cmd, claude.bat) and with the switch on: those go through
+ * PowerShell whatever the reading says. Undefined while that Claude Code is
+ * not known yet (the start's look for it, or the walk of PATH, has not
+ * answered). Asked only while the first reading runs, which is on Windows
+ * only (login-env.ts profileReadPending), so the rule is asked for Windows.
+ * Walks nothing: it reads the answer the launch reads
+ * (claude-cli-probe.ts recentClaudeOnWindows). Never throws: anything that
+ * goes wrong is false, and the start is not held.
+ */
+function claudeStartWouldGoDirect(): boolean | undefined {
+  try {
+    const startInPowerShell = readConfig<{ startClaudeInPowerShell?: boolean }>('settings')?.startClaudeInPowerShell === true
+    if (startInPowerShell) return false
+    if (!claudeOnWindowsKnown(process.env)) return undefined
+    const claudeBin = recentClaudeOnWindows(process.env)
+    if (!claudeBin) return undefined
+    return claudeStartWay({ platform: 'win32', claudeBin, startInPowerShell, profile: () => ({ ok: true, reading: null }) }).direct
+  } catch {
+    return false
+  }
 }
 
 export const spawnOptionsSchema = z.object({
@@ -1270,7 +1324,23 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // is terminal-only and writes none of them, so it never waits for them.
     const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
     const holdForSpawnFolders = startWritesSpawnFolders && spawnFoldersWantHardeningAhead()
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    // planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
+    // Resume restored, asked while the FIRST reading of the PowerShell profile
+    // runs (login-env.ts), would go through PowerShell for the tab's whole
+    // life (PROFILE_NOT_READ_YET). It waits for that reading instead, bounded
+    // (PROFILE_FIRST_READ_WAIT_MS), as a prepared spawn, and starts directly
+    // with it; past the bound it goes through PowerShell (D27). Only a start
+    // that would go direct (claudeStartWouldGoDirect): with the switch "Start
+    // in PowerShell" on, or an npm claude.cmd, a start goes through PowerShell
+    // whatever the reading says, and is not held for it. A start whose Claude
+    // Code is not known yet is held for the start's look for it (above), and
+    // asked again once that has answered (the hold below). A new tab, a
+    // Restart and any later start are never held for the reading
+    // (restoredTabsNotStarted); nor are a sign-in tab and a terminal-only tab,
+    // which start no Claude Code session.
+    const restoredStart = restoredTabsNotStarted.delete(sessionId)
+    const holdForProfileRead = startWritesSpawnFolders && restoredStart && profileReadPending() && claudeStartWouldGoDirect() !== false
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead ? beginSpawnPreparation(win, sessionId, launchProvider) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1435,13 +1505,25 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const holds: Array<Promise<void>> = []
       if (holdForScripts) holds.push(heldFor(sessionId, "the scripts folders' check", awaitScriptFolders(), scriptFoldersPending))
       if (holdForStartSteps) holds.push(heldFor(sessionId, "the start's profile steps", startProfileStepsSettled(), startProfileStepsPending))
-      if (holdForClaudeLookup) {
+      const claudeLookupHold = holdForClaudeLookup ? (async () => {
+        await heldFor(sessionId, "the start's look for Claude Code", awaitClaudeStartLookup(), claudeStartLookupPending)
+        await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
+      })() : null
+      if (claudeLookupHold) holds.push(claudeLookupHold)
+      if (holdForSpawnFolders) holds.push(waitForSpawnFolders())
+      // The first reading of the PowerShell profile (holdForProfileRead
+      // above), once the Claude Code this start runs is known: the rule is
+      // asked again after the look for it (and the switch read again), so a
+      // claude.cmd it names, or a switch turned on meanwhile, waits for no
+      // reading. Bounded from here (PROFILE_FIRST_READ_WAIT_MS); the reading
+      // itself began at the app's start and has its own bound.
+      if (holdForProfileRead) {
         holds.push((async () => {
-          await heldFor(sessionId, "the start's look for Claude Code", awaitClaudeStartLookup(), claudeStartLookupPending)
-          await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
+          if (claudeLookupHold) await claudeLookupHold
+          if (claudeStartWouldGoDirect() !== true) return
+          await heldFor(sessionId, 'the first read of the PowerShell profile', awaitProfileRead(), profileReadPending)
         })())
       }
-      if (holdForSpawnFolders) holds.push(waitForSpawnFolders())
       // The elevated terminal's look for gsudo.exe (holdForGsudo above),
       // bounded by its own deadline; past it the launch is refused by
       // buildClaudeLocalSpawn, never by a walk in place.
@@ -1755,6 +1837,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // kept for it (a restored tab not shown yet): it is ended now. A
     // Restart's tab starts again and takes it over then.
     if (reason !== 'restart' && typeof sessionId === 'string') keptTabClosed(sessionId)
+    // planning #556 (lane L3b): a restored tab killed before its first start
+    // is no longer one the profile's first reading holds.
+    if (typeof sessionId === 'string') restoredTabsNotStarted.delete(sessionId)
   })
 
   // aicc_planning#423: Resume restored these tabs, and a tab is shown and
@@ -1771,6 +1856,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.19: an SSH Persistent tab restored with no mark reads as
     // tmux, and so does its config, from now on (not only once it spawns).
     if (parsed.success) noteRestoredRemoteTabs(parsed.data)
+    // planning #556 (lane L3b): each tab's first start may wait for the
+    // profile's first reading (restoredTabsNotStarted). The renderer sends
+    // this in the same turn its store takes the tabs, before any of their
+    // views is mounted and asks for its start (session-persistence.ts).
+    if (parsed.success) noteRestoredTabsNotStarted(parsed.data.map(({ id }) => id))
   })
   // aicc_planning#515: the start after an update the user chose Save sessions
   // for names at its startup load the tabs its restore brings back once the
