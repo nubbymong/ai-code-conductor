@@ -971,11 +971,29 @@ describe('a tab started with --agent: the input box\'s named top border (lane L1
   const ERR = `  ${String.fromCharCode(0x23bf)}  API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
   const OK = `${String.fromCharCode(0x25cf)} Done.`
 
+  // The fixtures end in 30 blank rows, and the send gate reads only the last 14 rows
+  // of a pane (SEND_GATE_TAIL_LINES) while the pane the Watchdog hands it never ends in
+  // blank rows (readPanePair trims them). So the gate is given the screen without
+  // them, the way the Watchdog reads it: the named top border, the prompt row, the
+  // bottom border and the footer. Whole, the gate would read blank rows only.
+  const shown = (rows: readonly { text: string }[]): string[] => texts(rows).slice(0, AT + 3)
+
   it('the fixture: the named top border, a plain bottom border, the footer; its idle screen is sendable', () => {
     expect(NAMED_TOP).toMatch(/^─{103} aicc-e2e-agent ─$/)
     expect(BOTTOM).toBe('─'.repeat(120))
     expect(AUTO).toMatch(/^ {2}⏵⏵ auto mode on/)
-    expect(canSendNow(READY.join('\n'))).toEqual({ ok: true })
+    // What the gate is given holds the whole box, and what was cut is blank rows only.
+    const idle = shown(S.READY_AGENT_NAME_IN_TOP_BORDER)
+    expect(idle.slice(-14)).toEqual(expect.arrayContaining([NAMED_TOP, BOTTOM, AUTO]))
+    expect(READY.slice(AT + 3).every((r) => r.trim() === '')).toBe(true)
+    expect(canSendNow(idle.join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the fixture\'s typed screen, the text at the prompt, refuses: a draft', () => {
+    const typed = shown(S.TYPED_AGENT_NAME_IN_TOP_BORDER)
+    expect(typed[AT - 1]).toBe(NAMED_TOP)
+    expect(typed[AT]).toMatch(/^❯\s+summarise the diff$/)
+    expect(canSendNow(typed.join('\n'))).toEqual({ ok: false, reason: 'draft' })
   })
 
   // The current turn (overload and safeguard): the row above a caret row.
