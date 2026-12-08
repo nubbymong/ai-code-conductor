@@ -63,6 +63,20 @@ export interface HelperToolEntry {
   running_count?: number
 }
 
+/** The tools line's field names, and each entry's, as lane L4 prints them
+ *  (its serde names) and lane L5 reads them: the reader takes these and no
+ *  others (A6). tests/unit/shared/machine-tools.test.ts pins them. */
+export const HELPER_TOOLS_LINE_FIELDS = Object.freeze(['v', 'tools'] as const)
+export const HELPER_TOOL_ENTRY_FIELDS = Object.freeze(['tool', 'installed', 'running', 'counted', 'count', 'running_count'] as const)
+
+/** True where two sets of names are the same, else false. */
+type SameNames<A, B> = [Exclude<A, B>, Exclude<B, A>] extends [never, never] ? true : false
+// Compile time: each list names every field of its interface and no other,
+// so a field renamed on one side fails the typecheck.
+const fieldListsMatch: SameNames<keyof HelperToolsLine, (typeof HELPER_TOOLS_LINE_FIELDS)[number]> extends true
+  ? SameNames<keyof HelperToolEntry, (typeof HELPER_TOOL_ENTRY_FIELDS)[number]> : false = true
+void fieldListsMatch
+
 /** One tool's stamp, as the page gets it. */
 export interface MachineToolStamp {
   tool: MachineToolId
