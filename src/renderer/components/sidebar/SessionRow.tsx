@@ -138,7 +138,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // (#555, plan 2.1.3-beta.32 D12): the mark holds; nothing loops. Precedence
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
   // planning #562 (lane L13): a session whose sub-flows still run counts as
-  // working too; its one line joins `working` here.
+  // working too; L13's one line widens `outputMoving` here.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id))
   const working = isAgentSession && outputMoving && !asleep && !(needsAttention || session.needsAttention === true)
   const state = cardStateOf(session, { needsAttention, working, asleep })

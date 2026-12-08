@@ -636,6 +636,13 @@ input[type="range"] {
 [data-theme="light"] .session-card[aria-current="true"] { box-shadow: var(--highlight-inset), 0 7px 14px -9px rgb(var(--shade) / .4), -9px 0 20px -13px rgb(var(--sc) / .55); }
 /* The keys: the list's ring walks from card to card. */
 .card-focus { outline-color: var(--accent); }
+/* Forced colours paint every outline in the system's own colour, a
+   transparent one too: only the card the ring is on keeps its outline
+   (mockup v7; review finding 7). */
+@media (forced-colors: active) {
+  .session-card { outline-style: none; }
+  .session-card.card-focus { outline-style: solid; }
+}
 .session-card :is(.meta, .session-ordinal) { color: var(--ink-2); transition: color var(--m) var(--m-ease); }
 .session-card .meta { font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 14px; }
 .cd-rows { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; align-items: center; grid-template-areas: "top top" "mach mach" "bar bar" "acct model"; }
@@ -919,8 +926,9 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 /* ---------- the sidebar's top controls (Sidebar.tsx) ---------- */
 /* Saved and Running: the view that is showing is the raised one, the other
    its name alone, each with its count. Saved has its own row under them:
-   the search, + New and Select, the same height and radius. */
-.top { flex: none; padding: 8px 8px 7px; }
+   the search, + New and Select, the same height and radius. Its own name:
+   the onboarding shell has a .top of its own (review NIT 10). */
+.side-top { flex: none; padding: 8px 8px 7px; }
 .pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
 .t-ico { flex: none; display: block; width: 14px; height: 14px; }
 .t-switch { display: flex; gap: 6px; min-width: 0; }

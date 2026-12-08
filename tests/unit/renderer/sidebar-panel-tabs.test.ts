@@ -397,7 +397,11 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
     render()
     const row = container.querySelector('[role="tablist"][aria-label="Sessions panel"]') as HTMLElement
     expect(row.classList.contains('t-switch')).toBe(true)
-    expect(row.parentElement!.className).toBe('top')
+    // Its own class name: the onboarding shell has a .top of its own, and a
+    // bare .top rule here would reach it (review NIT 10).
+    expect(row.parentElement!.className).toBe('side-top')
+    expect(rule('.side-top')).toContain('padding: 8px 8px 7px')
+    expect(CSS).not.toMatch(/(^|[\s,}])\.top\s*[{,]/m)
     for (const id of ['saved', 'running']) {
       const seg = container.querySelector(`[data-testid="panel-tab-${id}"]`) as HTMLElement
       expect(seg.classList.contains('t-seg')).toBe(true)

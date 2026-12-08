@@ -133,6 +133,8 @@ describe('one state at a time, the worst first (mockup v7 R.RANK)', () => {
     render({ sessionType: 'ssh', sshConfig: ssh, remoteNotKept: true })
     const pill = container.querySelector('[data-testid="card-state-pill"]') as HTMLElement
     expect(pill.getAttribute('data-conn')).toBe('unkept')
+    // One picture, read by its label (review NIT 11).
+    expect(pill.getAttribute('role')).toBe('img')
     expect(pill.getAttribute('aria-label')).toBe('SSH Persistent, not kept on its machine, idle')
     expect(pill.querySelector('.st-word')!.textContent).toBe('SSH')
     expect(pill.querySelector('.st-conn path:last-child')!.getAttribute('d')).toBe('M4 3l16 18')
@@ -335,6 +337,12 @@ describe('the harness pill (Services R1): one flat pill that shrinks to its logo
     expect(harnessFit({ ...shown, side: 240 + 11 }).room).toBe(120)
     // And beside a short one the account keeps all of itself.
     expect(harnessFit({ ...shown, side: 40 + 11 }).room).toBe(153)
+  })
+
+  it('in forced colours only the card the ring is on keeps its outline (mockup v7; review finding 7)', () => {
+    const at = CSS.indexOf('\n@media (forced-colors: active) {\n  .session-card { outline-style: none; }')
+    expect(at).toBeGreaterThan(-1)
+    expect(CSS.slice(at, CSS.indexOf('\n}', at))).toContain('.session-card.card-focus { outline-style: solid; }')
   })
 
   it('the pill is measured before the card is painted, so its first frame is drawn as it fits (review NIT 13)', () => {

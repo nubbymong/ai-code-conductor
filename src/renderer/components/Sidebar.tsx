@@ -1211,7 +1211,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       {/* Saved ⇄ Running — the two-mode head (design pass 2026-08-24). The
           whole left panel switches modes; the old hover fly-out, its notch and
           the pin-open machinery are gone — a mode needs no overlay. */}
-      <div className="top">
+      <div className="side-top">
       <div
         className="@container/panel-tabs t-switch"
         role="tablist"

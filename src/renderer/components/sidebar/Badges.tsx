@@ -539,7 +539,7 @@ export function CardStatePill({ conn, state, time, container, agent }: { conn: C
   const label = cardStateLabel(conn, state, time, container)
   const still = state !== 'working' && state !== 'sleeping'
   return (
-    <span className="st-pill" data-conn={conn} data-state={state} aria-label={label} title={label} data-testid="card-state-pill">
+    <span className="st-pill" data-conn={conn} data-state={state} role="img" aria-label={label} title={label} data-testid="card-state-pill">
       <span className="st-conn" data-testid={CONN_TEST_ID[conn]}>
         <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
         {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
