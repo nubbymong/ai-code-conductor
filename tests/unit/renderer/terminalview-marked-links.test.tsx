@@ -37,8 +37,15 @@ const H = vi.hoisted(() => {
           const r = rows.lines[y]
           if (!r) return undefined
           const padded = r.text.padEnd(MockTerminal.last?.cols ?? 80, ' ')
+          // The cells the marked link's text is read from (markedLinkShownText).
           return {
             isWrapped: r.wrapped === true,
+            length: padded.length,
+            getCell: (x: number) => (x < 0 || x >= padded.length ? undefined : {
+              getChars: () => (padded[x] === ' ' ? '' : padded[x]),
+              getWidth: () => 1,
+              isInvisible: () => 0,
+            }),
             translateToString: (trimRight?: boolean, start = 0, end = padded.length) => {
               const s = padded.slice(start, end)
               return trimRight ? s.replace(/\s+$/, '') : s

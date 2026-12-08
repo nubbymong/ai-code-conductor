@@ -44,7 +44,7 @@ we fix them". An independent recheck of the lane found one MINOR and one NIT; bo
   whole ('claude.ai' with a hidden or underscore suffix), and a letter or symbol drawn as a full
   stop that neither NFKC nor the browser's host mapping turns into one. It is NOT true of this
   round alone that a label cannot show an address the reader sees and the rule does not; the
-  statement of what is still not read is in that fragment. Fails closed: a label word that parses
+  check is best effort, and how far it reads is stated in that fragment. Fails closed: a label word that parses
   as a host but is not the target's is refused, and a text that does not parse to a target is
   refused. The hover and "Copy link address" still give the real target.
 - The window's close touches only the account the sign-in tab's own start named (the spawn's

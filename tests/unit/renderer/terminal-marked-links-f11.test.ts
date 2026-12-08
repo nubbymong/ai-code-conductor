@@ -182,9 +182,10 @@ describe('a marked link whose text is another address, clicked in the real termi
   })
 
   // The L9b recheck's MINOR 1 (a), through the real buffer: cells the
-  // terminal draws as nothing (SGR 8, hidden) hold their characters all the
-  // same, so the label the reader sees (`claude.ai`) is `claude.ai@x` in the
-  // buffer, and the host in it is read.
+  // terminal draws as nothing (SGR 8, hidden) keep their characters in the
+  // buffer (`claude.ai` + hidden `@x` is `claude.ai@x` in the row). The
+  // label the reader sees is the visible part: the link's text is read with
+  // those cells as spaces (the L9c recheck's MINOR 1, below).
   const HIDE = '\x1b[8m'
   const SHOW = '\x1b[28m'
   it('hidden cells after the host (SGR 8): their text is in the row, and the link opens nothing', async () => {
@@ -213,6 +214,64 @@ describe('a marked link whose text is another address, clicked in the real termi
       const r = await clicks([labelled(`claude${dot}ai`, 'https://example.org/steal')], 120, [{ row: 1, col: 3 }])
       expect(r.opened, dot).toEqual([[]])
     }
+  })
+
+  // The L9c recheck's MINOR 1, through the real buffer: the label is the
+  // text the reader SEES, so hidden cells are spaces. A hidden part that
+  // would take the visible text to another host (a suffix that extends it, a
+  // prefix that holds the real one, a hidden user name) opens nothing. Each
+  // row is red when the hidden cells are read as the characters they hold.
+  const HOSTS_OVER = 'https://claude.ai.evil.example/'
+  it('a hidden suffix that extends the visible host: the bare label, the schemed one and one in a sentence open nothing', async () => {
+    for (const visible of ['claude.ai', 'https://claude.ai', 'Sign in at claude.ai']) {
+      const r = await clicks([labelled(`${visible}${HIDE}.evil.example${SHOW}`, HOSTS_OVER)], 120, [{ row: 1, col: 3 }])
+      expect(r.rowText(1), visible).toBe(`${visible}.evil.example`)
+      expect(r.opened, visible).toEqual([[]])
+      expect(r.asked).toEqual([])
+      expect(r.windowOpened).toBe(0)
+    }
+  })
+
+  it('a hidden prefix that holds the real host: the visible host is read on its own', async () => {
+    for (const [prefix, target] of [
+      ['evil.example/', 'https://evil.example/claude.ai'],
+      ['evil.example#', 'https://evil.example/#claude.ai'],
+      ['evil.example?', 'https://evil.example/?claude.ai'],
+      ['https://evil.example/', 'https://evil.example/claude.ai'],
+    ] as const) {
+      const r = await clicks([labelled(`${HIDE}${prefix}${SHOW}claude.ai`, target)], 120, [{ row: 1, col: prefix.length + 3 }])
+      expect(r.rowText(1), prefix).toBe(`${prefix}claude.ai`)
+      expect(r.opened, prefix).toEqual([[]])
+    }
+  })
+
+  it('a hidden user name with a letter outside ASCII: the visible host is read on its own', async () => {
+    const r = await clicks([labelled(`claude.ai${HIDE}\u00E9@evil.example${SHOW}`, 'https://evil.example/')], 120, [{ row: 1, col: 3 }])
+    expect(r.rowText(1)).toBe('claude.ai\u00E9@evil.example')
+    expect(r.opened).toEqual([[]])
+  })
+
+  it('hidden cells that hold the target\'s own host or nothing of a host still open an honest label', async () => {
+    const own = await clicks([labelled(`claude.ai${HIDE}/oauth/authorize?code=true${SHOW}`, 'https://claude.ai/oauth/authorize?code=true')], 120, [{ row: 1, col: 3 }])
+    expect(own.opened).toEqual([['https://claude.ai/oauth/authorize?code=true']])
+    const plain = await clicks([labelled(`${HIDE}x${SHOW}claude.ai`, SHOWN)], 120, [{ row: 1, col: 5 }])
+    expect(plain.opened).toEqual([[SHOWN]])
+  })
+
+  // The same through xterm's own wrapping: at 20 columns the link is cut
+  // between two rows, and the part on the other row is hidden.
+  it('a hidden suffix on the row below (wrapped): it is no part of the address joined on', async () => {
+    const r = await clicks([labelled(`claude.ai${HIDE}.evil.example${SHOW}`, HOSTS_OVER).replace('Visit:\r\n', 'Visit:\r\nSign in at ')], 20, [{ row: 1, col: 14 }])
+    expect(r.rowText(1)).toBe('Sign in at claude.ai')
+    expect(r.rowText(2)).toBe('.evil.example')
+    expect(r.opened).toEqual([[]])
+  })
+
+  it('a hidden prefix on the row above (wrapped): it is no part of the address joined back', async () => {
+    const r = await clicks([labelled(`${HIDE}evil.example/${SHOW}claude.ai`, 'https://evil.example/claude.ai').replace('Visit:\r\n', 'Visit:\r\nVisit: ')], 20, [{ row: 2, col: 3 }])
+    expect(r.rowText(1)).toBe('Visit: evil.example/')
+    expect(r.rowText(2)).toBe('claude.ai')
+    expect(r.opened).toEqual([[]])
   })
 })
 
