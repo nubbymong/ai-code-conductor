@@ -40,6 +40,7 @@ import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } 
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
+import { startClaudeProfileRead } from './login-env'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'
 import { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync } from './claude-cli-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
@@ -623,6 +624,10 @@ if (!gotTheLock) {
       accountsWork,
       discover: discoverProvidersAtStart,
     })
+    // planning #556: on Windows, what the user's PowerShell profile changes in
+    // the environment, read once in the background for a direct Claude Code
+    // start (login-env.ts); with no profile file nothing runs. Elsewhere nothing.
+    startClaudeProfileRead(() => app.getPath('documents'), claudeCliProbeAllowed)
     // From here a local Claude Code start on Windows makes its folders
     // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
     // aicc_planning#451), rather than in the spawn, on it. Armed before the

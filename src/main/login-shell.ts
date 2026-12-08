@@ -41,6 +41,11 @@ export function defaultLoginShell(
   return '/bin/sh'
 }
 
+/** Windows PowerShell 5.1 below the system folder (systemTool): the shell a
+ *  local session's PTY runs on Windows, and the one login-env.ts runs once
+ *  to read what the user's profile changes in the environment. */
+export const WINDOWS_POWERSHELL = 'WindowsPowerShell\\v1.0\\powershell.exe'
+
 /** The shell a local session's PTY runs: Windows PowerShell on Windows, by its
  *  full path in the system folder (systemTool: it THROWS when SystemRoot is
  *  not a plain drive-absolute folder, so no session starts a shell by name);
@@ -51,7 +56,7 @@ export function localSessionShell(
   platform: NodeJS.Platform = process.platform,
   exists: (path: string) => boolean = existsSync,
 ): string {
-  return platform === 'win32' ? systemTool('WindowsPowerShell\\v1.0\\powershell.exe', env) : defaultLoginShell(env, platform, exists)
+  return platform === 'win32' ? systemTool(WINDOWS_POWERSHELL, env) : defaultLoginShell(env, platform, exists)
 }
 
 /** The sh family, by name: the shells Alt+V types an image path into off

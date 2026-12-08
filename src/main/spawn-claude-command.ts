@@ -761,13 +761,15 @@ function pickerNodeOnWindows(): string | null | undefined {
  *  a program from (PICKER_NODE_UNSTARTABLE_RE); or, with no answer kept and
  *  the look off the event loop past its deadline (pickerNodeLookUnanswered),
  *  no answer: PATH is not walked here then, where the folder that has not
- *  answered would hold the main process. */
-function windowsPickerNode(): { exe: string; skipped: null } | { exe: null; skipped: string } {
+ *  answered would hold the main process. With `direct` (a start that names
+ *  the program by its path to the PTY, no PowerShell reading it, #556) the
+ *  brackets are no reason: only PowerShell's `&` reads them as a pattern. */
+function windowsPickerNode(direct = false): { exe: string; skipped: null } | { exe: null; skipped: string } {
   if (pickerNodeLookUnanswered()) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_PATH_NOT_ANSWERING }
   const exe = pickerNodeOnWindows()
   if (exe === undefined) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_LOOKING }
   if (exe === null) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NO_NODE }
-  if (PICKER_NODE_UNSTARTABLE_RE.test(exe)) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH }
+  if (!direct && PICKER_NODE_UNSTARTABLE_RE.test(exe)) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH }
   return { exe, skipped: null }
 }
 
@@ -807,11 +809,13 @@ type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicke
  *  line: the full path of the node.exe the app found (windowsPickerNode),
  *  the program it starts; when there is none it can start, `skipped` is
  *  what the log says. Elsewhere `node`, which the session's own shell looks
- *  up. */
-function pickerNodeFor(opts: PickerLaunchOptions): { node: string | null; skipped: string | null } {
+ *  up. A direct start (claude-direct-launch.ts, #556) asks the same, with
+ *  `direct`: the PTY starts the program by its path and no PowerShell reads
+ *  it, so a path holding [ or ] is started too. */
+export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): { node: string | null; skipped: string | null } {
   if (opts.resumeUuid || !opts.useResumePicker || !opts.pickerScript) return { node: null, skipped: null }
   if ((opts.platform ?? process.platform) !== 'win32') return { node: 'node', skipped: null }
-  const found = windowsPickerNode()
+  const found = windowsPickerNode(opts.direct === true)
   return { node: found.exe, skipped: found.skipped }
 }
 
@@ -944,12 +948,13 @@ const PS_SINGLE_QUOTES = '\u0027\u2018\u2019\u201A\u201B'
 
 /** One argument of a Windows launch line: its text as PowerShell hands it on,
  *  and what of it was written outside single quotes. */
-interface LineWord { text: string; bare: string }
+export interface LineWord { text: string; bare: string }
 
 /** The arguments in `line`, a run of words this builder writes for
  *  PowerShell: each bare or single-quoted (a doubled delimiter inside quotes
- *  is one literal), separated by spaces. */
-function powerShellWords(line: string): LineWord[] {
+ *  is one literal), separated by spaces. A direct start (#556) reads the
+ *  app's own options back into arguments with it. */
+export function powerShellWords(line: string): LineWord[] {
   const words: LineWord[] = []
   let cur: LineWord | null = null
   let quote = false
