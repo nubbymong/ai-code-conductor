@@ -1,0 +1,347 @@
+/**
+ * planning #553 (2.1.3-beta.32, lane L19): the words of a tab's toast, the
+ * short notice that rises out of the top-left corner of the tab's status
+ * line (components/TabToast.tsx). The words, the tones and the times are the
+ * approved "Notices and dialogs" mockup v1's NOTES table (canvas
+ * 08b4724ed85379c60447085e, approved 2026-12-08). Every line here is a state
+ * and at most three words of action (the owner's rule of planning #565): no
+ * sentence, no full stop, nothing over 60 characters
+ * (tests/unit/renderer/tab-toast-words.test.ts holds that).
+ *
+ * A note handed to the paste hint store as a sentence (main's paste answers,
+ * the Snap and terminal notes) is read here by its words (NOTE_RULES): a
+ * state and at most three words, the sentence itself only on the toast's
+ * title. The two the mockup draws take the mockup's words: "Image paste not
+ * available here" and "May already be sent" with its hint. A sentence no
+ * rule knows is shown as it was given (tab-toast-words.test.ts lists every
+ * sentence the app gives, so a new one is caught there).
+ */
+import { PASTE_NOTES } from '../../shared/clipboard-paste'
+import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
+import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
+import { markerRefOf } from '../../shared/canvas-marker-line'
+
+/** A notice's tone: its icon's colour, and whether it waits for an answer. */
+export type ToastTone = 'info' | 'ok' | 'needs' | 'error'
+
+/** A hint's parts, in order: plain words, a code word, a key's name. */
+export type ToastHintPart = string | { code: string } | { kbd: string }
+
+/** The toast's own words. */
+export const TOAST_WORDS = {
+  pasteNotAvailable: 'Image paste not available here',
+  mayBeSent: 'May already be sent',
+  lookFor: 'Look for ',
+  imageMark: '[Image #N]',
+  orElse: ', else ',
+  disconnected: 'Disconnected',
+  reconnect: 'Reconnect',
+  sendAgain: 'Send again',
+  more: 'More',
+  copyLine: 'Copy line',
+  copied: 'Copied',
+  dismiss: 'Dismiss',
+  noSession: 'No open agent session',
+  menuLabel: 'Notice',
+  /** A prompt button's prompt that Send again got through. */
+  promptSent: 'Prompt sent',
+  /** The needs-you mark on a tab (TabBar TabNeedsYouMark): its label. */
+  needsYou: 'Needs you',
+} as const
+
+/** How long a notice stays, from the mockup's NOTES table. A notice that
+ *  needs an answer (tone needs) and Disconnected have no time: they stay
+ *  until they are answered or resolved. */
+export const TOAST_MS = {
+  /** "Image paste not available here", and every note given no time. */
+  paste: 5000,
+  /** "May already be sent". */
+  mayBeSent: 7000,
+  /** A send that went: "Review 1 sent", "Sent to 8 sessions". */
+  sent: 3200,
+} as const
+
+/** The pointer leaves a notice that has a time: it goes this long after. */
+export const TOAST_LEAVE_MS = 2200
+
+/** Lane L19 recheck MINOR 2: how long a start's note stays once it is seen
+ *  (pasteHintStore untilSeen): as long as the table's longest info note,
+ *  "May already be sent", whose hint also has to be read. */
+export const LAUNCH_NOTE_MS = TOAST_MS.mayBeSent
+
+/** "1 character", "3 characters". */
+export const characters = (n: number): string => `${n} character${n === 1 ? '' : 's'}`
+const sessionsWord = (n: number): string => `${n} session${n === 1 ? '' : 's'}`
+
+/** A prompt sent without characters its session's prompt could not take
+ *  (an emoji, say), as a state (lane L18's hand-over, planning #565). */
+export const sentWithout = (n: number): string => `Sent without ${characters(n)}`
+
+/** Every session picked got the text. */
+export const sentTo = (n: number): string => `Sent to ${sessionsWord(n)}`
+/** Every session picked got it typed and left in its prompt (Type it only). */
+export const typedInto = (n: number): string => `Typed into ${sessionsWord(n)}`
+/** Both, in one press. */
+export const sentAndTyped = (sent: number, typed: number): string => `Sent to ${sent}, typed into ${typed}`
+
+/** "Not delivered to 3 sessions": how many sessions a send to many did not
+ *  reach. A count, never a number after the button's label: "Review 3 not
+ *  delivered" read as review number 3 (review MAJOR, fix round 1); the
+ *  mockup's "Review 1" is a canvas review's own number
+ *  (canvasDecisionWords). */
+export const notDeliveredTo = (n: number): string => `Not delivered to ${sessionsWord(n)}`
+
+/** Why a session got nothing, one cause for each answer (lib/commandBroadcast
+ *  missCauseOf). */
+export type MissCause = 'busy' | 'ended' | 'question' | 'not-found' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused'
+
+/** Each cause in a hint, after its count: "1 question on screen". In the
+ *  order a hint names them. */
+export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
+  busy: 'busy',
+  question: 'question on screen',
+  'not-found': 'prompt not found',
+  'vim-mode': 'vim mode',
+  'scrolled-back': 'scrolled back',
+  'text-at-prompt': 'text at prompt',
+  'too-tall': 'too tall',
+  'not-drawn': 'check prompt',
+  refused: 'text refused',
+  ended: 'ended',
+}
+
+/** The causes an answer on the session's screen can change, so Send again
+ *  can help: the agent busy, a question or a picker up, its prompt not
+ *  found, vim mode, the view scrolled back, text left at the prompt. Not an
+ *  ended session, a text main refused, a text too tall for the prompt, or a
+ *  prompt the app could not read back (`not-drawn`: the text may still be in
+ *  it, so sending again could type it twice). A single press keeps the same
+ *  rule (CommandBar NOT_SENT_AGAIN). */
+export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'question', 'not-found', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
+
+/** A count of each cause, as one hint: "1 busy, 2 question on screen". */
+export function missHint(missed: Readonly<Partial<Record<MissCause, number>>>): string {
+  const parts: string[] = []
+  for (const cause of Object.keys(MISS_WORDS) as MissCause[]) {
+    const n = missed[cause] ?? 0
+    if (n > 0) parts.push(`${n} ${MISS_WORDS[cause]}`)
+  }
+  return parts.join(', ')
+}
+
+/** "1 sent without 2 characters": a hint beside a send to many sessions. */
+export const someSentWithout = (sessions: number, chars: number): string => `${sessions} sent without ${characters(chars)}`
+/** "2 already sent": sessions that had just been sent the same text. */
+export const alreadySent = (n: number): string => `${n} already sent`
+
+/** What a notice shows, from its words. */
+export interface ToastWords {
+  text: string
+  hint?: readonly ToastHintPart[]
+  /** The toast's title (the pointer's tooltip), when it is not the words
+   *  themselves: the sentence a note was given as. */
+  title?: string
+}
+
+/** The words every route's "may already be sent" note carries: this
+ *  computer's (PASTE_MAY_BE_SENT_NOTE) and the session helper's, which
+ *  names the session's machine instead of this clipboard
+ *  (src/main/paste/helper-route.ts HELPER_MAY_BE_SENT_NOTE). */
+export const MAY_BE_SENT_MARK = 'it may already be at the session\'s prompt or sent with it'
+
+/** The image paste key a note names: Option+V on a Mac's notes, Alt+V on
+ *  every other (shared/clipboard-paste.ts noteForPlatform). */
+function pasteKeyIn(note: string): 'Option+V' | 'Alt+V' {
+  return /\bOption\+V\b/.test(note) ? 'Option+V' : 'Alt+V'
+}
+
+/** The words a sentence's "Image paste is not available in this tab: <why>."
+ *  begins with (src/main/remote-helper/session.ts pasteNotAvailable). */
+const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab'
+
+/** "press Alt+V": the key a note names, as a key. */
+const pressKey = (note: string): ToastHintPart[] => ['press ', { kbd: pasteKeyIn(note) }]
+
+/**
+ * Review MAJOR (fix round 1): every sentence the paste hint store is handed
+ * (main's paste answers, this computer's and the session helper's; Snap's;
+ * the terminal's) as a state and at most three words. The first rule that
+ * matches gives the words; the sentence goes on the title. Matched by the
+ * sentence's start or its own words, so a why the paste module adds after
+ * it (shared/clipboard-paste.ts withNotSeenWhy) and a Mac's Option+V keep
+ * their words.
+ */
+const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note: string) => Omit<ToastWords, 'title'> }> = [
+  // "May already be sent" first: its sentence also says the picture is not
+  // at the prompt, which the rules after it read.
+  { test: (n) => n.includes(MAY_BE_SENT_MARK), words: (n) => ({ text: TOAST_WORDS.mayBeSent, hint: [TOAST_WORDS.lookFor, { code: TOAST_WORDS.imageMark }, TOAST_WORDS.orElse, { kbd: pasteKeyIn(n) }] }) },
+  { test: (n) => n === PASTE_NOTES['not-available'], words: () => ({ text: TOAST_WORDS.pasteNotAvailable }) },
+  {
+    test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
+    words: (n) => ({
+      text: TOAST_WORDS.pasteNotAvailable,
+      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : {}),
+    }),
+  },
+  { test: (n) => n.startsWith('No image in clipboard'), words: () => ({ text: 'No image in clipboard', hint: ['copy an image'] }) },
+  { test: (n) => n.startsWith('Image too large'), words: (n) => { const max = /\(max (\d+) MB\)/.exec(n); return { text: 'Image too large', ...(max ? { hint: [`max ${max[1]} MB`] } : {}) } } },
+  { test: (n) => /did not show it/.test(n), words: (n) => ({ text: 'Image not shown', hint: pressKey(n) }) },
+  { test: (n) => n.startsWith('The picture is at the prompt and was not sent'), words: () => ({ text: 'Image not sent', hint: ['press ', { kbd: 'Enter' }] }) },
+  { test: (n) => n.startsWith('The session is asking a question'), words: () => ({ text: 'Image not sent', hint: ['question on screen'] }) },
+  { test: (n) => n.startsWith('The session was busy, so nothing was pasted'), words: (n) => ({ text: 'Not pasted: session busy', hint: pressKey(n) }) },
+  { test: (n) => /image paste key in the session/.test(n), words: () => ({ text: 'Image ready', hint: ['press paste key'] }) },
+  { test: (n) => /reads the clipboard with xclip/.test(n), words: () => ({ text: 'Clipboard tool missing', hint: ['install ', { code: 'xclip' }, ' / ', { code: 'wl-clipboard' }] }) },
+  { test: (n) => n.startsWith('This tab is not connected to its machine'), words: () => ({ text: 'Not pasted: not connected', hint: ['retry once back'] }) },
+  { test: (n) => /^The picture (could not be|was sent to the session's machine, but it could not be)/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
+  { test: (n) => n.startsWith('This session is not running'), words: () => ({ text: 'Not pasted: session not running' }) },
+  { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
+  { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },
+  { test: (n) => n.startsWith('Nothing to paste') && n !== 'Nothing to paste', words: () => ({ text: 'Nothing to paste', hint: ['no text copied'] }) },
+  // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
+  // the terminal (TerminalView): a terminal the session helper lost and the
+  // app started again (utils/heldTerminalLost.ts LOST_TERMINAL_NOTES), a
+  // Switch account whose conversation did not come along whole
+  // (utils/launchNote.ts carryNote), saved arguments a start left out
+  // (shared/extra-args-marks.ts LEFT_OUT_LEAD), Plan mode not on (its
+  // composer's planModeNote) and the usual SSH path
+  // (shared/remote-machines.ts usualPathNoteOf).
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it and resumed'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, resumed'] }) },
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.') && /Pick its conversation/.test(n), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, pick conversation'] }) },
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted'] }) },
+  { test: (n) => n.startsWith('The session helper lost this terminal, so the app started it again'), words: () => ({ text: LAUNCH_WORDS.lostTerminal, hint: ['started again'] }) },
+  {
+    test: (n) => n.startsWith('Switched to '),
+    words: (n) => ({
+      text: LAUNCH_WORDS.notCarried,
+      hint: [/went on differently there/.test(n) ? 'account copy resumed' : /carries on from the copy/.test(n) ? 'older copy resumed' : 'new conversation'],
+    }),
+  },
+  { test: (n) => n.startsWith(LEFT_OUT_LEAD), words: () => ({ text: LAUNCH_WORDS.argsLeftOut, hint: ['edit the config'] }) },
+  { test: (n) => n.startsWith('Plan mode is not on:'), words: () => ({ text: LAUNCH_WORDS.planModeOff, hint: ['read-only, type ', { code: '/plan' }] }) },
+  {
+    test: (n) => n.startsWith('This tab took the usual SSH path'),
+    words: (n) => ({
+      text: LAUNCH_WORDS.usualPath,
+      hint: [/remote sessions switch is off/.test(n) ? 'helper switch off' : /End it to move this config/.test(n) ? 'End to move' : /press Check on the Machines page/.test(n) ? 'press Check' : 'not session helper'],
+    }),
+  },
+]
+
+/** The states of a start's notes (NOTE_RULES). */
+export const LAUNCH_WORDS = {
+  lostSession: 'Helper lost session',
+  lostTerminal: 'Helper lost terminal',
+  notCarried: 'Conversation not carried',
+  argsLeftOut: 'CLI arguments left out',
+  planModeOff: 'Plan mode not on',
+  usualPath: 'Usual SSH path',
+} as const
+
+/** A note given as a sentence, in the toast's words, with the sentence as
+ *  its title (NOTE_RULES); a note no rule reads is its own text. */
+export function wordsOfNote(note: string): ToastWords {
+  for (const rule of NOTE_RULES) {
+    if (rule.test(note)) {
+      const words = rule.words(note)
+      return words.text === note ? words : { ...words, title: note }
+    }
+  }
+  return { text: note }
+}
+
+/** How long a note given as a sentence stays, when its giver set no time. */
+export function noteMs(note: string): number {
+  return note.includes(MAY_BE_SENT_MARK) ? TOAST_MS.mayBeSent : TOAST_MS.paste
+}
+
+/** The plain text of a hint, for its title and the line Copy takes. */
+export function hintText(hint: readonly ToastHintPart[] | undefined): string {
+  if (!hint) return ''
+  return hint.map((p) => (typeof p === 'string' ? p : 'code' in p ? p.code : p.kbd)).join('')
+}
+
+/** #86: a partner button pressed while the SSH partner shell is not at its
+ *  own prompt types nothing; the toast says why by the partner's state, and
+ *  what to do in a few words. */
+export const PARTNER_NOT_TYPED = {
+  /** Its connection failed: only a Restart opens it again. */
+  failed: { text: 'Not typed: partner not connected', hint: 'Restart partner' },
+  /** It skipped its setup. */
+  skipped: { text: 'Not typed: partner setup skipped', hint: 'Restart partner' },
+  /** It has not reported its shell prompt. */
+  notAtPrompt: { text: 'Not typed: partner prompt not up', hint: 'type it there' },
+  /** It did not start through the session helper; its view says why. */
+  nothingStarted: { text: 'Not typed: partner not started', hint: 'see partner view' },
+  /** Still connecting: sign in there if it asks, then press again. */
+  connecting: { text: 'Not typed: partner connecting', hint: 'sign in, retry' },
+} as const satisfies Record<string, ToastWordsPlain>
+
+/** Words with a plain hint, as the bar's own notes give them. */
+export interface ToastWordsPlain {
+  text: string
+  hint: string
+}
+
+/**
+ * Review MAJOR (fix round 1): a canvas decision that did not reach the
+ * session's agent is the tab's toast, as the approved mockup's NOTES table
+ * draws it ("Review 1 not delivered", "agent busy", Send again, More).
+ * Each reason the app's record keeps (shared/canvas-decision-notice.ts), in
+ * at most three words. The full sentence (decisionNoticeText) is the title.
+ */
+export const DECISION_HINTS: Readonly<Record<string, string>> = {
+  // Did not get through (DECISION_FAILURE_REASONS).
+  'busy-timeout': 'agent busy',
+  'prompt-on-screen': 'question on screen',
+  'too-tall': 'too tall',
+  'not-drawn': 'check prompt',
+  'refused-text': 'text refused',
+  'queue-full': 'too many waiting',
+  'session-gone': 'session ended',
+  'app-restarted': 'app restarted',
+  // On its way (DECISION_WAITING_REASONS): never raised as a toast, but
+  // named here so a reason moved between the two lists keeps its words.
+  'usual-ssh': 'at idle prompt',
+  'gateway-off': 'at idle prompt',
+  'gateway-no-reply': 'at idle prompt',
+  'no-gateway-hooks': 'at idle prompt',
+  'restart-once': 'at idle prompt',
+  'holder-no-inbox': 'at idle prompt',
+  'holder-put-failed': 'at idle prompt',
+  composer: 'when session free',
+  'holder-unconfirmed': 'helper not answered',
+}
+
+/** "Review 1" for the line `Review R1 · 2 notes · canvas <id>`, "Approval
+ *  v3" for `Approved v3 · canvas <id>`, "Decision" for any other. */
+export function decisionName(line: string): string {
+  const ref = markerRefOf(line)
+  if (ref?.reviewId) return `Review ${ref.reviewId.slice(1)}`
+  if (ref?.versionId) return `Approval ${ref.versionId}`
+  return 'Decision'
+}
+
+/** "Review 1 sent": a Send again of it that main took. */
+export const decisionSent = (line: string): string => `${decisionName(line)} sent`
+/** Send again of a decision that main did not take; Dismiss it refused. */
+export const DECISION_WORDS = {
+  notSentAgain: 'Not sent again',
+  notSentAgainHint: 'copy it',
+  notDismissed: 'Not dismissed',
+  notDismissedHint: 'on its way',
+} as const
+
+/** A decision as the toast draws it, or null for one on its way: that needs
+ *  nothing of the user (the tab's mark says it waits, and the canvas says
+ *  why), and a toast with no time would sit over the terminal for a whole
+ *  turn. */
+export function decisionToastWords(n: CanvasDecisionNotice): (ToastWords & { title: string; sendable: boolean }) | null {
+  if (!decisionNoticeFailed(n)) return null
+  const why = n.reason !== undefined && Object.prototype.hasOwnProperty.call(DECISION_HINTS, n.reason) ? DECISION_HINTS[n.reason] : n.ended ? DECISION_HINTS['session-gone'] : undefined
+  return {
+    text: `${decisionName(n.line)} not delivered`,
+    ...(why ? { hint: [why] } : {}),
+    title: decisionNoticeText(n),
+    sendable: decisionNoticeSendable(n),
+  }
+}

@@ -95,7 +95,6 @@ vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => n
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 ;(globalThis as any).window.electronAPI = {

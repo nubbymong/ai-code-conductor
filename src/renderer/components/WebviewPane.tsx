@@ -4,6 +4,7 @@ import { useBrowserStore } from '../stores/browserStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useNativePaneCover } from '../stores/paneOcclusionStore'
+import { tabToastBand, useTabToastUp } from './TabToast'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
@@ -239,17 +240,31 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     if (state?.isOpen && !currentUrl && home && !state.atStartPage) navigate(sessionId, home)
   }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage])
 
+  // planning #553 (lane L19, review MAJOR of fix round 1): the native view
+  // paints above the tab's toast, so while one is up the view gives back the
+  // band it rises into (TabToast tabToastBand). Read through a ref, so
+  // measure stays the same function (the view's lifecycle effects key on it:
+  // a new one would close and open the view again); the two bounds effects
+  // key on toastUp, so the rise and the fall each send the bounds at once.
+  const toastUp = useTabToastUp(sessionId)
+  const toastUpRef = useRef(toastUp)
+  toastUpRef.current = toastUp
   const measure = useCallback((): Bounds | null => {
     const el = containerRef.current
     if (!el) return null
     const rect = el.getBoundingClientRect()
+    let bottom = rect.top + rect.height
+    const band = toastUpRef.current ? tabToastBand(sessionId) : null
+    if (band && band.left < rect.left + rect.width && band.right > rect.left && band.top < bottom && band.bottom > rect.top) {
+      bottom = Math.max(rect.top + 1, band.top)
+    }
     return {
       x: Math.round(rect.left),
       y: Math.round(rect.top),
       width: Math.round(rect.width),
-      height: Math.round(rect.height),
+      height: Math.round(bottom - rect.top),
     }
-  }, [])
+  }, [sessionId])
 
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
@@ -500,7 +515,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       window.removeEventListener('resize', onResize)
       window.clearInterval(tick)
     }
-  }, [sessionId, shown, accountModeKey, measure])
+  }, [sessionId, shown, accountModeKey, measure, toastUp])
 
   useEffect(() => {
     if (!state?.isOpen || !accountModeKey) return
@@ -604,7 +619,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // frozenImage in the deps: the freeze modal is fixed-inset (no ResizeObserver
     // fire) and shrinks the native view to 1x1 on hide, so a re-measure must run
     // when it clears or the pane comes back at 1x1.
-  }, [sessionId, shown, currentUrl, measure, frozenImage])
+  }, [sessionId, shown, currentUrl, measure, frozenImage, toastUp])
 
   // Show/hide on session-active and occlusion changes. Without this, the
   // WebContentsView from an inactive session keeps drawing over the active

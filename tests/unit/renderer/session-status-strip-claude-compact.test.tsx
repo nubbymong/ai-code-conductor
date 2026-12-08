@@ -47,7 +47,10 @@ const claude = (over: Record<string, unknown> = {}) => ({
 })
 const render = (id = 's1') => act(() => { root.render(createElement(SessionStatusStrip, { sessionId: id })) })
 const button = (title: string) => container.querySelector(`[title="${title}"]`) as HTMLButtonElement | null
-const note = () => container.querySelector('[role="status"]')?.textContent ?? null
+/** The strip's own note: a role="status" of the strip, not the tab toast's
+ *  (planning #553: the toast's anchor comes first, above the strip). */
+const NOTE = '[role="status"]:not([data-testid="tab-toast"])'
+const note = () => container.querySelector(NOTE)?.textContent ?? null
 const writes = () => write.mock.calls.map((c) => [c[0], c[1]])
 /** The terminal of `id` and what its live screen shows. */
 const showing = (id: string, rows: S.Row[]) => {
@@ -145,7 +148,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     showing('s1', S.SCROLLED_BACK)
     render()
     compact()
-    const shown = container.querySelector('[role="status"]')
+    const shown = container.querySelector(NOTE)
     expect(shown?.textContent).toMatch(/Scroll to the bottom, then try again/)
     expect(shown?.getAttribute('title')).toBe(shown?.textContent)
   })

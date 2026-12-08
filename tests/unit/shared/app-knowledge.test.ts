@@ -2563,8 +2563,12 @@ describe('the 2.1.3-beta.10 sweep', () => {
     // and on Windows the bar counts what Codex dropped. The old sentence and
     // the bar's note behind it are gone.
     expect(s).toContain("A prompt that holds a line break goes into Codex's prompt in one paste, line breaks and all, and is sent.")
-    expect(s).toContain('the command bar says how many characters were left out, for example The prompt was sent without 1 character the session could not take (an emoji, say).')
-    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain('The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).')
+    // 2.1.3-beta.32 (planning #553, lane L19, from lane L18's hand-over): the
+    // note is a state in the tab's toast, in the words the bar raises.
+    expect(s).toContain('the tab says how many characters were left out, for example Sent without 1 character.')
+    expect(src('renderer', 'lib', 'tab-toast-words.ts')).toContain('`Sent without ${characters(n)}`')
+    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain('if (leftOut > 0) return sentWithout(leftOut)')
+    expect(s).not.toContain('could not take (an emoji, say)')
     expect(s).not.toContain("is typed and left in Codex's prompt for you to check and send with Enter")
     expect(src('renderer', 'components', 'CommandBar.tsx')).not.toContain('so it was left in the prompt. Check it, then press Enter.')
     expect(s).toContain('Pressing a button twice quickly sends its prompt once.')

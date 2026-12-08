@@ -782,6 +782,7 @@ html[data-window-motion='unfocused'] .ob-root .sv-wd-dot,
 html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
+html[data-window-motion='unfocused'] .tab-toast-beat,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }
@@ -1491,4 +1492,118 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+/* ====================================================================
+   The tab toast (planning #553; 2.1.3-beta.32, lane L19), from the approved
+   "Notices and dialogs" mockup v1 (canvas 08b4724ed85379c60447085e).
+   A tab's short notice is a lip that rises out of the top-left corner of
+   that tab's status line. It is the status line's own surface, so the two
+   read as one piece: no bottom edge, no left edge, one rounded corner. It
+   lies over the foot of the terminal and takes no room, so nothing above or
+   below it ever moves. One row high, as wide as its words, one at a time in
+   a tab (components/TabToast.tsx).
+   The anchor is a line of no height between the terminal and the status
+   line. The clip above it is what the toast rises through: it is cut at the
+   status line's top edge, so the toast comes out of the line, not over it.
+   ==================================================================== */
+.tab-toast-anchor {
+  --toast-motion: 220ms;
+  --toast-half: 110ms;
+  --toast-ease: cubic-bezier(0.2, 0, 0, 1);
+  position: relative; z-index: 5; flex: none; height: 0;
+}
+.tab-toast-clip { position: absolute; left: 0; right: 0; bottom: -1px; height: 64px; display: flex; align-items: flex-end; overflow: hidden; pointer-events: none; }
+.tab-toast {
+  --tone: var(--text-secondary);
+  position: relative; isolation: isolate; flex: none; display: flex; align-items: center;
+  height: 29px; max-width: calc(100% - 24px); padding: 0 5px 1px 12px; overflow: hidden; pointer-events: auto;
+  font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--text-primary); cursor: default;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle); border-left: 0; border-bottom: 0; border-radius: 0 9px 0 0;
+  box-shadow: var(--highlight-inset), 10px -8px 18px -12px rgba(0,0,0,.75);
+  opacity: 0; transform: translateY(100%); visibility: hidden;
+  transition: transform var(--toast-motion) var(--toast-ease), opacity var(--toast-motion) var(--toast-ease), width var(--toast-motion) var(--toast-ease), visibility 0s linear var(--toast-motion);
+}
+.tab-toast[data-open] {
+  opacity: 1; transform: none; visibility: visible;
+  transition: transform var(--toast-motion) var(--toast-ease), opacity var(--toast-motion) var(--toast-ease), width var(--toast-motion) var(--toast-ease), visibility 0s;
+}
+.tab-toast[data-tone="ok"] { --tone: var(--status-success); }
+.tab-toast[data-tone="needs"] { --tone: var(--status-warning); }
+.tab-toast[data-tone="error"] { --tone: var(--status-danger); }
+/* Its words: one row. A newer notice changes them in place: they fade out,
+   the lip eases to its new width, and they fade in. */
+.tab-toast-in { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; height: 100%; padding-right: 5px; transition: opacity var(--toast-half) var(--toast-ease); }
+.tab-toast[data-swap] .tab-toast-in { opacity: 0; }
+.tab-toast-ico { flex: none; display: block; width: 12px; height: 12px; color: var(--tone); }
+.tab-toast-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.tab-toast-h { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); }
+.tab-toast-h::before { content: ''; flex: none; width: 1px; height: 12px; margin-right: 2px; background: var(--border-strong); }
+.tab-toast-h code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10.5px; color: var(--text-primary); }
+.tab-toast-kbd { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface-sunken); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 1; font-weight: 600; color: var(--text-secondary); }
+/* What a notice offers: one capsule cut into parts. The one action, then the
+   rest behind the three dots. */
+.tab-toast-cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 20px; margin-left: 3px; border-radius: 999px; overflow: hidden; }
+.tab-toast-act, .tab-toast-more { display: grid; place-items: center; color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 10%, var(--surface-raised)); transition: color var(--toast-motion) var(--toast-ease), background-color var(--toast-motion) var(--toast-ease); }
+.tab-toast-act { padding: 0 9px 0 10px; font-size: 11px; line-height: 1; font-weight: 600; }
+.tab-toast-more { width: 24px; padding-right: 2px; color: var(--text-secondary); }
+.tab-toast-more svg { display: block; width: 12px; height: 12px; }
+:is(.tab-toast-act, .tab-toast-more):hover, .tab-toast-more[aria-expanded="true"], .tab-toast-act[data-press] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 18%, var(--surface-raised)); }
+:is(.tab-toast-act, .tab-toast-more, .tab-toast-mi):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -3px; }
+/* Needs you: the app's own needs-you light from the right edge, amber, which
+   pulses as every needs-you signal does (.attention-pulse-bg, three pulses,
+   then its rest tint; utils/injectAttentionStyles.ts). */
+.tab-toast-lit { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse 50% 190% at 100% 50%, var(--status-warning) 0%, color-mix(in srgb, var(--status-warning) 41%, transparent) 46%, transparent 100%); }
+/* A tab change puts the other tab's notice in place, not with a rise. */
+.tab-toast-anchor[data-instant] :is(.tab-toast, .tab-toast-in) { transition: none; }
+/* Its More menu, opened up from the three dots (ui/RowMenu.tsx's look). */
+.tab-toast-menu { z-index: 90; min-width: 168px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); }
+.tab-toast-mi { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--text-primary); }
+.tab-toast-mi:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.tab-toast-mi--danger { color: var(--status-danger); }
+.tab-toast-mi[aria-disabled="true"] { color: var(--text-muted); cursor: default; }
+.tab-toast-mi[aria-disabled="true"]:hover { background: none; }
+.tab-toast-mrule { height: 1px; margin: 4px 2px; background: var(--border-subtle); }
+/* Motion off: no rise, no fade, no ease: every change is in place. */
+@media (prefers-reduced-motion: reduce) {
+  .tab-toast, .tab-toast[data-open], .tab-toast-in, .tab-toast-act, .tab-toast-more { transition: none; }
+  .tab-toast { transform: none; }
+}
+/* Needs you: its icon beats too, as the approved mockup's does (review NIT,
+   fix round 1): three beats, then it rests at its own style. It asks for the
+   user, so it is an asking signal (lib/windowMotion.ts ASKING_SIGNALS): it
+   rests while the window has no focus and beats again when it comes back. */
+@keyframes tab-toast-beat {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.55; }
+}
+.tab-toast-beat {
+  animation: tab-toast-beat 2s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-toast-beat { animation: none; }
+}
+/* The needs-you mark on a tab (TabBar TabNeedsYouMark), as the approved
+   mockup draws it (its index.html :384-399 and its v7 tab layer :777-801).
+   Under the pointer, and while the close button has the keyboard's focus
+   ring, the mark gives the close button its place (:398). While it is on, a
+   tab that is not the open one is lit in its own colour from its left edge
+   (:389, :783-785; the open tab is not, :800), at the mockup's brightest
+   (its 20%, 9%, 10% and 4% at 0.7), and that light beats with the mark
+   (.tab-toast-beat). */
+.session-tab-shell:hover .tab-needs-you-mark,
+.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }
+.tab-needs-you-glow {
+  position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background:
+    radial-gradient(ellipse 80% 210% at 15px 60%, color-mix(in srgb, var(--tab-id) 14%, transparent) 0%, color-mix(in srgb, var(--tab-id) 6.3%, transparent) 52%, transparent 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tab-id) 7%, transparent), color-mix(in srgb, var(--tab-id) 2.8%, transparent));
+}
+/* More contrast, and forced colours: the lip's edges are plain lines, and the
+   needs-you light gives way to them. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .tab-toast { border-color: var(--border-strong); }
+  .tab-toast-lit { background: none; }
 }

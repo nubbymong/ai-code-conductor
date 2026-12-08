@@ -764,6 +764,35 @@ describe('the saved record read back (fix round 1, review MINOR and NIT)', () =>
     ])
   })
 
+  // Lane L19 recheck (planning #553, MAJOR 1): a restored tab's new run
+  // starts with a kill (spawnPty's killPty, forgetCanvasMarkers), which ends
+  // no session of this run. Mutant: sessionEnded makes every undelivered item
+  // `session-gone`, and a live tab says "session ended".
+  it('what the last run did not deliver keeps "app-restarted" through the kill that starts its tab\'s new run and any later end; Send again brings it into the run, and then its session\'s end is "session-gone"', () => {
+    const inbox = new DecisionInbox(makeDeps().deps)
+    const kept = `${CANVAS}:R1`
+    const gone = `${CANVAS}:R2`
+    inbox.load([
+      { key: kept, sessionId: SID, line: reviewLine(1), place: 'app', state: 'waiting', offers: 0 },
+      { key: gone, sessionId: SID, line: reviewLine(2), place: 'app', state: 'waiting', offers: 0, ended: true, reason: 'session-gone' },
+    ] as DecisionInboxRecordItem[])
+    expect(inbox.get(SID, kept)).toMatchObject({ ended: true, reason: 'app-restarted' })
+    // The tab's new run starts.
+    inbox.sessionEnded(SID)
+    expect(inbox.get(SID, kept)).toMatchObject({ ended: true, reason: 'app-restarted' })
+    expect(inbox.get(SID, gone)).toMatchObject({ ended: true, reason: 'session-gone' })
+    // A decision filed in this run, and then that run really ends.
+    const { key } = inbox.file(SID, reviewLine(3), CANVAS)
+    expect(inbox.get(SID, key)?.ended).toBeUndefined()
+    inbox.sessionEnded(SID)
+    expect(inbox.get(SID, key)).toMatchObject({ ended: true, reason: 'session-gone' })
+    expect(inbox.get(SID, kept)).toMatchObject({ ended: true, reason: 'app-restarted' })
+    // Send again: in this run now, so its session's end is its own.
+    expect(inbox.unpark(SID, kept)).toBe(true)
+    inbox.sessionEnded(SID)
+    expect(inbox.get(SID, kept)).toMatchObject({ ended: true, reason: 'session-gone' })
+  })
+
   it('a session ended drops what it delivered, so the record does not grow with every session', async () => {
     const inbox = new DecisionInbox(makeDeps().deps)
     for (let s = 0; s < 5; s++) {

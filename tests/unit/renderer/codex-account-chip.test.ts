@@ -74,8 +74,9 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chip()).not.toBeNull()
     expect(chip()!.textContent).toBe('Personal')
     expect(chipDot()).toBe(css('pink'))
-    // The first item of the strip, as Claude's.
-    expect(container.firstElementChild!.firstElementChild).toBe(chip())
+    // The first item of the strip, as Claude's. The strip is the last child:
+    // the tab toast's anchor of no height comes before it (planning #553).
+    expect(container.lastElementChild!.firstElementChild).toBe(chip())
     expect(chip()!.title).toBe('alex@home.example')
   })
 

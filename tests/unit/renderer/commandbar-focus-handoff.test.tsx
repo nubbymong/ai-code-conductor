@@ -59,7 +59,6 @@ vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => n
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 let SUBMIT_ANSWER: unknown = { outcome: 'sent' }
@@ -89,7 +88,7 @@ beforeEach(() => {
   SUBMIT_ANSWER = { outcome: 'sent' }
   SUBMIT_FAILS = false
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   focusEvents = []
   window.addEventListener('ccc:focus-terminal', captureFocusEvent)
   container = document.createElement('div')
@@ -185,6 +184,46 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toMatch(/^Not sent: \S+(?: \S+){0,2}$/)
   })
 
+  // planning #553 (2.1.3-beta.32, lane L19): the refusal is the tab's toast
+  // in tone needs: it waits, with no time, until it is answered, and offers
+  // Send again where an answer on the screen can change it. Its Copy line is
+  // the prompt.
+  it.each([
+    ['busy-timeout', true],
+    ['prompt-on-screen', true],
+    // Review MINOR (fix round 1): a prompt main could not read back may still
+    // hold the text, so Send again could type it twice; red with not-drawn
+    // out of NOT_SENT_AGAIN.
+    ['not-drawn', false],
+    ['too-tall', false],
+    ['session-gone', false],
+    ['refused-text', false],
+  ])('not sent (%s): tone needs, it waits; Send again offered: %s', async (reason, again) => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason }
+    COMMANDS = [PROMPT]
+    await press()
+    const notice = usePasteHintStore.getState().notices['pty-1']!
+    expect(notice).toMatchObject({ tone: 'needs', ms: null, copy: 'resume from the handoff', origin: 'prompt' })
+    expect(usePasteHintStore.getState().held['pty-1']?.key).toBe(notice.key)
+    expect(notice.action?.label).toBe(again ? 'Send again' : undefined)
+  })
+
+  // Review NIT (fix round 1): a Send again that gets through says so
+  // ("Prompt sent", tone ok, a send's time); the toast no longer simply falls.
+  it('Send again sends the prompt again; sent, the refusal is answered and the toast says Prompt sent', async () => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'busy-timeout' }
+    COMMANDS = [PROMPT]
+    await press()
+    const notice = usePasteHintStore.getState().notices['pty-1']!
+    SUBMIT_ANSWER = { outcome: 'sent' }
+    await act(async () => { notice.action!.run(); await Promise.resolve(); await Promise.resolve() })
+    expect(submitPrompt).toHaveBeenCalledTimes(2)
+    expect(submitPrompt.mock.calls[1][0]).toEqual({ sessionId: 'pty-1', text: 'resume from the handoff' })
+    expect(note()).toBe('Prompt sent')
+    expect(usePasteHintStore.getState().notices['pty-1']).toMatchObject({ tone: 'ok', ms: 3200, origin: 'prompt' })
+    expect(usePasteHintStore.getState().held['pty-1']).toBeUndefined()
+  })
+
   it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note says a question is on the screen and names no assistant', async () => {
     SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
@@ -228,14 +267,15 @@ describe('a prompt button is typed by main (#333)', () => {
   })
 
   it.each([
-    [1, 'The prompt was sent without 1 character the session could not take (an emoji, say).'],
-    [3, 'The prompt was sent without 3 characters the session could not take (an emoji, say).'],
-  ])('plan D24: sent without %s character(s) the session could not take: the note says how many', async (leftOut, words) => {
+    [1, 'Sent without 1 character'],
+    [3, 'Sent without 3 characters'],
+  ])('plan D24: sent without %s character(s) the session could not take: the note says how many, as a state (planning #553)', async (leftOut, words) => {
     SUBMIT_ANSWER = { outcome: 'sent', leftOut }
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
     expect(note()).not.toMatch(/claude|codex/i)
+    expect(usePasteHintStore.getState().notices['pty-1']).toMatchObject({ tone: 'ok', ms: 3200 })
   })
 
   it('a bridge that fails: the note says not sent, and nothing is written raw', async () => {
@@ -272,6 +312,6 @@ describe('#399, #413: a broadcast press asks, and All goes through the same prom
       { sessionId: 'cx', text: 'review the open diff' },
     ])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 of 2 sessions.')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 sessions')
   })
 })

@@ -69,6 +69,8 @@ export const ASKING_SIGNALS: Readonly<Record<string, number>> = {
   '.attention-pulse-bg': 3,
   '.footer-update-pulse': 3,
   '.browser-page-waiting': 3,
+  // planning #553 (lane L19): the needs-you icon of a tab's toast.
+  '.tab-toast-beat': 3,
 }
 
 /** Signals that report progress, with their run count: they run once each
