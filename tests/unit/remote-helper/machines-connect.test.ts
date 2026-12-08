@@ -88,7 +88,7 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), pw: ReturnT
 }
 beforeEach(() => { logs = [] })
 
-const REQ = { host: 'studio.lan', user: 'dev', port: 22, signIn: 'key' as const }
+const REQ = { host: 'node.lan', user: 'dev', port: 22, signIn: 'key' as const }
 
 describe('the probes read the machine\'s ssh host keys (D40)', () => {
   it('the sh probe reads each type\'s public key file, first line, as hex; the Windows probe reads none (its command is at its length bound)', () => {
@@ -126,9 +126,9 @@ describe('the probes read the machine\'s ssh host keys (D40)', () => {
 
 describe('Connect refuses before contact (D38)', () => {
   const bad: unknown[] = [
-    null, 'studio.lan', {}, { ...REQ, host: 7 }, { ...REQ, port: 0 }, { ...REQ, port: 65536 }, { ...REQ, port: 22.5 }, { ...REQ, port: '22' },
+    null, 'node.lan', {}, { ...REQ, host: 7 }, { ...REQ, port: 0 }, { ...REQ, port: 65536 }, { ...REQ, port: 22.5 }, { ...REQ, port: '22' },
     { ...REQ, signIn: 'agent' }, { ...REQ, user: null }, { ...REQ, host: 'a'.repeat(REMOTE_ADDRESS_MAX + 1) },
-    { ...REQ, host: '-oProxyCommand=x' }, { ...REQ, host: 'studio lan' }, { ...REQ, user: '-l' }, { ...REQ, user: '' },
+    { ...REQ, host: '-oProxyCommand=x' }, { ...REQ, host: 'node lan' }, { ...REQ, user: '-l' }, { ...REQ, user: '' },
   ]
   it('a request that is not an address, a user, a port and a sign-in by today\'s patterns: target-refused, and no ssh', async () => {
     const ssh = new FakeSsh(host())
@@ -162,21 +162,21 @@ describe('Connect refuses before contact (D38)', () => {
   })
 
   it('the same user, address and port as a machine added already: that machine, for Open, and no ssh (D40 before contact)', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const ssh = new FakeSsh(host({ name: 'node' }))
     const m = machines(ssh)
     const first = await m.connect(REQ)
     if (!first.ok || first.kind !== 'new') throw new Error('not new')
     expect((await m.add(first.ask.token)).ok).toBe(true)
     ssh.calls.length = 0
     const again = await m.connect(REQ)
-    expect(again).toEqual({ ok: true, kind: 'existing', existing: { did: m.list()[0].did, name: 'studio (dev@studio.lan:22)' } })
+    expect(again).toEqual({ ok: true, kind: 'existing', existing: { did: m.list()[0].did, name: 'node (dev@node.lan:22)' } })
     expect(ssh.calls).toHaveLength(0)
   })
 })
 
 describe('Connect makes the first connection and only looks (D38)', () => {
   it('a new machine: the probe alone, as a first connection; what it read; the question on a one-time token, which Add takes', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio', key: KEY_A.line }))
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
     const sign = signIn()
     ssh.signIn = sign
     const store = memoryStore()
@@ -186,19 +186,19 @@ describe('Connect makes the first connection and only looks (D38)', () => {
     expect(ssh.scripts()).toEqual(['probe'])
     expect(sign.leases).toEqual([{ firstConnection: true }])
     expect(sign.retries).toBe(1)
-    expect(a.seen).toEqual({ target: 'dev@studio.lan:22', hostName: 'studio', kind: 'linux', os: 'Linux', arch: 'x86-64' })
-    expect(a.ask).toMatchObject({ ok: true, target: 'dev@studio.lan:22', seen: { kind: 'linux', os: 'Linux', arch: 'x86-64' } })
+    expect(a.seen).toEqual({ target: 'dev@node.lan:22', hostName: 'node', kind: 'linux', os: 'Linux', arch: 'x86-64' })
+    expect(a.ask).toMatchObject({ ok: true, target: 'dev@node.lan:22', seen: { kind: 'linux', os: 'Linux', arch: 'x86-64' } })
     expect(a.ask.token).toMatch(/^[0-9a-f]{32}$/)
     expect(a.ask.details.join(' ')).toContain('the one for this machine')
     // Nothing is kept of it until the user's yes.
     expect(m.list()).toEqual([])
     const lookDid = ssh.calls[0].values[1]
     const done = await m.add(a.ask.token)
-    expect(done).toEqual({ ok: true, did: lookDid, message: 'Added studio (dev@studio.lan:22). Its self-test passed.' })
+    expect(done).toEqual({ ok: true, did: lookDid, message: 'Added node (dev@node.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).toEqual(['probe', 'probe', 'install', 'commit', 'version', 'selftest'])
     const rec = m.list()[0]
-    expect(rec).toMatchObject({ did: lookDid, label: 'studio', hostName: 'studio', hostKeys: [KEY_A.fingerprint], signIn: 'key' })
-    expect(m.views(() => SHA)[0]).toMatchObject({ signIn: 'key', hostName: 'studio' })
+    expect(rec).toMatchObject({ did: lookDid, label: 'node', hostName: 'node', hostKeys: [KEY_A.fingerprint], signIn: 'key' })
+    expect(m.views(() => SHA)[0]).toMatchObject({ signIn: 'key', hostName: 'node' })
     // The token is used once.
     expect((await m.add(a.ask.token)).ok).toBe(false)
   })
@@ -207,7 +207,7 @@ describe('Connect makes the first connection and only looks (D38)', () => {
     const m = machines(new FakeSsh(host()))
     const a = await m.connect(REQ)
     expect(a.ok && a.kind === 'new' && a.seen.hostName).toBeUndefined()
-    const down = new FakeSsh({ answer: () => ({ code: 255, stderr: 'ssh: connect to host studio.lan port 22: Connection refused\r\n' }) })
+    const down = new FakeSsh({ answer: () => ({ code: 255, stderr: 'ssh: connect to host node.lan port 22: Connection refused\r\n' }) })
     const n = machines(down)
     const r = await n.connect(REQ)
     expect(r.ok).toBe(false)
@@ -215,14 +215,14 @@ describe('Connect makes the first connection and only looks (D38)', () => {
   })
 
   it('the same host key and the same user as a machine added already, at another address: that machine (D40 after contact)', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio', key: KEY_A.line }))
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
     const m = machines(ssh)
     const first = await m.connect(REQ)
     if (!first.ok || first.kind !== 'new') throw new Error('not new')
     await m.add(first.ask.token)
     const did = m.list()[0].did
     const other = await m.connect({ ...REQ, host: '10.0.0.9' })
-    expect(other).toMatchObject({ ok: true, kind: 'existing', existing: { did, name: 'studio (dev@studio.lan:22)' }, seen: { target: 'dev@10.0.0.9:22', hostName: 'studio' } })
+    expect(other).toMatchObject({ ok: true, kind: 'existing', existing: { did, name: 'node (dev@node.lan:22)' }, seen: { target: 'dev@10.0.0.9:22', hostName: 'node' } })
     // Another user there is another machine; so is another key.
     expect(await m.connect({ ...REQ, host: '10.0.0.9', user: 'ops' })).toMatchObject({ ok: true, kind: 'new' })
     ssh.host = host({ key: KEY_B.line })
@@ -230,15 +230,15 @@ describe('Connect makes the first connection and only looks (D38)', () => {
   })
 
   it('a Check keeps the machine\'s sign-in, and its host keys where it read none', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio', key: KEY_A.line }))
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
     const m = machines(ssh)
     const first = await m.connect(REQ)
     if (!first.ok || first.kind !== 'new') throw new Error('not new')
     await m.add(first.ask.token)
-    ssh.host = host({ name: 'studio' })
+    ssh.host = host({ name: 'node' })
     expect((await m.check(m.list()[0].did)).ok).toBe(true)
     expect(m.list()[0]).toMatchObject({ signIn: 'key', hostKeys: [KEY_A.fingerprint] })
-    ssh.host = host({ name: 'studio', key: KEY_B.line })
+    ssh.host = host({ name: 'node', key: KEY_B.line })
     expect((await m.check(m.list()[0].did)).ok).toBe(true)
     expect(m.list()[0].hostKeys).toEqual([KEY_B.fingerprint])
   })
@@ -246,19 +246,19 @@ describe('Connect makes the first connection and only looks (D38)', () => {
 
 describe('the machine\'s own sign-in (D41, D56)', () => {
   it('the password typed at Connect signs in its Add, and goes into the credential store under the machine\'s id, never the record', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const ssh = new FakeSsh(host({ name: 'node' }))
     const sign = signIn('typed-pw')
     ssh.signIn = sign
     const pw = passwords()
     const store = memoryStore()
     const m = machines(ssh, store, pw)
-    const target: SshTarget = { host: 'studio.lan', port: 22, user: 'dev' }
+    const target: SshTarget = { host: 'node.lan', port: 22, user: 'dev' }
     // A password in the request is never read: it travels only through the sign-in question.
     const a = await m.connect({ ...REQ, signIn: 'password', password: 'from-the-request' })
     if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
     expect(m.machinePasswordFor(target)).toBeNull()
     let during: SavedPasswordRead = null
-    ssh.host = { answer: (c) => { if (c.script === 'install') during = m.machinePasswordFor(target); return host({ name: 'studio' }).answer(c) } }
+    ssh.host = { answer: (c) => { if (c.script === 'install') during = m.machinePasswordFor(target); return host({ name: 'node' }).answer(c) } }
     const done = await m.add(a.ask.token)
     expect(done.ok).toBe(true)
     expect(during).toEqual({ password: 'typed-pw' })
@@ -283,7 +283,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
   it('a question left unanswered drops the password typed at Connect at its expiry, with no later call; one answered in time leaves no timer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      const ssh = new FakeSsh(host({ name: 'studio' }))
+      const ssh = new FakeSsh(host({ name: 'node' }))
       ssh.signIn = signIn('typed-pw')
       const m = machines(ssh, memoryStore(), passwords())
       const inside = m as unknown as { pending: Map<string, { password?: string }>; expiry: Map<string, unknown> }
@@ -315,7 +315,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
   })
 
   it('Password and ssh asked for none (a key let them in): it signs in by key, and nothing is kept', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const ssh = new FakeSsh(host({ name: 'node' }))
     ssh.signIn = signIn(null)
     const pw = passwords()
     const m = machines(ssh, memoryStore(), pw)
@@ -327,7 +327,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
   })
 
   it('Remove anyway of a password machine takes its password out too; a key machine\'s Remove leaves the store alone', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const ssh = new FakeSsh(host({ name: 'node' }))
     ssh.signIn = signIn('pw')
     const pw = passwords()
     const m = machines(ssh, memoryStore(), pw)
@@ -346,8 +346,8 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
   })
 
   it('the askpass: the machine\'s own password first, then the configs\'; a store that did not read says so', () => {
-    const t: SshTarget = { host: 'studio.lan', port: 22, user: 'dev' }
-    const configs = [{ id: 'cfg', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'dev', hasPassword: true } }]
+    const t: SshTarget = { host: 'node.lan', port: 22, user: 'dev' }
+    const configs = [{ id: 'cfg', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: 22, username: 'dev', hasPassword: true } }]
     const load = () => ({ password: 'config-pw' })
     expect(machineThenConfigsPassword({ password: 'own' }, configs, t, load)).toEqual({ password: 'own' })
     expect(machineThenConfigsPassword('own', configs, t, load)).toEqual({ password: 'own' })
@@ -359,7 +359,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
 
   it('a record\'s sign-in and host keys read strictly; a record without them (beta.31 and before) reads as before', () => {
     const base = {
-      did: 'd'.repeat(32), host: 'studio.lan', port: 22, user: 'dev', label: 'studio', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+      did: 'd'.repeat(32), host: 'node.lan', port: 22, user: 'dev', label: 'node', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
       claudePath: '/usr/bin/claude', path: '/usr/bin:/bin', lang: null, helper: { path: HELPER.path, version: '0.1.0', sha256: SHA, folder: HELPER.folder }, check: { at: 1, ok: true },
     }
     const read = (extra: Record<string, unknown>) => machines(new FakeSsh(host()), memoryStore({ v: 1, installId: 'f'.repeat(32), machines: [{ ...base, ...extra }] })).list()[0]
@@ -378,24 +378,24 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
 // owner comment of 8 Dec): the Add list by machine, which main gives the page.
 describe('the Add list by machine (D40)', () => {
   it('one entry per user, address and port, every saved SSH config that reaches it as its second part, and the machine added there', async () => {
-    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const ssh = new FakeSsh(host({ name: 'node' }))
     const m = machines(ssh)
     const first = await m.connect(REQ)
     if (!first.ok || first.kind !== 'new') throw new Error('not new')
     expect((await m.add(first.ask.token)).ok).toBe(true)
     const did = m.list()[0].did
     const configs = [
-      { id: 'cfg-a', label: 'Notes', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'dev' } },
-      { id: 'cfg-b', label: 'Builds', sessionType: 'ssh', active: false, sshConfig: { host: 'studio.lan', port: 22, username: 'dev', hasPassword: true } },
+      { id: 'cfg-a', label: 'Notes', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: 22, username: 'dev' } },
+      { id: 'cfg-b', label: 'Builds', sessionType: 'ssh', active: false, sshConfig: { host: 'node.lan', port: 22, username: 'dev', hasPassword: true } },
       { id: 'cfg-c', label: '', sessionType: 'ssh', sshConfig: { host: 'other.lan', port: 2222, username: 'ops' } },
       { id: 'cfg-d', label: 'Bad', sessionType: 'ssh', sshConfig: { host: '-oProxyCommand=x', port: 22, username: 'dev' } },
       { id: 'cfg-e', label: 'Local', sessionType: 'local' },
-      { id: 'cfg-f', label: 'Other user', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'root' } },
+      { id: 'cfg-f', label: 'Other user', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: 22, username: 'root' } },
     ]
     expect(m.addMachines(configs)).toEqual([
-      { target: 'dev@studio.lan:22', host: 'studio.lan', user: 'dev', port: 22, configs: [{ configId: 'cfg-a', label: 'Notes' }, { configId: 'cfg-b', label: 'Builds' }], did },
+      { target: 'dev@node.lan:22', host: 'node.lan', user: 'dev', port: 22, configs: [{ configId: 'cfg-a', label: 'Notes' }, { configId: 'cfg-b', label: 'Builds' }], did },
       { target: 'ops@other.lan:2222', host: 'other.lan', user: 'ops', port: 2222, configs: [{ configId: 'cfg-c', label: 'ops@other.lan' }] },
-      { target: 'root@studio.lan:22', host: 'studio.lan', user: 'root', port: 22, configs: [{ configId: 'cfg-f', label: 'Other user' }] },
+      { target: 'root@node.lan:22', host: 'node.lan', user: 'root', port: 22, configs: [{ configId: 'cfg-f', label: 'Other user' }] },
     ])
     expect(m.addMachines(null)).toEqual([])
     expect(m.addMachines('x')).toEqual([])

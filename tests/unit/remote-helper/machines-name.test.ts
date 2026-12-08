@@ -14,7 +14,7 @@ import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
 const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
-const CONFIGS = [{ id: 'cfg-voice', label: 'Voice Harness', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'dev' } }]
+const CONFIGS = [{ id: 'cfg-field', label: 'Field Notes', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: 22, username: 'dev' } }]
 const hex = (s: string): string => Buffer.from(s, 'utf8').toString('hex')
 
 /** A Linux host that names itself `name` (absent: prints no name). */
@@ -51,7 +51,7 @@ async function added(name: { value?: string; selftestOk?: boolean } = {}) {
   const ssh = new FakeSsh(host(name))
   const store = memoryStore()
   const m = machines(ssh, store)
-  const q = await m.prepare(CONFIGS, 'cfg-voice')
+  const q = await m.prepare(CONFIGS, 'cfg-field')
   if (!q.ok) throw new Error(q.message)
   const r = await m.add(q.token)
   return { ssh, store, m, r, did: m.list()[0]?.did }
@@ -60,7 +60,7 @@ async function added(name: { value?: string; selftestOk?: boolean } = {}) {
 /** A record as beta.31 wrote it: named after the config it was added from, no own name, no flag. */
 function beta31Record(did: string): Record<string, unknown> {
   return {
-    did, host: 'studio.lan', port: 22, user: 'dev', label: 'Voice Harness', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+    did, host: 'node.lan', port: 22, user: 'dev', label: 'Field Notes', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
     claudePath: '/usr/bin/claude', path: '/usr/bin:/bin', lang: null, helper: { path: HELPER.path, version: '0.1.0', sha256: SHA, folder: HELPER.folder },
     check: { at: 1, ok: true }, seenAt: 1,
   }
@@ -86,8 +86,8 @@ describe('the probes read the machine\'s own name', () => {
 
 describe('readHostName: text from another machine', () => {
   it('takes one plain name', () => {
-    expect(readHostName(hex('mac-studio'))).toBe('mac-studio')
-    expect(readHostName(hex('  mac-studio  '))).toBe('mac-studio')
+    expect(readHostName(hex('render-node'))).toBe('render-node')
+    expect(readHostName(hex('  render-node  '))).toBe('render-node')
   })
   it('takes the first line only', () => {
     expect(readHostName(hex('box-1\nsecond line'))).toBe('box-1')
@@ -122,27 +122,27 @@ describe('readHostName: text from another machine', () => {
 
 describe('Add names the machine after itself', () => {
   it('a new Add stores the machine\'s own name, not the saved config\'s', async () => {
-    const { m, r, did } = await added({ value: hex('mac-studio') })
+    const { m, r, did } = await added({ value: hex('render-node') })
     expect(r.ok).toBe(true)
     expect(r.did).toBe(did)
     const [rec] = m.list()
-    expect(rec.label).toBe('mac-studio')
-    expect(rec.hostName).toBe('mac-studio')
+    expect(rec.label).toBe('render-node')
+    expect(rec.hostName).toBe('render-node')
     expect(rec.customName).toBeUndefined()
-    expect(JSON.stringify(m.list())).not.toContain('Voice Harness')
-    expect(r.message).toContain('mac-studio (dev@studio.lan:22)')
+    expect(JSON.stringify(m.list())).not.toContain('Field Notes')
+    expect(r.message).toContain('render-node (dev@node.lan:22)')
     const [view] = m.views(() => SHA)
-    expect(view).toMatchObject({ label: 'mac-studio', hostName: 'mac-studio', name: 'mac-studio (dev@studio.lan:22)' })
+    expect(view).toMatchObject({ label: 'render-node', hostName: 'render-node', name: 'render-node (dev@node.lan:22)' })
     expect(view.customName).toBeUndefined()
   })
   it('a machine that names nothing is user@host, still never the config\'s name', async () => {
     const { m } = await added()
-    expect(m.list()[0].label).toBe('dev@studio.lan')
+    expect(m.list()[0].label).toBe('dev@node.lan')
     expect(m.list()[0].hostName).toBeUndefined()
   })
   it('the Add list still names each config by its own name (what the user picks from)', async () => {
     const m = machines(new FakeSsh(host()))
-    expect(m.candidates(CONFIGS)[0].label).toBe('Voice Harness')
+    expect(m.candidates(CONFIGS)[0].label).toBe('Field Notes')
   })
 })
 
@@ -150,40 +150,40 @@ describe('Check and the machine\'s own name (D43)', () => {
   it('a machine added before this beta, named after a config, takes its own name at its next Check that passes', async () => {
     const did = '0123456789abcdef0123456789abcdef'
     const store = memoryStore({ v: 1, installId: 'f'.repeat(32), machines: [beta31Record(did)] })
-    const ssh = new FakeSsh(host({ value: hex('mac-studio') }))
+    const ssh = new FakeSsh(host({ value: hex('render-node') }))
     const m = machines(ssh, store)
     // beta.31's record loads as it was, with no step from the user.
-    expect(m.list()[0]).toMatchObject({ did, label: 'Voice Harness' })
-    expect(m.views(() => SHA)[0].name).toBe('Voice Harness (dev@studio.lan:22)')
+    expect(m.list()[0]).toMatchObject({ did, label: 'Field Notes' })
+    expect(m.views(() => SHA)[0].name).toBe('Field Notes (dev@node.lan:22)')
     const r = await m.check(did)
     expect(r.ok).toBe(true)
-    expect(m.list()[0]).toMatchObject({ label: 'mac-studio', hostName: 'mac-studio' })
+    expect(m.list()[0]).toMatchObject({ label: 'render-node', hostName: 'render-node' })
   })
   it('a Check that does not pass keeps the name it had', async () => {
     const did = '0123456789abcdef0123456789abcdef'
     const store = memoryStore({ v: 1, installId: 'f'.repeat(32), machines: [beta31Record(did)] })
-    const m = machines(new FakeSsh(host({ value: hex('mac-studio'), selftestOk: false })), store)
+    const m = machines(new FakeSsh(host({ value: hex('render-node'), selftestOk: false })), store)
     const r = await m.check(did)
     expect(r.ok).toBe(false)
-    expect(m.list()[0].label).toBe('Voice Harness')
+    expect(m.list()[0].label).toBe('Field Notes')
     expect(m.list()[0].hostName).toBeUndefined()
   })
   it('a Check that cannot reach the machine keeps the name it had', async () => {
-    const { m, ssh, did } = await added({ value: hex('mac-studio') })
-    ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host studio.lan port 22: Connection refused\n' }) }
+    const { m, ssh, did } = await added({ value: hex('render-node') })
+    ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host node.lan port 22: Connection refused\n' }) }
     expect((await m.check(did)).ok).toBe(false)
-    expect(m.list()[0]).toMatchObject({ label: 'mac-studio', hostName: 'mac-studio' })
+    expect(m.list()[0]).toMatchObject({ label: 'render-node', hostName: 'render-node' })
   })
   it('a Check keeps a name the user set, and records the machine\'s own name beside it', async () => {
-    const { m, ssh, did } = await added({ value: hex('mac-studio') })
-    expect(m.rename(did, 'Studio').ok).toBe(true)
-    ssh.host = host({ value: hex('mac-studio-2') })
+    const { m, ssh, did } = await added({ value: hex('render-node') })
+    expect(m.rename(did, 'Node').ok).toBe(true)
+    ssh.host = host({ value: hex('render-node-2') })
     expect((await m.check(did)).ok).toBe(true)
-    expect(m.list()[0]).toMatchObject({ label: 'Studio', customName: true, hostName: 'mac-studio-2' })
+    expect(m.list()[0]).toMatchObject({ label: 'Node', customName: true, hostName: 'render-node-2' })
   })
   it('a rename made while a Check runs is not overwritten by that Check', async () => {
-    const { m, ssh, did } = await added({ value: hex('mac-studio') })
-    const inner = host({ value: hex('mac-studio') })
+    const { m, ssh, did } = await added({ value: hex('render-node') })
+    const inner = host({ value: hex('render-node') })
     let renamed = false
     ssh.host = { answer: (c) => { if (c.script === 'selftest' && !renamed) { renamed = true; m.rename(did, 'Mid-check') } return inner.answer(c) } }
     expect((await m.check(did)).ok).toBe(true)
@@ -194,28 +194,28 @@ describe('Check and the machine\'s own name (D43)', () => {
 
 describe('Rename (D39, A8)', () => {
   it('sets the user\'s name, kept in the record with its flag; nothing reaches the machine', async () => {
-    const { m, ssh, store, did } = await added({ value: hex('mac-studio') })
+    const { m, ssh, store, did } = await added({ value: hex('render-node') })
     const before = ssh.calls.length
-    const r = m.rename(did, '  Studio Mac  ')
+    const r = m.rename(did, '  My Node  ')
     expect(r).toMatchObject({ ok: true, did })
     expect(ssh.calls.length).toBe(before)
-    expect(m.list()[0]).toMatchObject({ label: 'Studio Mac', customName: true, hostName: 'mac-studio' })
+    expect(m.list()[0]).toMatchObject({ label: 'My Node', customName: true, hostName: 'render-node' })
     expect(JSON.stringify(store.value)).toContain('"customName":true')
-    expect(m.views(() => SHA)[0]).toMatchObject({ label: 'Studio Mac', customName: true, name: 'Studio Mac (dev@studio.lan:22)' })
+    expect(m.views(() => SHA)[0]).toMatchObject({ label: 'My Node', customName: true, name: 'My Node (dev@node.lan:22)' })
   })
   it('an empty name returns the machine to its own name, else user@host', async () => {
-    const { m, did } = await added({ value: hex('mac-studio') })
-    m.rename(did, 'Studio')
+    const { m, did } = await added({ value: hex('render-node') })
+    m.rename(did, 'Node')
     expect(m.rename(did, '   ').ok).toBe(true)
-    expect(m.list()[0].label).toBe('mac-studio')
+    expect(m.list()[0].label).toBe('render-node')
     expect(m.list()[0].customName).toBeUndefined()
     const plain = await added()
     plain.m.rename(plain.did, 'X')
     plain.m.rename(plain.did, '')
-    expect(plain.m.list()[0].label).toBe('dev@studio.lan')
+    expect(plain.m.list()[0].label).toBe('dev@node.lan')
   })
   it('refuses a name over the bound, with a control character, or not text, and changes nothing', async () => {
-    const { m, did } = await added({ value: hex('mac-studio') })
+    const { m, did } = await added({ value: hex('render-node') })
     for (const bad of ['x'.repeat(REMOTE_MACHINE_NAME_MAX + 1), 'two\nlines', 'tab\there', 'rtl‮flip', 42, null, undefined, {}]) {
       const r = m.rename(did, bad)
       expect(r.ok).toBe(false)
@@ -231,7 +231,7 @@ describe('Rename (D39, A8)', () => {
   })
   it('machineNameProblem and ownName', () => {
     expect(machineNameProblem('')).toBeNull()
-    expect(machineNameProblem('Studio')).toBeNull()
+    expect(machineNameProblem('Node')).toBeNull()
     expect(machineNameProblem('a\u0000b')).not.toBeNull()
     expect(ownName({ hostName: 'box', user: 'u', host: 'h' })).toBe('box')
     expect(ownName({ user: 'u', host: 'h' })).toBe('u@h')

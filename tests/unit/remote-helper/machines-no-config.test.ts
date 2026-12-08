@@ -30,7 +30,7 @@ const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helpe
 const hex = (s: string): string => Buffer.from(s, 'utf8').toString('hex')
 /** A port other than 22, so an exec that took it from anywhere but the record would show. */
 const PORT = 2222
-const TARGET: SshTarget = { host: 'studio.lan', port: PORT, user: 'dev' }
+const TARGET: SshTarget = { host: 'node.lan', port: PORT, user: 'dev' }
 const REQ = { host: TARGET.host, user: TARGET.user, port: PORT, signIn: 'key' as const }
 
 let dir = ''
@@ -43,14 +43,14 @@ function linuxRecord(h: FakeHolder): Record<string, unknown> {
   return { ...h.record(), endpoint: `/tmp/aicc-1000/${h.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }
 }
 
-/** A Linux machine named studio; `holder`, once launched, is the one session its helper keeps. */
+/** A Linux machine named node; `holder`, once launched, is the one session its helper keeps. */
 function host(holder: FakeHolder | null = null) {
   return {
     answer: (c: ExecCall): FakeAnswer => {
       const n = c.values[0]
       const kept = holder && holder.launch && !holder.ended ? [linuxRecord(holder)] : []
       switch (c.script) {
-        case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', 'host-name': hex('studio'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '/usr/bin/claude' }) }
+        case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', 'host-name': hex('node'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '/usr/bin/claude' }) }
         case 'install': return { stdout: result(n, { hash: SHA }) }
         case 'commit': case 'discard': case 'remove': case 'unsession': case 'files': return { stdout: result(n, {}) }
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
@@ -111,7 +111,7 @@ function plugIn(m: RemoteMachines, ssh: FakeSsh): void {
 
 /** Where an exec went: its port, user and address, as ssh's command line names them. */
 const whereTo = (c: ExecCall): string[] => c.args.slice(-7, -1)
-const RECORD_TARGET = ['-p', String(PORT), '-l', 'dev', '--', 'studio.lan']
+const RECORD_TARGET = ['-p', String(PORT), '-l', 'dev', '--', 'node.lan']
 
 /** A sign-in tab's ssh options, as the renderer builds them from the record (no config: no id, no password, no path). */
 const fromRecord = (r: { host: string; port: number; user: string }): SSHOptions => ({ host: r.host, port: r.port, username: r.user, remotePath: '' })
@@ -126,7 +126,7 @@ describe('a machine with no saved config runs from its record (L5.4)', () => {
     if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
     expect((await m.add(a.ask.token)).ok).toBe(true)
     const did = m.list()[0].did
-    expect(m.list()[0]).toMatchObject({ host: 'studio.lan', port: PORT, user: 'dev', label: 'studio', signIn: 'key' })
+    expect(m.list()[0]).toMatchObject({ host: 'node.lan', port: PORT, user: 'dev', label: 'node', signIn: 'key' })
     // No config anywhere: the Add list has nothing, and the machine is still listed.
     expect(m.candidates([])).toEqual([])
     expect(m.views(() => SHA).map((v) => v.did)).toEqual([did])
@@ -200,11 +200,11 @@ describe('a machine with no saved config runs from its record (L5.4)', () => {
 describe('upgraders: what beta.31 and the last stable saved loads, checks and signs in with no step of the user\'s', () => {
   /** A record as beta.31 wrote it: no name of its own, no sign-in, no host keys, no tools. */
   const BETA31 = {
-    did: 'd'.repeat(32), host: 'studio.lan', port: PORT, user: 'dev', label: 'Studio', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
+    did: 'd'.repeat(32), host: 'node.lan', port: PORT, user: 'dev', label: 'Node', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true,
     claudePath: '/usr/bin/claude', path: '/usr/bin:/bin', lang: null, helper: { path: HELPER.path, version: '0.1.0', sha256: SHA, folder: HELPER.folder }, check: { at: 1, ok: true },
   }
   /** An SSH config as the last stable (2.1.2) and beta.31 saved it, its password under its own id. */
-  const CONFIG = { id: 'cfgStudio', label: 'Studio', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: PORT, username: 'dev', remotePath: '~/work', hasPassword: true } }
+  const CONFIG = { id: 'cfgNode', label: 'Node', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: PORT, username: 'dev', remotePath: '~/work', hasPassword: true } }
   const configPassword = (id: string): SavedPasswordRead => (id === CONFIG.id ? { password: 'config-pw' } : { missing: true })
 
   it('a beta.31 machine and its config: it loads under its name, its Check passes, and the config\'s password signs it in', async () => {
@@ -214,7 +214,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     const store = memoryStore({ v: 1, installId: 'f'.repeat(32), machines: [BETA31] })
     const m = machines(ssh, store)
     const rec = m.list()[0]
-    expect(rec).toMatchObject({ did: BETA31.did, label: 'Studio' })
+    expect(rec).toMatchObject({ did: BETA31.did, label: 'Node' })
     expect(rec).not.toHaveProperty('signIn')
     expect(m.views(() => SHA)[0]).toMatchObject({ did: BETA31.did })
     // The machine has no password of its own: the config's is used, as before.
@@ -223,7 +223,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     expect((await m.check(BETA31.did)).ok).toBe(true)
     expect(sign.leases.every((l) => l.firstConnection !== true)).toBe(true)
     // The Check names it by what the machine says (D39); a beta.31 label is kept as its name until then.
-    expect(m.list()[0]).toMatchObject({ did: BETA31.did, hostName: 'studio' })
+    expect(m.list()[0]).toMatchObject({ did: BETA31.did, hostName: 'node' })
     // Its config's tab finds it and goes through its helper.
     const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
     expect(route.via).toBe('helper')
@@ -244,7 +244,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     ssh.signIn = sign
     const pw = passwords()
     const m = machines(ssh, memoryStore(null), pw)
-    expect(m.candidates([CONFIG])).toEqual([{ configId: CONFIG.id, label: 'Studio', target: `dev@studio.lan:${PORT}`, addable: true }])
+    expect(m.candidates([CONFIG])).toEqual([{ configId: CONFIG.id, label: 'Node', target: `dev@node.lan:${PORT}`, addable: true }])
     const ask = await m.prepare([CONFIG], CONFIG.id)
     if (!ask.ok) throw new Error(ask.message)
     expect((await m.add(ask.token)).ok).toBe(true)
