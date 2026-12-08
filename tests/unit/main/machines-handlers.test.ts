@@ -115,10 +115,10 @@ describe('the default source', () => {
 })
 
 describe('registerMachinesHandlers', () => {
-  it('registers exactly the four Machines channels', () => {
+  it('registers exactly the five Machines channels (2.1.3-beta.32, plan D55: the tools reading, a call of its own)', () => {
     register(() => fakeSource())
     expect([...handlers.keys()].sort()).toEqual([
-      IPC.MACHINES_END_SESSION, IPC.MACHINES_REATTACH, IPC.MACHINES_SELF_TEST, IPC.MACHINES_STATUS,
+      IPC.MACHINES_END_SESSION, IPC.MACHINES_REATTACH, IPC.MACHINES_SELF_TEST, IPC.MACHINES_STATUS, IPC.MACHINES_TOOLS,
     ].sort())
   })
 

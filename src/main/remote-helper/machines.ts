@@ -76,6 +76,8 @@ import {
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
+import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
+import type { MachineToolsReading } from '../../shared/machine-tools'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
@@ -113,6 +115,10 @@ export interface RemoteMachineRecord {
    *  `password`: kept in the credential store under its id (never here).
    *  Absent: added from a saved config, and signs in as that config does. */
   signIn?: RemoteSignInKind
+  /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as its last
+   *  Check that passed read it (the helper's `tools` mode). Absent where its
+   *  helper has no such mode, or the mode failed (the Check still passed). */
+  tools?: MachineToolsReading
   addedAt: number
   os: string
   arch: string
@@ -580,6 +586,8 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     ...readNameFields(r),
     // 2.1.3-beta.32 (plan D40, D41): its host keys and how it signs in.
     ...readConnectFields(r),
+    // 2.1.3-beta.32 (plan D34): its tools reading, read strictly for its system.
+    ...((): Pick<RemoteMachineRecord, 'tools'> => { const t = readStoredTools(r.tools, toolsSystemOf(os)); return t ? { tools: t } : {} })(),
     addedAt: typeof r.addedAt === 'number' ? r.addedAt : 0,
     os, arch,
     home, shell, shellIsSh: r.shellIsSh === true,
@@ -1238,6 +1246,15 @@ export function namedRecord(rec: RemoteMachineRecord, cur: RemoteMachineRecord |
   return withNameOf(rec, cur.customName ? { label: cur.label, hostName: read, customName: true } : { label: read, hostName: read })
 }
 
+/** 2.1.3-beta.32 (plan D34): whether a helper of `version` has the `tools`
+ *  mode (helper 0.2.0 on; one before it answers a usage error). */
+export function helperHasTools(version: string): boolean {
+  const m = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})/.exec(version)
+  if (!m) return false
+  const [maj, min] = [Number(m[1]), Number(m[2])]
+  return maj > 0 || min >= 2
+}
+
 /** 2.1.3-beta.32 (plan D40, D41): what a Check keeps of the record as it is
  *  now, past what the probe made: how it signs in, and its host keys where
  *  this Check read none. */
@@ -1325,6 +1342,8 @@ export class RemoteMachines {
         ...(m.customName ? { customName: true } : {}),
         // 2.1.3-beta.32 (plan D41): how a machine added by Connect signs in.
         ...(m.signIn ? { signIn: m.signIn } : {}),
+        // 2.1.3-beta.32 (plan D34): its tools reading, as old as its last Check.
+        ...(m.tools ? { tools: m.tools } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
         // planning #498: the CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
@@ -1964,10 +1983,13 @@ export class RemoteMachines {
       const winHostName = readHostName(w.values.get('host-name'))
       // 2.1.3-beta.32 (plan D40): its ssh server's host keys.
       const winKeys = readHostKeys(w.values)
+      // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
+      const winTools = checked.ok ? await this.readTools(target, did, install, helper, launch, WINDOWS_SYSTEM, host) : null
       const record: RemoteMachineRecord = {
         did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
         ...(winHostName ? { hostName: winHostName } : {}),
         ...(winKeys.length > 0 ? { hostKeys: winKeys } : {}),
+        ...(winTools ? { tools: winTools } : {}),
         os: WINDOWS_SYSTEM, arch, home: p.home,
         // The shell every script and launch there runs in (C1), under any outer shell.
         shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
@@ -2118,10 +2140,13 @@ export class RemoteMachines {
     const hostName = readHostName(probe.values.get('host-name'))
     // 2.1.3-beta.32 (plan D40): its ssh host keys (HOST_KEY_READS).
     const hostKeys = readHostKeys(probe.values)
+    // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
+    const tools = checked.ok ? await this.readTools(target, did, install, helper, helper.sha256, os) : null
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       ...(hostName ? { hostName } : {}),
       ...(hostKeys.length > 0 ? { hostKeys } : {}),
+      ...(tools ? { tools } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
@@ -2366,6 +2391,32 @@ export class RemoteMachines {
    *  2.1.3-beta.30: on a Windows machine (`host`), the self-test's job
    *  reading (selfTestJob), and a launch Windows refused (a trap after a hash
    *  that passed, with no version) said as a policy there may block it. */
+  /**
+   * 2.1.3-beta.32 (plan D34; planning #535): the helper's `tools` mode there,
+   * through the launcher, as one more step of a Check whose self-test passed.
+   * A helper before 0.2.0 has no such mode, and is not asked. Its line is read
+   * strictly for the machine's system (machine-tools.ts readToolsLine). Null,
+   * with one log line, where it is not read (an ssh or launch failure, a mode
+   * that failed or ran out of time, a line that does not read): the Check
+   * still passes, with no reading.
+   */
+  private async readTools(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, os: string, host?: ScriptHost): Promise<MachineToolsReading | null> {
+    const system = toolsSystemOf(os)
+    if (!system || !helperHasTools(helper.version)) return null
+    const nonce = newNonce()
+    let r: ExecResult
+    try {
+      r = await runScript(this.deps.runner, target, 'tools', [nonce, did, install, helper.folder, launch], { timeoutMs: REMOTE_TOOLS_TIMEOUT_MS, ...(host ? { host } : {}) })
+    } catch {
+      return null
+    }
+    const why = this.sshFailed(target.host, r) ?? launchFailure(r.stdout, nonce, CHECK_LAUNCH_WORDS)
+    const line = why ? undefined : afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.trim().startsWith('{'))
+    const reading = line ? readToolsLine(line, system, this.now()) : null
+    if (!reading) this.deps.log(`[remote-helper] ${target.host}: its tools were not read (${why ?? (line ? 'its line did not read' : `no line; exit ${r.code ?? 'none'}`)})`)
+    return reading
+  }
+
   private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, host?: ScriptHost): Promise<{ ok: true; job?: WindowsJobReading } | { ok: false; why: string }> {
     let nonce = newNonce()
     const opts = host ? { host } : {}

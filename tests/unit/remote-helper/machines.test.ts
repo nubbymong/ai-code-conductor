@@ -942,8 +942,9 @@ describe('remote machines: Check', () => {
     })
     const r = await m.check(m.list()[0].did)
     expect(r.ok).toBe(true)
-    // Then the sweep (2.1.3-beta.18 section 3.2), through the helper just put in place.
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
+    // Then the sweep (2.1.3-beta.18 section 3.2), through the helper just put in place,
+    // and (2.1.3-beta.32, plan D34) the tools mode of that 0.2.0 helper.
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
     expect(ssh.calls[2].values.slice(3)).toEqual([NEW.folder, ssh.calls[1].values[0]])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(ssh.calls[5].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
@@ -994,8 +995,9 @@ describe('remote machines: Check', () => {
     ssh.calls.length = 0
     logs = []
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (2.0 MB). Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.' })
-    // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection.
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
+    // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection
+    // (then, 2.1.3-beta.32 plan D34, the 0.2.0 helper's tools mode).
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', HELPER.folder, NEW.folder, 'notes_1'])
     expect(tree.names(`sessions/${SID}`)).toEqual(['mcp.json', 'settings.json'])
     expect(logs.filter((l) => l.includes('helper folder'))).toEqual([
@@ -1007,7 +1009,7 @@ describe('remote machines: Check', () => {
     ssh.calls.length = 0
     logs = []
     expect(await m.check(did)).toEqual({ ok: true, message: `Rocky (dev@rocky.lan:22) passed its check. Removed 1 earlier copy of the session helper there (1.2 MB). Removed the files of an ended session there (${sizeText(Buffer.byteLength(files.settings) + Buffer.byteLength(files.mcp))}).` })
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'tools'])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(tree.names('')).toEqual(['helper', 'owner', 'sessions', 'store'])

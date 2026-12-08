@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import {
@@ -8,8 +8,11 @@ import {
   type MachineStatus,
   type MachinesSource,
   type SelfTestResult,
+  type ThisComputerToolsAnswer,
 } from '../../shared/machines'
-import { logWarn } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
+import { ThisComputerTools, TOOLS_MODE_TIMEOUT_MS, TOOLS_NOT_READ } from '../machine-tools'
+import { bundledHelperPath } from '../session-helper/install'
 import { readThisComputerSystem } from '../this-computer-system'
 import { appWindowSender } from './trusted-sender'
 
@@ -91,6 +94,16 @@ export async function answer<T>(label: string, ms: number, call: () => Promise<T
   }
 }
 
+let thisComputerTools: ThisComputerTools | null = null
+/** This computer's tools reading (D55): the bundled helper's file, made at the first call. */
+export function defaultThisComputerTools(): ThisComputerTools {
+  if (!thisComputerTools) {
+    const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(), platform: process.platform }
+    thisComputerTools = new ThisComputerTools({ helperPath: () => bundledHelperPath(where), platform: process.platform, log: logInfo })
+  }
+  return thisComputerTools
+}
+
 function isHeldSessionId(id: unknown): id is string {
   return typeof id === 'string' && HELD_SESSION_ID.test(id)
 }
@@ -103,9 +116,20 @@ function isHeldSessionId(id: unknown): id is string {
 export function registerMachinesHandlers(
   getSource: () => MachinesSource,
   getWindow: () => BrowserWindow | null,
+  tools: () => ThisComputerTools = defaultThisComputerTools,
 ): void {
   const trusted = appWindowSender(getWindow)
   const fromApp = (event: IpcMainInvokeEvent): boolean => trusted(event)
+
+  // 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading,
+  // by a call of its own, so nothing else waits for it.
+  ipcMain.handle(IPC.MACHINES_TOOLS, async (event, refresh: unknown): Promise<ThisComputerToolsAnswer> => {
+    if (!fromApp(event)) {
+      logWarn('[machines] tools refused: not the app window')
+      return { ok: false, code: 'refused' }
+    }
+    return answer('tools', TOOLS_MODE_TIMEOUT_MS + 3_000, () => tools().read(refresh === true), () => TOOLS_NOT_READ)
+  })
 
   ipcMain.handle(IPC.MACHINES_STATUS, async (event): Promise<MachineStatus> => {
     if (!fromApp(event)) {

@@ -879,6 +879,13 @@ const SPECS = {
     values: [FOLDER, HASH],
     text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" version']),
   },
+  /** 2.1.3-beta.32 (plan D34; planning #535): `aicc-helper tools`, through
+   *  the launcher: one line of JSON, the virtual machine and container tools
+   *  there, as counts only (machine-tools.ts readToolsLine). It only reads. */
+  tools: {
+    values: [FOLDER, HASH],
+    text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" tools']),
+  },
   /** `aicc-helper selftest --nonce <N>`, through the launcher: its result line
    *  carries this exec's nonce. */
   selftest: {
