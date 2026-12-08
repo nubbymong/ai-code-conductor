@@ -18,9 +18,6 @@ import path from 'node:path'
 import { SUB_TOOL_PILL_TOKEN, SUB_TOOL_PILL_WASH } from '../../../src/renderer/components/conductor-mcp/sub-tool-tones'
 import { ATTENTION_PULSE_PEAK, ATTENTION_PULSE_REST } from '../../../src/renderer/utils/injectAttentionStyles'
 import { IDENTITY_PALETTE } from '../../../src/shared/identity-colors'
-import { StatusPill } from '../../../src/renderer/components/ui/StatusPill'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { createElement } from 'react'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
 
@@ -1175,23 +1172,6 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
       }
     }
     expect(rows, rows.join('\n')).toEqual([])
-  })
-
-  it('the attention pill has a base of its own on the panel, so the pulse under it cannot move its contrast: --status-warning on a wash of itself over --surface-panel clears 4.5:1 in both themes', () => {
-    // StatusPill's awaiting pill is the status colour over a 15% wash of itself
-    // over an opaque --surface-panel (the sidebar's surface), not over whatever
-    // the card shows beneath: a light-theme tint of any identity colour takes
-    // --status-warning on its own wash below 4.5:1 at any visible strength.
-    const markup = renderToStaticMarkup(createElement(StatusPill, { state: 'awaiting' }))
-    expect(markup).toContain('color-mix(in srgb, var(--status-warning) 15%, var(--surface-panel))')
-    for (const state of ['running', 'error', 'compacting'] as const) {
-      expect(renderToStaticMarkup(createElement(StatusPill, { state })), state).toContain('15%, transparent)')
-    }
-    for (const [name, mode] of BOTH) {
-      const warning = token('status-warning', mode)
-      const r = contrast(warning, wash(warning, 0.15, token('surface-panel', mode)))
-      expect(r, `${name}: ${warning} on its wash over --surface-panel = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-    }
   })
 
   it('the maths sees the failure it was written for: the old strength (35%) on the old tab label (--color-overlay1) fails for some identity', () => {

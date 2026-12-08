@@ -165,7 +165,7 @@
   --k-tone-ink: 100%;
 
   /* Fast Mode bolt -- warm orange, echoes the CLI's fast-mode glyph colour.
-     Only shown on a LIVE statusline fast_mode:true (see FastBolt / SessionRow). */
+     Only shown on a LIVE statusline fast_mode:true (the harness pill: Badges.tsx HarnessPill). */
   --fast-mode: #f5a35a;
 
   --chart-opus: #b8714a;

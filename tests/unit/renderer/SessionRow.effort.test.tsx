@@ -52,19 +52,19 @@ afterEach(() => {
 })
 
 describe('SessionRow effort indicator', () => {
-  it('shows the EffortPill when the session has a LIVE effort level', () => {
+  it('shows the effort when the session has a LIVE effort level', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ effortLevel: 'xhigh', effortLive: true }), ...baseProps })) })
     const pill = container.querySelector('[data-testid="effort-pill"]') as HTMLElement
     expect(pill).not.toBeNull()
     expect(pill.textContent).toBe('xhigh')
   })
 
-  it('omits the EffortPill when there is no effort level', () => {
+  it('omits the effort when there is no effort level', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession(), ...baseProps })) })
     expect(container.querySelector('[data-testid="effort-pill"]')).toBeNull()
   })
 
-  it('graceful-fail: omits the EffortPill when effortLevel is set but no live tick has arrived', () => {
+  it('graceful-fail: omits the effort when effortLevel is set but no live tick has arrived', () => {
     // A spawn-time / persisted guess sets effortLevel but NOT effortLive -- the
     // card must stay calm (no pill) until a statusline/hooks tick confirms it.
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ effortLevel: 'xhigh' }), ...baseProps })) })
@@ -79,17 +79,17 @@ describe('SessionRow effort indicator', () => {
 })
 
 describe('SessionRow fast-mode bolt', () => {
-  it('shows the FastBolt when session.fastMode is true (live)', () => {
+  it('shows the fast bolt when session.fastMode is true (live)', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ fastMode: true }), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).not.toBeNull()
   })
 
-  it('omits the FastBolt when fastMode is false', () => {
+  it('omits the fast bolt when fastMode is false', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ fastMode: false }), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).toBeNull()
   })
 
-  it('omits the FastBolt when fastMode is unset (no live tick yet)', () => {
+  it('omits the fast bolt when fastMode is unset (no live tick yet)', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession(), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).toBeNull()
   })
