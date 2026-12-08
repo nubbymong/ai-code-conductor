@@ -10,7 +10,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
-import { MACHINE_ACTIONS, checkedLine, seenLine } from '../../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_WORDS, checkedLine, seenLine } from '../../../shared/machine-reason-words'
 import { REMOTE_MACHINE_NAME_MAX, type RemoteMachineView } from '../../../shared/remote-machines'
 import { MachineMark } from '../MachineMark'
 import { CARD_TEXT_EDGE, Fact, Facts, MACHINE_CARD_CLASS, machineCardStyle } from '../MachineRows'
@@ -109,7 +109,7 @@ export function ThisComputerCard({ kind, systemName, arch, tone, word, current, 
             </Facts>
           )}
           <div className="flex items-center gap-3 min-h-6 mt-3">
-            <Stamps tools={tools} failed={toolsFailed} testId="machines-this-tools" />
+            <Stamps tools={tools} failed={toolsFailed} pending={MACHINE_WORDS.reading} testId="machines-this-tools" />
             <span className="flex-1" />
             <AccountsCount text={accountsCountText(accounts)} label={`${accountsCountText(accounts)}, ${W.thisComputer}`} onClick={onOpenAccounts} testId="machines-this-accounts" />
           </div>

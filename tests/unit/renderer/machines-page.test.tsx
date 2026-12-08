@@ -296,7 +296,7 @@ describe('End and Re-attach of a held terminal', () => {
 })
 
 describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
-  it('land after the page without moving anything: the row keeps its height while the reading is on its way', async () => {
+  it('land after the page without moving anything: the row keeps its height and reads Reading while the reading is on its way, then they fade in', async () => {
     let answer: (r: unknown) => void = () => {}
     const f = install()
     f.machines.tools.mockImplementation(() => new Promise((r) => { answer = r }))
@@ -304,6 +304,7 @@ describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
     const stamps = $('machines-this-tools') as HTMLElement
     expect(stamps.className).toContain('min-h-6')
     expect(stamps.dataset.loaded).toBe('false')
+    expect(visible(stamps)).toBe('Reading')
     expect(visible($('machines-this-name'))).toBe('This computer')
     answer({ ok: true, reading: { at: 1, tools: [tool({ tool: 'hyper-v' }), tool({ tool: 'wsl', running: false }), tool({ tool: 'docker', installed: false })] } })
     await flush()
@@ -311,6 +312,9 @@ describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
     expect(stamps.dataset.loaded).toBe('true')
     expect($$('machines-this-tools').length).toBe(1)
     expect(visible($('machines-this-tools-hyper-v'))).toBe('Hyper-V')
+    expect($('machines-this-tools-reading')).toBeNull()
+    // Opacity only (styles.css .pane-fade-in, off under reduced motion): nothing moves.
+    expect($('machines-this-tools-hyper-v')?.className).toContain('pane-fade-in')
     expect($('machines-this-tools-wsl')?.dataset.off).toBe('true')
     expect($('machines-this-tools-docker')).toBeNull()
   })
@@ -337,6 +341,14 @@ describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
     expect(visible($('machines-bar-tool-wsl'))).toBe('WSL Not running')
     expect(visible($('machines-bar-tool-docker'))).toBe('Docker Not visible')
     expect(visible($('machines-bar-tool-podman'))).toBe('Podman 4 / 20')
+  })
+
+  it('a reading that found none installed says None found, not an empty heading (CI run 48151327346, the macOS screen)', async () => {
+    install({ tools: [tool({ tool: 'docker', installed: false })] })
+    await mount(page())
+    await openThisBar()
+    expect(visible($('machines-bar-tools'))).toBe('VMs and containers None found')
+    expect($('machines-bar-tool-docker')).toBeNull()
   })
 })
 

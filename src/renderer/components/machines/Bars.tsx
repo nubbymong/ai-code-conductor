@@ -68,7 +68,7 @@ export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empt
       )}
       <RunningSection machine={W.thisComputer} rows={rows} empty={empty} busy={busy} headingRef={headingRef} testId="machines-bar-running" />
       <RightBarSection heading={W.vmsAndContainers} testId="machines-bar-tools">
-        <ToolRows tools={tools} failed={toolsFailed} testId="machines-bar-tool" />
+        <ToolRows tools={tools} failed={toolsFailed} none={W.noTools} testId="machines-bar-tool" />
       </RightBarSection>
       <AccountsSection machine={W.thisComputer} {...accounts} busy={busy} testId="machines-bar-accounts" />
       <RightBarSection heading={W.software} testId="machines-bar-software">

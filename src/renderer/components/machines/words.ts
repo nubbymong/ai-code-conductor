@@ -22,6 +22,8 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   // The bar's sections.
   running: 'Running',
   vmsAndContainers: 'VMs and containers',
+  // VMs and containers when the reading found none of them installed.
+  noTools: 'None found',
   accounts: 'Accounts',
   software: 'Software',
   connection: 'Connection',

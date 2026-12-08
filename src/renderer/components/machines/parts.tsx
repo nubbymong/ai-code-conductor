@@ -137,15 +137,18 @@ export function ToolGlyph({ tool }: { tool: MachineToolStamp['tool'] }) {
 
 /** A card's tool stamps: a small plate each, raised by the marks' relief.
  *  The row keeps its height while the reading is on its way, so the stamps
- *  land without moving anything; a reading that failed reads its line. */
-export function Stamps({ tools, failed, title, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; /** How old the reading is ("Checked yesterday"). */ title?: string; testId?: string }) {
+ *  land without moving anything; a reading that failed reads its line.
+ *  With `pending` (This computer's, read after the page: plan 3.5) the row
+ *  reads that word until the reading lands, then the stamps fade in. */
+export function Stamps({ tools, failed, title, pending, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; /** How old the reading is ("Checked yesterday"). */ title?: string; pending?: string; testId?: string }) {
   return (
     <div className="flex flex-wrap gap-2 min-h-6 min-w-0" title={title} data-testid={testId} data-loaded={tools !== null || failed ? 'true' : 'false'}>
       {failed && <span className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</span>}
+      {tools === null && !failed && pending && <span className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-reading` : undefined}>{pending}</span>}
       {tools?.filter((t) => t.installed).map((t) => (
         <span
           key={t.tool}
-          className="inline-flex items-center gap-1.5 h-6 pl-[7px] pr-[9px] rounded-[6px] text-[12px] leading-4 whitespace-nowrap"
+          className={`inline-flex items-center gap-1.5 h-6 pl-[7px] pr-[9px] rounded-[6px] text-[12px] leading-4 whitespace-nowrap${pending ? ' pane-fade-in' : ''}`}
           style={{
             color: 'var(--text-secondary)',
             background: 'var(--mark-figure)',
@@ -167,10 +170,13 @@ export function Stamps({ tools, failed, title, testId }: { tools: readonly Machi
 
 /** The bar's tool rows: glyph, name, then Not running, Not visible or its
  *  pips (the count past PIPS_MAX). */
-export function ToolRows({ tools, failed, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; testId?: string }) {
+/** VMs and containers: a row per installed tool; `none` when the reading
+ *  found none installed (a heading with nothing under it reads as broken). */
+export function ToolRows({ tools, failed, none, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; none?: string; testId?: string }) {
   if (failed) return <p className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</p>
   if (tools === null) return <div className="min-h-6" data-testid={testId} />
   const shown = tools.filter((t) => t.installed)
+  if (shown.length === 0 && none) return <p className="text-[12px] leading-5 min-h-6" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-none` : undefined}>{none}</p>
   return (
     <div className="flex flex-col gap-1" data-testid={testId}>
       {shown.map((t) => {
