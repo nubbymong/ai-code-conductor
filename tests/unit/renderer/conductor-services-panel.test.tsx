@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
 /**
- * ConductorServicesPanel unit tests (Conductor D1b, Task 10).
+ * ConductorServicesPanel: the App section (Conductor D1b, Task 10; rebuilt in
+ * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2,
+ * planning #552). The helpers' cards, the two views against v3 and the
+ * no-sentence check are in services-overlay.test.tsx.
  *
- * Verifies (spec §3.7 / §6):
- *   - renders the per-service metrics (port, pid, in-flight, events, drops,
- *     throughput, jank, restarts, lastError) + a level-coloured log tail
- *   - "Copy diagnostics" writes the full DiagnosticsSnapshot JSON to the clipboard
- *   - "Restart" calls serviceHealth.restart('hooks') in utility mode
- *   - "Restart" is disabled when host is in-process-fallback
- *   - the MCP server is a row from the snapshot like any other (no fixed text),
- *     with no restart of its own
- *   - a card shows only the counters its row keeps
- *   - a row's measured cost is shown when it has one
- *   - click-outside calls onClose
- *
- * jsdom logs a benign "Not implemented: HTMLCanvasElement.getContext" — unrelated.
+ * Verifies, on the rebuilt panel:
+ *   - each service is one row: its name, its port, its state as one word;
+ *   - Copy diagnostics (the panel's menu) writes the DiagnosticsSnapshot JSON,
+ *     and says Copied;
+ *   - Restart (a row's menu, or the action beside a down row's reason) calls
+ *     serviceHealth.restart with that row's own id; where a row has no
+ *     restart here the menu item is disabled and says why in a few words
+ *     (a hooks gateway in fallback and the MCP server restart with the app);
+ *   - the MCP server is a row from the snapshot like any other, with no
+ *     counters; the Session helper row is This computer's card, not a row;
+ *   - a row's counters (its fold) are only what its row keeps, so none reads
+ *     as a real zero, then its measured cost when it has one;
+ *   - a click on a row opens it, Show log opens Advanced with its lines alone;
+ *   - the panel scrolls inside the window; outside mousedown and Escape close it.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
@@ -22,6 +26,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DiagnosticsSnapshot, ServiceState, ServiceHost } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
+import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -30,8 +35,8 @@ function mkSnap(state: ServiceState, host: ServiceHost = 'utility-process'): Dia
   return { capturedAt: 1, services: [h], log: [] }
 }
 
-/** The card of one service row, found by the row id the panel puts on it. */
-function card(container: HTMLElement, id: string): HTMLElement {
+/** The row of one service, by the id the panel puts on it. */
+function row(container: HTMLElement, id: string): HTMLElement {
   return container.querySelector(`[data-service-id="${id}"]`) as HTMLElement
 }
 
@@ -51,10 +56,7 @@ const { default: ConductorServicesPanel } = await import(
   '../../../src/renderer/components/ConductorServicesPanel'
 )
 
-async function renderPanel(props: { onClose: () => void }): Promise<{
-  container: HTMLElement
-  unmount: () => void
-}> {
+async function renderPanel(props: { onClose: () => void }): Promise<{ container: HTMLElement; unmount: () => void }> {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root: Root = createRoot(container)
@@ -71,13 +73,31 @@ async function renderPanel(props: { onClose: () => void }): Promise<{
   }
 }
 
-function findButton(container: HTMLElement, re: RegExp): HTMLButtonElement {
-  return Array.from(container.querySelectorAll('button')).find((b) =>
-    re.test(b.textContent ?? '')
-  ) as HTMLButtonElement
+async function click(el: Element): Promise<void> {
+  await act(async () => { (el as HTMLElement).click() })
+  await act(async () => { await Promise.resolve() })
 }
 
-describe('ConductorServicesPanel', () => {
+/** Opens an item's menu by its dots, and answers its items. */
+async function menuOf(container: HTMLElement, item: HTMLElement): Promise<HTMLButtonElement[]> {
+  await click(item.querySelector('.svc-dots') as HTMLElement)
+  return Array.from(container.querySelectorAll('[role="menu"] [role="menuitem"]')) as HTMLButtonElement[]
+}
+const named = (items: HTMLButtonElement[], label: string) => items.find((b) => b.textContent === label) as HTMLButtonElement
+
+/** The labels of a row's counters, in order (none: the row has no counters). */
+function counterLabels(container: HTMLElement, id: string): string[] | null {
+  const grid = row(container, id).querySelector('[data-counters]')
+  return grid ? Array.from(grid.children).map((cell) => cell.firstElementChild?.textContent ?? '') : null
+}
+function counterValue(container: HTMLElement, id: string, label: string): string | undefined {
+  const grid = row(container, id).querySelector('[data-counters]')
+  const cell = Array.from(grid?.children ?? []).find((c) => c.firstElementChild?.textContent === label)
+  return cell?.lastElementChild?.textContent ?? undefined
+}
+const stateWord = (container: HTMLElement, id: string) => row(container, id).querySelector('.svc-st')?.textContent
+
+describe('ConductorServicesPanel: the App section', () => {
   let unmount: () => void
 
   afterEach(() => {
@@ -85,221 +105,152 @@ describe('ConductorServicesPanel', () => {
     vi.clearAllMocks()
   })
 
-  it('renders metrics + log and Copy writes DiagnosticsSnapshot JSON', async () => {
+  it('a row is the service\'s name, its port and its state in one word', async () => {
     const snap = mkSnap('listening')
     snap.services[0].port = 19431
     snap.services[0].pid = 8421
-    snap.services[0].inFlight = 3
+    snap.log = [{ ts: 1, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19431 pid=8421' }]
+    mockApi(snap)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const hooks = row(r.container, 'hooks')
+    expect(hooks.querySelector('.svc-name')?.textContent).toBe('Hooks gateway')
+    expect(hooks.querySelector('.svc-port')?.textContent).toBe(':19431')
+    expect(stateWord(r.container, 'hooks')).toBe('running')
+    expect(counterValue(r.container, 'hooks', 'PID')).toBe('8421')
+    expect(r.container.querySelector('[data-testid="services-log"]')?.textContent).toContain('bound :19431')
+  })
+
+  it('each state is one word', async () => {
+    const st = (id: string, label: string, state: ServiceState) => ({ ...createInitialHealth(id, label, 'utility-process'), state })
+    mockApi({
+      capturedAt: 1,
+      services: [st('hooks', 'Hooks gateway', 'stopped'), st('logging', 'Session logging', 'restarting'), st('tokenomics', 'Tokenomics', 'crashed'), st('watchdog', 'Watchdog', 'starting'), st('mcp', 'MCP server', 'degraded'), st('other', 'Other', 'stopped')],
+      log: [],
+    })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    expect(['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp', 'other'].map((id) => [stateWord(r.container, id), row(r.container, id).getAttribute('data-tone')])).toEqual([
+      ['off', 'off'], ['restarting', 'busy'], ['down', 'needs'], ['starting', 'busy'], ['degraded', 'needs'], ['stopped', 'off'],
+    ])
+  })
+
+  it('Copy diagnostics (the panel\'s menu) writes the DiagnosticsSnapshot JSON, and says Copied', async () => {
+    const snap = mkSnap('listening')
     snap.services[0].eventsTotal = 42
-    snap.log = [
-      { ts: 1, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19431 pid=8421' },
-    ]
     const writeText = vi.fn().mockResolvedValue(undefined)
     ;(navigator as any).clipboard = { writeText }
     mockApi(snap)
-
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-
-    expect(r.container.textContent).toContain('19431')
-    expect(r.container.textContent).toContain('8421')
-    expect(r.container.textContent).toContain('bound :19431')
-
-    const copyBtn = findButton(r.container, /Copy/i)
-    expect(copyBtn).toBeTruthy()
-    await act(async () => { copyBtn.click() })
+    await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+    const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Copy diagnostics', 'Open logs'])
+    await click(named(items, 'Copy diagnostics'))
     expect(writeText).toHaveBeenCalledOnce()
-    const arg = writeText.mock.calls[0][0] as string
-    expect(arg).toContain('"services"')
-    // Round-trips to the exact snapshot.
-    expect(JSON.parse(arg)).toEqual(snap)
+    expect(JSON.parse(writeText.mock.calls[0][0] as string)).toEqual(snap)
+    expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Copied')
+    // The menu closed on its choice.
+    expect(r.container.querySelector('[role="menu"]')).toBeNull()
   })
 
-  it('shows "Copied" feedback after Copy diagnostics is clicked (BUG-2)', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    ;(navigator as any).clipboard = { writeText }
+  it('Restart in a row\'s menu calls serviceHealth.restart with that row\'s id', async () => {
     mockApi(mkSnap('listening'))
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    const copyBtn = findButton(r.container, /Copy/i)
-    await act(async () => { copyBtn.click() })
-    await act(async () => { await Promise.resolve() })
-    expect(findButton(r.container, /Copied/i)).toBeTruthy()
-  })
-
-  it('styles Restart with a destructive (danger) tone (BUG-3)', async () => {
-    mockApi(mkSnap('listening'))
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    const restartBtn = findButton(r.container, /Restart/i)
-    // Since #360 the panel paints from the E5 semantic tokens, so the
-    // destructive read lives in --status-danger rather than in a `red`
-    // palette class name. Assert the tone, not the old class.
-    const style = restartBtn.getAttribute('style') || ''
-    expect(style).toMatch(/--status-danger/)
-    expect(style).not.toMatch(/--status-(success|info)\b/)
-  })
-
-  it('Restart calls serviceHealth.restart("hooks") in utility mode', async () => {
-    mockApi(mkSnap('listening'))
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    const restartBtn = findButton(r.container, /Restart/i)
-    expect(restartBtn.hasAttribute('disabled')).toBe(false)
-    await act(async () => { restartBtn.click() })
+    const items = await menuOf(r.container, row(r.container, 'hooks'))
+    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy details'])
+    expect(named(items, 'Restart').getAttribute('aria-disabled')).toBeNull()
+    await click(named(items, 'Restart'))
     expect(restartMock).toHaveBeenCalledWith('hooks')
+    expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Restarting')
   })
 
-  it('Restart is disabled in fallback', async () => {
-    mockApi(mkSnap('degraded', 'in-process-fallback'))
+  it('where a row has no restart here, its menu item is disabled and says why; a click does nothing', async () => {
+    const st = (id: string, label: string, host: ServiceHost, state: ServiceState) => ({ ...createInitialHealth(id, label, host), state })
+    mockApi({
+      capturedAt: 1,
+      services: [st('hooks', 'Hooks gateway', 'in-process-fallback', 'degraded'), st('mcp', 'MCP server', 'in-process', 'listening'), st('tokenomics', 'Tokenomics', 'utility-process', 'stopped')],
+      log: [],
+    })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    const restartBtn = findButton(r.container, /Restart/i)
-    expect(restartBtn.hasAttribute('disabled')).toBe(true)
+    for (const [id, why] of [['hooks', 'Restarts with the app'], ['mcp', 'Restarts with the app'], ['tokenomics', 'Stopped']] as const) {
+      const items = await menuOf(r.container, row(r.container, id))
+      const restart = named(items, 'Restart')
+      expect(restart.getAttribute('aria-disabled')).toBe('true')
+      expect(restart.nextElementSibling?.textContent).toBe(why)
+      await click(restart)
+      // A disabled item leaves the menu open: its dots close it.
+      expect(r.container.querySelector('[role="menu"]')).not.toBeNull()
+      await click(row(r.container, id).querySelector('.svc-dots') as HTMLElement)
+      expect(r.container.querySelector('[role="menu"]')).toBeNull()
+    }
+    expect(restartMock).not.toHaveBeenCalled()
+    // A degraded gateway in fallback has its reason line, and no Restart beside it.
+    expect(row(r.container, 'hooks').querySelector('[data-fold="why"] .svc-act')).toBeNull()
   })
 
-  it('per-card Restart passes that card\'s own id (watchdog)', async () => {
-    const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState }
-    const wd = { ...createInitialHealth('watchdog', 'Watchdog', 'in-process'), state: 'listening' as ServiceState }
-    mockApi({ capturedAt: 1, services: [hooks, wd], log: [] })
+  it('a stopped hooks gateway is off in Settings', async () => {
+    mockApi(mkSnap('stopped'))
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    const restarts = Array.from(r.container.querySelectorAll('button')).filter((b) => /Restart/i.test(b.textContent ?? ''))
-    expect(restarts).toHaveLength(2) // one per card, no footer restart
-    await act(async () => { restarts[1].click() })
+    const restart = named(await menuOf(r.container, row(r.container, 'hooks')), 'Restart')
+    expect(restart.nextElementSibling?.textContent).toBe('Off in Settings')
+  })
+
+  it('a down row shows its reason as data with the one action, Restart by its own id', async () => {
+    const dog = { ...createInitialHealth('watchdog', 'Watchdog', 'in-process'), state: 'crashed' as ServiceState, lastError: { message: 'stopped after an error.', ts: 1 } }
+    mockApi({ capturedAt: 1, services: [dog], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const why = row(r.container, 'watchdog').querySelector('[data-fold="why"]') as HTMLElement
+    expect(why.getAttribute('data-open')).toBe('true')
+    expect((why.querySelector('[data-reason]') as HTMLElement).textContent).toBe('stopped after an error')
+    await click(why.querySelector('.svc-act') as HTMLElement)
     expect(restartMock).toHaveBeenCalledWith('watchdog')
+    // The action's click does not open the row.
+    expect(row(r.container, 'watchdog').getAttribute('aria-current')).toBeNull()
   })
 
-  it('watchdog Restart is enabled, and its card says it runs in-process', async () => {
-    // The watchdog lives in the main process. That is where it always runs,
-    // not a fallback from a crashed child, so it does not disable restart.
-    const wd = { ...createInitialHealth('watchdog', 'Watchdog', 'in-process'), state: 'listening' as ServiceState }
-    mockApi({ capturedAt: 1, services: [wd], log: [] })
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    expect(card(r.container, 'watchdog').textContent).toContain('in-process')
-    expect(card(r.container, 'watchdog').textContent).not.toContain('fallback')
-    const btn = findButton(r.container, /Restart/i)
-    expect(btn.hasAttribute('disabled')).toBe(false)
-    await act(async () => { btn.click() })
-    expect(restartMock).toHaveBeenCalledWith('watchdog')
-  })
-
-  // --- The MCP server is a row from the snapshot, not fixed text ---
-
-  it('shows nothing about an MCP server that the snapshot does not hold', async () => {
-    // The panel used to end with the fixed text "MCP server in-process :19333
-    // (next phase)" whatever the server was doing, and on whatever port.
+  it('a running row keeps its reason fold closed', async () => {
     mockApi(mkSnap('listening'))
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(r.container.textContent).not.toMatch(/next phase/i)
+    expect(row(r.container, 'hooks').querySelector('[data-fold="why"]')?.getAttribute('data-open')).toBe('false')
+  })
+
+  it('shows nothing about an MCP server the snapshot does not hold', async () => {
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
     expect(r.container.textContent).not.toContain('MCP server')
     expect(r.container.textContent).not.toContain('19333')
   })
 
-  it('renders the MCP server row from the snapshot: its state, host and real port', async () => {
+  it('the MCP server row is read from the snapshot: its port, its state, and no counters', async () => {
     const mcp = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19433 }
-    mockApi({ capturedAt: 1, services: [{ ...mkSnap('listening').services[0] }, mcp], log: [] })
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    const text = card(r.container, 'mcp').textContent ?? ''
-    expect(text).toContain('MCP server')
-    expect(text).toContain('in-process :19433')
-    expect(text).not.toContain('19333')
-    expect(r.container.textContent).not.toMatch(/next phase/i)
-    // Nothing is counted for this row, so no counter is shown as a zero.
-    expect(text).not.toMatch(/Events|In-flight|Thrput|Uptime|PID/)
-    // The other cards keep theirs.
-    expect(card(r.container, 'hooks').textContent).toMatch(/Events/)
-  })
-
-  it('the MCP server row follows the server: starting, crashed with its error, stopped', async () => {
-    const base = createInitialHealth('mcp', 'MCP server', 'in-process')
-    mockApi({ capturedAt: 1, services: [{ ...base, state: 'crashed', lastError: { message: 'listen EADDRINUSE', ts: 1 } }], log: [] })
-    let r = await renderPanel({ onClose: () => {} })
-    expect(card(r.container, 'mcp').textContent).toContain('in-process (crashed)')
-    expect(card(r.container, 'mcp').textContent).toContain('last error: listen EADDRINUSE')
-    r.unmount()
-    mockApi({ capturedAt: 1, services: [{ ...base, state: 'starting' }], log: [] })
-    r = await renderPanel({ onClose: () => {} })
-    expect(card(r.container, 'mcp').textContent).toContain('in-process (starting)')
-    r.unmount()
-    mockApi({ capturedAt: 1, services: [{ ...base, state: 'stopped' }], log: [] })
-    r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    expect(card(r.container, 'mcp').textContent).toContain('stopped')
-  })
-
-  it('MCP Restart is disabled and says why: the row has no restart of its own', async () => {
-    const mcp = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19333 }
     mockApi({ capturedAt: 1, services: [mcp], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    const btn = findButton(card(r.container, 'mcp'), /Restart/i)
-    expect(btn.hasAttribute('disabled')).toBe(true)
-    expect(btn.getAttribute('title')).toMatch(/Relaunch the app/)
-    await act(async () => { btn.click() })
-    expect(restartMock).not.toHaveBeenCalled()
+    expect(row(r.container, 'mcp').querySelector('.svc-port')?.textContent).toBe(':19433')
+    expect(stateWord(r.container, 'mcp')).toBe('running')
+    expect(counterLabels(r.container, 'mcp')).toBeNull()
   })
 
-  it('the Session helper card (2.1.3-beta.6) shows how many terminals it holds, and its Restart is disabled with the reason', async () => {
+  it('the Session helper row is This computer\'s card, not a row of the App section', async () => {
     const helper = { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'listening' as ServiceState, heldSessions: 2 }
-    mockApi({ capturedAt: 1, services: [helper], log: [] })
+    mockApi({ capturedAt: 1, services: [helper, { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState }], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(counterLabels(r.container, 'helper')).toEqual(['Held', 'Jank m'])
-    expect(card(r.container, 'helper').querySelector('[data-counters]')?.textContent).toContain('2')
-    const btn = findButton(card(r.container, 'helper'), /Restart/i)
-    expect(btn.hasAttribute('disabled')).toBe(true)
-    expect(btn.getAttribute('title')).toMatch(/holder of its own/)
-    await act(async () => { btn.click() })
-    expect(restartMock).not.toHaveBeenCalled()
+    expect(row(r.container, 'helper')).toBeNull()
+    const app = r.container.querySelector('section[aria-label="App"]') as HTMLElement
+    expect(app.querySelector('.svc-label-n')?.textContent).toBe('1')
+    const local = r.container.querySelector('[data-helper="this-computer"]') as HTMLElement
+    expect(local.querySelector('.svc-st')?.textContent).toBe('healthy')
   })
 
-  // --- Stopped rows, and the rows the registry added ---
-
-  it('a stopped hooks row reads disabled; any other stopped row reads stopped', async () => {
-    const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'stopped' as ServiceState }
-    const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'stopped' as ServiceState }
-    mockApi({ capturedAt: 1, services: [hooks, tk], log: [] })
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    expect(card(r.container, 'hooks').textContent).toContain('disabled')
-    expect(card(r.container, 'tokenomics').textContent).toContain('stopped')
-    expect(card(r.container, 'tokenomics').textContent).not.toContain('disabled')
-    // Neither can be restarted while stopped.
-    for (const id of ['hooks', 'tokenomics']) {
-      expect(findButton(card(r.container, id), /Restart/i).hasAttribute('disabled')).toBe(true)
-    }
-    expect(findButton(card(r.container, 'tokenomics'), /Restart/i).getAttribute('title')).toBe('Tokenomics is stopped')
-  })
-
-  it('a running Tokenomics row can be restarted, by its own id', async () => {
-    const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'degraded' as ServiceState }
-    mockApi({ capturedAt: 1, services: [tk], log: [] })
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    const btn = findButton(card(r.container, 'tokenomics'), /Restart/i)
-    expect(btn.hasAttribute('disabled')).toBe(false)
-    await act(async () => { btn.click() })
-    expect(restartMock).toHaveBeenCalledWith('tokenomics')
-  })
-
-  // --- A card shows only the counters its row keeps ---
-
-  /** The labels of the counters a card shows, in order (none: the card has no counter grid). */
-  function counterLabels(container: HTMLElement, id: string): string[] | null {
-    const grid = card(container, id).querySelector('[data-counters]')
-    return grid ? Array.from(grid.children).map((cell) => cell.firstElementChild?.textContent ?? '') : null
-  }
-  function counterValue(container: HTMLElement, id: string, label: string): string | undefined {
-    const grid = card(container, id).querySelector('[data-counters]')
-    const cell = Array.from(grid?.children ?? []).find((c) => c.firstElementChild?.textContent === label)
-    return cell?.lastElementChild?.textContent ?? undefined
-  }
-
-  it('each card shows only the counters its row keeps, so none reads as a real zero', async () => {
+  it('each row\'s counters are only what its row keeps, so none reads as a real zero', async () => {
     const up = (id: string, label: string, host: ServiceHost) => ({ ...createInitialHealth(id, label, host), state: 'listening' as ServiceState })
     mockApi({
       capturedAt: 1,
@@ -314,64 +265,47 @@ describe('ConductorServicesPanel', () => {
     })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    // The hooks gateway reports every counter, its own event-loop stalls included.
-    expect(counterLabels(r.container, 'hooks')).toEqual(['PID', 'Uptime', 'In-flight', 'Restarts', 'Events', 'Trimmed', 'Thrput/s', 'Jank m/c'])
-    // The logging worker reports no event-loop stalls of its own.
-    expect(counterLabels(r.container, 'logging')).toEqual(['PID', 'Uptime', 'In-flight', 'Restarts', 'Events', 'Trimmed', 'Thrput/s', 'Jank m'])
-    // The usage index keeps its worker's process id (2.1.3-beta.4), and no
-    // trim count, no rate and no stalls of its own.
-    expect(counterLabels(r.container, 'tokenomics')).toEqual(['PID', 'Uptime', 'In-flight', 'Restarts', 'Events', 'Jank m'])
-    // The Watchdog has no process of its own and counts no restarts.
-    expect(counterLabels(r.container, 'watchdog')).toEqual(['Uptime', 'In-flight', 'Events', 'Jank m'])
+    expect(counterLabels(r.container, 'hooks')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    expect(counterValue(r.container, 'hooks', 'Jank')).toBe('0/0')
+    expect(counterLabels(r.container, 'logging')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    expect(counterValue(r.container, 'logging', 'Jank')).toBe('0')
+    expect(counterLabels(r.container, 'tokenomics')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Jank'])
+    expect(counterLabels(r.container, 'watchdog')).toEqual(['Up', 'Flight', 'Events', 'Jank'])
     expect(counterLabels(r.container, 'mcp')).toBeNull()
   })
 
-  it('the Tokenomics card shows what its row keeps, and the main loop\'s stalls alone', async () => {
-    const tk = {
-      ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'),
-      state: 'listening' as ServiceState,
-      pid: 7001, inFlight: 2, eventsTotal: 4200, restartCount: 1, mainLoopStallsLastMin: 3,
-    }
+  it('the Tokenomics row shows what its row keeps, and the main loop\'s stalls alone', async () => {
+    const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'listening' as ServiceState, pid: 7001, inFlight: 2, eventsTotal: 4200, restartCount: 1, mainLoopStallsLastMin: 3 }
     mockApi({ capturedAt: 1, services: [tk], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     expect(counterValue(r.container, 'tokenomics', 'PID')).toBe('7001')
-    expect(counterValue(r.container, 'tokenomics', 'In-flight')).toBe('2')
+    expect(counterValue(r.container, 'tokenomics', 'Flight')).toBe('2')
     expect(counterValue(r.container, 'tokenomics', 'Events')).toBe('4200')
     expect(counterValue(r.container, 'tokenomics', 'Restarts')).toBe('1')
-    expect(counterValue(r.container, 'tokenomics', 'Jank m')).toBe('3')
-    expect(card(r.container, 'tokenomics').textContent).not.toMatch(/Trimmed|Thrput|Jank m\/c|3\/0/)
+    expect(counterValue(r.container, 'tokenomics', 'Jank')).toBe('3')
+    expect(row(r.container, 'tokenomics').textContent).not.toMatch(/Trimmed|Rate|3\/0/)
   })
 
-  it('a hooks row that fell back to the main process shows no PID and no child stalls, as an in-process row does', async () => {
-    const hooks = {
-      ...createInitialHealth('hooks', 'Hooks gateway', 'in-process-fallback'),
-      state: 'degraded' as ServiceState,
-      pid: 4242, mainLoopStallsLastMin: 2, childLoopStallsLastMin: 3,
-    }
+  it('a hooks row that fell back to the main process shows no PID and no child stalls', async () => {
+    const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'in-process-fallback'), state: 'degraded' as ServiceState, pid: 4242, mainLoopStallsLastMin: 2, childLoopStallsLastMin: 3 }
     mockApi({ capturedAt: 1, services: [hooks], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(counterLabels(r.container, 'hooks')).toEqual(['Uptime', 'In-flight', 'Restarts', 'Events', 'Trimmed', 'Thrput/s', 'Jank m'])
-    expect(counterValue(r.container, 'hooks', 'Jank m')).toBe('2')
-    expect(card(r.container, 'hooks').textContent).not.toMatch(/PID|4242|Jank m\/c/)
+    expect(counterLabels(r.container, 'hooks')).toEqual(['Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    expect(counterValue(r.container, 'hooks', 'Jank')).toBe('2')
+    expect(row(r.container, 'hooks').textContent).not.toMatch(/PID|4242|2\/3/)
   })
 
-  it('a row with no child up shows a dash for its PID and Uptime, never a zero or NaN', async () => {
+  it('a row with no child up shows a dash for its PID and Up, never a zero or NaN', async () => {
     const down = (id: string, label: string, state: ServiceState) => ({ ...createInitialHealth(id, label, 'utility-process'), state })
-    mockApi({
-      capturedAt: 1,
-      services: [down('hooks', 'Hooks gateway', 'crashed'), down('logging', 'Session logging', 'restarting'), down('tokenomics', 'Tokenomics', 'starting')],
-      log: [],
-    })
+    mockApi({ capturedAt: 1, services: [down('hooks', 'Hooks gateway', 'crashed'), down('logging', 'Session logging', 'restarting'), down('tokenomics', 'Tokenomics', 'starting')], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     for (const id of ['hooks', 'logging', 'tokenomics']) {
       expect(counterValue(r.container, id, 'PID')).toBe('-')
-      expect(counterValue(r.container, id, 'Uptime')).toBe('-')
-    }
-    for (const id of ['hooks', 'logging', 'tokenomics']) {
-      expect(card(r.container, id).textContent).not.toMatch(/NaN|\b0s\b|undefined/)
+      expect(counterValue(r.container, id, 'Up')).toBe('-')
+      expect(row(r.container, id).textContent).not.toMatch(/NaN|\b0s\b|undefined/)
     }
   })
 
@@ -380,63 +314,71 @@ describe('ConductorServicesPanel', () => {
     mockApi({ capturedAt: 1, services: [other], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(counterLabels(r.container, 'something-new')).toEqual(['PID', 'Uptime', 'In-flight', 'Restarts', 'Events', 'Trimmed', 'Thrput/s', 'Jank m/c'])
-    expect(counterValue(r.container, 'something-new', 'Jank m/c')).toBe('1/2')
+    expect(counterLabels(r.container, 'something-new')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    expect(counterValue(r.container, 'something-new', 'Jank')).toBe('1/2')
   })
 
-  // --- measured: optional, shown on the row when present ---
-
-  it('renders a row\'s measured cost when it has one', async () => {
-    const tk = {
-      ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'),
-      state: 'listening' as ServiceState,
-      measured: { cpuPercent: 1.25, filesTouchedLastScan: 340, sampledAt: Date.now() - 12_000 },
-    }
-    mockApi({ capturedAt: 1, services: [tk], log: [] })
+  it('a row\'s measured cost follows its counters when it has one, only the figures it was given', async () => {
+    const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'listening' as ServiceState, measured: { cpuPercent: 1.25, filesTouchedLastScan: 340, sampledAt: Date.now() - 12_000 } }
+    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' as ServiceState, measured: { filesTouchedLastScan: 0, sampledAt: Date.now() } }
+    mockApi({ capturedAt: 1, services: [tk, logging], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    const m = card(r.container, 'tokenomics').querySelector('[data-measured]') as HTMLElement
-    expect(m).toBeTruthy()
-    expect(m.textContent).toContain('CPU')
-    expect(m.textContent).toContain('1.3%')
-    expect(m.textContent).toContain('Files/scan')
-    expect(m.textContent).toContain('340')
-    expect(m.textContent).toMatch(/Measured1[2-4]s ago/)
+    expect(counterLabels(r.container, 'tokenomics')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Jank', 'CPU', 'Files', 'Measured'])
+    expect(counterValue(r.container, 'tokenomics', 'CPU')).toBe('1.3%')
+    expect(counterValue(r.container, 'tokenomics', 'Files')).toBe('340')
+    expect(counterValue(r.container, 'tokenomics', 'Measured')).toMatch(/^1[2-4]s$/)
+    expect(counterLabels(r.container, 'logging')?.slice(-2)).toEqual(['Files', 'Measured'])
+    expect(counterLabels(r.container, 'logging')).not.toContain('CPU')
   })
 
-  it('shows only the measured figures the row was given', async () => {
-    const tk = {
-      ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'),
-      state: 'listening' as ServiceState,
-      measured: { filesTouchedLastScan: 0, sampledAt: Date.now() },
-    }
-    mockApi({ capturedAt: 1, services: [tk], log: [] })
-    const r = await renderPanel({ onClose: () => {} })
-    unmount = r.unmount
-    const m = card(r.container, 'tokenomics').querySelector('[data-measured]') as HTMLElement
-    expect(m.textContent).toContain('Files/scan')
-    expect(m.textContent).not.toContain('CPU')
-  })
-
-  it('shows no measured block on a row without one, or with no figures in it', async () => {
+  it('no measured figures on a row without one, or with none that can be shown', async () => {
     const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState }
-    const tk = {
-      ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'),
-      state: 'listening' as ServiceState,
-      measured: { sampledAt: Date.now() },
-    }
-    // Not numbers: a figure that cannot be shown is left out, and the panel still renders.
-    const logging = {
-      ...createInitialHealth('logging', 'Session logging', 'utility-process'),
-      state: 'listening' as ServiceState,
-      measured: { cpuPercent: 'lots', filesTouchedLastScan: null, sampledAt: 'now' } as never,
-    }
+    const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'listening' as ServiceState, measured: { sampledAt: Date.now() } }
+    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' as ServiceState, measured: { cpuPercent: 'lots', filesTouchedLastScan: null, sampledAt: 'now' } as never }
     mockApi({ capturedAt: 1, services: [hooks, tk, logging], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(r.container.querySelector('[data-measured]')).toBeNull()
-    expect(r.container.textContent).not.toMatch(/Measured|Files\/scan|CPU/)
-    expect(card(r.container, 'logging').textContent).toContain('Session logging')
+    for (const id of ['hooks', 'tokenomics', 'logging']) {
+      const labels = counterLabels(r.container, id) ?? []
+      expect(labels.filter((l) => ['CPU', 'Files', 'Measured'].includes(l))).toEqual([])
+    }
+    expect(row(r.container, 'logging').textContent).toContain('Session logging')
+  })
+
+  it('a click on a row opens it, its light on and its counters out; a second click closes it; Enter does the same', async () => {
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const hooks = row(r.container, 'hooks')
+    const more = () => hooks.querySelector('[data-fold="more"]')?.getAttribute('data-open')
+    expect([hooks.getAttribute('aria-current'), hooks.getAttribute('aria-expanded'), more()]).toEqual([null, 'false', 'false'])
+    await click(hooks)
+    expect([hooks.getAttribute('aria-current'), hooks.getAttribute('aria-expanded'), more()]).toEqual(['true', 'true', 'true'])
+    await click(hooks)
+    expect(hooks.getAttribute('aria-current')).toBeNull()
+    await act(async () => { hooks.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(hooks.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('Show log opens Advanced with the row open and its lines alone', async () => {
+    const snap: DiagnosticsSnapshot = {
+      capturedAt: 1,
+      services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }, { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' }],
+      log: [{ ts: 1, serviceId: 'hooks', level: 'info', code: 'listening', message: 'hooks up' }, { ts: 2, serviceId: 'logging', level: 'warn', code: 'worker', message: 'logging slow' }],
+    }
+    mockApi(snap)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const log = () => Array.from(r.container.querySelectorAll('[data-testid="services-log"] .svc-ev')).map((e) => e.getAttribute('data-item'))
+    expect(log()).toEqual(['svc:logging', 'svc:hooks'])
+    await click(named(await menuOf(r.container, row(r.container, 'hooks')), 'Show log'))
+    expect(r.container.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('advanced')
+    expect(row(r.container, 'hooks').getAttribute('aria-current')).toBe('true')
+    expect(log()).toEqual(['svc:hooks'])
+    expect(r.container.querySelector('[data-log-scope]')?.textContent).toBe('Hooks gateway')
+    // Back to Simple for the tests after this one (the view is kept for the run).
+    await click(r.container.querySelector('[data-testid="services-view-simple"]') as HTMLElement)
   })
 
   it('scrolls inside the window rather than running off it as rows are added', async () => {
@@ -444,18 +386,32 @@ describe('ConductorServicesPanel', () => {
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     const panel = r.container.querySelector('[role="dialog"]') as HTMLElement
-    expect(panel.className).toContain('overflow-y-auto')
-    expect(panel.className).toMatch(/max-h-\[calc\(100vh-/)
+    expect(panel.classList.contains('svc-panel')).toBe(true)
+    const rule = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(rule).toMatch(/max-height: calc\(100vh - 4rem\)/)
+    expect(rule).toMatch(/overflow: hidden auto/)
   })
 
-  it('calls onClose on outside mousedown', async () => {
+  it('outside mousedown and Escape close it; the pill and the panel\'s own menu do not', async () => {
     const onClose = vi.fn()
     mockApi(mkSnap('listening'))
     const r = await renderPanel({ onClose })
     unmount = r.unmount
-    await act(async () => {
-      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
+    const pill = document.createElement('button')
+    pill.setAttribute('data-conductor-pill', '')
+    document.body.appendChild(pill)
+    await act(async () => { pill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    pill.remove()
+    await menuOf(r.container, row(r.container, 'hooks'))
+    await act(async () => { r.container.querySelector('[role="menuitem"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(onClose).not.toHaveBeenCalled()
+    // Escape in the menu closes the menu alone; the next closes the panel.
+    await act(async () => { r.container.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(r.container.querySelector('[role="menu"]')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => { r.container.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(onClose).toHaveBeenCalledOnce()
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })
