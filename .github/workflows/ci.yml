@@ -27,7 +27,10 @@ on:
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
-  # condition skips it.
+  # condition skips it. b32_capture starts no job: it adds the beta.32 capture
+  # run's steps (plan 2.1.3-beta.32, lane L11 step L11.1) to two jobs that run
+  # anyway, the linux-x64 leg of remote-helper-e2e (with remote_helper_e2e)
+  # and the pinned Linux leg of codex-conformance.
   # The inputs reach a step through env, never a shell line.
   #
   # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml,
@@ -104,6 +107,14 @@ on:
         default: false
       windows_installer:
         description: 'Build the release/* test installer (x64 and arm64 apps in one installer) with the helper jobs it needs, install it on windows-2025 and windows-11-arm, and run the update paths from 2.1.3-beta.29 (plan 2.1.3-beta.30, steps L10.5 and L10.6); nothing is published'
+        type: boolean
+        required: false
+        default: false
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run. It starts no
+      # job of its own: see the two capture steps (remote-helper-e2e's
+      # linux-x64 leg, codex-conformance's pinned Linux leg).
+      b32_capture:
+        description: 'Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11 step L11.1): with remote_helper_e2e, on its linux-x64 leg, a remote sign-in tab (F11), Claude Code with a background agent and a workflow (F13, F14) and its long commands at 80 and 120 columns (F15); on the pinned Linux leg of codex-conformance, the same long commands from Codex (F15). The raw frames, scrubbed, are uploaded with each leg''s readings, and each fact is printed in the job summary'
         type: boolean
         required: false
         default: false
@@ -1584,6 +1595,53 @@ jobs:
         env:
           CODEX_HOME: ${{ steps.homes.outputs.compat }}
         run: npx vitest run tests/integration/codex-cli-compat.test.ts
+
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: fact F15's Codex half, on a
+      # dispatch that sets b32_capture, on the pinned Linux leg only.
+      # scripts/ci/b32-capture.cjs runs this leg's Codex in a fresh home of its
+      # own (B32_HOME, never the runner's own, which the next step checks),
+      # pointed at the capture's model stand-in on a loopback port (no account,
+      # no key: a made-up provider in its config.toml, as probe P19 does), has
+      # it print the long commands and records the screen at 80 and 120
+      # columns; then, as a vitest part with retries off and a json report of
+      # its own, tests/integration/b32-capture-facts.capture.ts (under its own
+      # config, scripts/ci/b32-capture-facts.vitest.config.ts) reads the frames
+      # and prints the fact in the log and the job summary. The frames,
+      # scrubbed of the runner's user and host names and the loopback address,
+      # go up with the job's run report. No arguments: 0.155.1 exits on
+      # --no-daemon (src/main/providers/codex/session-flags.ts).
+      - name: "Record Codex's long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)"
+        if: ${{ !cancelled() && inputs.b32_capture == true && runner.os == 'Linux' && matrix.cli == 'pinned' }}
+        shell: bash
+        env:
+          B32_CAPTURE_DIR: ${{ runner.temp }}/codex-conformance/b32-capture
+          B32_CAPTURE_CLI: ${{ steps.bin.outputs.bin }}
+          B32_CAPTURE_EXPECT: openai
+          B32_CAPTURE_PORT: '47931'
+          B32_CAPTURE_ARGS: '[]'
+          B32_CAPTURE_WORK: ${{ runner.temp }}/b32-capture-work
+          B32_HOME: ${{ runner.temp }}/b32-capture-home
+        run: |
+          mkdir -p "$B32_CAPTURE_DIR" "$B32_CAPTURE_WORK" "$B32_HOME"
+          cat > "$B32_HOME/config.toml" <<EOF
+          model = "b32-capture"
+          model_provider = "b32capture"
+          check_for_update_on_startup = false
+
+          [model_providers.b32capture]
+          name = "b32 capture"
+          base_url = "http://127.0.0.1:$B32_CAPTURE_PORT/v1"
+          env_key = "B32_STAND_IN_KEY"
+          wire_api = "responses"
+          request_max_retries = 0
+          stream_max_retries = 0
+
+          [projects.'$B32_CAPTURE_WORK']
+          trust_level = "trusted"
+          EOF
+          B32_CAPTURE_CHILD_ENV="$(node -e 'console.log(JSON.stringify({ CODEX_HOME: process.env.B32_HOME, B32_STAND_IN_KEY: "b32-capture-placeholder-not-a-key" }))')"
+          export B32_CAPTURE_CHILD_ENV
+          node scripts/ci/b32-capture.cjs second "$B32_CAPTURE_DIR"
 
       - name: No run of the CLI touched the runner's own Codex home
         if: ${{ !cancelled() }}
@@ -3239,6 +3297,40 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-extra-args.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run, on a
+      # dispatch that sets b32_capture, on the linux-x64 leg only, also when a
+      # check before it was red. After the extra arguments check (never beside
+      # it: the sign-in tab below uses the account's ~/.aicc too), and before
+      # the password sshd, so the checks after it run as they did. One node
+      # command, scripts/ci/b32-capture.cjs (header): it runs this leg's real
+      # Claude Code here, against its own model stand-in on a loopback port
+      # (no account, no key), for facts F13, F14 and F15 (a background agent
+      # and a workflow while the main turn is idle, and long commands at 80
+      # and 120 columns); then, as vitest parts with retries off and a json
+      # report of their own (as the remote host facts driver runs its own),
+      # tests/integration/b32-capture-sign-in.capture.ts, which starts a
+      # sign-in tab through the session helper on the key sshd as the app does
+      # and leaves it unfinished (F11), and tests/integration/
+      # b32-capture-facts.capture.ts (its own config), which prints each
+      # fact in the log and the job summary. Everything is written to
+      # b32-capture beside the leg's readings (uploaded with them), scrubbed
+      # first of the runner's user and host names, the ssh account's name, the
+      # loopback address and a sign-in address's one-time values. It fails
+      # when a part fails; a recording that stopped short is a fact reported
+      # with its reason. The sign-in part opens three tabs (F11): Ctrl+C,
+      # Escape, and Ctrl+C on 60 columns, too narrow for the address's row.
+      - name: "Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: facts F11, F13, F14, F15)"
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' && inputs.b32_capture == true }}
+        shell: bash
+        env:
+          B32_CAPTURE_DIR: ${{ runner.temp }}/remote-helper-e2e/b32-capture
+          B32_CAPTURE_CLI: ${{ steps.claudebin.outputs.bin }}
+          B32_CAPTURE_SIGN_IN: '1'
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+        run: node scripts/ci/b32-capture.cjs claude "$B32_CAPTURE_DIR"
 
       # 2.1.3-beta.26 (planning #487): password sign-in through the session
       # helper. A second sshd on 127.0.0.1:2223 takes a password and no key

@@ -1,0 +1,117 @@
+# The beta.32 capture run's frames (plan 2.1.3-beta.32, lane L11 step L11.1)
+
+Raw terminal frames and logs from one CI run, kept so the facts F11, F13, F14
+and F15 can be read again without running anything. No test reads a fact from
+them on its own. `tests/unit/scripts/b32-capture-lib.test.ts` reads every file
+here, decoded, only to check that no sign-in value is left unmasked.
+
+## Where they come from
+
+All files come from one run of this repository's `ci.yml`: run 48072645785 (under
+`actions/runs/48072645785`), on commit `542b6cfbc9e989c312f9623e12bdcc37decc3812` of `feat/b32-l11-capture`. The run was
+dispatched with `b32_capture=true` and `remote_helper_e2e=true`, and was green at its first attempt.
+
+| Folder | Job | Step | Artifact (id) |
+|---|---|---|---|
+| `linux-x64/` | `Remote helper e2e (linux-x64)` (job 147499301042) | `Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: facts F11, F13, F14, F15)` | `remote-helper-e2e-linux-x64` (16174825208, deleted on 2026-12-08: it held the piece named under "What was scrubbed"), folder `_temp/remote-helper-e2e/b32-capture` |
+| `second-linux-pinned/` | The conformance job of the second CLI, pinned leg on ubuntu-latest (job 147499300668) | `Record ...'s long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)`, where `...` is that CLI's name | That job's artifact for the leg (16172807632), folder `b32-capture` |
+
+Each step runs one command: `node scripts/ci/b32-capture.cjs claude|second <out>`. The
+script's header describes what it records.
+
+## What each file is
+
+- `f15-claude-80.json`, `f15-claude-120.json`, `f15-openai-80.json`, `f15-openai-120.json`
+  (F15): one CLI at 80 and 120 columns, showing one reply from the model stand-in. The reply
+  holds a long command in four forms: in prose, in a code block (with a short second line), as
+  a line that starts with `!` (printed in the reply, never typed or run), and as one long
+  token with no space.
+- `f13-claude-120.json` (F13, F14): Claude Code at 120 columns. It starts a background
+  agent, then a workflow, once the main turn has ended. Each agent is asked for effort low and
+  model sonnet, and makes one tool call (a Read of a file the run wrote).
+- `f13-hooks.txt` and `f13-status.txt` (the step wrote them as `.log`; the repository ignores
+  `*.log`, and the facts test reads either name): every hook input and every status line input in
+  that run. Each line starts with the time in milliseconds.
+- `f11-sign-in-ctrl-c.json`, `f11-sign-in-escape.json` and `f11-sign-in-narrow.json` (F11): a
+  sign-in tab started through the session helper on the runner's own sshd. Each is left
+  unfinished: the first with Ctrl+C, the second with Escape and then Ctrl+C, both at 120x40;
+  the third with Ctrl+C at 60x40, too narrow for the address's one row. `f11-readings.json` holds the Add and Check
+  readings and the helper's log lines.
+- `stand-in-claude.jsonl` and `stand-in-openai.jsonl`: one line per request to the model
+  stand-in and per reply, which says what it chose. A request's line also gives the effort it
+  asked of the model; the first of each kind gives its body's field names, and the tool
+  schemas' lines give the values the Agent tool's model and effort take.
+- `capture-claude.json` and `capture-openai.json`: each recording's outcome.
+- `facts.json`: the lines the facts step printed, as printed in that run.
+
+A recording (format `b32-capture/1`) holds:
+
+- `cols` and `rows`;
+- `chunks`: each chunk the program wrote, as `{ t, hex }`, where `t` is milliseconds from
+  the start and `hex` is the UTF-8 bytes in hex;
+- `events`: what the driver did and saw (keys, rules, marks, each with the screen at that
+  moment);
+- `scrubbed`: what the scrub masked in the chunks.
+
+`tests/integration/b32-capture-lib.ts` reads recordings. To print the facts again:
+
+```sh
+B32_CAPTURE_DIR=<a copy of linux-x64> B32_CAPTURE_EXPECT=claude,sign-in \
+  npx vitest run --config scripts/ci/b32-capture-facts.vitest.config.ts
+B32_CAPTURE_DIR=<a copy of second-linux-pinned> B32_CAPTURE_EXPECT=openai \
+  npx vitest run --config scripts/ci/b32-capture-facts.vitest.config.ts
+```
+
+Use a copy: the test writes its own `facts.json` into that folder. Read again this way, the
+files give back every line of `facts.json`: 106 for `linux-x64`, 13 for `second-linux-pinned`.
+The facts file runs under its own config, so no push or pull request run loads it.
+
+## What was scrubbed
+
+No real account, token, e-mail address, host name or IP address is in these files. No
+account was signed in: the model stand-in took a made-up key, and the sign-in tabs were
+never completed. Every mask keeps the original length, so no frame moves:
+
+1. In the run, `scripts/ci/b32-capture.cjs` (`scrubText`) masked these, letters and digits
+   turned to `x`:
+   - the runner's user name and host name, and the ssh account's name, as whole words;
+   - the loopback address;
+   - a sign-in address's one-time values: the id after `/oauth/authorize?`, 45 characters,
+     twice in the chunks of each F11 recording, once in its link target and once in its
+     text, and in each screen of its events.
+
+   Each recording's `scrubbed` field counts what was masked in its chunks only:
+   - the user name 6 times in each `f15-openai-*.json`;
+   - the sign-in values 2 times in the chunks of each of the three `f11-sign-in-*.json`;
+   - nothing in the `f13` and `f15-claude` recordings, which ran in a temporary folder.
+2. When these fixtures were made, the second CLI's own five-letter name, in any case, was
+   replaced by `xxxxx`. This was done in the chunk stream and in every other field:
+   14 times in each `f15-openai-*.json`.
+3. After a review, by hand: in `f11-sign-in-narrow.json` the run left a piece of the id
+   unmasked. At 60 columns the id is on two rows, 26 characters and then 19, and the marks
+   `address-shown` and `end` each held the 19 on the row after the address. The run
+   scrubbed the events as JSON text, where a row break is the two characters `\` and `n`;
+   that `n` joined the 19 into a run of 20 that was no piece of the id, so it was left. The
+   19 were masked to `x` in both screens, the same length; the chunks were already masked.
+   `scrubText` now finds a piece inside a longer run and a name right after an escape.
+4. Left out: the vitest JSON reports of each step. They hold the runner's absolute paths.
+   The second CLI's artifact keeps its step's report; the linux-x64 artifact was deleted.
+
+Text that looks like an e-mail address in `f11-readings.json` is the masked ssh target,
+`xxxxxx@xxx.x.x.x:2222`. In `facts.json` it is the marks' `name@time` notation.
+
+## Not measured
+
+What these files cannot answer, so no lane should read it from them:
+
+- F14: the time formats past a minute's resolution. The longest time a row showed was
+  2m 31s, so no row reached the per-minute format past the hour (such as `2h17m`) or a
+  slower one, and how often a row redraws there is inferred, not seen. The facts print the
+  formats reached and not reached.
+- F11: an address the CLI breaks with its own newline. At 60 columns xterm wrapped it (one
+  line of the CLI's); no width recorded here made the CLI break it.
+- F13: a status line input written because of an agent's own activity. One was written while
+  each agent ran, each right after a main-session event, and each read the main session's
+  effort (high) while the agent ran at low.
+- The second CLI's F11, F13 and F14: it was recorded for F15 only.
+- Any terminal but a Linux x64 runner's: no Windows or macOS frame is here.
