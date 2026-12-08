@@ -34,9 +34,10 @@
 // line of text reaches a mouse only, and what to do is the reason the line is
 // there. The page has no foot, and AccountIsolationChanges went with it: a
 // component no page draws is not kept exported and tested behind no screen
-// (the last case below). Rule 2 gains a case: the details move between accounts with the line
-// mounted, so a reading is drawn only under the account it was read for, and
-// the line the user opened for one account is closed for the next.
+// (the last case below). Rule 2 gains a case: the details move between
+// accounts with the line mounted, so a reading is drawn only under the account
+// it was read for, and the line the user opened for one account is closed for
+// the next.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -274,7 +275,7 @@ describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta
     expect(container.textContent).toBe('')
   })
 
-  it('beside a refusal, an info finding stays off the line and out of its tooltip (#517)', async () => {
+  it('beside a refusal, an info finding stays off the line and out of What to do (#517)', async () => {
     mockApi([report(P1, 2, [blocked('cli-below-floor'), info('ambient-authority-stripped')])])
     await mount()
     expect(findingIds()).toEqual(['cli-below-floor'])
