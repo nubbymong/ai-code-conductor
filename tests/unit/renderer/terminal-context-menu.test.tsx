@@ -70,6 +70,37 @@ describe('TerminalContextMenu', () => {
     r.unmount()
   })
 
+  // Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", three words
+  // (#565), right after Copy, enabled only with a selection.
+  it('"Copy one line" sits right after Copy, fires only its own handler, and only with a selection', () => {
+    const onCopy = vi.fn()
+    const onCopyOneLine = vi.fn()
+    const r = renderMenu({ hasSelection: true, onCopy, onCopyOneLine })
+    const item = r.container.querySelector('[data-testid="terminal-ctx-copy-one-line"]') as HTMLButtonElement
+    expect(item.textContent).toBe('Copy one line')
+    const labels = Array.from(r.container.querySelectorAll('button')).map((b) => b.querySelector('span')?.textContent)
+    expect(labels.indexOf('Copy one line')).toBe(labels.indexOf('Copy') + 1)
+    expect(item.disabled).toBe(false)
+    act(() => { item.click() })
+    expect(onCopyOneLine).toHaveBeenCalledTimes(1)
+    expect(onCopy).not.toHaveBeenCalled()
+    r.unmount()
+
+    const none = vi.fn()
+    const off = renderMenu({ hasSelection: false, onCopyOneLine: none })
+    const disabled = off.container.querySelector('[data-testid="terminal-ctx-copy-one-line"]') as HTMLButtonElement
+    expect(disabled.disabled).toBe(true)
+    act(() => { disabled.click() })
+    expect(none).not.toHaveBeenCalled()
+    off.unmount()
+  })
+
+  it('shows no "Copy one line" when no handler is given', () => {
+    const r = renderMenu({ hasSelection: true })
+    expect(r.container.textContent).not.toContain('Copy one line')
+    r.unmount()
+  })
+
   it('fires onPaste only from an explicit Paste click', () => {
     const onPaste = vi.fn()
     const r = renderMenu({ onPaste })

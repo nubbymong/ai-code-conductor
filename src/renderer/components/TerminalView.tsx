@@ -72,7 +72,8 @@ import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
 import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
 import { noteActivityGrace } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
-import { spawnRefusalOf, refusedTabText } from '../../shared/providers'
+import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
+import { copySelection, copySelectionOneLine, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
@@ -94,6 +95,14 @@ export { killSessionPty } from '../ptyTracker'
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+
+/** Plan 2.1.3-beta.32 D53 (planning #563): how each provider's CLI breaks a
+ *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
+ *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
+ *  row, copies as xterm does. */
+const COPY_WRAP: Readonly<Partial<Record<ProviderId, TuiWrap>>> = { claude: CLAUDE_CODE_WRAP, codex: SECOND_CLI_WRAP }
+const copyWrapOf = (shellOnly: boolean | undefined, provider: ProviderId | undefined): TuiWrap | undefined =>
+  shellOnly ? undefined : COPY_WRAP[provider ?? DEFAULT_PROVIDER_ID]
 
 // Main-process clipboard read first (focus-independent, retried for Windows
 // delayed-render), renderer API as a fallback if IPC is unavailable. Shared by
@@ -2176,7 +2185,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          getSelection: () => term?.getSelection() ?? '',
+          // D53: smart copy, as on every copy path.
+          getSelection: () => (term ? copySelection(term, copyWrapOf(shellOnly, provider)) : ''),
           paste: (text) => term?.paste(text),
           clearSelection: () => term?.clearSelection(),
         },
@@ -2233,7 +2243,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           return
         }
         if (action === 'copy') {
-          const sel = term.getSelection()
+          const sel = copySelection(term, copyWrapOf(shellOnly, provider))
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
@@ -2366,8 +2376,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     setCtxMenu(null)
     terminalRef.current?.focus()
   }
-  const ctxMenuCopy = async () => {
-    const sel = terminalRef.current?.getSelection()
+  // Copy (smart, D53) and "Copy one line" differ only in how they read the
+  // selection.
+  const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
+    const t = terminalRef.current
+    const sel = t ? read(t) : ''
     setCtxMenu(null)
     if (sel) {
       try {
@@ -2382,6 +2395,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     terminalRef.current?.clearSelection()
     terminalRef.current?.focus()
   }
+  const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
+  const ctxMenuCopyOneLine = () => ctxMenuCopyWith(copySelectionOneLine)
   const ctxMenuPaste = async () => {
     setCtxMenu(null)
     const text = await readClipboardText()
@@ -2473,6 +2488,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}
           onCopy={ctxMenuCopy}
+          onCopyOneLine={ctxMenuCopyOneLine}
           onPaste={ctxMenuPaste}
           onRepaint={() => {
             requestResync(sessionId)

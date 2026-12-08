@@ -17,6 +17,9 @@ interface Props {
   linkUri?: string
   onCopyLink?: (uri: string) => void
   onCopy: () => void
+  /** Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", every selected
+   *  line joined with single spaces, for a copy smart copy gets wrong. */
+  onCopyOneLine?: () => void
   onPaste: () => void
   /** Repaint + geometry re-sync (#503) — the rescue for a pane something wrote
    *  over (an ssh host-key prompt, a console-attached tool). */
@@ -24,7 +27,7 @@ interface Props {
   onClose: () => void
 }
 
-export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onPaste, onRepaint, onClose }: Props) {
+export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onCopyOneLine, onPaste, onRepaint, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
   useMenuOccludesNativePanes()
 
@@ -94,6 +97,11 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
           <span>Copy</span>
           <span style={{ color: 'var(--text-muted)' }}>Ctrl+Shift+C</span>
         </button>
+        {onCopyOneLine && (
+          <button type="button" className={itemClass} onClick={onCopyOneLine} disabled={!hasSelection} data-testid="terminal-ctx-copy-one-line">
+            <span>Copy one line</span>
+          </button>
+        )}
         {!hasSelection && (
           <div className="px-3 pb-1.5 pt-0.5 text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
             To copy, select text first — hold Shift while dragging if the app is
