@@ -7,13 +7,13 @@
  * its reason. Two halves:
  *  - against real folders and links of this file's own in the temp folder
  *    (the disk the app uses, with the canvas's root check stood in by a
- *    table): links on the way and at the last step, another session's
- *    folder, outside, an existing file, a name that differs only by case;
+ *    table): another session's folder, outside, an existing file, a name
+ *    that differs only by case (links: picture-save-links.test.ts);
  *  - against a Windows-shaped disk of its own (any OS): device, network and
  *    stream paths, reserved names, system folders, case.
  *
- * Mutants this must catch (each red here, see the lane's journal): the link
- * check dropped (the real path alone decides); the deepest-folder rule
+ * Mutants this must catch (each red here, see the lane's journal): the
+ * deepest-folder rule
  * dropped (any own folder wins); the exclusive write dropped (a file
  * replaced); case kept on Windows (a system folder in other case taken); the
  * remote refusal dropped.
@@ -53,11 +53,6 @@ const me = (o: Partial<SaveToSession> = {}): SaveToSession => ({
 const refusal = (raw: unknown, s: SaveToSession = me(), d: SaveToDisk = disk) => {
   const r = checkSaveTo(raw, s, d)
   return r.ok ? 'ok' : r.refusal
-}
-
-/** Whether this test can make a link of `type` here (a file link needs a right Windows may not give). */
-function link(target: string, at: string, type: 'junction' | 'file' | 'dir'): boolean {
-  try { fs.symlinkSync(target, at, type); return true } catch { return false }
 }
 
 describe('saveTo on this computer\'s disk: the session\'s own folders and the temp folder only', () => {
@@ -125,29 +120,9 @@ describe('saveTo on this computer\'s disk: the session\'s own folders and the te
     expect(refusal(path.join(TEMP, 'a.png'), me({ tempFolder: null }))).toBe('outside')
   })
 
-  it('a link on the way, and a link at the last step, out of the project: refused as a link', () => {
-    const viaJunction = path.join(PROJECT, 'to-elsewhere')
-    if (!link(ELSEWHERE, viaJunction, process.platform === 'win32' ? 'junction' : 'dir')) return
-    // The link is the folder itself (the last folder on the way).
-    expect(refusal(path.join(viaJunction, 'a.png'), me({ tempFolder: null }))).toBe('link')
-    // A folder further down through the link.
-    const deeper = dir('elsewhere', 'deeper')
-    expect(fs.existsSync(deeper)).toBe(true)
-    expect(refusal(path.join(viaJunction, 'deeper', 'a.png'), me({ tempFolder: null }))).toBe('link')
-    // A link into another session's folder.
-    const toOther = path.join(PROJECT, 'to-other')
-    if (link(OTHER, toOther, process.platform === 'win32' ? 'junction' : 'dir')) {
-      expect(refusal(path.join(toOther, 'a.png'), me({ tempFolder: null }))).toBe('link')
-    }
-  })
-
-  it('a file that is a link: refused as a link (where this test may make one)', () => {
-    const target = path.join(ELSEWHERE, 'target.png')
-    fs.writeFileSync(target, 'x')
-    const at = path.join(PROJECT, 'linked.png')
-    if (!link(target, at, 'file')) return
-    expect(refusal(at)).toBe('link')
-  })
+  // Links on the way, at the last step and into another session's folder, and a
+  // file that is a link: picture-save-links.test.ts (it plants links, so it runs
+  // in CI and on the test VM only).
 
   it('a file already there is never replaced, and on a disk that ignores case a name that differs only by case is the same file', () => {
     const there = path.join(PROJECT, 'Shot.png')

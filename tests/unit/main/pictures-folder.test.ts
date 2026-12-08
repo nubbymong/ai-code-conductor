@@ -10,8 +10,9 @@
  *    fetch, or 10 minutes after it was written, whichever is sooner; a fetch
  *    of a name main did not write deletes nothing, ever.
  *  - D22, the sweep: only marked files written since this build was made and
- *    older than 10 minutes, directly in the folder, never through a link; a
- *    file older than the build's stamp is left, marked or not.
+ *    older than 10 minutes, directly in the folder; a file older than the
+ *    build's stamp is left, marked or not. (Never through a link:
+ *    pictures-sweep-links.test.ts, which plants links.)
  *  - D18, the summary: the count, the size and the oldest, of the three
  *    prefixes directly in the folder.
  *  - D17, Clear: the three prefixes directly in the folder and nothing else.
@@ -222,20 +223,8 @@ describe('D22: the sweep takes only this build\'s marked files older than 10 min
     expect(sweep.sweepPictures(path.join(FOLDER, 'not-there'), NOW, STAMP)).toBe(0)
   })
 
-  it('never follows a link: a link named like a marked picture, to a file outside, is left and so is its target', () => {
-    const outside = put('target.jpg', OLD, 10, path.join(h.resources, 'outside'))
-    fs.mkdirSync(FOLDER, { recursive: true })
-    const link = path.join(FOLDER, 'screenshot-1800000000000-aaaa0009-temp.jpg')
-    try {
-      fs.symlinkSync(outside, link, 'file')
-    } catch {
-      // No right to make a file link here (Windows without developer mode): nothing to check.
-      return
-    }
-    expect(sweep.sweepPictures(FOLDER, NOW, STAMP)).toBe(0)
-    expect(fs.existsSync(outside)).toBe(true)
-    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
-  })
+  // Never through a link: pictures-sweep-links.test.ts (it plants links, so it
+  // runs in CI and on the test VM only).
 
   it('the sweep in main starts once: one pass now, then one an hour; a second start adds nothing', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
