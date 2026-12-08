@@ -241,10 +241,20 @@ test.describe('the Accounts page\'s cards (aicc_planning#534, #540)', () => {
     }
     expect(boxes.some((b, i) => i > 0 && b.top === boxes[i - 1].top), 'two cards share a row').toBe(true)
     expect(boxes.some((b, i) => i > 0 && b.top > boxes[i - 1].top && b.left < boxes[i - 1].left), 'a row wraps to the next').toBe(true)
+    // A card whose sign-in has ended holds the mockup's "sign in" button, a
+    // real button as the mockup draws it (review F2): Tab stops on it, then
+    // goes on to the next card. The seed has one, so the step is walked.
+    const signInNow = '[data-testid="accounts-card-sign-in-now"]'
+    expect(await cards.locator(signInNow).count(), 'a card with an ended sign-in shows its button').toBeGreaterThan(0)
     await cards.first().focus()
     for (let i = 1; i < n; i++) {
+      const own = cards.nth(i - 1).locator(signInNow)
+      if (await own.count()) {
+        await page.keyboard.press('Tab')
+        expect(await own.evaluate((el) => el === document.activeElement), `Tab after card ${i - 1} lands on its sign in`).toBe(true)
+      }
       await page.keyboard.press('Tab')
-      expect(await cards.nth(i).evaluate((el) => el === document.activeElement), `Tab ${i} lands on card ${i}`).toBe(true)
+      expect(await cards.nth(i).evaluate((el) => el === document.activeElement), `Tab lands on card ${i}`).toBe(true)
     }
   })
 
