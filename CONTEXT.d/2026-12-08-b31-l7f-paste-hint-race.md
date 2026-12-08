@@ -12,14 +12,26 @@ the screen reading at all, and the last reading's why went on the old words.
 ### What changed
 
 - `pasteClaudeClipboard`, strongest signal first:
-  - the session's UserPromptSubmit hook (main agent, after the key) sent a prompt holding an
-    image placeholder: the answer is `placeholder` at once; nothing more is typed, also for a
-    press with a sentence (it would go on its own, after the picture);
-  - at the wait's end, the prompt's pictures fell below the start (a start read late counts
-    from its first reading), or a prompt went whose text the hook feed did not carry whole
-    (cut at 2048 characters, a stub, or a helper's `cut`): `no-placeholder` with the word
-    `may-be-sent`;
+  - the session's UserPromptSubmit hook (main agent, after the key) sent a prompt holding MORE
+    image placeholders than the count the paste started from (a placeholder already at the
+    prompt is not the new picture; a start never read counts as none): the answer is
+    `placeholder` at once; nothing more is typed, also for a press with a sentence (it would go
+    on its own, after the picture);
+  - at the wait's end, `no-placeholder` with the word `may-be-sent` when any of these holds: the
+    prompt's pictures fell below the start (a start read late counts from its first reading);
+    the session's main agent sent a prompt after the key, whatever its hook text held (the real
+    hook text is not known to keep the `[Image #N]` words, so nothing leans on them being
+    there; a cut text or a stub counts the same); or the start was read only after the key,
+    already held a picture and none rose (that picture may be the new one: nothing tells them
+    apart);
   - otherwise as before.
+- Review round 1 (an independent review, five findings, all fixed): the hook's placeholder was
+  taken without comparing it with the start (an old picture at the prompt hid a failed paste);
+  a late start that already held a picture, with no rise, still said "did not show it"; the
+  hook text's placeholder was assumed; the 2048 cut limit was a hand copy of
+  `hooks/bound-feed-payload.ts` MAX_STRING_CHARS (gone: a cut text now says the same as any
+  sent prompt, so no copy is needed and `bound-feed-payload.ts`, not this lane's file, is
+  untouched); a hook from before the key was not pinned by a test.
 - `src/shared/clipboard-paste.ts`: `PASTE_MAY_BE_SENT_WHY`, `PASTE_MAY_BE_SENT_NOTE` and
   `notSeenNote`. The new line says the picture may already be at the prompt or sent, "check the
   prompt or the conversation for [Image #N]", and only then Alt+V. A screen why that means the
@@ -42,6 +54,14 @@ the screen reading at all, and the last reading's why went on the old words.
   The hook and the honest words stand in.
 - With the hooks switched off, a prompt sent inside one 150 ms poll, whose every reading looks
   the same as a picture that never came, still cannot be told apart: the old words stay there.
+- Two narrow windows stay where the hook's placeholder hides a paste that truly failed, with the
+  hint gone and nothing wrong said: (1) the prompt of an earlier picture was sent just before
+  the key and its hook reached main only after the key was written (the hook carries no time of
+  its own, so a hook cannot be tied to its Enter closer than this); (2) the reading before the
+  key failed, an older picture was at the prompt, the new key failed, and the user sent the
+  prompt before the first reading after the key. Both need a second failure at the same moment
+  as a human sending within about a tenth of a second; a start read before the key is compared
+  with the prompt's count and cannot be fooled this way.
 
 ### ADR-009 note for #320
 
@@ -54,7 +74,10 @@ the gateway) could make a paste answer "pasted" or clear a hint early; it cannot
 ### Tests
 
 - `tests/unit/main/claude-paste-sent-before-seen.test.ts`: red on 3ce896323 (10 of 14 fail),
-  green after the fix (14 of 14).
+  green after the first fix (14 of 14); 25 tests after review round 1, of which 7 are red on the
+  first fix's tip and green after, and four mutants (no comparison with the start, no late-start
+  case, no sent-prompt case, a hook from before the key taken) and the two filter mutants (another
+  session's, an agent's) each turn it red.
 - `tests/unit/renderer/paste-hint-clears-on-send.test.ts`: red on the base `imagePaste.ts`
   (3 of 7 fail), green after (7 of 7).
 - Every existing paste test unchanged and green.
