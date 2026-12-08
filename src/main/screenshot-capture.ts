@@ -42,7 +42,9 @@ function appIsPackaged(): boolean | undefined {
 /** The switch, read once at main's start. */
 const SNAP_TEST_FILE_ON = snapTestFileSwitch({ isPackaged: appIsPackaged(), env: process.env })
 
-/** Whether this run's Snap writes its CI test file (read at main's start). */
+/** Test seam (no production caller; the Snap press reads the constant
+ *  above): whether this run's Snap writes its CI test file (read at main's
+ *  start). */
 export function snapWritesTestFile(): boolean {
   return SNAP_TEST_FILE_ON
 }

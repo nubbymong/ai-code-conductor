@@ -18,7 +18,10 @@
  *   - a folder that is home itself (or above it), a volume root, a dot-folder
  *     under home, or the app's own resources folder, by the canvas's own root
  *     check (canvas-store canvasRootCheck), and a system folder;
- *   - a link: a folder reached through a link, or a file that is one;
+ *   - a link that leaves them: a folder written inside one of them whose real
+ *     path is outside it (a link on the way, or at the last step), or a file
+ *     that is a link. A link whose real folder stays inside them is taken: the
+ *     real folder is what is judged and written;
  *   - another session's folder: where the deepest of all the sessions'
  *     folders that holds the file is another session's;
  *   - anywhere else;
@@ -248,7 +251,9 @@ export function checkSaveTo(raw: unknown, session: SaveToSession, disk: SaveToDi
       const st = disk.lstat(file)
       return refuse(st.isSymbolicLink() ? 'link' : 'exists')
     } catch (err) {
-      if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return refuse('exists')
+      // Absent is the answer wanted. A file whose state cannot be read (access
+      // denied, busy) is not known to be there, and is not written over either.
+      if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return refuse('not-written')
     }
     return { ok: true, file, format }
   } catch {

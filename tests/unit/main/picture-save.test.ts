@@ -142,6 +142,16 @@ describe('saveTo on this computer\'s disk: the session\'s own folders and the te
     expect(fs.readFileSync(there, 'utf8')).toBe('keep me')
   })
 
+  it('a file whose state cannot be read (access denied, busy) is not reported as one that is already there', () => {
+    const denied = path.join(PROJECT, 'denied.png')
+    for (const code of ['EACCES', 'EPERM', 'EBUSY']) {
+      const unreadable: SaveToDisk = { ...disk, lstat: (p) => { if (p === denied) throw Object.assign(new Error(code), { code }); return disk.lstat(p) } }
+      expect(checkSaveTo(denied, me(), unreadable), code).toEqual({ ok: false, refusal: 'not-written', line: SAVE_TO_LINES['not-written'] })
+    }
+    // The same name, absent: taken.
+    expect(refusal(denied)).toBe('ok')
+  })
+
   it('the write: the bytes, readable by this user only; too large refused', () => {
     const file = path.join(WORKTREE, 'written.jpg')
     const checked = checkSaveTo(file, me(), disk)

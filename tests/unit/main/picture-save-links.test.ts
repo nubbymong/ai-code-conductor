@@ -72,15 +72,16 @@ describe('saveTo and real links', () => {
     expect(r).toEqual({ ok: true, file: path.join(inner, 'a.jpg'), format: 'jpg' })
   })
 
-  it('a file that is a link (where this run may make one): refused as a link, and its target is not touched', () => {
+  it('a file that is a link (where this run may make one): refused as a link, and its target is not touched', (ctx) => {
     const target = path.join(ELSEWHERE, 'target.png')
     fs.writeFileSync(target, 'keep me')
     const at = path.join(PROJECT, 'linked.png')
     try {
       fs.symlinkSync(target, at, 'file')
     } catch {
-      // Windows without the right to make a file link: nothing to check here.
-      return
+      // Windows without the right to make a file link: reported as a skip, not
+      // a pass, so a green run shows whether this case ran.
+      ctx.skip('this run cannot make a file link')
     }
     expect(refusal(at)).toBe('link')
     expect(fs.readFileSync(target, 'utf8')).toBe('keep me')
