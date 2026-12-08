@@ -84,13 +84,12 @@ Object.defineProperty(window, 'electronAPI', {
 const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, LOAD_ERROR_LINE, WEB_SIGN_IN_POLL_MS, forgetAccountsPageData, useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
 const { useCodexWebStore } = await import('../../../src/renderer/stores/codexWebStore')
-const { resetAccountsPageMemory, ACCOUNTS_RENEWAL_LINE } = await import('../../../src/renderer/components/accounts/AccountsPage')
+const { resetAccountsPageMemory } = await import('../../../src/renderer/components/accounts/AccountsPage')
 const { CLAUDE_OFF_USAGE_LINE } = await import('../../../src/renderer/components/accounts/usage-parts')
 const settingsModule = await import('../../../src/renderer/stores/settingsStore')
 const { useSettingsStore } = settingsModule
 /** The app's defaults, with the page on the All context. */
 const DEFAULT_SETTINGS = { ...settingsModule.DEFAULT_SETTINGS, accountContext: { kind: 'all' as const } }
-const { noBreakHyphens } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
@@ -679,7 +678,8 @@ const cxView = (accountId: string, percent: number): ProviderAccountUsageView =>
   accountId, providerId: 'codex', status: 'ok', source: 'live', readingAt: Date.now(),
   buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal' }],
 })
-const foot = () => one('accounts-foot')?.textContent ?? ''
+/** The page's pointers, in its header (2.1.3-beta.31: no foot). */
+const header = () => one('page-strip-controls')
 const latestCx = (): ProviderStreamCtl => providerStreams[providerStreams.length - 1]
 
 describe('the Accounts page with both providers (usage track MP4, one ledger)', () => {
@@ -727,15 +727,16 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     root = createRoot(container)
   })
 
-  it('Claude-only: no filter, the foot says allowances only and how readings work', async () => {
+  it('Claude-only: no filter; Tokenomics is a link in the header, and the page carries no foot', async () => {
     modes({ claude: true, withCodex: false }, [cxAccount('x')])
     list.mockResolvedValue([profile('a')])
     await mount()
     expect(one('accounts-provider')).toBeNull()
     expect(usageStream).not.toHaveBeenCalled()
-    expect(foot()).toContain('Allowances only. Token use and estimated cost are in Tokenomics.')
-    await click(one('accounts-readings'))
-    expect(foot()).toContain(noBreakHyphens(ACCOUNTS_RENEWAL_LINE))
+    expect(header()!.contains(one('accounts-tokenomics'))).toBe(true)
+    expect(one('accounts-foot')).toBeNull()
+    expect(one('accounts-readings')).toBeNull()
+    expect(container.textContent).not.toContain('Allowances only')
     latest().done()
   })
 
@@ -762,8 +763,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latestCx().done({ ok: true, provider: 'on', accounts: 2 })
     await flush()
     expect(loading()).toHaveLength(0)
-    expect(foot()).toContain('Allowances only.')
-    expect(one('accounts-readings')).toBeNull()
+    expect(header()!.contains(one('accounts-tokenomics'))).toBe(true)
+    expect(one('accounts-foot')).toBeNull()
     const text = container.textContent ?? ''
     expect(text.indexOf(CLAUDE_OFF_USAGE_LINE)).toBeLessThan(text.indexOf('Name w'))
   })
@@ -1015,12 +1016,13 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   })
 
   // MP4 review F6.
-  it('the foot\'s Tokenomics link opens Tokenomics', async () => {
+  it('the header\'s Tokenomics link opens Tokenomics', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     const onOpenTokenomics = vi.fn()
     await mount({ onOpenTokenomics })
-    const link = Array.from(container.querySelectorAll('[data-testid="accounts-foot"] button')).find((b) => b.textContent === 'Tokenomics') as HTMLElement
+    const link = header()!.querySelector('[data-testid="accounts-tokenomics"]') as HTMLElement
+    expect(link.textContent).toBe('Tokenomics')
     await click(link)
     expect(onOpenTokenomics).toHaveBeenCalledTimes(1)
     latest().done(); latestCx().done()

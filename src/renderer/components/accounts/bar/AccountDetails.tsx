@@ -5,9 +5,13 @@
 // (dot, "N% used", hours to its reset; the exact time in the tooltip) under
 // "Last reading N ago"; sign-in and web session with their actions (the
 // SignInLayers rows); the sessions running on it with their machine and "Go
-// to tab"; the Throwaway tick with its day. The "..." in its head keeps the
-// rare actions the ledger line's menu had. A change here shows on the line
-// at once (the page applies it before main answers: onEdited).
+// to tab", and, for a Claude Code account whose newest launch was refused or
+// started with something unchecked, one line that says so, with What to do
+// (AccountIsolationNotice: it was under the account's line until the page
+// dropped its explanations, owner 2026-12-08); the Throwaway tick with its
+// day. The "..." in its head keeps the rare actions the ledger line's menu
+// had. A change here shows on the line at once (the page applies it before
+// main answers: onEdited).
 //
 // Everything the old ledger's open line held stays (the owner's rule: a redesign moves an
 // ability, it never drops one): the accounts linked with it, why it cannot run
@@ -29,6 +33,7 @@ import {
 import { PROVIDER_NAMES } from '../../../provider-names'
 import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
+import { AccountIsolationNotice } from '../../settings/AccountIsolationNotice'
 import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
 import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
@@ -485,6 +490,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
               )}
             </div>
           ))}
+        {profile && data.profiles.on && <AccountIsolationNotice profileId={item.account.id} />}
       </RightBarSection>
 
       <RightBarSection heading="Throwaway" testId="accounts-bar-throwaway">

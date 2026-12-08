@@ -205,7 +205,10 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
 
     const isolation = line('What account isolation changed for your sessions is now said once')
     expect(isolation).toContain('at the foot of the Accounts page behind What account isolation changed')
-    expect(read('src/renderer/components/settings/AccountIsolationNotice.tsx')).toContain('>What account isolation changed</button>')
+    // The source it described is gone: 2.1.3-beta.31 took the Accounts page's
+    // foot away (owner, 2026-12-08), and the list with it. The beta.28 entry
+    // stays as it shipped.
+    expect(read('src/renderer/components/settings/AccountIsolationNotice.tsx')).not.toContain('What account isolation changed</button>')
   })
 
   it('keeps to plain public words', () => {

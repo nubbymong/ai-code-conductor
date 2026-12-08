@@ -22,6 +22,13 @@
 // withDashboard): the line's pill, the band, the tile, Availability and
 // "Hide in use" agree. A change made in the bar shows on the line at once
 // (edits), before main answers; a refusal undoes it.
+//
+// No paragraph of explanation (owner, 2026-12-08: "It reads like a word
+// document not a dashboard"): what an account is, what is shared and why a
+// Mac keeps one account are the Feature Guide's. What the page points to is
+// a quiet link in its header: Tokenomics, and, while there are some, the
+// archived accounts and unfinished setups Settings, Accounts manages. A
+// launch the user must act on is one line in that account's details.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PageFrame from '../PageFrame'
 import { RightBar } from '../RightBar'
@@ -36,16 +43,14 @@ import type { ProviderId } from '../../../shared/providers'
 import { PROVIDER_IDS } from '../../../shared/providers/ids'
 import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { managedListProviders } from '../../stores/providerAccountsStore'
-import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
-  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine, RENEWAL_BODY,
+  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine,
 } from './usage-parts'
 import { LineButton, ListHeading } from '../rows/RowParts'
 import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { ConflictBanner } from './ConflictBanner'
-import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { AccountIsolationChanges, AccountIsolationNotice } from '../settings/AccountIsolationNotice'
 import { ACCOUNT_GUTTER, COLUMNS_ROW_PX, LEDGER_INSET, LINE_PX, LINE_TRACKS } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 import { AccountLine } from './AccountLine'
@@ -61,26 +66,6 @@ import { ViewEditor } from './bar/ViewEditor'
 /** How often ages tick while the page is on screen. */
 const AGE_TICK_MS = 30_000
 
-/** "How readings work": the renewal line, a click away. */
-export const ACCOUNTS_RENEWAL_LINE = `${RENEWAL_BODY} An account's details show the date you must sign in again by.`
-
-/** macOS keeps one Claude Code account (the Keychain is shared app-wide). */
-export const MAC_ONE_ACCOUNT_LINE = 'Multiple Claude Code accounts are not available on macOS yet: Claude Code stores its sign-in token in the macOS Keychain, which is shared across the whole app, so added accounts could not be kept separate. Your single account works exactly as normal.'
-
-/** What a Claude Code account is, said once at the foot of the page. */
-export const CLAUDE_ACCOUNTS_NOTE = 'For Claude Code accounts, the email is the account and the name is only a label, and memory, settings and history are shared between them. You pick the account when a session starts.'
-
-/** The room ReadingsNote needs above its link to open upward. */
-export const READINGS_NOTE_ROOM_PX = 240
-
-function scrollAreaTop(el: HTMLElement): number {
-  for (let e = el.parentElement; e; e = e.parentElement) {
-    const y = getComputedStyle(e).overflowY
-    if (y === 'auto' || y === 'scroll') return e.getBoundingClientRect().top
-  }
-  return 0
-}
-
 export const peopleIcon = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="8" r="3.25" />
@@ -95,50 +80,6 @@ const memory: { basis: UsageGridEntry[] | null } = { basis: null }
 /** Forget the page's kept state (tests; a new window). */
 export function resetAccountsPageMemory(): void {
   memory.basis = null
-}
-
-/** "How readings work": the renewal line, a click away. It opens upward,
- *  or downward when the scrolling area has too little room above the link. */
-function ReadingsNote() {
-  const [open, setOpen] = useState(false)
-  const [below, setBelow] = useState(false)
-  const box = useRef<HTMLSpanElement>(null)
-  const link = useRef<HTMLButtonElement>(null)
-  const toggle = () => {
-    if (!open && link.current) setBelow(link.current.getBoundingClientRect().top - scrollAreaTop(link.current) < READINGS_NOTE_ROOM_PX)
-    setOpen((o) => !o)
-  }
-  useMenuOccludesNativePanes(open)
-  const onScreen = useSurfaceOnScreen()
-  useEffect(() => {
-    if (!open || !onScreen) return
-    const onDown = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false) } }
-    document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [open, onScreen])
-  return (
-    <span ref={box} className="relative inline-block">
-      <button ref={link} type="button" aria-expanded={open} onClick={toggle} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-readings">
-        How readings work
-      </button>
-      {open && (
-        <span
-          role="note"
-          className={`absolute ${below ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} left-0 w-[340px] p-3 rounded-lg border text-[12px] leading-5 shadow-xl z-10`}
-          style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-          data-testid="accounts-readings-note"
-          data-placement={below ? 'below' : 'above'}
-        >
-          {noBreakHyphens(ACCOUNTS_RENEWAL_LINE)}
-        </span>
-      )}
-    </span>
-  )
 }
 
 /** A line's place before the first reading: one shimmer line. */
@@ -456,19 +397,28 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const leftovers = data.registry.on ? leftoversLine(snapshot) : null
   const conflicts = snapshot?.registry.mode === 'ready' ? snapshot.conflicts : []
   const addButton = canAdd.length > 0 ? <LineButton onClick={() => { setDraft(null); setBar({ mode: 'add' }) }} testId="accounts-add">Add account</LineButton> : null
-  const headerActions = !empty && addButton ? <span className={`${STRIP_CONTROL_HEIGHT} flex items-center gap-1`} data-testid="page-strip-controls">{addButton}</span> : undefined
+  // The page's pointers, quiet links in its header, never a sentence: what
+  // Settings, Accounts still manages, only while there is some ("2 archived
+  // in Settings"; first, so Tokenomics keeps its place when it comes and
+  // goes), and Tokenomics, where token use and cost are.
+  const headerLink = 'text-[11px] leading-5 rounded hover:underline focus-ring-strong'
+  const headerActions = empty ? undefined : (
+    <span className={`${STRIP_CONTROL_HEIGHT} flex items-center gap-3`} data-testid="page-strip-controls">
+      {leftovers && (
+        <button type="button" onClick={actions.openAccountsSettings} className={headerLink} style={{ color: 'var(--text-secondary)' }} title="Manage in Settings, Accounts" data-testid="accounts-leftovers">
+          {`${leftovers.replace(/\.$/, '')} in Settings`}
+        </button>
+      )}
+      <button type="button" onClick={actions.openTokenomics} className={headerLink} style={{ color: 'var(--text-secondary)' }} title="Token use and estimated cost" data-testid="accounts-tokenomics">Tokenomics</button>
+      {addButton}
+    </span>
+  )
   const lineOf = (e: UsageGridEntry) => {
     const item = byKey.get(e.key)
     if (!item) return null
-    // Under a profile's line, whatever its last managed launch could not
-    // confirm for that account (a refused or unchecked launch; nothing when
-    // all is well, so the line keeps its one shape).
-    const isolation = item.source === 'profile' && data.profiles.on
-      ? <div className={`${ACCOUNT_GUTTER} [&:not(:empty)]:pb-3`} data-testid="accounts-isolation"><AccountIsolationNotice profileId={item.account.id} /></div>
-      : null
     return (
-      <React.Fragment key={item.key}>
       <AccountLine
+        key={item.key}
         item={item}
         now={now}
         today={today}
@@ -479,8 +429,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
       />
-      {isolation}
-      </React.Fragment>
     )
   }
   const shownView = contextView(context, views)
@@ -558,26 +506,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   )}
                 </div>
               </>
-            )}
-            {!empty && (
-              <div className="pt-6 text-[11px] leading-5" style={{ color: MUTED }} data-testid="accounts-foot">
-                <p>
-                  Allowances only. Token use and estimated cost are in{' '}
-                  <button type="button" onClick={actions.openTokenomics} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Tokenomics</button>.
-                </p>
-                {data.profiles.on && <p data-testid="accounts-claude-note">{CLAUDE_ACCOUNTS_NOTE}</p>}
-                {data.profiles.on && data.platform === 'darwin' && <p data-testid="accounts-mac-note">{MAC_ONE_ACCOUNT_LINE}</p>}
-                {leftovers && (
-                  <p data-testid="accounts-leftovers">
-                    {`${leftovers} Manage in `}
-                    <button type="button" onClick={actions.openAccountsSettings} className="hover:underline focus-ring rounded" style={{ color: 'var(--text-secondary)' }}>Settings, Accounts</button>.
-                  </p>
-                )}
-                {data.profiles.on && <p><ReadingsNote /></p>}
-                {data.profiles.on && (
-                  <AccountIsolationChanges accounts={items.filter((i) => i.source === 'profile').map((i) => ({ profileId: i.account.id, name: i.name }))} />
-                )}
-              </div>
             )}
           </div>
         </div>
