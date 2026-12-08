@@ -1,5 +1,5 @@
 // HOST QUARANTINE: plants junctions; writes a probe registry key; starts real processes. [CI] [VM] only -- never run on the owner's machine.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1458,6 +1458,47 @@ async function waitFor(check: () => boolean, ms = 5000): Promise<boolean> {
 }
 
 /**
+ * How long a stand-in has to start its child and write the child's pid
+ * (startStandIn). A loaded windows-11-arm runner once took longer than the
+ * 5 seconds waitFor gives: the stand-in and its child are two new copies of
+ * node.exe, each read by the runner's virus scanner as it first starts. The
+ * wait ends as soon as the pid is written, or as soon as the stand-in has
+ * ended, so the bound only counts for a stand-in that never writes it.
+ */
+const STAND_IN_CHILD_WAIT_MS = 30_000
+
+/**
+ * The pid a stand-in (STARTS_CHILD) wrote to `pidFile` once it started its
+ * child: read as soon as the file holds a whole number, never part of one.
+ * Undefined when the stand-in ended first (its own exit event), or once `ms`
+ * has passed with nothing written. The file is looked at every 100 ms.
+ */
+async function childPidWritten(pidFile: string, standIn: ChildProcess, ms = STAND_IN_CHILD_WAIT_MS): Promise<number | undefined> {
+  let ended = standIn.exitCode !== null || standIn.signalCode !== null
+  const onExit = (): void => { ended = true }
+  standIn.once('exit', onExit)
+  const written = (): number | undefined => {
+    try {
+      const text = readFileSync(pidFile, 'utf-8')
+      return /^[1-9][0-9]*$/.test(text) ? Number(text) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  try {
+    const end = Date.now() + ms
+    while (!ended && Date.now() < end) {
+      const pid = written()
+      if (pid !== undefined) return pid
+      await pause(100)
+    }
+    return written()
+  } finally {
+    standIn.off('exit', onExit)
+  }
+}
+
+/**
  * The idle script a stand-in runs; with a child exe, a pid file and a stop
  * file, it first starts that child. Detached: Node otherwise puts a child in a
  * job that ends it with its parent (measured on the VM: the no-/T mutant
@@ -1495,6 +1536,15 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       throw new Error(`makensis failed for the uninstall probe:\n${err.stdout ?? ''}${err.stderr ?? ''}`)
     }
   }, 120_000)
+
+  // Each case's processes are ended once it is over, whatever it did. A case
+  // that failed part way left its stand-in running, and the next case's
+  // uninstall found it: a running helper it ended, where that case says none
+  // ran. One ended already, by the uninstall or by the case, is left alone
+  // (endOurs).
+  afterEach(async () => {
+    for (const pid of started) await endOurs(pid)
+  }, 60_000)
 
   afterAll(async () => {
     for (const pid of started) await endOurs(pid)
@@ -1646,8 +1696,13 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     own(proc.pid!, { spawned: proc })
     let childPid: number | undefined
     if (pidFile) {
-      expect(await waitFor(() => existsSync(pidFile!) && readFileSync(pidFile!, 'utf-8') !== ''), 'the stand-in started its child').toBe(true)
-      childPid = Number(readFileSync(pidFile, 'utf-8'))
+      const written = await childPidWritten(pidFile, proc)
+      // None written: a child the stand-in starts after all ends itself at
+      // once (its stop file is there), and the stand-in is ended with the
+      // case (afterEach), so neither is left for the next case to find.
+      if (written === undefined) writeFileSync(stopFile!, '')
+      expect(written, 'the stand-in started its child').toBeDefined()
+      childPid = written!
       started.push(childPid)
       own(childPid, { stoppable: { pid: childPid, stopFile: stopFile!, image: basename(child!) } })
       expect(isAlive(childPid), 'the child is running before the uninstall').toBe(true)
@@ -1753,7 +1808,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(await waitGone(childPid!), 'what it started was ended').toBe(true)
     expect(existsSync(t.own.version), 'its copy is removed').toBe(false)
     for (const [k, p] of Object.entries(t.own)) expect(existsSync(p), `${k} is removed`).toBe(false)
-  }, 60_000)
+    // The time its stand-in may take to start its child, on top of the rest.
+  }, 60_000 + STAND_IN_CHILD_WAIT_MS)
 
   it('leaves a folder another program holds open, and still finishes, after about 3 seconds of tries', async () => {
     // A program that is not a holder's, running from a file the clean-up
