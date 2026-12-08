@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
 let SAVED: unknown = undefined
-const captureRectangle = vi.fn(async (..._args: unknown[]) => 'C:\\res\\screenshots\\x.jpg')
+const captureRectangle = vi.fn(async (..._args: unknown[]) => 'snap-key-1')
 const snapOnWindows = vi.fn(async () => ({ kind: 'cancelled' as const }))
 
 vi.mock('electron', () => ({
@@ -25,8 +25,8 @@ vi.mock('../../../../src/main/screenshot-capture', () => ({
   captureRectangle: (...args: unknown[]) => captureRectangle(...args),
   captureWindow: vi.fn(),
   listWindows: vi.fn(),
-  cleanupOldScreenshots: vi.fn(),
-  saveSnapPicture: vi.fn(),
+  keepNewSnapPicture: vi.fn(),
+  keepSnapForPaste: vi.fn(),
 }))
 vi.mock('../../../../src/main/config-manager', () => ({
   readConfig: (key: string) => (key === 'magicButtons' ? (SAVED === undefined ? { screenshotColor: '#00FFFF' } : { screenshotColor: '#00FFFF', snapEngineWindows: SAVED }) : null),

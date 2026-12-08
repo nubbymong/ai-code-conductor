@@ -1,41 +1,65 @@
-import { BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, shell, systemPreferences } from 'electron'
 import { join } from 'path'
-import { mkdirSync, existsSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { mkdirSync, writeFileSync } from 'fs'
 import { randomBytes } from 'crypto'
 // A type only: the package itself is loaded by the first press that uses it
 // (loadPreviousSnap below), never at main's start (ADR-030 S8 step 3).
 import type Screenshots from 'electron-screenshots'
 
-import { getResourcesDirectory } from './ipc/setup-handlers'
-import { isReapableImageFile } from './clipboard-file'
+import { picturesFolder } from './pictures-sweep'
 import { logInfo, logWarn } from './debug-logger'
 import { screenCaptureAllowed, type ScreenPermissionDeps } from './screenshot-permission'
 import type { SnapNotCaptured } from '../shared/snap-engine'
 
-function getScreenshotsDir(): string { return join(getResourcesDirectory(), 'screenshots') }
+/**
+ * 2.1.3-beta.32 (plan v3.3 section 3.2 L2.1 and L2.6; planning #554): Snap
+ * keeps its picture in memory and writes no file, for every kind of session,
+ * with both Snaps (the new one and the previous one). Until this beta each
+ * press saved a JPEG in the shared screenshots folder, kept for good.
+ *
+ * THE CI TEST SWITCH. The Snap checks in CI (tests/e2e/snap-windows.spec.ts)
+ * read the picture a press took from that folder. For them, and for nothing
+ * else, a press also writes its picture there when the app runs unpackaged
+ * with CCC_E2E_SNAP_FILE=1 in the environment it started with. It is read
+ * once, when this file loads at main's start: no setting, no imported config
+ * and no call from the window reaches it, and a packaged app never turns it
+ * on.
+ */
+export const SNAP_TEST_FILE_ENV = 'CCC_E2E_SNAP_FILE'
 
-function ensureDir(): void {
-  const dir = getScreenshotsDir()
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true })
+/** Whether a run with these facts has the CI test switch on: an app that is
+ *  known to be unpackaged, with the switch set to 1. */
+export function snapTestFileSwitch(o: { isPackaged: boolean | undefined; env: NodeJS.ProcessEnv }): boolean {
+  return o.isPackaged === false && o.env[SNAP_TEST_FILE_ENV] === '1'
+}
+
+/** Whether this app is packaged, or undefined when it cannot say (then the
+ *  switch stays off). */
+function appIsPackaged(): boolean | undefined {
+  try { return typeof app?.isPackaged === 'boolean' ? app.isPackaged : undefined } catch { return undefined }
+}
+
+/** The switch, read once at main's start. */
+const SNAP_TEST_FILE_ON = snapTestFileSwitch({ isPackaged: appIsPackaged(), env: process.env })
+
+/** Whether this run's Snap writes its CI test file (read at main's start). */
+export function snapWritesTestFile(): boolean {
+  return SNAP_TEST_FILE_ON
+}
+
+/** Under the CI test switch only: the picture as the press took it, in the
+ *  shared screenshots folder, under a name of its own (no name an earlier
+ *  file holds). Never on the fetch list or under the sweep's mark: a CI
+ *  runner is thrown away after its job. A write that fails leaves the press
+ *  as it is. */
+function writeTestFile(picture: Electron.NativeImage): void {
+  try {
+    const folder = picturesFolder()
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, `screenshot-${Date.now()}-${randomBytes(4).toString('hex')}.jpg`), picture.toJPEG(SCREENSHOT_JPEG_QUALITY), { flag: 'wx', mode: 0o600 })
+  } catch (err) {
+    logWarn(`[snap] the CI test file could not be written (${err instanceof Error ? err.name : 'error'})`)
   }
-}
-
-function generateFilename(): string {
-  const now = new Date()
-  const ts = now.toISOString()
-    .replace(/T/, '-')
-    .replace(/:/g, '')
-    .replace(/\.\d+Z/, '')
-  return `screenshot-${ts}.jpg`
-}
-
-function uniquePath(filename: string): string {
-  const dir = getScreenshotsDir()
-  const fullPath = join(dir, filename)
-  if (!existsSync(fullPath)) return fullPath
-  const base = filename.replace('.jpg', '')
-  return join(dir, `${base}-${randomBytes(3).toString('hex')}.jpg`)
 }
 
 /**
@@ -58,45 +82,50 @@ function constrainToMaxDim(img: ReturnType<typeof nativeImage.createFromBuffer>,
 const SCREENSHOT_MAX_DIM = 1920
 const SCREENSHOT_JPEG_QUALITY = 85
 
-/** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.5): each saved Snap picture's
- *  bitmap (at the same 1920 cap as its JPEG), kept by its file until the
- *  paste module takes it, so the clipboard gets the picture itself, not its
- *  JPEG decoded again. The last few only. */
+/** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.5; 2.1.3-beta.32 L2.1): each
+ *  Snap picture's bitmap (at the 1920 cap), kept in memory by a random key
+ *  until the paste module takes it, so the clipboard gets the picture itself.
+ *  The last few only. There is no file to read it back from. */
 const keptPictures = new Map<string, Electron.NativeImage>()
 const KEPT_PICTURES_MAX = 4
 
-function keepPicture(file: string, picture: Electron.NativeImage): void {
-  keptPictures.set(file, picture)
+/** Keep a Snap picture (already at the cap) in memory; answer its key, which
+ *  names no file. Under the CI test switch it is also written as a file. */
+export function keepSnapPicture(picture: Electron.NativeImage): string {
+  const key = `snap-${randomBytes(12).toString('hex')}`
+  keptPictures.set(key, picture)
   while (keptPictures.size > KEPT_PICTURES_MAX) {
     const oldest = keptPictures.keys().next().value
     if (oldest === undefined) break
     keptPictures.delete(oldest)
   }
+  if (SNAP_TEST_FILE_ON) writeTestFile(picture)
+  return key
 }
 
-/** The picture saved as `file`, once (the paste module's), or null when it
+/** The picture kept under `key`, once (the paste module's), or null when it
  *  is not kept any more. */
-export function takeSnapPicture(file: string): Electron.NativeImage | null {
-  const picture = keptPictures.get(file) ?? null
-  keptPictures.delete(file)
+export function takeSnapPicture(key: string): Electron.NativeImage | null {
+  const picture = keptPictures.get(key) ?? null
+  keptPictures.delete(key)
   return picture
 }
 
-/** ADR-032 (plan 2.1.5): a saved Snap picture's file, by the one-shot token
- *  the capture answers the renderer with (never the path). The renderer hands
- *  the token back on the paste channel, so the capture's answer does not wait
+/** ADR-032 (plan 2.1.5): a kept Snap picture, by the one-shot token the
+ *  capture answers the renderer with (never a path). The renderer hands the
+ *  token back on the paste channel, so the capture's answer does not wait
  *  for the paste. Each token is bound to the session its capture named
  *  (review round 1, R1-2): it is taken only for that session. The last few
  *  only, each for SNAP_TOKEN_MS. */
-const snapTokens = new Map<string, { file: string; sessionId: string; at: number }>()
+const snapTokens = new Map<string, { key: string; sessionId: string; at: number }>()
 const SNAP_TOKENS_MAX = 8
 export const SNAP_TOKEN_MS = 120_000
 
-/** A token for the picture saved as `file`, for the session `sessionId`
+/** A token for the picture kept under `key`, for the session `sessionId`
  *  the capture named. */
-export function keepSnapForPaste(file: string, sessionId: string): string {
+export function keepSnapForPaste(key: string, sessionId: string): string {
   const token = randomBytes(16).toString('hex')
-  snapTokens.set(token, { file, sessionId, at: Date.now() })
+  snapTokens.set(token, { key, sessionId, at: Date.now() })
   while (snapTokens.size > SNAP_TOKENS_MAX) {
     const oldest = snapTokens.keys().next().value
     if (oldest === undefined) break
@@ -105,18 +134,18 @@ export function keepSnapForPaste(file: string, sessionId: string): string {
   return token
 }
 
-/** The picture a token names, once, for the session `sessionId`: its file
- *  and its bitmap (kept at the capture, else read back from the file); null
- *  for a token that is unknown, used, older than SNAP_TOKEN_MS, or kept for
- *  another session (that token is used up too). */
-export function takeSnapForPaste(token: string, sessionId: string): { file: string; picture: Electron.NativeImage } | null {
+/** The picture a token names, once, for the session `sessionId`; null for a
+ *  token that is unknown, used, older than SNAP_TOKEN_MS, or kept for
+ *  another session (that token is used up too), and for a picture no longer
+ *  kept. */
+export function takeSnapForPaste(token: string, sessionId: string): { picture: Electron.NativeImage } | null {
   const kept = typeof token === 'string' ? snapTokens.get(token) : undefined
   if (!kept) return null
   snapTokens.delete(token)
   if (typeof sessionId !== 'string' || kept.sessionId !== sessionId) return null
   if (Date.now() - kept.at > SNAP_TOKEN_MS) return null
-  const picture = takeSnapPicture(kept.file) ?? nativeImage.createFromPath(kept.file)
-  return picture.isEmpty() ? null : { file: kept.file, picture }
+  const picture = takeSnapPicture(kept.key)
+  return picture && !picture.isEmpty() ? { picture } : null
 }
 
 /**
@@ -252,24 +281,19 @@ function systemScreenPermission(mainWindow: BrowserWindow | null): ScreenPermiss
 }
 
 /**
- * Save a picture the new Snap cut (src/main/snap/engine.ts): rows from the
- * top, four bytes a pixel, in physical pixels. The same 1920 cap and JPEG as
- * every other Snap, into the screenshots folder; returns the file.
+ * Keep a picture the new Snap cut (src/main/snap/engine.ts): rows from the
+ * top, four bytes a pixel, in physical pixels. The same 1920 cap as every
+ * other Snap, in memory (keepSnapPicture); returns its key. No file.
  */
-export function saveSnapPicture(picture: { width: number; height: number; bgra: Buffer }): string {
-  ensureDir()
-  const filePath = uniquePath(generateFilename())
+export function keepNewSnapPicture(picture: { width: number; height: number; bgra: Buffer }): string {
   const img = nativeImage.createFromBitmap(picture.bgra, { width: picture.width, height: picture.height })
   if (img.isEmpty()) throw new Error('an empty picture')
-  const constrained = constrainToMaxDim(img, SCREENSHOT_MAX_DIM)
-  writeFileSync(filePath, constrained.toJPEG(SCREENSHOT_JPEG_QUALITY))
-  keepPicture(filePath, constrained)
-  return filePath
+  return keepSnapPicture(constrainToMaxDim(img, SCREENSHOT_MAX_DIM))
 }
 
 /** What a press of the new Snap came to (src/main/snap/engine.ts SnapOutcome). */
 export type NewSnapOutcome =
-  | { kind: 'saved'; file: string }
+  | { kind: 'kept'; key: string }
   | { kind: 'cancelled' }
   | { kind: 'no-desktop' }
   | { kind: 'previous'; why: string }
@@ -281,6 +305,9 @@ export type NewSnapOutcome =
  * wrong after that (the capture library failing to load or to start, a throw
  * in its start) answers null, so it never reaches the uncaught-exception
  * handler. `permission` is a parameter for tests; the app passes none.
+ *
+ * Its answer for a picture is the key it is kept under in memory
+ * (keepSnapPicture), never a file.
  *
  * `newEngine` is the new Snap (ADR-030 S8 steps 2 and 3), given by the IPC
  * handler on Windows unless Previous is chosen (src/shared/snap-engine.ts: the
@@ -302,7 +329,7 @@ export async function captureRectangle(mainWindow: BrowserWindow, permission?: S
         logWarn(`[snap] new engine: an error (${err instanceof Error ? err.name : 'error'}); the previous Snap takes this press`)
         outcome = { kind: 'previous', why: 'an error' }
       }
-      if (outcome.kind === 'saved') return outcome.file
+      if (outcome.kind === 'kept') return outcome.key
       if (outcome.kind === 'no-desktop') return { notCaptured: 'no-desktop' }
       if (outcome.kind !== 'previous') return null
     }
@@ -340,7 +367,7 @@ async function runRectangleCapture(): Promise<string | null> {
 }
 
 /** One press of the previous Snap: its answer once the user confirms (ok or
- *  save, saved as every Snap is) or cancels, or the capture fails. */
+ *  save, kept in memory as every Snap is) or cancels, or the capture fails. */
 function previousSnapPress(library: Screenshots): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
     let settled = false
@@ -358,31 +385,25 @@ function previousSnapPress(library: Screenshots): Promise<string | null> {
 
     const handleBuffer = (buffer: Buffer) => {
       try {
-        ensureDir()
-        const filename = generateFilename()
-        const filePath = uniquePath(filename)
         const img = nativeImage.createFromBuffer(buffer)
         if (img.isEmpty()) {
           console.error('[screenshot] empty image from electron-screenshots')
           finish(null)
           return
         }
-        // Same downscale + JPG encode the rest of the app uses, so
-        // captures land under Claude's image-size budget every time.
-        const constrained = constrainToMaxDim(img, SCREENSHOT_MAX_DIM)
-        writeFileSync(filePath, constrained.toJPEG(SCREENSHOT_JPEG_QUALITY))
-        keepPicture(filePath, constrained)
-        finish(filePath)
+        // Same downscale the rest of the app uses, so captures land under
+        // Claude's image-size budget every time. Kept in memory, no file.
+        finish(keepSnapPicture(constrainToMaxDim(img, SCREENSHOT_MAX_DIM)))
       } catch (err) {
-        console.error('[screenshot] save failed:', err)
+        console.error('[screenshot] keep failed:', err)
         finish(null)
       }
     }
 
     // 'ok' fires when the user clicks the library's confirm button on
     // the overlay; 'save' fires when they pick "save" instead — same
-    // buffer either way, so we treat both the same and drop our copy
-    // into the screenshots dir.
+    // buffer either way, so we treat both the same and keep the picture
+    // in memory.
     try {
       library.on('ok', (_e, buffer, _data) => handleBuffer(buffer))
       library.on('save', (_e, buffer, _data) => handleBuffer(buffer))
@@ -402,10 +423,10 @@ function previousSnapPress(library: Screenshots): Promise<string | null> {
 
 
 /**
- * Capture a specific window by its desktopCapturer source ID.
+ * Capture a specific window by its desktopCapturer source ID: the key its
+ * picture is kept under in memory (keepSnapPicture), or null. No file.
  */
 export async function captureWindow(sourceId: string): Promise<string | null> {
-  ensureDir()
   try {
     const sources = await desktopCapturer.getSources({
       types: ['window'],
@@ -415,13 +436,8 @@ export async function captureWindow(sourceId: string): Promise<string | null> {
     const source = sources.find(s => s.id === sourceId)
     if (!source || source.thumbnail.isEmpty()) return null
 
-    const filename = generateFilename()
-    const filePath = uniquePath(filename)
     // Cap longest edge, preserving aspect ratio
-    const constrained = constrainToMaxDim(source.thumbnail, SCREENSHOT_MAX_DIM)
-    writeFileSync(filePath, constrained.toJPEG(SCREENSHOT_JPEG_QUALITY))
-    keepPicture(filePath, constrained)
-    return filePath
+    return keepSnapPicture(constrainToMaxDim(source.thumbnail, SCREENSHOT_MAX_DIM))
   } catch (err) {
     console.error('[screenshot] captureWindow error:', err)
     return null
@@ -457,34 +473,4 @@ export async function listWindows(mainWindow: BrowserWindow | null = null, permi
     console.error('[screenshot] listWindows error:', err)
     return []
   }
-}
-
-/**
- * Delete screenshots older than maxAgeDays.
- */
-export async function cleanupOldScreenshots(maxAgeDays: number): Promise<number> {
-  ensureDir()
-  const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000
-  let deleted = 0
-
-  try {
-    const dir = getScreenshotsDir()
-    const files = readdirSync(dir)
-      .filter(isReapableImageFile) // screenshot-* AND clipboard-* image files (Unit 5 W5)
-
-    for (const f of files) {
-      const fullPath = join(dir, f)
-      try {
-        const stat = statSync(fullPath)
-        if (stat.mtimeMs < cutoff) {
-          unlinkSync(fullPath)
-          deleted++
-        }
-      } catch { /* skip */ }
-    }
-  } catch (err) {
-    console.error('[screenshot] cleanup error:', err)
-  }
-
-  return deleted
 }

@@ -1,8 +1,9 @@
 import { clipboard } from 'electron'
-import { statSync, copyFileSync, mkdirSync } from 'fs'
+import { statSync, copyFileSync, mkdirSync, utimesSync } from 'fs'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
+import { tempPictureName } from '../shared/pictures'
 
 // Reading copied FILE references off the clipboard (Unit 5 W1 / BUG-8).
 // A bitmap read sees only bitmaps, so an image FILE copied in Explorer or
@@ -152,6 +153,11 @@ export async function readClipboardFilePaths(): Promise<string[]> {
  * BUG-8 fallback: when the clipboard holds no bitmap, recover a copied image
  * FILE, copy it (format-preserving) into the screenshots dir, and return its
  * path. Returns {error} for no usable image / oversize. (Unit 5 W1)
+ *
+ * 2.1.3-beta.32 (planning #554, plan D21, D22): the copy's name carries the
+ * mark of a picture this build wrote (shared/pictures.ts tempPictureName),
+ * and its date is set to now, not the copied file's: the caller puts it on
+ * main's fetch list, and the sweep judges it by that date.
  */
 export async function readClipboardImageFilePath(screenshotsDir: string): Promise<PasteableImage> {
   // One stat gives both answers: a path that is not a plain file (a folder
@@ -165,8 +171,10 @@ export async function readClipboardImageFilePath(screenshotsDir: string): Promis
   if (!('path' in picked)) return picked
   try {
     mkdirSync(screenshotsDir, { recursive: true })
-    const dest = join(screenshotsDir, `clipboard-${Date.now()}-${randomBytes(4).toString('hex')}${extOf(picked.path)}`)
+    const now = Date.now()
+    const dest = join(screenshotsDir, tempPictureName('clipboard', extOf(picked.path), now, randomBytes(4).toString('hex')))
     copyFileSync(picked.path, dest)
+    try { utimesSync(dest, now / 1000, now / 1000) } catch { /* its copied date stays; the fetch list still deletes it */ }
     return { path: dest }
   } catch {
     return { error: 'no-image' }
@@ -182,9 +190,4 @@ export function mimeForImage(filename: string): string {
     case '.bmp': return 'image/bmp'
     default: return 'image/jpeg' // .jpg / .jpeg / unknown
   }
-}
-
-/** True for screenshot-/clipboard- image files the screenshots reaper should sweep. */
-export function isReapableImageFile(name: string): boolean {
-  return (name.startsWith('screenshot-') || name.startsWith('clipboard-')) && ALLOWED_IMAGE_EXTS.has(extOf(name))
 }

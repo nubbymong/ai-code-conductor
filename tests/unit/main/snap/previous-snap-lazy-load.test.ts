@@ -31,7 +31,6 @@ vi.mock('electron', () => ({
   systemPreferences: { getMediaAccessStatus: () => 'granted' },
 }))
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/mock/resources' }))
-vi.mock('../../../../src/main/clipboard-file', () => ({ isReapableImageFile: () => false }))
 // The logger as a stand-in that keeps each line app.log would get.
 vi.mock('../../../../src/main/debug-logger', () => {
   const keep = (...args: unknown[]) => { lib.lines.push(args.map(String).join(' ')) }
@@ -102,9 +101,9 @@ describe('the previous Snap\'s package is loaded by the first press that uses it
     expect({ loads: lib.loads, constructed: lib.constructed, startCalls: lib.startCalls }).toEqual({ loads: 1, constructed: 2, startCalls: 2 })
   })
 
-  it('a press the new Snap answers (saved, cancelled, no desktop) never loads it', async () => {
+  it('a press the new Snap answers (kept, cancelled, no desktop) never loads it', async () => {
     const { captureRectangle } = await fresh()
-    expect(await captureRectangle(win, windows, async () => ({ kind: 'saved', file: '/mock/resources/screenshots/s.jpg' }))).toBe('/mock/resources/screenshots/s.jpg')
+    expect(await captureRectangle(win, windows, async () => ({ kind: 'kept', key: 'snap-key-1' }))).toBe('snap-key-1')
     expect(await captureRectangle(win, windows, async () => ({ kind: 'cancelled' }))).toBeNull()
     // No desktop captures nothing and says why (2.1.3-beta.19 fix round), still never loading the package.
     expect(await captureRectangle(win, windows, async () => ({ kind: 'no-desktop' }))).toEqual({ notCaptured: 'no-desktop' })
@@ -141,9 +140,9 @@ describe('each press the previous Snap takes writes one line to app.log', () => 
     expect(previousLines()).toEqual([LOADED, LOADED])
   })
 
-  it('a press the new Snap answers (saved, cancelled, no desktop) logs no previous-engine line; one it hands on logs exactly one', async () => {
+  it('a press the new Snap answers (kept, cancelled, no desktop) logs no previous-engine line; one it hands on logs exactly one', async () => {
     const { captureRectangle } = await fresh()
-    await captureRectangle(win, windows, async () => ({ kind: 'saved', file: '/mock/resources/screenshots/s.jpg' }))
+    await captureRectangle(win, windows, async () => ({ kind: 'kept', key: 'snap-key-1' }))
     await captureRectangle(win, windows, async () => ({ kind: 'cancelled' }))
     await captureRectangle(win, windows, async () => ({ kind: 'no-desktop' }))
     expect(previousLines()).toEqual([])

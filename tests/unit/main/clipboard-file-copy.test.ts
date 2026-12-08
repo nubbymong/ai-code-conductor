@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   items: [] as unknown[],
   readError: null as Error | null,
   reads: 0,
+  touched: [] as string[],
 }))
 
 function item(payloads: Record<string, string | Buffer>): FakeItem {
@@ -62,6 +63,7 @@ vi.mock('fs', async (importOriginal) => {
     },
     mkdirSync: (p: string) => { h.made.push(p) },
     copyFileSync: (from: string, to: string) => { h.copies.push([from, to]) },
+    utimesSync: (p: string) => { h.touched.push(p) },
   }
 })
 
@@ -71,7 +73,7 @@ const realPlatform = process.platform
 const onPlatform = (p: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: p, configurable: true })
 
 beforeEach(() => {
-  h.isFile = true; h.copies.length = 0; h.made.length = 0; h.statted.length = 0
+  h.isFile = true; h.copies.length = 0; h.made.length = 0; h.statted.length = 0; h.touched.length = 0
   h.items = [item({ [URI_LIST]: `${pathToFileURL(PICKED).href}\r\n` })]
   h.readError = null; h.reads = 0
 })
@@ -86,6 +88,11 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('r
     expect(r).toEqual({ path: h.copies[0][1] })
     expect(h.copies[0][1].startsWith(SHOTS)).toBe(true)
     expect(h.copies[0][1].endsWith('.png')).toBe(true)
+    // 2.1.3-beta.32 (planning #554, plan D21, D22): the copy is a fetch file
+    // of this build, under the mark the sweep reads, and dated now (a copy
+    // keeps its source's date otherwise).
+    expect(h.copies[0][1]).toMatch(/[\\/]clipboard-\d+-[0-9a-f]{8}-temp\.png$/)
+    expect(h.touched).toEqual([h.copies[0][1]])
   })
 
   it('a path that is not a plain file (a folder named like an image, a device) is no image, and nothing is copied', async () => {
