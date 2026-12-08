@@ -12,8 +12,11 @@ keeps beta.31's behaviour with its words cut to a state and one to three words.
    `dashboard.ts`); nothing takes their place.
 2. Lines became cards, two to a row (`AccountCard.tsx`, `layout.ts` CARD_*), with no column
    header row. The list is a container (`@container/accts`), so the cards answer to the list's
-   own width: one card to a row under 550 px, two from 550, the spark dropped and the padding
-   tighter from 550 to 600. `AccountLine.tsx` is deleted.
+   own width: one card to a row under 570 px, two from 570, the spark dropped and the padding
+   tighter from 570 to 610. `AccountLine.tsx` is deleted. A card's figure starts with the
+   mockup's usage mark (`UsageMeter.tsx`, two rails: the 5h window over the week, red from 90),
+   its name carries its role (Primary, or a provider's Default), and a sign-in that has ended
+   shows a "sign in" button in place of the dot.
 3. Each card's reset is one big number of hours, rounded up ("Resets 100 h"; a used-up
    window's hours until it is back); a reset that has passed reads "Reset 22h ago"
    (`cards.ts` cardReset).
@@ -36,11 +39,12 @@ keeps beta.31's behaviour with its words cut to a state and one to three words.
    the account is not signed in or another account is ("Other account"), Adopt on one holding
    an earlier install's folder ("Earlier install"), nothing for a folder the app on another
    computer made or a machine not read. Sign in opens the sign-in tab through
-   hostAccountsStore.openHostSignInTab; a refusal's reason shows under the row, marked as
-   data. Adopt asks hostAccountsStore.askAdopt, and the app root's HostSignInNotice asks the
+   openHostSignInTab (`src/renderer/utils/hostSignIn.ts`); a refusal shows under the row as one
+   short line (D57), the whole reason its hover and marked as data. Adopt asks hostAccountsStore.askAdopt, and the app root's HostSignInNotice asks the
    question. The page reads the machines once it is on screen (hostAccountsStore.load).
 8. The Add account panel and the view editor lost their sentences ("Name" placeholders, "Not
-   added", "Not saved", "Not deleted").
+   added", "Not saved", "Not deleted"); the panel's provider buttons carry the harness pill's
+   logo. The bar's windows have a "Resets in" head row and a one-rail mark beside each figure.
 
 Words: one module, `components/accounts/words.ts`.
 
@@ -55,10 +59,14 @@ error "Accounts not loaded" with Try again.
 
 ### Decisions taken inside the lane
 
-- The split is 550 px, not the mockup's 500. Measured in the app's Inter, two cards with the
-  widest figure ("~100 %"), the widest reset ("Resets 168 h") and the sign-in need a 544 px
-  list (accounts-widths.test.ts is red at 500). A 1280 px window with the bar open gives a
-  list of about 600 px, so it keeps its two (the e2e measures it).
+- The split is 570 px, not the mockup's 500, and it still needs the owner's acceptance.
+  Measured in the app's Inter, two cards with the usage mark at its narrowest (20 px), the
+  widest figure ("~100 %"), the widest reset ("Resets 168 h") and the sign-in need a 567 px
+  list (accounts-widths.test.ts is red at 550 and at 500). Before the fix round drew the
+  mockup's mark in place of the dot the split was 550. A 1280 px window with the bar open gives
+  a 624 px list, so it keeps its two (the e2e measures it).
+- The bar's window rows keep the mockup's 28 px rows and 44 px hours track; the middle track is
+  122 px, not the mockup's 112: the mark (30), its gap and "~100% used" need 120 in Inter.
 - Providers mix within a group: the weekly order runs over every account in it, the list's own
   order breaking ties.
 - Nothing stored changed shape. The page reads what beta.31 read; the Machines row reads
@@ -77,19 +85,38 @@ error "Accounts not loaded" with Try again.
   saved SSH config).
 - Each D54 action, the Adopt press and the weekly order were removed in turn from the code:
   each removal turned its tests red.
+
+### Fix round (independent review, 2026-12-08)
+
+- F1: Open on a Machines row did nothing (nothing heard its event). AccountsRoute takes an
+  optional onOpenMachine; with it each machine's name is an Open, without it plain text.
+- F2: the mockup's pieces built as drawn: the card's usage mark, the role word, the "sign in"
+  button (signs in, never opens the card), the bar's "Resets in" row and one-rail marks, the
+  Add panel's provider pills. The motion the mockup shows on the button is not built.
+- F3: the sentences left on the page cut to a state and a few words, each sentence its hover;
+  main's own words drawn as data (D57). The no-sentence check covers the new states.
+- F4: "N signed in" counts only machines where the account is signed in as itself.
+- F5: a folder the app on another computer made is a "Used elsewhere" row, D54's reason its
+  hover, never counted.
+- F6: the dead line-figure cell and How readings work's text are deleted; the figure's tests
+  drive the card.
+- F7: the page's words moved into words.ts.
+- F8: this fragment (the sign-in tab helper's path, the 624 px list, the split's status).
+- Every regression test the round added was turned red by removing its fix.
 - tests/e2e/accounts-page.spec.ts measures the cards on the built app at a 1280 px window
   with the bar open and at list widths 400 to 1200 px, and saves three screenshots.
 
 ### Security (ADR-009, #320)
 
-Renderer only. No IPC, preload, main or PTY argv change: Sign in on a machine and Adopt call
-the existing hostAccountsStore actions. The e2e seeds a placeholder sign-in (a refresh token
+Renderer only, the fix round too. No IPC, preload, main or PTY argv change: Sign in on a
+machine and Adopt call the existing hostAccountsStore and hostSignIn actions, and the card's
+"sign in" button calls the page's existing sign-in action. The e2e seeds a placeholder sign-in (a refresh token
 with no access token) into its own temporary data folder, so nothing is ever sent for it.
 
 ### Left for other lanes
 
-- App.tsx does not yet listen for `app:openMachines`, the event a Machines row's Open sends
-  (`machineRows.ts` OPEN_MACHINES_EVENT, with the machine's did): until it does, Open does
-  nothing.
+- App.tsx passes no onOpenMachine to AccountsRoute yet, so a Machines row names each machine
+  as plain text. One line there (open the Machines page on that machine) turns each name into
+  its Open.
 - app-knowledge, tips, the tour and the changelog still describe beta.31's lines, tiles, the
   "Usage read" row and "Background check rate limited" (L10).
