@@ -104,7 +104,7 @@ describe('the default source', () => {
     const s = (await call(IPC.MACHINES_STATUS)) as MachineStatus
     expect(s.helper.state).toBe('off')
     expect(s.sessions).toEqual([])
-    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_OFF_END })
+    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_OFF_END, messageCode: 'helper-off' })
   })
 
   it('uses no em dash in any sentence it shows', () => {
@@ -164,8 +164,8 @@ describe('registerMachinesHandlers', () => {
     const t = await call(IPC.MACHINES_SELF_TEST)
     expect(t.ok).toBe(false)
     expect(t.detail).toBe(MACHINES_NO_ANSWER)
-    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_NO_ANSWER })
-    expect(await call(IPC.MACHINES_REATTACH, HELD)).toEqual({ ok: false, message: MACHINES_NO_ANSWER })
+    expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' })
+    expect(await call(IPC.MACHINES_REATTACH, HELD)).toEqual({ ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' })
     // The raw error text never reaches the page.
     expect(JSON.stringify([s, t])).not.toContain('pipe closed')
   })
@@ -178,8 +178,8 @@ describe('registerMachinesHandlers', () => {
     // Each door: still waiting one millisecond short of its own limit, answered at it.
     const doors: Array<[string, unknown[], number, (answer: any) => unknown, unknown]> = [
       [IPC.MACHINES_STATUS, [], MACHINES_STATUS_TIMEOUT_MS, (a) => a.helper, { state: 'failed', detail: MACHINES_NO_ANSWER }],
-      [IPC.MACHINES_END_SESSION, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER }],
-      [IPC.MACHINES_REATTACH, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER }],
+      [IPC.MACHINES_END_SESSION, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' }],
+      [IPC.MACHINES_REATTACH, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' }],
       [IPC.MACHINES_SELF_TEST, [], MACHINES_SELF_TEST_TIMEOUT_MS, (a) => a.detail, MACHINES_NO_ANSWER],
     ]
     for (const [channel, args, limit, pick, expected] of doors) {
@@ -209,8 +209,8 @@ describe('registerMachinesHandlers', () => {
       'held-0001; ls', '../held-01', 'held/0001', 'held.0001',
     ]
     for (const id of bad) {
-      expect(await call(IPC.MACHINES_END_SESSION, id), `end ${JSON.stringify(id)?.slice(0, 20)}`).toEqual({ ok: false, message: MACHINES_BAD_ID })
-      expect(await call(IPC.MACHINES_REATTACH, id), `reattach ${JSON.stringify(id)?.slice(0, 20)}`).toEqual({ ok: false, message: MACHINES_BAD_ID })
+      expect(await call(IPC.MACHINES_END_SESSION, id), `end ${JSON.stringify(id)?.slice(0, 20)}`).toEqual({ ok: false, message: MACHINES_BAD_ID, messageCode: 'not-held' })
+      expect(await call(IPC.MACHINES_REATTACH, id), `reattach ${JSON.stringify(id)?.slice(0, 20)}`).toEqual({ ok: false, message: MACHINES_BAD_ID, messageCode: 'not-held' })
     }
     expect(src.endSession).not.toHaveBeenCalled()
     expect(src.reattach).not.toHaveBeenCalled()
@@ -255,8 +255,8 @@ describe('who may ask', () => {
       // Nothing of this computer goes to a caller that is not the app's window.
       expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).system).toBeUndefined()
       expect((await handlers.get(IPC.MACHINES_SELF_TEST)!(stranger)).detail).toBe(MACHINES_NOT_APP)
-      expect(await handlers.get(IPC.MACHINES_END_SESSION)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-      expect(await handlers.get(IPC.MACHINES_REATTACH)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })
+      expect(await handlers.get(IPC.MACHINES_END_SESSION)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REATTACH)!(stranger, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     }
     // None of the strangers' calls reached the source: every count is still one.
     expect(src.status).toHaveBeenCalledTimes(1)
@@ -268,8 +268,8 @@ describe('who may ask', () => {
   it('refuses every door while there is no window', async () => {
     const src = fakeSource()
     registerMachinesHandlers(() => src, () => null)
-    expect(await handlers.get(IPC.MACHINES_END_SESSION)!(appEvent, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-    expect(await handlers.get(IPC.MACHINES_REATTACH)!(appEvent, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await handlers.get(IPC.MACHINES_END_SESSION)!(appEvent, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    expect(await handlers.get(IPC.MACHINES_REATTACH)!(appEvent, HELD)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(((await handlers.get(IPC.MACHINES_STATUS)!(appEvent)) as MachineStatus).helper.detail).toBe(MACHINES_NOT_APP)
     expect((await handlers.get(IPC.MACHINES_SELF_TEST)!(appEvent)).detail).toBe(MACHINES_NOT_APP)
     expect(src.status).not.toHaveBeenCalled()

@@ -348,6 +348,8 @@ describe('the helper copy: checked before every holder start', () => {
     const status = await m.status()
     expect(status.helper.state).toBe('failed')
     expect(status.helper.detail).toMatch(/does not match/)
+    // 2.1.3-beta.32 (plan D57): its code beside it; the page draws the code's line.
+    expect(status.helper.detailCode).toBe('helper-copy-differs')
     // And the next terminal does not even try.
     expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef09' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
   })
@@ -388,7 +390,7 @@ describe('the helper copy: checked before every holder start', () => {
     // Before: the line had no trace of it, so a self-test without its job
     // went unseen. Its first line only, cut to 200 characters.
     expect(line).toBe(`[session-helper] self-test: passed: All 2 checks passed. Its note: ${NOTE.slice(0, 200)}`)
-    expect((await m.status()).helper.selfTest).toMatchObject({ ok: true, detail: 'All 2 checks passed.' })
+    expect((await m.status()).helper.selfTest).toMatchObject({ ok: true, detail: 'All 2 checks passed.', detailCode: 'self-test-passed' })
     // With nothing on standard error, the line is as before.
     note = ''
     logs.length = 0
@@ -752,7 +754,7 @@ describe('a crash: held terminals come back', () => {
     await until(() => (second as unknown as { live: Map<string, HelperPty> }).live.get(sid)?.isAttached === true, 'attached')
     const after = await second.status()
     expect(after.sessions[0]).toMatchObject({ id: sid, attached: true, tabOpen: true })
-    expect(await second.reattach(sid)).toEqual({ ok: false, message: 'That terminal is already showing in a tab.' })
+    expect(await second.reattach(sid)).toEqual({ ok: false, message: 'That terminal is already showing in a tab.', messageCode: 'already-showing' })
     // Its first tab, if it comes back, starts a terminal of its own and leaves this one alone.
     expect(second.sidFor('abcdef0123456789abcdef12')).not.toBe(sid)
   })
@@ -941,6 +943,9 @@ describe('which terminals, and the hold step', () => {
     spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef45' }, SHELL, [], opts())
     await until(() => !!helper.holders.get(heldSessionId('abcdef0123456789abcdef45'))?.attached, 'attached')
     expect((await m.status()).helper.detail).toBe(HELPER_SENTENCES.insideJob)
+    // 2.1.3-beta.32 (plan D57): the same as its own field, with no reason code beside it.
+    expect((await m.status()).helper).toMatchObject({ outlivesApp: false })
+    expect((await m.status()).helper.detailCode).toBeUndefined()
   })
 
   it('a copy that could not be put in place is tried again by a terminal started a minute later', async () => {
@@ -1002,6 +1007,9 @@ describe('switched off, or not set up, while it holds terminals', () => {
     const s = await m.status()
     expect(s.helper.state).toBe('off')
     expect(s.helper.detail).toBe(offStillHoldingSentence(1))
+    // 2.1.3-beta.32 (plan D57): what it still holds, as its own field beside the joined sentence.
+    expect(s.helper.stillHolds).toEqual({ terminals: 1, runs: 0 })
+    expect(s.helper.outlivesApp).toBeUndefined()
     expect(s.sessions.map((x) => x.id)).toEqual([sid])
     // A new terminal starts the usual way meanwhile.
     expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef51' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
@@ -1029,6 +1037,7 @@ describe('switched off, or not set up, while it holds terminals', () => {
     await until(() => helper.holders.get(sid)!.attaches === 2, 'the keeper')
     const s = await second.status()
     expect(s.helper.state).toBe('not-installed')
+    expect(s.helper.detailCode).toBe('helper-not-installed')
     expect(s.sessions.map((x) => x.id)).toEqual([sid])
     const p = spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef52' }, SHELL, [], opts())
     const seen: string[] = []
@@ -1048,8 +1057,8 @@ describe('the Machines page and the Services row', () => {
     expect(versionFolderName('0.1.0', 'a'.repeat(64))).toBe('0.1.0-aaaaaaaaaaaa')
     m.stopRouting()
     expect(await m.status()).toEqual({ id: 'this-computer', name: 'This computer', helper: { state: 'off' }, sessions: [] })
-    expect(await m.endSession('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to end.' })
-    expect(await m.reattach('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to re-attach.' })
+    expect(await m.endSession('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to end.', messageCode: 'helper-off' })
+    expect(await m.reattach('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to re-attach.', messageCode: 'helper-off' })
     expect(await m.runSelfTest()).toMatchObject({ ok: false, detail: 'The session helper is off, so there is nothing to test.' })
   })
 
@@ -1456,7 +1465,7 @@ describe('agent sessions on the Machines page', () => {
     expect(byId.get(c)).toEqual({ id: c, kind: 'claude', label: 'Payments', startedAt: helper.holders.get(c)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef80' })
     expect(byId.get(x)).toEqual({ id: x, kind: 'codex', label: 'Docs', startedAt: helper.holders.get(x)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef81' })
     expect(m.serviceState().held).toBe(2)
-    expect(await m.reattach(c)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached })
+    expect(await m.reattach(c)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached, messageCode: 'resumes-in-tab' })
     const exits: number[] = []
     q.onExit((e) => exits.push(e.exitCode))
     expect(await m.endSession(x)).toEqual({ ok: true })
@@ -1901,7 +1910,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     await until(() => seen.join('').includes('partner before the update'), 'the replay in the new tab')
     // Shown again: Re-attach now says so, as for any terminal a tab shows.
     await until(() => liveOf(m).get(s.partner)?.isAttached === true, 'attached')
-    expect(await m.reattach(s.partner)).toEqual({ ok: false, message: 'That terminal is already showing in a tab.' })
+    expect(await m.reattach(s.partner)).toEqual({ ok: false, message: 'That terminal is already showing in a tab.', messageCode: 'already-showing' })
     expect(helper.holders.get(s.partner)!.endsAsked).toBe(0)
   })
 
@@ -2054,8 +2063,8 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(m.releaseForUpdate(SAVED)).toBe(0)
     helper.listGate = null
     open()
-    expect(await asked).toEqual({ ok: false, message: HELPER_SENTENCES.updating })
-    expect(await m.reattach(s.plain)).toEqual({ ok: false, message: HELPER_SENTENCES.updating })
+    expect(await asked).toEqual({ ok: false, message: HELPER_SENTENCES.updating, messageCode: 'app-updating' })
+    expect(await m.reattach(s.plain)).toEqual({ ok: false, message: HELPER_SENTENCES.updating, messageCode: 'app-updating' })
     expect(JSON.parse(readFileSync(join(root, 'bindings.json'), 'utf8')).bindings).toEqual({})
     expect(m.holdsFor(PLAIN)).toBe(true)
   })
@@ -3783,7 +3792,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     const s = await m.status()
     // Marked as a run (review), so the page asks about the report, not a tab.
     expect(s.sessions).toEqual([{ id: RUN_SID, kind: 'claude', label: 'Insights report', startedAt: helper.holders.get(RUN_SID)!.started, attached: true, tabOpen: true, run: true }])
-    expect(await m.reattach(RUN_SID)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached })
+    expect(await m.reattach(RUN_SID)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached, messageCode: 'resumes-in-tab' })
     expect(helper.holders.get(RUN_SID)!.ended).toBe(false)
     expect(await m.endSession(RUN_SID)).toEqual({ ok: true })
     expect(helper.holders.get(RUN_SID)!.ended).toBe(true)
@@ -3799,6 +3808,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(s.helper.state).toBe('off')
     expect(s.helper.detail).toBe('Switched off. It still holds 1 terminal until its report finishes or you end it here.')
     expect(s.helper.detail).toBe(offStillHoldingSentence(1, 1))
+    expect(s.helper.stillHolds).toEqual({ terminals: 1, runs: 1 })
     // A tab's terminal beside a report: both ways they go are named.
     expect(offStillHoldingSentence(2, 1)).toBe('Switched off. It still holds 2 terminals until their tabs close or their reports finish, or you end them here.')
     expect(offStillHoldingSentence(2, 2)).toBe('Switched off. It still holds 2 terminals until their reports finish or you end them here.')
@@ -3829,7 +3839,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     // While its end is on its way, the page lists it as no tab's and not
     // attached (it reads "Being ended"), and Re-attach refuses it.
     expect((await second.status()).sessions).toEqual([{ id: RUN_SID, kind: 'claude', label: 'Insights report', startedAt: old.started, attached: false, tabOpen: false, run: true }])
-    expect(await second.reattach(RUN_SID)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached })
+    expect(await second.reattach(RUN_SID)).toEqual({ ok: false, message: HELPER_SENTENCES.agentNotReattached, messageCode: 'resumes-in-tab' })
     release()
     await until(() => old.ended, 'the end of the run\'s holder')
     // Never kept (one attach: the first run's), never waiting for a tab.

@@ -83,6 +83,10 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'password-no-store': { state: 'Not available', text: 'Password needs a credential store' },
   'other-system': { state: 'Other system', text: 'Nothing installed yet' },
   'tools-not-read': { text: 'Not read' },
+  // The two lane L5 found missing (D57): an action on a machine no longer
+  // listed, and a name Rename did not take (D39).
+  'machine-not-listed': { text: 'Not on the list' },
+  'name-refused': { text: 'Name not taken' },
 }
 
 /** Which code fills each slot the contract opened, so no slot is left with
@@ -118,7 +122,7 @@ describe('D57: every reason code has its line', () => {
 
   it('a code whose line is followed by data says so: Not set up, a failed self-test, and the Add list\'s two refusals', () => {
     const withData = MACHINE_REASON_CODES.filter((c) => MACHINE_REASON_WORDS[c].withData === true)
-    expect(withData.sort()).toEqual(['helper-not-set-up', 'password-not-usable', 'self-test-failed', 'target-refused'])
+    expect(withData.sort()).toEqual(['helper-not-set-up', 'name-refused', 'password-not-usable', 'self-test-failed', 'target-refused'])
   })
 
   it('every slot the contract opened beside a text has a code to carry', () => {

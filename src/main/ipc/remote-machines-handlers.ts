@@ -35,7 +35,8 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
-import { MACHINE_TEXT, RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
+import type { MachineReasonCode } from '../../shared/machine-reason-words'
 import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
@@ -118,6 +119,24 @@ export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper 
  *  offers no Add, and says so. */
 export const REMOTE_STATE_UNREAD = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
 const NOT_LISTED = 'That machine is not on this computer\'s list.'
+
+/** 2.1.3-beta.32 (plan D57): the short code beside each sentence this file
+ *  sends, whose line the page draws (machine-reason-words.ts). */
+export const REMOTE_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> = Object.freeze({
+  [REMOTE_NOT_AVAILABLE]: 'remote-not-available',
+  [REMOTE_STATE_UNREAD]: 'remote-state-unread',
+  [NOT_LISTED]: 'machine-not-listed',
+  [MACHINES_NOT_APP]: 'refused',
+  [MACHINES_NO_ANSWER]: 'no-answer',
+})
+
+/** An action's answer with its code beside its sentence, where it has none and one is known (plan D57). */
+export function codedRemote(r: RemoteActionResult): RemoteActionResult {
+  if (r.messageCode || !r.message) return r
+  if (Object.prototype.hasOwnProperty.call(REMOTE_SENTENCE_CODES, r.message)) return { ...r, messageCode: REMOTE_SENTENCE_CODES[r.message] }
+  const t = machineTextCode(r.message)
+  return t ? { ...r, messageCode: t.code, ...(t.data !== undefined ? { messageData: t.data } : {}) } : r
+}
 /** A helper session id, as End takes it. */
 const HELPER_SID_RE = /^rm[0-9a-f]{30}$/
 /** An app session id, as a tab's End takes it. */
@@ -295,7 +314,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     }, STARTUP_SESSIONS_DELAY_MS)
     first.unref?.()
   }
-  const refuse = (message: string): RemoteActionResult => ({ ok: false, message })
+  const refuse = (message: string): RemoteActionResult => codedRemote({ ok: false, message })
 
   // 2.1.3-beta.26 (planning #487): the user's answer to one sign-in question, from the app window only.
   ipcMain.handle(IPC.REMOTE_SIGN_IN_ANSWER, (event, a: unknown): boolean => {
@@ -350,7 +369,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof token !== 'string' || !REMOTE_TOKEN_RE.test(token)) return refuse('Nothing was sent: the question was not answered.')
-    return answer('remote add', REMOTE_ACTION_TIMEOUT_MS, () => m.add(token), () => refuse(MACHINES_NO_ANSWER))
+    return codedRemote(await answer('remote add', REMOTE_ACTION_TIMEOUT_MS, () => m.add(token), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_CHECK, async (event, did: unknown): Promise<RemoteActionResult> => {
@@ -358,12 +377,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
-    return answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
+    return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
       // 2.1.3-beta.20 section 3.1.6: a Check that passed reads the machine's accounts (the push carries them).
       if (r.ok) void readRemoteAccounts([did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after a Check were not read (${err.message})`))
       return r
-    }, () => refuse(MACHINES_NO_ANSWER))
+    }, () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // 2.1.3-beta.32 (plan D39, A8; planning #551): Rename in place, from the app
@@ -376,7 +395,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     // A string far past the bound is refused before it is read further.
     if (typeof name !== 'string' || name.length > 4 * REMOTE_MACHINE_NAME_MAX) return refuse(MACHINE_TEXT.nameRefused(`it is over ${REMOTE_MACHINE_NAME_MAX} characters`))
-    return answer('remote rename', REMOTE_STATE_TIMEOUT_MS, async () => m.rename(did, name), () => refuse(MACHINES_NO_ANSWER))
+    return codedRemote(await answer('remote rename', REMOTE_STATE_TIMEOUT_MS, async () => m.rename(did, name), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // 2.1.3-beta.20 section 3: each machine's accounts as its last read found them (no exec).
@@ -463,6 +482,6 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // hook (where the list is made), as the machine leaves the list; not
     // here, where an answer past the wait says "no answer" while the Remove
     // still runs (2.1.3-beta.31, lane L12a).
-    return answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER))
+    return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER)))
   })
 }

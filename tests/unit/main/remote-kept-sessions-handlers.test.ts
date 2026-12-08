@@ -149,8 +149,8 @@ describe('End', () => {
 
   it('a stranger ends nothing', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await handlers.get(IPC.MACHINES_REMOTE_END_SESSION)!(stranger, DID_A, SID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-    expect(await handlers.get(IPC.MACHINES_REMOTE_END_TAB)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_END_SESSION)!(stranger, DID_A, SID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_END_TAB)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(h.ended).toEqual([])
   })
 })
@@ -170,7 +170,7 @@ describe("a restart of a tab's CLI on its machine", () => {
 
   it('a stranger restarts nothing', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await handlers.get(IPC.MACHINES_REMOTE_RESTART_PROGRAM)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_RESTART_PROGRAM)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(h.restarts).toEqual([])
   })
 })

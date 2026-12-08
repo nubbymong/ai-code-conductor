@@ -78,6 +78,7 @@ import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, i
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
+import type { MachineReasonCode } from '../../shared/machine-reason-words'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
@@ -845,6 +846,50 @@ export const MACHINE_TEXT = {
 }
 
 /**
+ * 2.1.3-beta.32 (plan D57): the short code beside each of MACHINE_TEXT's
+ * sentences, whose line the page draws (machine-reason-words.ts). null: no
+ * code has that meaning yet, and the page draws the sentence as data (lane
+ * L10 words them; the CONTEXT.d fragment lists them).
+ */
+export const MACHINE_TEXT_CODES: Readonly<Record<keyof typeof MACHINE_TEXT, MachineReasonCode | null>> = Object.freeze({
+  noConsent: null,
+  notFound: 'machine-not-listed',
+  nameRefused: 'name-refused',
+  connectRefused: 'target-refused',
+  passwordNoStore: 'password-no-store',
+  passwordNotUsable: 'password-not-usable',
+  removeInUse: null,
+  noRow: null,
+  noArchHelper: null,
+  changed: null,
+  noHashTool: null,
+  hashMismatch: null,
+  inUse: null,
+  holds: null,
+  earlierRemoved: null,
+  earlierKept: null,
+  endedRemoved: null,
+  noAnswer: null,
+  silent: null,
+  unknownEnd: null,
+})
+
+const TEXT_MARK = String.fromCharCode(0)
+/** The code, and the data after its line, of a sentence of MACHINE_TEXT that has one (plan D57); null for any other. */
+export function machineTextCode(message: string): { code: MachineReasonCode; data?: string } | null {
+  for (const [k, v] of Object.entries(MACHINE_TEXT) as Array<[keyof typeof MACHINE_TEXT, unknown]>) {
+    const code = MACHINE_TEXT_CODES[k]
+    if (!code) continue
+    if (typeof v === 'string') { if (v === message) return { code }; continue }
+    // A sentence made from data: its fixed start and end, and the data between them.
+    const probe = (v as (x: string) => string)(TEXT_MARK)
+    const [head, tail] = probe.split(TEXT_MARK)
+    if (message.length > head.length + tail.length && message.startsWith(head) && message.endsWith(tail)) return { code, data: message.slice(head.length, message.length - tail.length) }
+  }
+  return null
+}
+
+/**
  * 2.1.3-beta.31 (lane L18): the ssh shell a machine's probes ran in, when
  * what they printed holds one of Windows' two shells' own words (in English)
  * for a program they did not find: cmd.exe's "is not recognized as an
@@ -1562,9 +1607,9 @@ export class RemoteMachines {
    */
   rename(did: unknown, name: unknown): RemoteActionResult {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
-    if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
+    if (!m) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const problem = machineNameProblem(name)
-    if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem) }
+    if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem), messageCode: 'name-refused', messageData: problem }
     const n = (name as string).trim()
     const f = this.load()
     const cur = f.machines.find((x) => x.did === m.did)

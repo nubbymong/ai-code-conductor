@@ -94,6 +94,9 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'other-system',
   // This computer's tools reading (D55).
   'tools-not-read',
+  // 2.1.3-beta.32 lane L5 (plan D39, D57): a machine no longer on the list, and a name Rename did not take.
+  'machine-not-listed',
+  'name-refused',
 ] as const)
 
 export type MachineReasonCode = (typeof MACHINE_REASON_CODES)[number]
@@ -216,6 +219,11 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'other-system': { place: 'add', state: 'Other system', line: 'Nothing installed yet' },
   // ThisComputerToolsAnswer, ok false (D55): no stamps, the row reads Not read.
   'tools-not-read': { place: 'tools', line: 'Not read' },
+  // Lane L5 (D57): 'That machine is not on this computer's list.' (any action
+  // on a machine since removed), and Rename's 'That name was not taken:
+  // <problem>.' (D39), whose problem follows as data.
+  'machine-not-listed': { place: 'action', line: 'Not on the list' },
+  'name-refused': { place: 'action', line: 'Name not taken', withData: true },
 })
 
 /** A machine's notes whose field alone names its code: the field's presence
