@@ -1,0 +1,355 @@
+// planning #556 (beta.32 lane L3, D25 to D27): the PowerShell profile's
+// difference. The command's output read back (markers, nonce, strict Base64,
+// a value with a newline), the difference against the environment PowerShell
+// started with, how a direct start applies it (the app's own names winning,
+// PATH around the start's own, the program lookup rule applied again), when
+// it is read (no profile file: no run; a changed file: a new read; older than
+// ten minutes: a new read; a failure: a minute's wait) and a reading that
+// takes too long (PowerShell, and what its profile started, stopped; the
+// reason in the log). No value reaches any log sink. No process starts here:
+// the real Windows PowerShell 5.1 run is login-env-powershell.test.ts (CI).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { EventEmitter } from 'events'
+
+const spawnMock = vi.hoisted(() => vi.fn())
+const execFileMock = vi.hoisted(() => vi.fn())
+vi.mock('child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('child_process')>()), spawn: spawnMock, execFile: execFileMock }))
+const logInfo = vi.hoisted(() => vi.fn())
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
+
+import {
+  PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
+  _configureLoginEnvForTest, _profileReadSettledForTest, _setProfileReadingForTest,
+  captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch,
+  withProfileDifference, type ProfileCapture, type ProfileFileLook, type ProfileReading,
+} from '../../../src/main/login-env'
+
+const NONCE = '0123456789abcdef0123456789abcdef'
+const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64')
+const block = (vars: Record<string, string>, nonce = NONCE): string =>
+  `__CCC_ENV_BEGIN_${nonce}__${Object.entries(vars).map(([k, v]) => `${b64(k)} ${b64(v)};`).join('')}__CCC_ENV_END_${nonce}__`
+/** A made-up value no log line may ever carry. */
+const SECRET = 'sk-made-up-profile-value-7f3a'
+
+describe('the command PowerShell runs after the profile', () => {
+  it('has no double quote, no cmdlet, and the two markers with this nonce; a nonce that is not plain hex is refused', () => {
+    const c = profileCaptureCommand(NONCE)
+    expect(c).not.toContain('"')
+    expect(c).toContain(`__CCC_ENV_BEGIN_${NONCE}__`)
+    expect(c).toContain(`__CCC_ENV_END_${NONCE}__`)
+    // Only .NET calls and the language: no verb-noun command a profile could redefine.
+    expect(c).not.toMatch(/\b(?:Get|Set|Write|Out|Select|ForEach|Where|Remove|New|Import)-[A-Za-z]+/)
+    expect(c).toContain("$PSModuleAutoLoadingPreference = 'ModuleQualified'")
+    for (const bad of ['', 'xyz', "0123'; calc", '0123456789ABCDEF', 'a'.repeat(65)]) expect(() => profileCaptureCommand(bad), bad).toThrow()
+  })
+
+  it('the profile files are the system two, then the user two in the Documents folder (only the system two without it)', () => {
+    const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+    expect(powerShellProfileFiles(ps, 'D:\\Docs O\'Neil')).toEqual([
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\profile.ps1',
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Microsoft.PowerShell_profile.ps1',
+      'D:\\Docs O\'Neil\\WindowsPowerShell\\profile.ps1',
+      'D:\\Docs O\'Neil\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1',
+    ])
+    expect(powerShellProfileFiles(ps, null)).toHaveLength(2)
+  })
+})
+
+describe('reading the output back', () => {
+  it('finds the block with text before it and after it (a profile banner, a late write)', () => {
+    const out = `Loading personal profile...\r\n${block({ Path: 'C:\\x', FOO: 'bar' })}\r\nbye from the profile\r\n`
+    const got = parseProfileEnvironment(out, NONCE)!
+    expect([...got.entries()]).toEqual([['PATH', { name: 'Path', value: 'C:\\x' }], ['FOO', { name: 'FOO', value: 'bar' }]])
+  })
+
+  it('a block with another nonce is not this reading (a profile that prints a block of its own)', () => {
+    const other = 'fedcba9876543210fedcba9876543210'
+    expect(parseProfileEnvironment(block({ FOO: 'bar' }, other), NONCE)).toBeNull()
+    // The last opening marker with this nonce wins: a forged one printed before is passed over.
+    const forged = `__CCC_ENV_BEGIN_${NONCE}__${b64('FOO')} ${b64('forged')};`
+    expect(parseProfileEnvironment(forged + block({ FOO: 'real' }), NONCE)!.get('FOO')!.value).toBe('real')
+    expect(parseProfileEnvironment(`__CCC_ENV_BEGIN_${NONCE}__${b64('FOO')} ${b64('x')};`, NONCE)).toBeNull()
+    expect(parseProfileEnvironment('no block at all', NONCE)).toBeNull()
+  })
+
+  it('a value with a newline, an accent, an apostrophe and brackets comes back whole', () => {
+    const value = "line one\r\nline two 'O\u2019Neil' caf\u00e9 [x] (y) %z% $w"
+    expect(parseProfileEnvironment(block({ MULTI: value }), NONCE)!.get('MULTI')!.value).toBe(value)
+  })
+
+  it('anything not strictly two Base64 words fails the whole reading closed', () => {
+    const bad = [
+      `${b64('A')} ${b64('1')} ${b64('2')};`, // three words
+      `${b64('A')};`, // one word
+      `${b64('A')} not*base64;`,
+      `${b64('A')} ${b64('1').replace(/=+$/, '')}x;`, // does not encode back the same
+      `${b64('A=B')} ${b64('1')};`, // a name with =
+      `${b64('')} ${b64('1')};`, // an empty name
+      `${b64('A')} ${b64('nul\0here')};`,
+    ]
+    for (const body of bad) expect(parseProfileEnvironment(`__CCC_ENV_BEGIN_${NONCE}__${body}__CCC_ENV_END_${NONCE}__`, NONCE), body).toBeNull()
+  })
+
+  it('the difference: set, added and removed names, case-insensitively; drive folders and PSModulePath left out', () => {
+    const before = { Path: 'C:\\a', KEEP: 'same', GONE: 'x', Changed: 'old', '=C:': 'C:\\', PSModulePath: 'm1' }
+    const after = parseProfileEnvironment(block({ PATH: 'C:\\pre;C:\\a', KEEP: 'same', CHANGED: 'new', ADDED: SECRET, '=D:': 'D:\\', PSModulePath: 'm2' }), NONCE)!
+    const changes = profileChanges(before, after)
+    expect(changes).toEqual(expect.arrayContaining([
+      { upper: 'PATH', name: 'PATH', value: 'C:\\pre;C:\\a' },
+      { upper: 'CHANGED', name: 'CHANGED', value: 'new' },
+      { upper: 'ADDED', name: 'ADDED', value: SECRET },
+      { upper: 'GONE', name: 'GONE', value: null },
+    ]))
+    expect(changes).toHaveLength(4)
+  })
+})
+
+const reading = (changes: ProfileReading['changes'], startedPath = 'C:\\Windows'): ProfileReading => ({ changes, startedPath, fingerprint: 'f', at: 0 })
+const ch = (name: string, value: string | null) => ({ upper: name.toUpperCase(), name, value })
+
+describe('applying it to a direct start', () => {
+  const source = { Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\someone', HTTPS_PROXY: 'http://old', LANG: 'C' }
+
+  it('the profile\'s names are applied; the app\'s own names win (CCC_, the home, Claude Code\'s folder, any the launch set or removed)', () => {
+    const launch = { ...source, USERPROFILE: 'C:\\profiles\\acct', CLAUDE_MULTI_SESSION_ID: 'tab1', CCC_ASK_PROMPT: 'q', CLAUDE_CONFIG_DIR: 'C:\\profiles\\acct\\.claude' }
+    delete (launch as Record<string, string>).LANG
+    const r = reading([
+      ch('HTTPS_PROXY', 'http://proxy'), ch('NEWVAR', SECRET), ch('USERPROFILE', 'C:\\elsewhere'), ch('HOME', 'C:\\h'), ch('CCC_AGENTS', 'x'),
+      ch('CLAUDE_MULTI_SESSION_ID', 'other'), ch('Claude_Config_Dir', 'C:\\x'), ch('LANG', 'en'), ch('NoDefaultCurrentDirectoryInExePath', null),
+    ])
+    const out = withProfileDifference(launch, source, r)
+    expect(out.HTTPS_PROXY).toBe('http://proxy')
+    expect(out.NEWVAR).toBe(SECRET)
+    expect(out.USERPROFILE).toBe('C:\\profiles\\acct')
+    expect(out.HOME).toBeUndefined()
+    expect(out.CCC_AGENTS).toBeUndefined()
+    expect(out.CCC_ASK_PROMPT).toBe('q')
+    expect(out.CLAUDE_MULTI_SESSION_ID).toBe('tab1')
+    expect(out.CLAUDE_CONFIG_DIR).toBe('C:\\profiles\\acct\\.claude')
+    expect(Object.keys(out).filter((k) => k.toUpperCase() === 'CLAUDE_CONFIG_DIR')).toEqual(['CLAUDE_CONFIG_DIR'])
+    expect(out.LANG).toBeUndefined() // the launch removed it: it stays removed
+    expect(out.NoDefaultCurrentDirectoryInExePath).toBe('1')
+  })
+
+  it('a removal by the profile removes the name, in any spelling', () => {
+    const out = withProfileDifference({ ...source, https_proxy: 'x' }, { ...source, https_proxy: 'x' }, reading([ch('HTTPS_PROXY', null)]))
+    expect(Object.keys(out).some((k) => k.toUpperCase() === 'HTTPS_PROXY')).toBe(false)
+  })
+
+  it('PATH: what the profile put in front and after goes around the start\'s own PATH; a PATH written anew is the profile\'s', () => {
+    const launch = { ...source, Path: 'C:\\Users\\someone\\.local\\bin;C:\\Windows' }
+    const around = withProfileDifference(launch, source, reading([ch('PATH', 'D:\\tools;C:\\Windows;E:\\after')]))
+    expect(around.Path).toBe('D:\\tools;C:\\Users\\someone\\.local\\bin;C:\\Windows;E:\\after')
+    // Only whole folders: C:\Windows inside C:\Windows2 is not the start's PATH.
+    const whole = withProfileDifference(launch, source, reading([ch('PATH', 'C:\\Windows2;C:\\Windows')]))
+    expect(whole.Path).toBe('C:\\Windows2;C:\\Users\\someone\\.local\\bin;C:\\Windows')
+    const anew = withProfileDifference(launch, source, reading([ch('PATH', 'D:\\only')]))
+    expect(anew.Path).toBe('D:\\only')
+    expect(Object.keys(anew).filter((k) => k.toUpperCase() === 'PATH')).toEqual(['Path'])
+  })
+
+  it('PATH keeps the lookup rule after the profile: a relative or bare folder it added is dropped, and the current folder stays out of lookup', () => {
+    const out = withProfileDifference({ ...source }, source, reading([ch('PATH', '.;bin;\\\\?\\C:\\x;"D:\\quoted";C:\\Windows'), ch('NoDefaultCurrentDirectoryInExePath', null)]))
+    expect(out.Path).toBe('D:\\quoted;C:\\Windows')
+    expect(out.NoDefaultCurrentDirectoryInExePath).toBe('1')
+  })
+
+  it('no reading (no profile file): the launch environment, the lookup rule applied, and neither argument changed', () => {
+    const launch = { ...source }
+    const before = JSON.stringify(launch)
+    const out = withProfileDifference(launch, source, null)
+    expect(out).toEqual({ ...source, NoDefaultCurrentDirectoryInExePath: '1' })
+    expect(JSON.stringify(launch)).toBe(before)
+  })
+})
+
+/** A fake world for the reading: four files, a capture that answers as set. */
+function world(over: { files?: Record<string, ProfileFileLook>; capture?: () => Promise<ProfileCapture>; now?: () => number } = {}) {
+  const files = over.files ?? {}
+  const look = vi.fn(async (f: string): Promise<ProfileFileLook> => files[f] ?? { kind: 'missing' })
+  const capture = vi.fn(over.capture ?? (async (): Promise<ProfileCapture> => ({ ok: true, startedWith: { Path: 'C:\\Windows' }, after: parseProfileEnvironment(block({ Path: 'D:\\tools;C:\\Windows', SECRET_VAR: SECRET }), NONCE)! })))
+  const log = vi.fn()
+  _configureLoginEnvForTest({ env: () => ({ SystemRoot: 'C:\\Windows' }), documents: () => 'C:\\Users\\someone\\Documents', look, capture, log, ...(over.now ? { now: over.now } : {}) })
+  return { files, look, capture, log }
+}
+const USER_PROFILE = 'C:\\Users\\someone\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1'
+
+/** Every line any sink got: the module's log, the app's logger, the console. */
+function everyLogLine(...sinks: Array<{ mock: { calls: unknown[][] } }>): string {
+  return sinks.flatMap((s) => s.mock.calls.map((c) => c.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))).join('\n')
+}
+
+describe('when the profile is read', () => {
+  let consoleSpies: Array<ReturnType<typeof vi.spyOn>>
+  beforeEach(() => { consoleSpies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {})) })
+  afterEach(() => { for (const s of consoleSpies) s.mockRestore(); _configureLoginEnvForTest(null) })
+
+  it('before any reading a start goes through PowerShell and says so; nothing set up (not Windows): the same, and nothing runs', async () => {
+    _configureLoginEnvForTest(null)
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+    const w = world({ files: { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } } })
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    _configureLoginEnvForTest({ platform: 'linux', capture: w.capture })
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+  })
+
+  it('no profile file: nothing is run, and a start applies nothing', async () => {
+    const w = world()
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.look).toHaveBeenCalledTimes(4)
+    expect(w.capture).not.toHaveBeenCalled()
+    expect(profileForLaunch()).toEqual({ ok: true, reading: null })
+    await _profileReadSettledForTest()
+    expect(w.capture).not.toHaveBeenCalled()
+  })
+
+  it('a file there: one read; the next start uses it; the log carries the count, never a name or a value', async () => {
+    const w = world({ files: { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } } })
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    const got = profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(got.ok && got.reading?.changes.map((c) => c.upper)).toEqual(['PATH', 'SECRET_VAR'])
+    expect(w.log).toHaveBeenCalledWith('[login-env] the PowerShell profile changes 2 variables')
+    const lines = everyLogLine(w.log, logInfo, ...consoleSpies)
+    expect(lines).not.toContain(SECRET)
+    expect(lines).not.toContain('SECRET_VAR')
+    expect(lines).not.toContain('D:\\tools')
+  })
+
+  it('a file whose date or size changed: read again; the same files, not before ten minutes', async () => {
+    let now = 1_000
+    const w = world({ files: { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } }, now: () => now })
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    w.files[USER_PROFILE] = { kind: 'file', size: 11, mtimeMs: 1 }
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(2)
+    w.files[USER_PROFILE] = { kind: 'file', size: 11, mtimeMs: 2 }
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(3)
+    now += PROFILE_READING_MAX_AGE_MS - 1
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(3)
+    now += 2
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(4)
+  })
+
+  it('a reading that failed: starts go through PowerShell with the reason, logged once per try, and the next try waits a minute', async () => {
+    let now = 0
+    const w = world({ files: { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } }, now: () => now, capture: async () => ({ ok: false, why: PROFILE_READ_TIMED_OUT }) })
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_READ_TIMED_OUT })
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(w.log).toHaveBeenCalledWith(`[login-env] ${PROFILE_READ_TIMED_OUT}; a Claude Code tab starts through PowerShell until it is`)
+    now += PROFILE_RETRY_AFTER_FAILURE_MS
+    profileForLaunch()
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(2)
+  })
+
+  it('one reading at a time: starts while one runs share it', async () => {
+    let release!: (c: ProfileCapture) => void
+    const w = world({ files: { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } }, capture: () => new Promise<ProfileCapture>((r) => { release = r }) })
+    profileForLaunch()
+    await vi.waitFor(() => expect(w.capture).toHaveBeenCalledTimes(1))
+    profileForLaunch()
+    profileForLaunch()
+    release({ ok: false, why: PROFILE_READ_FAILED })
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+  })
+
+  it('the test seam sets a reading, no profile, or a failure for a start', () => {
+    _configureLoginEnvForTest({ allowed: () => false })
+    _setProfileReadingForTest(reading([]))
+    expect(profileForLaunch()).toMatchObject({ ok: true })
+    _setProfileReadingForTest(null)
+    expect(profileForLaunch()).toEqual({ ok: true, reading: null })
+    _setProfileReadingForTest({ failed: PROFILE_READ_FAILED })
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_READ_FAILED })
+  })
+})
+
+/** A PowerShell that never answers, as spawn returns it. */
+function silentChild(pid = 4321) {
+  const child = new EventEmitter() as EventEmitter & { pid: number; exitCode: number | null; signalCode: string | null; stdout: EventEmitter & { destroy: () => void }; kill: () => void }
+  child.pid = pid
+  child.exitCode = null
+  child.signalCode = null
+  child.stdout = Object.assign(new EventEmitter(), { destroy: vi.fn() })
+  child.kill = vi.fn()
+  return child
+}
+
+describe('running Windows PowerShell for it', () => {
+  beforeEach(() => { spawnMock.mockReset(); execFileMock.mockReset(); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('starts the system PowerShell by its full path, with the profile, -NonInteractive, no shell, hidden, the lookup rule applied', async () => {
+    const child = silentChild()
+    spawnMock.mockReturnValue(child)
+    const p = captureProfileEnvironment({ SystemRoot: 'C:\\Windows', Path: 'C:\\Windows;rel' }, 10_000, NONCE)
+    expect(spawnMock).toHaveBeenCalledTimes(1)
+    const [file, args, opts] = spawnMock.mock.calls[0]
+    expect(file).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+    expect(args).toEqual(['-NoLogo', '-NonInteractive', '-Command', profileCaptureCommand(NONCE)])
+    expect(args).not.toContain('-NoProfile')
+    expect(opts).toMatchObject({ windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    expect(opts.shell).toBeUndefined()
+    expect(opts.env.Path).toBe('C:\\Windows')
+    expect(opts.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
+    child.stdout.emit('data', Buffer.from(`banner ${block({ Path: 'C:\\Windows', X: '1' })} trailer`))
+    child.emit('close', 0)
+    const got = await p
+    expect(got.ok && [...got.after.keys()]).toEqual(['PATH', 'X'])
+    expect(got.ok && got.startedWith.Path).toBe('C:\\Windows')
+  })
+
+  it('no answer in ten seconds: timed out, and PowerShell with what its profile started is stopped by taskkill /T', async () => {
+    const child = silentChild(777)
+    spawnMock.mockReturnValue(child)
+    const p = captureProfileEnvironment({ SystemRoot: 'C:\\Windows' }, 10_000, NONCE)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(execFileMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await p).toEqual({ ok: false, why: PROFILE_READ_TIMED_OUT })
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+    expect(execFileMock.mock.calls[0][0]).toBe('C:\\Windows\\System32\\taskkill.exe')
+    expect(execFileMock.mock.calls[0][1]).toEqual(['/PID', '777', '/T', '/F'])
+    // Output after the timeout changes nothing.
+    child.stdout.emit('data', Buffer.from(block({ X: '1' })))
+    child.emit('close', 0)
+  })
+
+  it('an exit with no block, a start that failed, and a system folder that is not plain: failed, never a throw', async () => {
+    const child = silentChild()
+    spawnMock.mockReturnValue(child)
+    const p = captureProfileEnvironment({ SystemRoot: 'C:\\Windows' }, 10_000, NONCE)
+    child.stdout.emit('data', Buffer.from('the profile called exit'))
+    child.emit('exit', 0)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(await p).toEqual({ ok: false, why: PROFILE_READ_FAILED })
+    spawnMock.mockImplementation(() => { throw new Error('ENOENT') })
+    expect(await captureProfileEnvironment({ SystemRoot: 'C:\\Windows' }, 10_000, NONCE)).toEqual({ ok: false, why: PROFILE_READ_FAILED })
+    spawnMock.mockReset()
+    expect(await captureProfileEnvironment({ SystemRoot: '\\\\server\\share' }, 10_000, NONCE)).toEqual({ ok: false, why: PROFILE_READ_FAILED })
+    expect(spawnMock).not.toHaveBeenCalled()
+  })
+})
