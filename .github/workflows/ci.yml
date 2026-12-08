@@ -76,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check and the tab toast layout check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check and the sidebar refresh shots in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -1891,7 +1891,9 @@ jobs:
   # D12's pictures of the Snap menu's box (cut from the runner's own screen),
   # then the Accounts layout check's report and the window motion check's
   # report and readings, each with its own Playwright files (the Accounts
-  # check writes no readings).
+  # check writes no readings), then the tab toast check's and the sidebar
+  # refresh's readings and shots (sidebar-refresh/: sidebar-cards.png,
+  # sidebar-narrow.png, tab-headers.png, quick-start.png).
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
   # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)
@@ -1926,13 +1928,17 @@ jobs:
   # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
   # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
   # rounded up). Raised for those slots (aicc_planning#555), never to answer
-  # a red run. tests/unit/scripts/snap-e2e-job.test.ts reads these figures
-  # from the specs.
+  # a red run. The tab toast check (a start hook bound 150 s, five tests, two
+  # bound 60 s, and a close hook at 30 s: 6.5 min) and the sidebar refresh
+  # shots (a start hook bound 150 s, four tests and a close hook at 30 s:
+  # 5 min) add theirs the same way, 18 then 23 min of checks, so 68, 101 and
+  # 98. tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
+  # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 93 || inputs.snap_e2e_paste == 'probe' && 96 || 63 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 98 || inputs.snap_e2e_paste == 'probe' && 101 || 68 }}
     permissions:
       contents: read
     strategy:
@@ -2107,6 +2113,30 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/tab-toast-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # nubbymong/aicc_planning#567 (plan 2.1.3-beta.32, lane L16): the sidebar
+      # refresh's four shots, beside the approved mockup v7, in the same built
+      # app: the sidebar with a selected, an unselected and a needs-you card;
+      # the sidebar at its narrowest, a harness pill given way to its logo;
+      # the tab headers; Quick Start. Four tabs on a CLI stand-in, their
+      # model, effort, account and needs-you sent as main sends them, each
+      # shot asserted on what it must show before it is taken. Same rules:
+      # retries off, and a retried or flaky test fails the job.
+      - name: Run the sidebar refresh shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
+          SIDEBAR_E2E_OUT: ${{ runner.temp }}/snap-e2e/sidebar-refresh
+          SIDEBAR_RESULTS: ${{ runner.temp }}/snap-e2e/sidebar-refresh-results
+        run: npx playwright test tests/e2e/sidebar-refresh.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$SIDEBAR_RESULTS"
+
+      - name: Fail a sidebar run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Upload the readings and the report

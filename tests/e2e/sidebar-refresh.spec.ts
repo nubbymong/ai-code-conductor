@@ -1,0 +1,277 @@
+/**
+ * planning #567 (2.1.3-beta.32, lane L16): the sidebar refresh, shot in the
+ * built app with its real stylesheet, beside the approved sidebar mockup v7
+ * (v6 approved on canvas 6c79d992240ffd63898464e0, R6, with note a7; Services
+ * v3 a3 and Accounts+Machines v3 a3). The owner asked for a review of the
+ * real UX after the build ("ensure fable does a review of the real UX
+ * after"); these four shots are what that review starts from, each beside
+ * its v7 frame:
+ *
+ * - sidebar-cards.png, v7's window frame (data-frame "p1"): the sidebar with
+ *   a selected card, unselected ones (dimmer, a dimmer left line), one that
+ *   needs the user (its amber lobe from the right) and one at work.
+ * - sidebar-narrow.png, v7's "Sidebar widths" frame at 200 (data-frame
+ *   "w200"): the sidebar at its narrowest, each harness pill given way, the
+ *   one beside the longest account down to its logo.
+ * - tab-headers.png, v7's "Tab headers" frames (data-frame "tw" and "tn"):
+ *   the open tab lit in its own colour, the needs-you mark, the others low.
+ * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): no label,
+ *   a running pin with its count, a ready one and a terminal.
+ *
+ * Four Claude Code tabs are restored from a seeded session list, each on a
+ * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
+ * does). Their model, effort and account are sent as main sends them
+ * (statusline:update and identity:accountUpdate), the needs-you as main
+ * sends it (channels:attention), and one tab's stand-in is set to work. Three
+ * pins are seeded for Quick Start, one of them the config two tabs started
+ * from. Each shot is asserted on what it must show before it is taken.
+ *
+ * The shots and sidebar-refresh-readings.json go to SIDEBAR_E2E_OUT
+ * (default test-results/sidebar-refresh); each reading is printed as one
+ * `[sidebar-refresh]` line.
+ *
+ * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows
+ * runner); no pull request or push runs it.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, expect } from '@playwright/test'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+const OUT = process.env.SIDEBAR_E2E_OUT ?? path.resolve(__dirname, '../../test-results/sidebar-refresh')
+
+/** The four tabs: the shown one, one beside the longest account, one that
+ *  will need the user, one at work. Two were started from the pinned config
+ *  `qs-app`, so its Quick Start row counts two. */
+const TABS = [
+  { id: 'sidebar-e2e-1', label: 'App Dev', key: 'slate-blue', config: 'qs-app', model: 'Opus 5.5', effort: 'xhigh', email: 'dev@example.com' },
+  { id: 'sidebar-e2e-2', label: 'Research', key: 'pink', config: 'qs-app', model: 'Sonnet 4.6', effort: 'high', email: 'team-research-shared-seat-04@example.com' },
+  { id: 'sidebar-e2e-3', label: 'Docs', key: 'indigo', config: undefined, model: 'Opus 5.5', effort: 'max', email: 'team-research-shared-seat-04@example.com' },
+  { id: 'sidebar-e2e-4', label: 'Build', key: 'lavender', config: undefined, model: 'Haiku 4.5', effort: 'low', email: 'dev@example.com' },
+] as const
+const SHOWN = TABS[0].id
+const LONG = TABS[1].id
+const ASKING = TABS[2].id
+const WORKING = TABS[3].id
+
+let ctx: IsolatedApp | undefined
+const readings: Record<string, unknown> = {}
+
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[sidebar-refresh] ${key} ${JSON.stringify(value)}`)
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'sidebar-refresh-readings.json'), JSON.stringify(readings, null, 2))
+}
+
+// ── The stand-in for the CLI ────────────────────────────────────────────────
+
+/** Quiet until it is sent `g`: then a spinner every half second, as the
+ *  CLI's own, so its card shows the working chip; `q` quiets it again. */
+function standInScript(): string {
+  return [
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    // A check the app runs through pipes (not a tab): answer nothing.
+    'if (!process.stdin.isTTY) process.exit(0)',
+    'const CRLF = String.fromCharCode(13, 10)',
+    "process.stdout.write('Sidebar stand-in: ready' + CRLF)",
+    "const frames = ['|', '/', '-', String.fromCharCode(92)]",
+    'let at = 0',
+    'let working = false',
+    "setInterval(() => { if (working) process.stdout.write(String.fromCharCode(13) + frames[at++ % 4] + ' working') }, 500)",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.setEncoding('utf8')",
+    "process.stdin.on('data', (c) => {",
+    '  if (c.includes(String.fromCharCode(3))) process.exit(0)',
+    "  if (c.includes('q')) working = false",
+    "  if (c.includes('g')) working = true",
+    '})',
+    "process.stdin.on('end', () => process.exit(0))",
+    '',
+  ].join('\n')
+}
+
+/** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder
+ *  to put first on PATH. */
+function installStandIn(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript())
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+  return dir
+}
+
+/** The four tabs to restore, the first one shown, and three pins. */
+function seed(dataDir: string): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const sessions = TABS.map((t) => ({
+    id: t.id, label: t.label, workingDirectory: work, color: '', identityColorKey: t.key, sessionType: 'local', provider: 'claude',
+    ...(t.config ? { configId: t.config } : {}),
+  }))
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now() }, null, 2))
+  const pins = [
+    { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue' },
+    { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
+    { id: 'qs-term', label: 'Terminal', identityColorKey: 'periwinkle', shellOnly: true },
+  ].map((p) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...p }))
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(pins, null, 2))
+}
+
+// ── The app ─────────────────────────────────────────────────────────────────
+
+const page = () => ctx!.page
+const card = (id: string) => page().locator(`[data-session-id="${id}"]`)
+const aside = () => page().locator('aside').filter({ has: page().getByTestId('running-tab') })
+
+/** Sends `payload` on `channel` to the window, as main sends it. */
+const send = (channel: string, payload: unknown): Promise<void> => ctx!.app.evaluate(({ BrowserWindow }, { channel, payload }) => {
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload)
+}, { channel, payload })
+
+const ptyWrite = (sessionId: string, data: string): Promise<void> => page().evaluate(({ sessionId, data }) => {
+  const api = (window as unknown as { electronAPI: { pty: { write: (id: string, d: string) => void } } }).electronAPI
+  api.pty.write(sessionId, data)
+}, { sessionId, data })
+
+/** Each card's harness pill: what of it is shown, and its model's words. */
+const fits = (): Promise<Record<string, string | null>> => page().evaluate((ids) => {
+  const got: Record<string, string | null> = {}
+  for (const id of ids) got[id] = document.querySelector(`[data-session-id="${id}"] [data-testid="harness-pill"]`)?.getAttribute('data-fit') ?? null
+  return got
+}, TABS.map((t) => t.id))
+
+test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'))
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    // The window on the primary display at 1280 by 720, shown, so it is laid
+    // out and drawn.
+    const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+    const win = await ctx.app.browserWindow(ctx.page)
+    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(prompt).toBeVisible({ timeout: 30_000 })
+    await prompt.getByRole('button', { name: 'Resume' }).click()
+    await ctx.page.locator('[data-testid="panel-tab-running"]').click()
+    await expect(ctx.page.locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
+    // Each tab shown once, last to first, so each has started and listens for
+    // its own updates; the first is shown at the end.
+    for (const t of [...TABS].reverse()) {
+      await card(t.id).click()
+      await expect(ctx.page.locator(`[data-terminal-session="${t.id}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
+      await ctx.page.waitForTimeout(800)
+    }
+    // Each tab's model and effort (the status line's tick) and its account
+    // (the identity main reads at the start), as main sends them.
+    for (const t of TABS) {
+      await send('statusline:update', { sessionId: t.id, model: t.model, effortLevel: t.effort, contextUsedPercent: 42, contextRemainingPercent: 58 })
+      await send('identity:accountUpdate', { sessionId: t.id, email: t.email, colourKey: t.key })
+    }
+    for (const t of TABS) {
+      await expect(card(t.id).getByTestId('harness-model')).toHaveCount(1, { timeout: 15_000 })
+      await expect(card(t.id).getByTestId('effort-pill')).toHaveCount(1, { timeout: 15_000 })
+    }
+  })
+
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+    ctx = undefined
+  })
+
+  test('the sidebar: a selected card, unselected ones, one that needs you and one at work (v7 frame p1)', async () => {
+    await ptyWrite(WORKING, 'g')
+    await expect(card(WORKING).getByTestId('working-badge')).toHaveCount(1, { timeout: 15_000 })
+    await send('channels:attention', { sessionId: ASKING, needsAttention: true })
+    await expect(card(ASKING)).toHaveAttribute('data-attention', 'true', { timeout: 15_000 })
+    await card(SHOWN).click()
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    for (const t of TABS.slice(1)) await expect(card(t.id)).not.toHaveAttribute('aria-current', 'true')
+    // No label above the lists (Services v3 a3).
+    await expect(aside()).not.toContainText('Active Sessions')
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(1200)
+    const states = await page().evaluate((ids) => ids.map((id) => {
+      const el = document.querySelector(`[data-session-id="${id}"]`)
+      return { id, state: el?.getAttribute('data-state') ?? null, attention: el?.getAttribute('data-attention') ?? null, current: el?.getAttribute('aria-current') ?? null }
+    }), TABS.map((t) => t.id))
+    record('cards', { states, fits: await fits(), width: await aside().evaluate((el) => (el as HTMLElement).style.width) })
+    await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
+  })
+
+  test('a narrow sidebar: each harness pill gives way, the one beside the longest account to its logo (v7 frame w200)', async () => {
+    const before = await fits()
+    // The drag the edge takes (Sidebar.tsx startSidebarResize): its press on
+    // the edge, then the window's moves and release, 120px to the left. Sent
+    // as events, so nothing drawn over the edge can take them.
+    const handle = page().getByTestId('sidebar-resize-handle')
+    const box = (await handle.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = 300
+    await handle.dispatchEvent('pointerdown', { clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true })
+    await page().evaluate(({ x, y }) => {
+      for (const dx of [-40, -80, -120]) window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx, clientY: y, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true }))
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: x - 120, clientY: y, pointerId: 1, isPrimary: true, bubbles: true }))
+    }, { x, y })
+    // The floor (SIDEBAR_WIDTH_MIN, 200).
+    await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('200px')
+    await expect.poll(async () => (await fits())[LONG], { timeout: 10_000, message: 'the pill beside the longest account is its logo alone' }).toBe('logo')
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(800)
+    const after = await fits()
+    record('narrow', { before, after })
+    const order = ['full', 'e0', 'm1', 'logo']
+    for (const t of TABS) expect(order.indexOf(after[t.id] ?? 'full'), `${t.id}: ${before[t.id]} -> ${after[t.id]}`).toBeGreaterThanOrEqual(order.indexOf(before[t.id] ?? 'full'))
+    await aside().screenshot({ path: path.join(OUT, 'sidebar-narrow.png'), animations: 'disabled' })
+    // Back to the default width for the shots after (the edge's double-click).
+    await handle.dispatchEvent('dblclick')
+    await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
+  })
+
+  test('the tab headers: the open tab lit, the needs-you mark, the others low (v7 frames tw and tn)', async () => {
+    const strip = page().locator('.tab-strip')
+    await expect(strip.getByTestId('session-tab')).toHaveCount(TABS.length)
+    await expect(strip.locator('.session-tab-shell[data-open="true"]')).toHaveCount(1)
+    await expect(strip.getByTestId('tab-needs-you-mark')).toHaveCount(1)
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(600)
+    const tabs = await strip.evaluate((el) => Array.from(el.querySelectorAll('.session-tab-shell')).map((t) => ({
+      name: t.querySelector('.tab-nm')?.textContent ?? null, open: t.getAttribute('data-open'), state: t.getAttribute('data-state'),
+    })))
+    record('tabs', tabs)
+    await strip.screenshot({ path: path.join(OUT, 'tab-headers.png'), animations: 'disabled' })
+  })
+
+  test('Quick Start: no label, a running pin with its count, a ready one and a terminal (v7 frame q)', async () => {
+    const qs = page().getByTestId('quick-start')
+    const rows = qs.getByTestId('quick-start-item')
+    await expect(rows).toHaveCount(3)
+    await expect(qs.getByTestId('quick-start-header')).toHaveAttribute('aria-label', 'Quick Start')
+    await expect(qs).not.toContainText('Quick Start')
+    await expect(rows.nth(0)).toHaveAttribute('data-state', 'running')
+    await expect(rows.nth(0).getByTestId('quick-start-running-count')).toHaveText('2')
+    await expect(rows.nth(1)).toHaveAttribute('data-state', 'ready')
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(400)
+    record('quick start', await rows.evaluateAll((els) => els.map((el) => ({
+      name: el.querySelector('.q2-name')?.textContent ?? null, state: el.getAttribute('data-state'), harness: el.getAttribute('data-harness'),
+    }))))
+    await qs.screenshot({ path: path.join(OUT, 'quick-start.png'), animations: 'disabled' })
+  })
+})
