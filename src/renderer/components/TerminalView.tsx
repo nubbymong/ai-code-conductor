@@ -4,7 +4,8 @@ import { Terminal, type ILinkProvider } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { decorateTerminalLinks, createLinkHoverControl, type LinkHoverControl } from './terminal/terminalLinks'
+import { decorateTerminalLinks, createLinkHoverControl, createMarkedLinkHandler, markedLinkShownText, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
+import { openHostTabLink } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
 import { onFontsReady, terminalFontOptions, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
 import { atlasCoordinator } from './terminal/atlasCoordinator'
@@ -837,14 +838,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // duration of loadAddon and pass each produced link set through
       // decorateTerminalLinks: BOTH decorations off (underline: the #562
       // selection flicker; pointerCursor: the 2026-09-02 hover flicker),
-      // activation routed to the OS browser (the addon's default window.open
-      // is denied), and hover/leave feeding the LinkHoverControl below, which
+      // activation routed to the one door below (the addon's default
+      // window.open is denied), and hover/leave feeding the LinkHoverControl, which
       // owns the hand cursor + Copy-link URI. Restored immediately after.
       // Hand cursor + hovered-URI state live OUTSIDE xterm (hover-flicker fix,
       // 2026-09-02): xterm's leave/re-hover churn on every viewport re-render
       // routes through this control, whose debounced leave keeps both stable.
       const linkHover = createLinkHoverControl(() => term?.element ?? null)
       linkHoverRef.current = linkHover
+      // Plan 2.1.3-beta.32 (D50): ONE door for every link this terminal shows,
+      // found or marked: https only (terminalLinks.ts openTerminalLink), then
+      // the tab's own way (utils/hostSignIn.ts openHostTabLink: a sign-in
+      // tab's sign-in address opens in its account's own window; every other
+      // link in the system browser; main checks https again).
+      const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href)) }
+      // Links a program marks itself (OSC 8, as Claude Code's sign-in address
+      // is: fact F11) come to xterm's linkHandler option, for every tab kind.
+      // With none set, xterm asked its own confirm question and opened a
+      // window the app refuses. The hover feeds the same record as a found
+      // link's, so "Copy link address" copies the marked link's real target.
+      const linkTerm = term
+      term.options.linkHandler = createMarkedLinkHandler({
+        open: openLink,
+        onHover: (uri) => linkHover.hover(uri),
+        onLeave: () => linkHover.leave(),
+        shownText: (range) => markedLinkShownText(linkTerm.buffer.active, range, linkTerm.cols),
+      })
       const originalRegister = term.registerLinkProvider.bind(term)
       ;(term as unknown as { registerLinkProvider: (p: ILinkProvider) => { dispose(): void } }).registerLinkProvider = (
         provider: ILinkProvider,
@@ -854,7 +873,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             provider.provideLinks(y, (links) =>
               cb(
                 decorateTerminalLinks(links, {
-                  open: (uri) => { void window.electronAPI.shell.openExternal(uri) },
+                  open: openLink,
                   onHover: (uri) => linkHover.hover(uri),
                   onLeave: () => linkHover.leave(),
                 }),

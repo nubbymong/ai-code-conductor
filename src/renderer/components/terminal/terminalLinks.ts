@@ -1,4 +1,4 @@
-import type { ILink } from '@xterm/xterm'
+import type { IBufferRange, ILink, ILinkHandler } from '@xterm/xterm'
 import { isContextMenuGesture } from '../../lib/pointer'
 
 /**
@@ -98,6 +98,12 @@ export interface LinkHoverControl {
   dispose: () => void
 }
 
+/** The class xterm puts on its screen while a link with its own hand cursor
+ *  is hovered. A marked link (OSC 8) always has it (xterm gives those no way
+ *  to turn it off), and terminalTheme.ts hides every element of a Claude
+ *  tab whose class names a cursor, the screen with that class included. */
+export const XTERM_POINTER_CLASS = 'xterm-cursor-pointer'
+
 export function createLinkHoverControl(
   getElement: () => HTMLElement | null,
   delayMs = 150,
@@ -113,7 +119,13 @@ export function createLinkHoverControl(
     hover: (u) => {
       cancel()
       uri = u
-      getElement()?.classList.add(LINK_HOVER_CLASS)
+      const el = getElement()
+      el?.classList.add(LINK_HOVER_CLASS)
+      // xterm added its own hand cursor's class to the screen just before
+      // this call (the same call, so nothing is painted between): it goes,
+      // so a hovered marked link never blanks a Claude tab, and the hand
+      // above is the one cursor (plan 2.1.3-beta.32, L9.1).
+      if (typeof el?.querySelector === 'function') el.querySelector('.xterm-screen')?.classList.remove(XTERM_POINTER_CLASS)
     },
     leave: () => {
       cancel()
@@ -121,5 +133,163 @@ export function createLinkHoverControl(
     },
     current: () => uri,
     dispose: () => { cancel(); clear() },
+  }
+}
+
+// ---- one door for every terminal link (plan 2.1.3-beta.32, D50) ----------
+//
+// A terminal shows links two ways. The app FINDS a plain web address in the
+// text (WebLinksAddon, decorated above). A program can also MARK a link
+// itself, with the OSC 8 escape (Claude Code's sign-in address is one: fact
+// F11, tests/fixtures/b32-capture). xterm hands a marked link to the
+// terminal's `linkHandler` option; with none set it asked its own confirm
+// question and then opened a window the app's main window refuses, so a click
+// on the sign-in address did nothing useful. Both kinds now open through one
+// door: `openTerminalLink`, https only, with main checking again.
+
+/** What a terminal link opens with, once it passed the door: the system
+ *  browser, or (a sign-in tab's) the account's own window. */
+export type TerminalLinkOpener = (href: string) => void
+
+/**
+ * PURE: the address a terminal link may open, or null. https only: http, a
+ * file, a custom scheme or anything that does not parse opens nothing (main's
+ * `safeExternalHttpsHref` checks again). The parsed, normalised address.
+ */
+export function terminalLinkHref(uri: string): string | null {
+  if (typeof uri !== 'string') return null
+  let u: URL
+  try { u = new URL(uri) } catch { return null }
+  return u.protocol === 'https:' ? u.href : null
+}
+
+/** The one door every terminal link opens through, found or marked. True
+ *  when it opened (passed the https rule). */
+export function openTerminalLink(uri: string, opener: TerminalLinkOpener): boolean {
+  const href = terminalLinkHref(uri)
+  if (!href) return false
+  opener(href)
+  return true
+}
+
+/** The part of xterm's buffer a marked link's text is read from. */
+export interface LinkTextBuffer {
+  getLine(y: number): { isWrapped: boolean; translateToString(trimRight?: boolean, startColumn?: number, endColumn?: number): string } | undefined
+}
+
+/**
+ * PURE: the text a marked link SHOWS. xterm gives a marked link one range per
+ * row (F11: at 60 columns the sign-in address is two links, one per row,
+ * each with the whole target), so a row's own cells can be a piece of the
+ * address. Where the range meets a row edge that xterm wrapped, the run of
+ * non-space characters on the other side of the edge is joined on, row by
+ * row, and never past a space: the address's own end.
+ */
+export function markedLinkShownText(buffer: LinkTextBuffer, range: IBufferRange, cols: number): string {
+  const y = range.start.y - 1
+  const line = buffer.getLine(y)
+  if (!line) return ''
+  let shown = line.translateToString(false, Math.max(0, range.start.x - 1), Math.max(0, range.end.x))
+  // Back: the range starts the row, and this row continues the one above it.
+  if (range.start.x <= 1) {
+    for (let row = y; buffer.getLine(row)?.isWrapped && row > 0; row--) {
+      const above = buffer.getLine(row - 1)?.translateToString(false, 0, cols) ?? ''
+      const tail = /\S*$/.exec(above)?.[0] ?? ''
+      shown = tail + shown
+      if (tail.length < above.length) break
+    }
+  }
+  // On: the range ends the row, and the row below continues it.
+  if (range.end.x >= cols) {
+    for (let row = y + 1; buffer.getLine(row)?.isWrapped; row++) {
+      const below = buffer.getLine(row)?.translateToString(false, 0, cols) ?? ''
+      const head = /^\S*/.exec(below)?.[0] ?? ''
+      shown += head
+      if (head.length < below.length) break
+    }
+  }
+  return shown
+}
+
+/** A host as two addresses are compared: lower case, no trailing dot. */
+function hostOf(href: string): string | null {
+  try {
+    return new URL(href).hostname.toLowerCase().replace(/\.$/, '') || null
+  } catch {
+    return null
+  }
+}
+
+/** A whole text that reads as a bare web address: a host (two labels or
+ *  more, letters last) and an optional port and path. */
+const BARE_ADDRESS = /^(?:www\.)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])\.?(?::\d{1,5})?(?:[/?#]\S*)?$/i
+/** A token with a scheme: `https://...`, `http://...`, `ftp://...`. */
+const SCHEMED = /[a-z][a-z0-9+.-]*:\/\/\S+/gi
+/** Marks a sentence puts after an address, never part of it. */
+const TRAILING_MARKS = /[)\]}>,.;:!?'"]+$/
+
+/**
+ * PURE: does a marked link's text show one web address while its target is
+ * another (A10)? Then it is not opened. Text that shows no address (a label,
+ * a file name, a piece of the address on a wrapped row) misleads nobody.
+ *   - Each address with a scheme in the text must be the target itself, or
+ *     its start, on the target's own host (so `https://claude.ai` over
+ *     `https://claude.ai.example.org` misleads).
+ *   - A text that is wholly a bare address (`claude.ai/x`) must name the
+ *     target's host, and its path must be in the target. This fails closed:
+ *     any dotted name reads as a host (`README.md` too), so such a label over
+ *     another host is not opened, even where the target's path holds it.
+ */
+export function markedLinkMisleads(shown: string, target: string): boolean {
+  const text = String(shown ?? '').trim()
+  if (!text) return false
+  const targetHost = hostOf(target)
+  if (!targetHost) return true
+  const schemed = (text.match(SCHEMED) ?? []).map((t) => t.replace(TRAILING_MARKS, ''))
+  for (const token of schemed) {
+    if (hostOf(token) !== targetHost) return true
+    let same = target.startsWith(token)
+    if (!same) {
+      try { same = new URL(token).href === new URL(target).href } catch { same = false }
+    }
+    if (!same) return true
+  }
+  if (schemed.length > 0) return false
+  const bare = BARE_ADDRESS.exec(text)
+  if (!bare) return false
+  const noWww = (h: string) => h.toLowerCase().replace(/^www\./, '')
+  if (noWww(bare[1]) !== noWww(targetHost)) return true
+  const at = text.search(/[/?#]/)
+  const path = at >= 0 ? text.slice(at) : ''
+  return path.length > 0 && !target.toLowerCase().includes(path.toLowerCase())
+}
+
+/** What the marked-link handler needs from its terminal. */
+export interface MarkedLinkActions extends TerminalLinkActions {
+  /** The text the link's cells show, its wrapped rows joined (markedLinkShownText). */
+  shownText: (range: IBufferRange) => string
+}
+
+/**
+ * The terminal's `linkHandler` (xterm's option for links a program marks
+ * itself, OSC 8). The same rules as a link the app finds: only a plain left
+ * click opens (aicc_planning#126), and through `open`, the one door. A link
+ * whose text shows another web address is not opened (markedLinkMisleads).
+ * The hover records the link's real target, so the right-click menu's
+ * "Copy link address" copies that, whatever the text shows. No confirm
+ * question: xterm asks one only when no handler is set.
+ */
+export function createMarkedLinkHandler(actions: MarkedLinkActions): ILinkHandler {
+  return {
+    activate: (e: MouseEvent, uri: string, range: IBufferRange) => {
+      if (e.button !== 0 || isContextMenuGesture(e)) return
+      if (markedLinkMisleads(actions.shownText(range), uri)) return
+      actions.open(uri)
+    },
+    hover: (_e: MouseEvent, uri: string) => actions.onHover(uri),
+    leave: () => actions.onLeave(),
+    // Only http and https reach the handler (xterm drops every other scheme
+    // before it); the door then opens https only.
+    allowNonHttpProtocols: false,
   }
 }
