@@ -9,6 +9,8 @@
  * hello. A connection that acked it sends `health.read` `{t, id}` and is
  * answered with one `health.report`. A holder from before 0.3.0 does not
  * offer it, and answers the read with `unknown-type` and a close: no report.
+ * The two messages are frozen with the capability: a new field needs a new
+ * capability, never an optional field on this report.
  *
  * Every figure is a number the holder measured of itself (one holder
  * process, one session): no name, path or text from the machine.
@@ -54,7 +56,10 @@ export interface HelperStatusReport {
   re: number
   /** The helper's version, at most `HELPER_STATUS_VERSION_MAX` characters. */
   version: string
-  /** Whole seconds since the holder started, by its monotonic clock. */
+  /** Whole seconds from `started` to now by the holder's own wall clock, so a
+   *  time the machine slept is counted; 0 if that clock was set back before
+   *  `started`. Shown as it is: never work an uptime out from `started` and
+   *  this computer's clock, which can differ from the machine's. */
   up: number
   /** When the holder started, milliseconds since 1970 (UTC): its record's `started`. */
   started: number
@@ -65,7 +70,10 @@ export interface HelperStatusReport {
   cpu: number | null
   /** Its resident memory now, in bytes. */
   mem: number | null
-  /** The `error` messages it sent on any connection since its last report. */
+  /** The `error` messages it sent on any connection since it started. A read
+   *  never changes it, so the same count comes to every reader: show the
+   *  change from the last report read of the same holder (its record's
+   *  session and `started`); a count lower than that one is another holder. */
   errors: number
   history: HelperStatusHistory
 }

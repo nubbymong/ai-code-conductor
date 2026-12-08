@@ -34,6 +34,8 @@ const CODE = RS.slice(0, RS.indexOf('#[cfg(test)]\nmod tests'))
 const SERVE = read('helper/src/serve.rs')
 const CARGO = read('helper/Cargo.toml')
 const SHARED = read('src/shared/helper-status.ts')
+/** The contract file's comments as running text: line breaks and stars gone. */
+const SHARED_TEXT = SHARED.replace(/\s*\n\s*\*?\s*/g, ' ')
 const LIVE = read('helper/tests/health.rs')
 const DOC = read('docs/remote/helper-protocol.md').replace(/\s+/g, ' ')
 
@@ -145,10 +147,47 @@ describe('the holder\'s report and the app\'s contract name the same things', ()
     expect(DOC).toContain('loses that connection and reads it as no report')
   })
 
+  it('a read changes nothing: the count of errors is read, never taken, and says so in each place', () => {
+    expect(CODE).toContain('let errors = self.errors.load(Ordering::SeqCst);')
+    expect(CODE).not.toMatch(/errors\.(swap|store|fetch_sub|compare_exchange)/)
+    expect(RS).toContain('fn the_count_of_errors_is_since_the_holder_started_and_a_read_does_not_change_it()')
+    expect(DOC).toContain('since it started, whatever their code')
+    expect(DOC).toContain('A read does not change it: any number of readers see the same count.')
+    expect(DOC).toContain('(no offset, attach, size, away clock, record or count of errors)')
+    expect(DOC).not.toContain('Each report starts the count again from 0')
+    expect(SHARED_TEXT).toContain('on any connection since it started. A read never changes it')
+    expect(SHARED_TEXT).not.toContain('since its last report')
+  })
+
+  it('the uptime is the wall clock\'s seconds from the start, so a sleep is counted, and says so in each place', () => {
+    expect(CODE).toContain('up: now_ms.saturating_sub(self.started_ms) / 1000,')
+    expect(CODE).toContain('crate::store::now_ms()')
+    expect(CODE).not.toMatch(/up: now\.saturating_duration_since/)
+    expect(RS).toContain('fn the_uptime_is_the_wall_clocks_seconds_from_the_start_and_counts_a_sleep()')
+    expect(DOC).toContain('whole seconds from `started` to now, by the holder\'s own wall clock, so a time the machine slept is counted')
+    expect(DOC).not.toContain('by the monotonic clock |')
+    expect(SHARED_TEXT).toContain('Whole seconds from `started` to now by the holder\'s own wall clock, so a time the machine slept is counted')
+    expect(SHARED_TEXT).not.toContain('by its monotonic clock')
+  })
+
+  it('the protocol freezes the two messages with the capability and says `inbox` was last until `health`', () => {
+    expect(DOC).toContain('The `health` capability (helper 0.3.0, 2.1.3-beta.32) is new and only offered, last: a connection from before it acks none and never asks.')
+    expect(DOC).toContain('`health.read` and `health.report` are frozen with it, field for field and in order (the report\'s table, below); a new field needs a new capability.')
+    expect(DOC).toContain('(2.1.3-beta.31) is new and only offered, last until `health` (helper 0.3.0): a connection')
+    expect(DOC).toContain('which offers `inbox`, last in the hello until helper 0.3.0\'s `health`,')
+    expect(SHARED_TEXT).toContain('a new field needs a new capability, never an optional field on this report')
+  })
+
   it('the live test asks on every runner and prints one report to the job\'s log', () => {
     expect(LIVE).toContain('fn a_holder_reports_its_own_figures_within_their_bounds_and_its_uptime_grows()')
     expect(LIVE).toContain('fn only_a_connection_that_acked_health_may_ask_and_a_bad_read_is_refused_and_counted()')
     expect(LIVE).toContain('"L17 health report on {} {} ({}): {}"')
     expect(LIVE).toContain('assert!(up2 > up1, "the uptime did not grow: {up1} then {up2}");')
+    // It asks again, within a deadline, until the history has grown, rather
+    // than require what a busy runner may not have taken in a fixed sleep.
+    expect(LIVE).toContain('while !grown(&second) && Instant::now() < deadline {')
+    // A read does not take the count, and a second reader sees it too.
+    expect(LIVE).toContain('assert_eq!(num(&fourth, "errors"), Some(1), "a read changed the count: {}", fourth.to_json());')
+    expect(LIVE).toContain('"the other reader\'s read took the count: {}"')
   })
 })
