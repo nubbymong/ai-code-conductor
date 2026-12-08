@@ -263,17 +263,49 @@ function NoticeMenu({ notice, trigger, onClose, onDismiss }: {
   )
 }
 
+/** The lip's height (styles.css .tab-toast). */
+export const TOAST_LIP_PX = 29
+
+/** The notice the tab's toast draws now: the store's (unless raised in a run
+ *  of the tab that has since restarted: a Disconnected the tab's Restart
+ *  answered is over), else its canvas decision not delivered. */
+function useTabNotice(sessionId: string, stamp: string): { shown: TabNotice | null; notice: DrawnNotice | null } {
+  const shown = usePasteHintStore((s) => s.notices[sessionId] ?? null)
+  const decision = useDecisionNotice(sessionId, useCanvasDecisionNotices(sessionId))
+  return { shown, notice: (shown && shown.run !== undefined && shown.run !== stamp ? null : shown) ?? decision }
+}
+
+/** Whether the tab's toast has a notice up. */
+export function useTabToastUp(sessionId: string): boolean {
+  const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
+  return useTabNotice(sessionId, stamp).notice !== null
+}
+
+/**
+ * Review MAJOR (fix round 1): a native pane (the Browser's page, an
+ * account's sign-in pane: WebContentsViews) paints above every HTML element,
+ * the toast too. While the tab's toast is up, a pane whose foot lies on the
+ * band the lip rises into gives that band back: its bounds end at the band's
+ * top (WebviewPane measure). The band is the lip's height above the tab's
+ * toast anchor, across the anchor's width (the lip's width changes with its
+ * words; the band does not, so a swap moves nothing native). Null when the
+ * tab has no anchor mounted (another tab on show).
+ */
+export function tabToastBand(sessionId: string): { left: number; right: number; top: number; bottom: number } | null {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-testid="tab-toast-anchor"]')) {
+    if (el.dataset.session !== sessionId) continue
+    const a = el.getBoundingClientRect()
+    return { left: a.left, right: a.left + a.width, top: a.top - TOAST_LIP_PX, bottom: a.top }
+  }
+  return null
+}
+
 /** The toast of the tab `sessionId`. Mounted once, above the status line, for
  *  the tab on show (SessionStatusStrip): keyed by the tab, so a tab change
  *  puts that tab's notice in place without a rise. */
 export function TabToast({ sessionId }: { sessionId: string }) {
-  // A notice raised in a run of the tab that has since restarted (a
-  // Disconnected the tab's Restart answered) is over: never drawn, and gone
-  // from the store below.
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
-  const shown = usePasteHintStore((s) => s.notices[sessionId] ?? null)
-  const decision = useDecisionNotice(sessionId, useCanvasDecisionNotices(sessionId))
-  const notice: DrawnNotice | null = (shown && shown.run !== undefined && shown.run !== stamp ? null : shown) ?? decision
+  const { shown, notice } = useTabNotice(sessionId, stamp)
   // What the lip shows: the notice on show, or the last one while it falls.
   const [drawn, setDrawn] = useState<DrawnNotice | null>(notice)
   const [open, setOpen] = useState(notice !== null)
@@ -421,7 +453,7 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    <div className="tab-toast-anchor" data-instant={instant ? '' : undefined} data-testid="tab-toast-anchor">
+    <div className="tab-toast-anchor" data-instant={instant ? '' : undefined} data-session={sessionId} data-testid="tab-toast-anchor">
       <div className="tab-toast-clip">
         <div
           ref={toastRef}
