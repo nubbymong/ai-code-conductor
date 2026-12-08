@@ -18,9 +18,19 @@
  * and the command row) is measured first in the same column and must move
  * the strip, so a pass can never come from a measurement that cannot fail.
  *
- * It also saves the two shots the review compares with the mockup's states:
- * an info toast ("Image paste not available here") and Disconnected with
- * Reconnect, to TAB_TOAST_E2E_OUT (default test-results/tab-toast).
+ * It also saves the shots the review compares with the mockup's states: an
+ * info toast ("Image paste not available here"), Disconnected with Reconnect
+ * and no More (as the mockup draws it), and a canvas decision not delivered
+ * with Send again, More and the needs-you icon's beat, to TAB_TOAST_E2E_OUT
+ * (default test-results/tab-toast).
+ *
+ * Review fix round 1: no Browser pane case here. A native pane (a
+ * WebContentsView) is not in the page's DOM and not in its screenshots, so
+ * nothing here can see it paint over the toast; what it is told is pinned
+ * where it is decided, the bounds sent to main while a toast is up
+ * (tests/unit/renderer/webview-pane-toast-band.test.tsx). This spec is not
+ * in CI yet: .github/workflows/ci.yml is lane L11's file, and the wiring is
+ * handed over to it (the lane's fragment, CONTEXT.d).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -76,7 +86,7 @@ async function mountProbe(notice: Notice, strip: string): Promise<void> {
     toast.setAttribute('data-probe', 'toast')
     const ns = 'http://www.w3.org/2000/svg'
     const icon = document.createElementNS(ns, 'svg')
-    icon.setAttribute('class', 'tab-toast-ico')
+    icon.setAttribute('class', notice.tone === 'needs' ? 'tab-toast-ico tab-toast-beat' : 'tab-toast-ico')
     icon.setAttribute('fill', 'none')
     icon.setAttribute('stroke', 'currentColor')
     icon.setAttribute('stroke-linecap', 'round')
@@ -187,8 +197,8 @@ test('a toast moves nothing: the terminal, the strip and the command row stay wh
   expect(await page.locator('[data-probe="toast"]').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
 })
 
-test('Disconnected with Reconnect: the same lip, its action and More in one capsule; nothing moves', async () => {
-  await mountProbe({ tone: 'error', icon: 'off', text: 'Disconnected', act: 'Reconnect', more: true }, STRIP_CLASS)
+test('Disconnected with Reconnect: the same lip, its action alone in the capsule (no More, as the mockup draws it); nothing moves', async () => {
+  await mountProbe({ tone: 'error', icon: 'off', text: 'Disconnected', act: 'Reconnect' }, STRIP_CLASS)
   const before = await boxes()
   await setOpen(true)
   same(before, await boxes())
@@ -196,7 +206,25 @@ test('Disconnected with Reconnect: the same lip, its action and More in one caps
   const toast = (await page.locator('[data-probe="toast"]').boundingBox())!
   expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
   expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
+  expect(await page.locator('.tab-toast-more').count()).toBe(0)
   await page.locator('[data-probe="col"]').screenshot({ path: path.join(OUT, 'tab-toast-disconnected.png') })
+})
+
+test('a canvas decision not delivered: Send again and More in one capsule, the needs-you icon beats; nothing moves', async () => {
+  await mountProbe({ tone: 'needs', text: 'Review 1 not delivered', hint: 'agent busy', act: 'Send again', more: true }, STRIP_CLASS)
+  const before = await boxes()
+  await setOpen(true)
+  same(before, await boxes())
+  const cap = (await page.locator('.tab-toast-cap').boundingBox())!
+  const toast = (await page.locator('[data-probe="toast"]').boundingBox())!
+  expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
+  expect(await page.locator('.tab-toast-more').count()).toBe(1)
+  const beat = await page.locator('[data-probe="toast"] .tab-toast-ico').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { name: s.animationName, count: s.animationIterationCount }
+  })
+  expect(beat).toEqual({ name: 'tab-toast-beat', count: '3' })
+  await page.locator('[data-probe="col"]').screenshot({ path: path.join(OUT, 'tab-toast-review.png') })
 })
 
 test('motion off: no rise, it is in place at once', async () => {
