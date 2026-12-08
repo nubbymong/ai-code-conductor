@@ -43,6 +43,7 @@ const { useAccountProfilesStore } = await import('../../../src/renderer/stores/a
 const { useHostAccountsStore, resetHostAccountsStore, handleHostAccountNotice } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { signInTabEnd, signInTabProfile, settleHostSignInTab, openHostTabLink } = await import('../../../src/renderer/utils/hostSignIn')
 const { listenForSpawnEnd, forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
+const { markSpawned, clearSpawned, hasSpawned } = await import('../../../src/renderer/ptyTracker')
 const { registryHostProviders } = await import('../../../src/renderer/utils/hostProviderAccounts')
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
@@ -73,7 +74,8 @@ const tab = (over: Partial<Session>): Session => ({
   id: 'tab-1', label: 'web-app', workingDirectory: '', model: '', color: '#fff', status: 'idle', createdAt: 1,
   sessionType: 'ssh', provider: 'claude', sshConfig: { ...SSH }, profileId: 'p2', ...over,
 })
-const signInTab = (over: Partial<Session> = {}): Session => tab({ id: 'signin-1', label: 'Sign in on Rocky: Personal', shellOnly: true, transient: true, remoteAccountSignIn: true, ...over })
+// A sign-in tab whose run has ended (its view marked it so at the exit, before main's notice).
+const signInTab = (over: Partial<Session> = {}): Session => tab({ id: 'signin-1', label: 'Sign in on Rocky: Personal', shellOnly: true, transient: true, remoteAccountSignIn: true, ptyExited: true, ...over })
 const ended = (sessionId: string, state: string, exitCode?: number, profileId = 'p2'): HostAccountNotice =>
   ({ kind: 'sign-in-ended', sessionId, did: DID, profileId, state: state as never, ...(exitCode === undefined ? {} : { exitCode }) })
 const has = (id: string) => useSessionStore.getState().sessions.some((s) => s.id === id)
@@ -179,6 +181,8 @@ describe('D49, through the store\'s notice handler', () => {
     await act(async () => { byTest('host-signin-here')!.click() })
     await settle()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
+    // Its run ends: its view marks it so at the exit, before main's notice.
+    useSessionStore.getState().updateSession(signIn.id, { ptyExited: true })
     expect(useHostAccountsStore.getState().waiting).toHaveLength(1)
     await push(ended(signIn.id, 'signed-in-here', 0))
     expect(restartSpy).toHaveBeenCalledExactlyOnceWith({ profileId: 'p2' })
@@ -221,6 +225,8 @@ describe('D49, through the store\'s notice handler', () => {
     await act(async () => { byTest('host-signin-here')!.click() })
     await settle()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
+    // Its run ends: its view marks it so at the exit, before main's notice.
+    useSessionStore.getState().updateSession(signIn.id, { ptyExited: true })
     const seen = linesOf(signIn.id)
     await push({ ...ended(signIn.id, 'someone-else', 0), identity: 'other@x.io' } as HostAccountNotice)
     expect(seen.lines).toEqual(['\x1b[90m[Other account]\x1b[0m'])
@@ -251,6 +257,77 @@ describe('D49, through the store\'s notice handler', () => {
     useSessionStore.setState({ sessions: [tab({}), signInTab({ provider, profileId: undefined, providerAccountId: 'acct-1' })] })
     expect(settleHostSignInTab(ended('signin-1', 'signed-in-here', 0, 'acct-1'))).toBe('closed')
     expect(has('signin-1')).toBe(false)
+  })
+})
+
+// The fixer round's MAJOR 1: a Restart keeps the tab's id, and main's kill
+// lets the replaced run's exit read the machine and send its notice anyway.
+// That notice must never reach the restarted, live run.
+describe('D49, only the run that ended', () => {
+  /** What TerminalView's spawn-end listener does with a line (TerminalView.tsx
+   *  listenForSpawnEnd: the line, then markExited(null): ptyExited, and the
+   *  spawn tracker cleared). */
+  function viewOf(id: string): { lines: Array<string | null>; stop: () => void } {
+    const lines: Array<string | null> = []
+    const stop = listenForSpawnEnd(id, (l) => {
+      lines.push(l)
+      useSessionStore.getState().updateSession(id, { ptyExited: true })
+      clearSpawned(id)
+    })
+    return { lines, stop }
+  }
+  /** A sign-in tab just restarted: its record's ptyExited cleared (Restart's
+   *  newRunFields) and its new run's spawn tracked (TerminalView markSpawned). */
+  function restarted(): void {
+    useSessionStore.setState({ sessions: [tab({}), signInTab({ ptyExited: undefined })] })
+    markSpawned('signin-1')
+  }
+  afterEach(() => { clearSpawned('signin-1') })
+
+  it('the replaced run\'s notice (130) after a Restart: no line, ptyExited left unset, the new run still tracked', async () => {
+    restarted()
+    const view = viewOf('signin-1')
+    await mount(<HostSignInNotice />)
+    await push(ended('signin-1', 'not-signed-in', 130))
+    expect(view.lines).toEqual([])
+    const s = useSessionStore.getState().sessions.find((x) => x.id === 'signin-1')
+    expect(s?.ptyExited).toBeUndefined()
+    expect(hasSpawned('signin-1')).toBe(true)
+    expect(has('signin-1')).toBe(true)
+    view.stop()
+  })
+
+  it('the replaced run\'s 0 + signed in after a Restart: the live run is not closed', async () => {
+    restarted()
+    await mount(<HostSignInNotice />)
+    await push(ended('signin-1', 'signed-in-here', 0))
+    expect(has('signin-1')).toBe(true)
+    expect(kill).not.toHaveBeenCalled()
+  })
+
+  it('settleHostSignInTab says so: a live run is "running", and is left alone', () => {
+    restarted()
+    expect(settleHostSignInTab(ended('signin-1', 'not-signed-in', 130))).toBe('running')
+    expect(settleHostSignInTab(ended('signin-1', 'signed-in-here', 0))).toBe('running')
+    expect(has('signin-1')).toBe(true)
+  })
+
+  it('a run that ended and starts again on its own (its spawn still tracked) is left alone too', () => {
+    useSessionStore.setState({ sessions: [tab({}), signInTab()] })
+    markSpawned('signin-1')
+    expect(settleHostSignInTab(ended('signin-1', 'not-signed-in', 130))).toBe('running')
+  })
+
+  it('once the new run ends, its own notice settles it as before', async () => {
+    restarted()
+    const view = viewOf('signin-1')
+    await mount(<HostSignInNotice />)
+    // The new run ends: its view marks it so, and clears its spawn tracker.
+    useSessionStore.getState().updateSession('signin-1', { ptyExited: true })
+    clearSpawned('signin-1')
+    await push(ended('signin-1', 'not-signed-in', 130))
+    expect(view.lines).toEqual(['\x1b[90m[Not signed in]\x1b[0m'])
+    view.stop()
   })
 })
 

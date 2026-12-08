@@ -28,6 +28,7 @@ import { PROFILE_ID_RE } from '../../shared/account-web-session'
 import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../shared/account-state-words'
 import { closeSessionBatch } from './closeSessionBatch'
 import { reportSpawnEnd } from './spawnEndNotice'
+import { hasSpawned } from '../ptyTracker'
 
 /** The account's name as the app's lists name it (its profile's name, else
  *  its alias, else its email), over the stores. Phase 5 round 5 (R5-2): by
@@ -153,10 +154,21 @@ export function signInTabEnd(exitCode: number | undefined, state: HostSignInStat
  * the tab and its card, or say its one reason line in its terminal, after
  * the exit line. Only the sign-in tab the notice names, for the account it
  * names; any other tab is never touched. 'none' when there is no such tab.
+ *
+ * Only the run that ended, too ('running': nothing is done). A Restart keeps
+ * the tab's id and starts its next run (its record's ptyExited cleared, a new
+ * spawn tracked) while main still reads the machine for the run it replaced,
+ * so that run's notice can come in over a live run. Main's own exit reaches
+ * the renderer before its notice (the notice waits on a read of the machine),
+ * so a run that really ended reads ptyExited here; one that will start again
+ * on its own keeps its spawn tracked (TerminalView markExited keepTracker).
+ * A live run is never told it ended (helper-pty.ts: a replaced run's view
+ * never hears the old run's exit).
  */
-export function settleHostSignInTab(n: { sessionId: string; profileId: string; state: HostSignInState; exitCode?: number }): 'closed' | 'kept' | 'none' {
+export function settleHostSignInTab(n: { sessionId: string; profileId: string; state: HostSignInState; exitCode?: number }): 'closed' | 'kept' | 'running' | 'none' {
   const tab = useSessionStore.getState().sessions.find((s) => s.id === n.sessionId)
   if (!tab || tab.remoteAccountSignIn !== true || (tab.profileId ?? tab.providerAccountId) !== n.profileId) return 'none'
+  if (tab.ptyExited !== true || hasSpawned(tab.id)) return 'running'
   const end = signInTabEnd(n.exitCode, n.state)
   if (end.close) {
     closeSessionBatch([tab.id])
