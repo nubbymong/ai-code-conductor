@@ -29,26 +29,18 @@ export function keptRows(sessions: readonly RemoteKeptSession[], entries: readon
   })
 }
 
-/** What a kept session's row says (2.1.3-beta.23, aicc_planning#464, the
- *  approved mockup's one-line rows): a dot, a few words, and the sentence the
- *  row said before as its hover text. */
+/** What a kept session's row says (planning #518 section 4; 2.1.3-beta.32
+ *  lane L6, #565: words only, no sentence): first whether a tab of this app
+ *  shows the session ("In a tab", "No tab"), then whatever else is true,
+ *  after a comma. Which state it is in is decided as before. */
 export interface KeptState {
   tone: RowTone
   text: string
-  more: string
 }
 
-/** Planning #518 (the approved mockup "machines-uniform" v4, section 4):
- *  the words say first whether a tab of this app shows the session ("In a
- *  tab", "No tab"), then whatever else is true, after a comma. Which state it
- *  is in is decided as before; the sentence is the hover text, and what a
- *  screen reader hears after the words. */
 export function keptState(r: Pick<KeptRow, 'open' | 'session'>): KeptState {
   const s = r.session
-  const said = r.open
-    ? (s.attached ? 'Open in a tab of this app' : 'Open in a tab that is not attached to it')
-    : s.untilEnded ? 'Kept until you end it' : 'Ends two minutes after its tab went'
-  if (!s.running) return { tone: 'none', text: `${r.open ? 'In a tab' : 'No tab'}, ended`, more: `${said}. Its program has ended.` }
-  if (r.open) return s.attached ? { tone: 'ok', text: 'In a tab', more: `${said}.` } : { tone: 'warn', text: 'In a tab, detached', more: `${said}. End it here.` }
-  return s.untilEnded ? { tone: 'info', text: 'No tab', more: `${said}.` } : { tone: 'warn', text: 'No tab, ends soon', more: `${said}.` }
+  if (!s.running) return { tone: 'none', text: r.open ? 'In a tab, ended' : 'No tab, ended' }
+  if (r.open) return s.attached ? { tone: 'ok', text: 'In a tab' } : { tone: 'warn', text: 'In a tab, detached' }
+  return s.untilEnded ? { tone: 'info', text: 'No tab' } : { tone: 'warn', text: 'No tab, ends soon' }
 }

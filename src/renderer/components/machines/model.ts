@@ -1,0 +1,261 @@
+// The Machines page's model (2.1.3-beta.32, lane L6; planning #540, #535,
+// #551): what each machine's card and bar say, decided from main's answers
+// and the app's own lists. Pure: no store, no bridge, so each rule is tested
+// on its own (tests/unit/renderer/machines-model.test.ts).
+import type { HostAccountSignIn, HostMachineAccounts } from '../../../shared/host-accounts'
+import type { HeldSession, HelperState } from '../../../shared/machines'
+import type { MachineToolStamp } from '../../../shared/machine-tools'
+import { MACHINE_TOOL_NAMES } from '../../../shared/machine-tools'
+import type { ProviderId } from '../../../shared/providers'
+import type { RemoteAddMachine, RemoteMachineView } from '../../../shared/remote-machines'
+import { HELPER_STATE_WORDS, MACHINE_CONTEXT_WORDS, MACHINE_STATE_WORDS, MACHINE_WORDS } from '../../../shared/machine-reason-words'
+import { accountMachineState, accountStateIn, type AccountMachineState } from '../../../shared/account-state-words'
+import { hostEarlierInstall, hostElsewhere } from '../../utils/hostAccounts'
+import { MACHINES_PAGE_WORDS } from './words'
+
+/** A dot's tone: a ring is fine, half needs a look, full is out; dashed is
+ *  not known (the usage dots' shapes, as the mockup draws them). */
+export type DotTone = 'green' | 'amber' | 'red' | 'none'
+
+/** Where another machine stands (the mockup's five states, less This
+ *  computer's Ready). `checking` while a Check of it runs. */
+export type RemoteState = 'reachable' | 'checking' | 'check' | 'down'
+
+export const REMOTE_STATE_WORDS: Readonly<Record<RemoteState, string>> = Object.freeze({
+  reachable: MACHINE_STATE_WORDS.reachable,
+  checking: MACHINES_PAGE_WORDS.checking,
+  check: MACHINE_STATE_WORDS.needsCheck,
+  down: MACHINE_STATE_WORDS.notReachable,
+})
+
+export const REMOTE_STATE_TONES: Readonly<Record<RemoteState, DotTone>> = Object.freeze({
+  reachable: 'green',
+  checking: 'none',
+  check: 'amber',
+  down: 'red',
+})
+
+/** A machine's state from its record: not reachable at its last Check;
+ *  reachable but not checked by this build (another helper file there, a
+ *  Check that failed); or reachable and checked. A Check that runs now
+ *  reads Checking over all of them. */
+export function remoteState(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, checking = false): RemoteState {
+  if (checking) return 'checking'
+  if (!m.reachable) return 'down'
+  if (!m.checked) return 'check'
+  return 'reachable'
+}
+
+/** This computer's helper state as its dot. */
+export const HELPER_STATE_TONES: Readonly<Record<HelperState, DotTone>> = Object.freeze({
+  ready: 'green',
+  starting: 'none',
+  off: 'none',
+  'not-installed': 'none',
+  failed: 'red',
+})
+
+/** This computer's helper state in a word; a state this build does not know
+ *  reads Not read. */
+export function helperStateWord(state: HelperState | undefined): string {
+  if (state === undefined) return MACHINE_WORDS.reading
+  return Object.prototype.hasOwnProperty.call(HELPER_STATE_WORDS, state) ? HELPER_STATE_WORDS[state] : MACHINE_WORDS.notRead
+}
+
+/** The contexts above the other machines (in place of the filter bar). */
+export type MachineContext = 'all' | 'reachable' | 'check' | 'down'
+export const MACHINE_CONTEXTS: ReadonlyArray<{ key: MachineContext; word: string }> = Object.freeze(
+  (['all', 'reachable', 'check', 'down'] as const).map((key, i) => ({ key, word: MACHINE_CONTEXT_WORDS[i] })),
+)
+
+/** Is a machine in a context? By its settled state: a Check that runs now
+ *  does not move its card out of the context it is in. */
+export function inContext(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, ctx: MachineContext): boolean {
+  return ctx === 'all' || remoteState(m) === ctx
+}
+
+/** Each context's count; a context shows its count only above 0. */
+export function contextCounts(machines: ReadonlyArray<Pick<RemoteMachineView, 'reachable' | 'checked'>>): Record<MachineContext, number> {
+  const out: Record<MachineContext, number> = { all: machines.length, reachable: 0, check: 0, down: 0 }
+  for (const m of machines) out[remoteState(m) as Exclude<RemoteState, 'checking'>] += 1
+  return out
+}
+
+/** One session running on a machine, as its card's chip and its bar's row
+ *  draw it. */
+export interface RunningRow {
+  key: string
+  name: string
+  /** A tab of this app shows it: the chip is solid, an outline without. */
+  inTab: boolean
+  /** The account it runs on, by the Accounts page's name and colour. */
+  account?: { name: string; colour: string }
+  /** The account's key ("<provider>:<id>"), for its in-use count. */
+  accountKey?: string
+  /** It runs on no account (a terminal): the row names its connection. */
+  connection?: string
+  /** The tab Go to tab brings forward, while the app holds it. */
+  tabId?: string
+  /** The row's state in a few words ("In a tab", "No tab, ends soon"). */
+  word: string
+}
+
+/** The chips' and the scope's count of sessions: every row. */
+export function sessionsOn(rows: readonly RunningRow[]): number {
+  return rows.length
+}
+
+/** An account's row in a machine's Accounts fold. */
+export interface AccountRow {
+  key: string
+  provider: ProviderId
+  id: string
+  name: string
+  colour?: string
+  /** D54's state there; null on This computer, where every account is its own. */
+  state: AccountMachineState | null
+  /** The state's word beside the name, where it is not plain Signed in. */
+  role: string | null
+  /** Sessions running on it there now. */
+  inUse: number
+  /** Sign out is offered (another machine only, D54's machines action). */
+  signOut: boolean
+}
+
+/** The accounts a machine lists (owner, 8 Dec 2026: only the accounts
+ *  signed in or in use there, as a count that expands): each account whose
+ *  D54 state there has the Machines action, Sign out, or that a session runs
+ *  on there. In the order this computer holds them. */
+export function remoteAccountRows(
+  provider: ProviderId,
+  read: HostMachineAccounts | undefined,
+  held: ReadonlyArray<{ id: string; name: string; colour?: string }>,
+  inUseOf: (id: string) => number,
+): AccountRow[] {
+  const out: AccountRow[] = []
+  for (const a of held) {
+    const signIn: HostAccountSignIn | undefined = read?.ok ? read.accounts.find((x) => x.profileId === a.id) : undefined
+    const state = accountMachineState(signIn?.state, { elsewhere: hostElsewhere(read, a.id), earlierInstall: hostEarlierInstall(read, a.id) })
+    const words = accountStateIn(state, 'machines')
+    const inUse = inUseOf(a.id)
+    if (words.action === null && inUse === 0) continue
+    out.push({
+      key: `${provider}:${a.id}`,
+      provider,
+      id: a.id,
+      name: a.name,
+      ...(a.colour ? { colour: a.colour } : {}),
+      state,
+      role: words.word !== null && state !== 'signed-in-here' ? words.word : null,
+      inUse,
+      signOut: words.action === 'sign-out',
+    })
+  }
+  return out
+}
+
+/** This computer's accounts: every account the app holds, in its own order,
+ *  with the sessions on each here. No Sign out on This computer. */
+export function localAccountRows(held: ReadonlyArray<{ provider: ProviderId; id: string; name: string; colour?: string }>, inUseOf: (provider: ProviderId, id: string) => number): AccountRow[] {
+  return held.map((a) => ({
+    key: `${a.provider}:${a.id}`,
+    provider: a.provider,
+    id: a.id,
+    name: a.name,
+    ...(a.colour ? { colour: a.colour } : {}),
+    state: null,
+    role: null,
+    inUse: inUseOf(a.provider, a.id),
+    signOut: false,
+  }))
+}
+
+/** One held session is the tab `tabId` names (a held terminal's or an agent
+ *  session's own tab). */
+export function heldTabIds(held: readonly HeldSession[]): Set<string> {
+  return new Set(held.map((h) => h.tabId).filter((x): x is string => typeof x === 'string' && x !== ''))
+}
+
+/** A tool's stamp on a card: its name, and how many it holds when counted. */
+export function toolName(t: Pick<MachineToolStamp, 'tool'>): string {
+  return Object.prototype.hasOwnProperty.call(MACHINE_TOOL_NAMES, t.tool) ? MACHINE_TOOL_NAMES[t.tool] : String(t.tool)
+}
+
+/** A stamp is off (its words quieter) while its tool is installed and not
+ *  running. */
+export function toolOff(t: Pick<MachineToolStamp, 'installed' | 'running'>): boolean {
+  return t.installed && !t.running
+}
+
+/** A tool's row in the bar: what it says at its end. Not running; Not
+ *  visible where its counts could not be read; else its pips (null here). */
+export function toolRowWord(t: Pick<MachineToolStamp, 'installed' | 'running' | 'counted'>): string | null {
+  if (toolOff(t)) return MACHINE_WORDS.notRunning
+  if (!t.counted) return MACHINE_WORDS.notVisible
+  return null
+}
+
+/** The most pips a tool's row draws; past it the row draws the count. */
+export const PIPS_MAX = 12
+
+/** The pips of a counted tool: one per VM, distribution or container, the
+ *  running ones lit. Null past PIPS_MAX or when not counted. */
+export function toolPips(t: Pick<MachineToolStamp, 'counted' | 'count' | 'runningCount'>): boolean[] | null {
+  if (!t.counted || typeof t.count !== 'number' || t.count < 0 || t.count > PIPS_MAX) return null
+  const on = Math.max(0, Math.min(t.count, t.runningCount ?? 0))
+  return Array.from({ length: t.count }, (_, i) => i < on)
+}
+
+/** One entry of Add's "Fill from config" menu: a saved config, by its name,
+ *  with the machine it reaches (mockup v3 over the plan's grouped list, D4).
+ *  `inactive`: no tab of it is open now. */
+export interface FillItem {
+  configId: string
+  label: string
+  target: string
+  host: string
+  user: string
+  port: number
+  inactive: boolean
+  /** The machine already added at that user and address. */
+  did?: string
+}
+
+/** The fill menu from main's Add list (one entry per machine, its configs
+ *  as its second part), one item per config, in the list's order. */
+export function fillItems(machines: readonly RemoteAddMachine[] | undefined, openConfigIds: ReadonlySet<string>): FillItem[] {
+  const out: FillItem[] = []
+  for (const m of machines ?? []) {
+    for (const c of m.configs) {
+      out.push({
+        configId: c.configId,
+        label: c.label,
+        target: m.target,
+        host: m.host,
+        user: m.user,
+        port: m.port,
+        inactive: !openConfigIds.has(c.configId),
+        ...(m.did ? { did: m.did } : {}),
+      })
+    }
+  }
+  return out
+}
+
+/** The address a machine's bar shows: `user@host`, with its port only when
+ *  it is not 22. */
+export function addressText(target: string): string {
+  return target.endsWith(':22') ? target.slice(0, -3) : target
+}
+
+/** "user@host:port" from Add's fields. */
+export function targetOf(host: string, user: string, port: number): string {
+  return `${user}@${host}:${port}`
+}
+
+/** The added machine at Add's user, address and port, before any contact
+ *  (D40's first test: the same three). */
+export function addedAt(machines: ReadonlyArray<Pick<RemoteMachineView, 'did' | 'target'>>, host: string, user: string, port: number): string | undefined {
+  const t = targetOf(host.trim(), user.trim(), port)
+  return machines.find((m) => m.target === t)?.did
+}

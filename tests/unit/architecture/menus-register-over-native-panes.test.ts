@@ -145,6 +145,8 @@ const PINNED: Record<string, number> = {
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': 2, // the notice and its backdrop, only while `open`
   'src/renderer/components/TipCard.tsx#TipCard': 3, // the card itself (long-lived, deliberately NOT held) and the overflow menu with its backdrop (only while overflowOpen)
   'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': 3, // the dialog card and the two frames around it: held while first-run or expanded; the collapsed help card is a corner card the app stays usable beside, deliberately NOT held
+  'src/renderer/components/machines/MachineMenu.tsx#MachineMenu': 1, // the Machines page's menu (2.1.3-beta.32, lane L6), portalled, drawn only while `open`
+  'src/renderer/components/machines/AddMachinePanel.tsx#FillMenu': 1, // the Add panel's Fill from config menu (lane L6), portalled, drawn only while `open`
 }
 
 /**

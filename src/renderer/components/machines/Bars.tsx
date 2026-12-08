@@ -1,0 +1,236 @@
+// The Machines page's right bar, by machine (2.1.3-beta.32, lane L6; the
+// approved mockup v3's "this-computer" and remote panels): This computer's
+// (its helper's state when it is not Ready, Running, VMs and containers,
+// Accounts, Software) and another machine's (Needs Check when it does, its
+// name and address, Running, Accounts, Connection, Software with Last seen
+// and Check; Remove in the head's menu, asked first).
+import React, { useEffect, useState } from 'react'
+import type { MachineReasonCode } from '../../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, lastCheckLine } from '../../../shared/machine-reason-words'
+import type { MachineToolStamp } from '../../../shared/machine-tools'
+import type { SelfTestResult } from '../../../shared/machines'
+import type { ProviderId } from '../../../shared/providers'
+import { REMOTE_MACHINE_NAME_MAX } from '../../../shared/remote-machines'
+import { LineButton } from '../rows/RowParts'
+import { RightBarSection } from '../RightBar'
+import { AccountsSection, Question, RunningSection, type BarSession } from './BarParts'
+import type { AccountRow, DotTone } from './model'
+import { Dot, FormRow, HarnessMark, ReasonLine, ToolRows } from './parts'
+import { MACHINES_PAGE_WORDS as W, selfTestAtText } from './words'
+
+/** The accounts part both bars share. */
+export interface BarAccounts {
+  rows: readonly AccountRow[]
+  open: boolean
+  onToggle: () => void
+  onOpenAccounts: () => void
+  onOpenAccount: (row: AccountRow) => void
+}
+
+/** A reason from main, as its one line. */
+export interface Reason { code?: MachineReasonCode; data?: string; text?: string; /** When it last answered (Not reachable): Last seen and the time. */ seen?: string }
+
+export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empty, busy, headingRef, tools, toolsFailed, accounts, helperVersion, selfTest, selfTestRunning, selfTestJustPassed, canSelfTest, onRunSelfTest, outlivesApp, clock }: {
+  /** The helper's reason when it is not Ready (Failed), or the read's (Not read). */
+  problem: Reason | null
+  /** The read failed: Refresh beside its line. */
+  onRefresh?: () => void
+  /** The helper is off: Open Settings, and no line. */
+  onOpenSettings?: () => void
+  rows: readonly BarSession[]
+  empty: string
+  busy: boolean
+  headingRef: React.Ref<HTMLHeadingElement>
+  tools: readonly MachineToolStamp[] | null
+  toolsFailed: MachineReasonCode | null
+  accounts: BarAccounts
+  helperVersion?: string
+  selfTest: SelfTestResult | undefined
+  selfTestRunning: boolean
+  selfTestJustPassed: boolean
+  canSelfTest: boolean
+  onRunSelfTest: () => void
+  /** False where the helper cannot outlive the app here. */
+  outlivesApp?: boolean
+  clock: (ms: number) => string
+}) {
+  const stTone: DotTone = selfTestRunning || !selfTest ? 'none' : selfTest.ok ? 'green' : 'red'
+  return (
+    <div data-testid="machines-bar-this">
+      {(problem || onOpenSettings) && (
+        <RightBarSection testId="machines-bar-problem">
+          <div className="flex items-center gap-2 min-w-0 min-h-7">
+            {problem && <ReasonLine code={problem.code} data={problem.data} fallback={problem.text} tone="secondary" testId="machines-bar-problem-line" />}
+            {onRefresh && <span className="ml-auto"><LineButton onClick={onRefresh} disabled={busy} testId="machines-bar-refresh">{MACHINE_ACTIONS.refresh}</LineButton></span>}
+            {onOpenSettings && <span className="ml-auto"><LineButton onClick={onOpenSettings} testId="machines-bar-open-settings">{MACHINE_ACTIONS.openSettings}</LineButton></span>}
+          </div>
+        </RightBarSection>
+      )}
+      <RunningSection machine={W.thisComputer} rows={rows} empty={empty} busy={busy} headingRef={headingRef} testId="machines-bar-running" />
+      <RightBarSection heading={W.vmsAndContainers} testId="machines-bar-tools">
+        <ToolRows tools={tools} failed={toolsFailed} testId="machines-bar-tool" />
+      </RightBarSection>
+      <AccountsSection machine={W.thisComputer} {...accounts} busy={busy} testId="machines-bar-accounts" />
+      <RightBarSection heading={W.software} testId="machines-bar-software">
+        <FormRow label={W.helper} labelTitle={W.sessionHelper} testId="machines-bar-helper">
+          {helperVersion ? <span data-copy="data" data-testid="machines-version">{helperVersion}</span> : <span style={{ color: 'var(--text-muted)' }} data-testid="machines-version">{MACHINE_WORDS.notRead}</span>}
+        </FormRow>
+        <FormRow label={W.selfTest} testId="machines-bar-self-test">
+          <span role="status" aria-live="polite" className="flex items-center gap-2 min-w-0" data-testid="machines-self-test-result">
+            {(selfTestRunning || (canSelfTest && selfTest)) && <Dot tone={stTone} label={selfTestRunning ? W.testRunning : selfTest?.ok ? 'Passed' : 'Failed'} />}
+            {selfTestRunning
+              ? <span>{W.testRunning}</span>
+              : !canSelfTest
+                // Section 3.4: "Self-test: Not available", and no action, while the helper is not running.
+                ? <span style={{ color: 'var(--text-muted)' }}>{MACHINE_REASON_WORDS['self-test-not-available'].line}</span>
+                : selfTestJustPassed && selfTest?.ok
+                  ? <span>{W.passedNow}</span>
+                  : selfTest && (
+                    <>
+                      <span className="shrink-0">{selfTestAtText(selfTest.ok, '')}<span data-copy="data">{clock(selfTest.at)}</span></span>{' '}
+                      {!selfTest.ok && <ReasonLine bare code={selfTest.detailCode === 'self-test-failed' ? null : selfTest.detailCode} data={selfTest.detailData} fallback={selfTest.detailCode ? null : selfTest.detail} testId="machines-self-test-why" />}
+                    </>
+                  )}
+          </span>
+          {canSelfTest && (
+            <span className="ml-auto">
+              <LineButton onClick={onRunSelfTest} disabled={busy} testId="machines-run-self-test">{W.runSelfTest}</LineButton>
+            </span>
+          )}
+        </FormRow>
+        {outlivesApp === false && (
+          <FormRow label={MACHINE_WORDS.outlivesRow} testId="machines-bar-outlives">
+            <span>{MACHINE_WORDS.outlivesNo}</span>
+          </FormRow>
+        )}
+      </RightBarSection>
+    </div>
+  )
+}
+
+/** One harness on another machine: its version, or its reason (no build, not found). */
+export interface HarnessRow { provider: ProviderId; version?: string; code?: MachineReasonCode; name: string }
+
+/** One row of a machine's Connection section: a code's "<row>: <line>". */
+export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
+
+export function RemoteBar({ name, address, needsCheck, rows, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
+  name: string
+  address: string
+  /** Why it needs a Check, or did not answer: its reason. */
+  needsCheck: Reason | null
+  rows: readonly BarSession[]
+  busy: boolean
+  checking: boolean
+  accounts: BarAccounts
+  onSignOut: (row: AccountRow, confirmMachineOwn: boolean) => Promise<'done' | 'confirm'>
+  connection: readonly ConnectionRow[]
+  helperVersion: string
+  harnesses: readonly HarnessRow[]
+  lastSeen: string | null
+  tone: DotTone
+  stateWord: string
+  onCheck: () => void
+  onRename: (name: string) => void
+  /** Remove asked: 'ask' (the question), 'not-answering' (asked again), or null. */
+  removing: 'ask' | 'not-answering' | null
+  /** The accounts Remove signs out there first (its question names how many). */
+  signedIn: number
+  onRemoveConfirm: () => void
+  onRemoveKeep: () => void
+}) {
+  const [draft, setDraft] = useState(name)
+  useEffect(() => { setDraft(name) }, [name])
+  const commit = () => {
+    const n = draft.trim()
+    if (n === name) return
+    onRename(n)
+  }
+  return (
+    <div data-testid="machines-bar-remote">
+      {removing && (
+        <RightBarSection testId="machines-bar-remove">
+          <Question
+            action={MACHINE_ACTIONS.remove}
+            name={name}
+            confirm={removing === 'not-answering' ? MACHINE_ACTIONS.removeAnyway : MACHINE_ACTIONS.remove}
+            line={removing === 'not-answering' ? MACHINE_WORDS.removeNotReachable : undefined}
+            more={removing === 'ask' && signedIn > 0 ? accountsSignedInLine(signedIn) : undefined}
+            onConfirm={onRemoveConfirm}
+            onKeep={onRemoveKeep}
+            testId="machines-remove-question"
+          />
+        </RightBarSection>
+      )}
+      {needsCheck && (
+        <RightBarSection heading={stateWord} testId="machines-bar-needs-check">
+          <div className="flex items-center gap-2 min-w-0">
+            {needsCheck.seen !== undefined
+              ? <span className="min-w-0 truncate text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="machines-bar-needs-check-line"><span>{lastCheckLine('').trim()} </span><span data-copy="data">{needsCheck.seen}</span></span>
+              : <ReasonLine code={needsCheck.code} data={needsCheck.data} fallback={needsCheck.text} tone="secondary" testId="machines-bar-needs-check-line" />}
+            <span className="ml-auto">
+              <LineButton onClick={onCheck} disabled={busy || checking} aria-label={`${MACHINE_ACTIONS.check} ${name}`} testId="machines-bar-needs-check-button">{MACHINE_ACTIONS.check}</LineButton>
+            </span>
+          </div>
+        </RightBarSection>
+      )}
+      <RightBarSection testId="machines-bar-identity">
+        <FormRow label={W.name} htmlFor="machines-bar-name" input>
+          <input
+            id="machines-bar-name"
+            value={draft}
+            maxLength={REMOTE_MACHINE_NAME_MAX}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit() }
+              else if (e.key === 'Escape' && draft !== name) { e.preventDefault(); setDraft(name) }
+            }}
+            onBlur={commit}
+            className="w-full h-8 px-2.5 rounded-[8px] border text-[12.5px] outline-none focus-ring"
+            style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-base)', color: 'var(--text-primary)' }}
+            data-testid="machines-bar-name"
+          />
+        </FormRow>
+        <FormRow label={W.address} testId="machines-bar-address">
+          <span className="min-w-0 truncate font-mono text-[11px]" title={address} data-copy="data">{address}</span>
+        </FormRow>
+      </RightBarSection>
+      <RunningSection machine={name} rows={rows} empty={MACHINE_WORDS.noSessions} busy={busy} testId="machines-bar-running" />
+      <AccountsSection machine={name} {...accounts} onSignOut={onSignOut} busy={busy} testId="machines-bar-accounts" />
+      {connection.length > 0 && (
+        <RightBarSection heading={W.connection} testId="machines-bar-connection">
+          {connection.map((c) => {
+            const w = MACHINE_REASON_WORDS[c.code]
+            return (
+              <FormRow key={c.code} label={w.row ?? W.connection} testId={`machines-bar-connection-${c.code}`}>
+                <span title={c.title} style={{ color: c.warn ? 'var(--status-warning)' : undefined }} data-reason="code">{w.line}</span>
+                {w.action && <span className="ml-auto"><LineButton onClick={onCheck} disabled={busy || checking} testId={`machines-bar-connection-${c.code}-action`}>{w.action}</LineButton></span>}
+              </FormRow>
+            )
+          })}
+        </RightBarSection>
+      )}
+      <RightBarSection heading={W.software} testId="machines-bar-software">
+        <FormRow label={W.helper} labelTitle={W.sessionHelper} testId="machines-bar-helper">
+          <span data-copy="data">{helperVersion}</span>
+        </FormRow>
+        {harnesses.map((h) => (
+          <FormRow key={h.provider} label={<HarnessMark provider={h.provider} />} testId={`machines-bar-harness-${h.provider}`}>
+            {h.version
+              ? <span data-copy="data">{h.version}</span>
+              : <span style={{ color: 'var(--text-muted)' }} data-reason="code">{h.code ? MACHINE_REASON_WORDS[h.code].line : MACHINE_WORDS.notRead}</span>}
+          </FormRow>
+        ))}
+        <FormRow label={W.lastSeen} testId="machines-bar-seen">
+          <Dot tone={tone} label={stateWord} />
+          <span data-copy="data">{lastSeen ?? MACHINE_WORDS.notRead}</span>
+          <span className="ml-auto">
+            <LineButton onClick={onCheck} disabled={busy || checking} aria-label={`${MACHINE_ACTIONS.check} ${name}`} testId="machines-bar-check">{checking ? W.checking : MACHINE_ACTIONS.check}</LineButton>
+          </span>
+        </FormRow>
+      </RightBarSection>
+    </div>
+  )
+}

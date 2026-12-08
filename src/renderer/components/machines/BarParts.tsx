@@ -1,0 +1,232 @@
+// The Machines bar's shared sections (2.1.3-beta.32, lane L6; the approved
+// mockup v3's bar): the sessions running on a machine, with End asked first
+// ("Keep it" focused), and its accounts, folded to a count until asked, each
+// with Open in Accounts (and, on another machine, Sign out, held back while a
+// session runs on it there; the machine's own sign-in asks first).
+import React, { useEffect, useRef, useState } from 'react'
+import { MACHINE_ACTIONS } from '../../../shared/machine-reason-words'
+import { RightBarSection } from '../RightBar'
+import type { AccountRow, RunningRow } from './model'
+import { MachineMenu, type MachineMenuItem } from './MachineMenu'
+import { Chip, HarnessMark, InUsePill, MOTION, RowName, Tray, TrayRow } from './parts'
+import { MACHINES_PAGE_WORDS as W, inUseLabel, signedInCountText } from './words'
+
+/** A question under a row or at the top of the bar: its words (an action, a
+ *  name from data, a question mark), the action in the danger colour, then
+ *  Keep it, which takes the focus. */
+export function Question({ action, name, confirm, onConfirm, onKeep, line, more, testId }: {
+  /** The question's verb ("End", "Remove", "Sign out"). */
+  action: string
+  name: string
+  /** The confirm button's words (the verb, or Remove anyway). */
+  confirm: string
+  onConfirm: () => void
+  onKeep: () => void
+  /** A reason line in place of the question (Remove of a machine that does not answer). */
+  line?: string
+  /** A second line under the question ("2 accounts signed in"). */
+  more?: string
+  testId?: string
+}) {
+  const keep = useRef<HTMLButtonElement>(null)
+  useEffect(() => { keep.current?.focus() }, [line])
+  const label = `${action} ${name}?`
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center gap-2 flex-wrap rounded-[8px] px-2.5 py-2 my-1"
+      style={{ background: 'color-mix(in srgb, var(--status-danger) 9%, transparent)', border: '1px solid color-mix(in srgb, var(--status-danger) 40%, transparent)' }}
+      onClick={(e) => e.stopPropagation()}
+      data-testid={testId}
+    >
+      {line
+        ? <span className="min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-reason="code" data-testid={testId ? `${testId}-line` : undefined}>{line}</span>
+        : (
+            <span className="flex flex-col min-w-0">
+              <span className="min-w-0 truncate text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-testid={testId ? `${testId}-text` : undefined}>
+                <span>{action} </span><span data-copy="data">{name}</span><span>?</span>
+              </span>
+              {more && <span className="text-[11px] leading-4" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-more` : undefined}>{more}</span>}
+            </span>
+          )}
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={onConfirm}
+        className="h-6 px-2.5 rounded-[6px] text-[12px] font-semibold focus-ring"
+        style={{ background: 'var(--status-danger)', color: 'var(--text-on-brand)' }}
+        data-testid={testId ? `${testId}-confirm` : undefined}
+      >
+        {confirm}
+      </button>
+      <button
+        ref={keep}
+        type="button"
+        onClick={onKeep}
+        className="h-6 px-2.5 rounded-[6px] text-[12px] font-medium focus-ring"
+        style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }}
+        data-testid={testId ? `${testId}-keep` : undefined}
+      >
+        {MACHINE_ACTIONS.keepIt}
+      </button>
+    </div>
+  )
+}
+
+/** A session row in the bar, with what its menu offers. */
+export interface BarSession extends RunningRow {
+  goTo?: () => void
+  reattach?: () => void
+  /** Ends it; the row asks first. */
+  end?: () => void
+}
+
+/** The sessions running on a machine: "Running" and the count, then a tray
+ *  of rows (its name, the account it runs on, its menu). */
+export function RunningSection({ machine, rows, empty, busy, headingRef, testId }: {
+  machine: string
+  rows: readonly BarSession[]
+  /** The words in place of an empty list ("No sessions", "Not available"). */
+  empty: string
+  busy: boolean
+  headingRef?: React.Ref<HTMLHeadingElement>
+  testId: string
+}) {
+  const [asking, setAsking] = useState<string | null>(null)
+  const triggers = useRef(new Map<string, HTMLElement | null>())
+  useEffect(() => { if (asking && !rows.some((r) => r.key === asking)) setAsking(null) }, [rows, asking])
+  return (
+    <section className="px-4 pt-3 pb-4 border-t first:border-t-0 first:pt-4" style={{ borderColor: 'var(--border-subtle)' }} data-testid={testId}>
+      <h3 ref={headingRef} tabIndex={-1} className="flex items-baseline gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap outline-none" style={{ color: 'var(--text-secondary)' }}>
+        <span>{W.running}</span>
+        {rows.length > 0 && <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-copy="data" data-testid={`${testId}-count`}>{rows.length}</span>}
+      </h3>
+      {rows.length === 0
+        ? <p className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-empty`}>{empty}</p>
+        : (
+            <Tray label={`${W.running}, ${machine}`} testId={`${testId}-list`}>
+              {rows.map((r) => {
+                const items: MachineMenuItem[] = []
+                if (r.goTo) items.push({ key: 'go-to-tab', label: MACHINE_ACTIONS.goToTab, onSelect: r.goTo, disabled: busy })
+                if (r.reattach) items.push({ key: 'reattach', label: MACHINE_ACTIONS.reattach, onSelect: r.reattach, disabled: busy })
+                if (r.end) items.push({ key: 'end', label: MACHINE_ACTIONS.end, danger: true, onSelect: () => setAsking(r.key), disabled: busy })
+                const tabWord = r.inTab ? W.inATab : W.noTab
+                return (
+                  <React.Fragment key={r.key}>
+                    <TrayRow testId={`${testId}-row`} data-key={r.key} data-in-tab={r.inTab ? 'true' : 'false'}>
+                      <RowName text={r.name} testId={`${testId}-name`} />
+                      <span className="flex items-center gap-[5px] min-w-0 ml-auto overflow-hidden whitespace-nowrap">
+                        <Chip colour={r.account?.colour} off={!r.inTab} label={r.word || tabWord} title={r.word || tabWord} testId={`${testId}-chip`} />
+                        {r.account && <span className="min-w-0 truncate text-[12px] leading-[18px]" style={{ color: 'var(--text-muted)' }} title={r.account.name} data-copy="data" data-testid={`${testId}-account`}>{r.account.name}</span>}
+                        {!r.account && r.connection && (
+                          <span className="inline-flex items-center h-[18px] px-[7px] rounded-full text-[10px] font-semibold shrink-0" style={{ color: 'var(--text-secondary)', background: 'var(--surface-overlay)' }} data-testid={`${testId}-connection`}>{r.connection}</span>
+                        )}
+                      </span>
+                      <span ref={(el) => { triggers.current.set(r.key, el) }} className="flex shrink-0">
+                        <MachineMenu items={items} label={`${r.name}: ${W.actions}`} testId={`${testId}-menu`} />
+                      </span>
+                    </TrayRow>
+                    {asking === r.key && r.end && (
+                      <Question
+                        action={MACHINE_ACTIONS.end}
+                        name={r.name}
+                        confirm={MACHINE_ACTIONS.end}
+                        onConfirm={() => { setAsking(null); r.end?.() }}
+                        onKeep={() => { setAsking(null); triggers.current.get(r.key)?.querySelector('button')?.focus() }}
+                        testId={`${testId}-question`}
+                      />
+                    )}
+                  </React.Fragment>
+                )
+              })}
+            </Tray>
+          )}
+    </section>
+  )
+}
+
+/** The accounts on a machine, folded to "Accounts" and the count until asked. */
+export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts, onOpenAccount, onSignOut, busy, testId }: {
+  machine: string
+  rows: readonly AccountRow[]
+  open: boolean
+  onToggle: () => void
+  onOpenAccounts: () => void
+  onOpenAccount: (row: AccountRow) => void
+  /** Another machine's: sign it out there. The machine's own sign-in asks
+   *  first; 'confirm' (main read it as the machine's own) asks then. */
+  onSignOut?: (row: AccountRow, confirmMachineOwn: boolean) => Promise<'done' | 'confirm'>
+  busy: boolean
+  testId: string
+}) {
+  const listId = `${testId}-list`
+  const [asking, setAsking] = useState<string | null>(null)
+  return (
+    <RightBarSection testId={testId}>
+      <h3 className="flex items-center gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={onToggle}
+          className="inline-flex items-center gap-2 h-6 -ml-1.5 px-1.5 rounded-[6px] focus-ring hover:bg-[var(--surface-overlay)]"
+          data-testid={`${testId}-toggle`}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ color: 'var(--text-muted)', transform: open ? 'rotate(90deg)' : undefined, transition: `transform ${MOTION}` }}>
+            <path d="M3.5 1.5L7 5 3.5 8.5" />
+          </svg>
+          <span>{W.accounts}</span>
+          <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-count`}>{signedInCountText(rows.length)}</span>
+        </button>
+        <span className="ml-auto flex">
+          <MachineMenu items={[{ key: 'open-accounts', label: MACHINE_ACTIONS.openAccounts, onSelect: onOpenAccounts }]} label={`${W.accounts}: ${W.actions}`} testId={`${testId}-menu`} />
+        </span>
+      </h3>
+      {open && rows.length > 0 && (
+        <Tray label={`${W.accounts}, ${machine}`} id={listId} testId={listId}>
+          {rows.map((a) => {
+            const items: MachineMenuItem[] = [{ key: 'open-in-accounts', label: W.openInAccounts, onSelect: () => onOpenAccount(a) }]
+            if (a.signOut && onSignOut) {
+              items.push({
+                key: 'sign-out',
+                label: MACHINE_ACTIONS.signOut,
+                ariaLabel: `${MACHINE_ACTIONS.signOut} ${a.name}, ${machine}`,
+                disabled: busy || a.inUse > 0,
+                ...(a.inUse > 0 ? { why: W.inUse } : {}),
+                onSelect: () => {
+                  if (a.state === 'machine-own') { setAsking(a.key); return }
+                  void onSignOut(a, false).then((r) => { if (r === 'confirm') setAsking(a.key) })
+                },
+              })
+            }
+            return (
+              <React.Fragment key={a.key}>
+                <TrayRow testId={`${testId}-row`} data-key={a.key} data-state={a.state ?? undefined}>
+                  <HarnessMark provider={a.provider} />
+                  <Chip colour={a.colour} />
+                  <RowName text={a.name} testId={`${testId}-name`} />
+                  {a.role && <span className="shrink-0 text-[11px] leading-[18px]" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-role`}>{a.role}</span>}
+                  <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 ? undefined : W.signedIn} data-testid={`${testId}-end`}>
+                    {a.inUse > 0 && <InUsePill n={a.inUse} label={inUseLabel(a.inUse)} testId={`${testId}-in-use`} />}
+                  </span>
+                  <MachineMenu items={items} label={`${a.name}: ${W.actions}`} testId={`${testId}-row-menu`} />
+                </TrayRow>
+                {asking === a.key && onSignOut && (
+                  <Question
+                    action={MACHINE_ACTIONS.signOut}
+                    name={a.name}
+                    confirm={MACHINE_ACTIONS.signOut}
+                    onConfirm={() => { setAsking(null); void onSignOut(a, true) }}
+                    onKeep={() => setAsking(null)}
+                    testId={`${testId}-question`}
+                  />
+                )}
+              </React.Fragment>
+            )
+          })}
+        </Tray>
+      )}
+    </RightBarSection>
+  )
+}
